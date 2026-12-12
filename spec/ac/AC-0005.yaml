@@ -1,0 +1,15 @@
+id: AC-0005
+story: teams
+born: draft
+title: Report idle and running Actors
+touches:
+  - Manager.show
+given:
+  projects:
+    work:
+      alice: idle
+      bob: running
+when: show("work", "ps")
+then:
+  result: Ok(alice idle, bob running)
+  changes: none

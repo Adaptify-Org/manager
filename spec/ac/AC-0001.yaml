@@ -1,0 +1,11 @@
+id: AC-0001
+story: teams
+born: draft
+title: Ordered unique selection
+touches:
+  - Manager.select
+given: {}
+when: select("alice,bob", "bob", "alice,alice")
+then:
+  result: Ok(alice)
+  changes: none

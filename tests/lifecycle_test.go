@@ -2,7 +2,6 @@ package tests
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"testing"
 
 	"manager/agent"
+	"manager/internal/project"
 	"manager/runtime"
 )
 
@@ -85,7 +85,11 @@ func TestLocalWalkthrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
-	h, err := runtime.Open(home, exe)
+	team, err := project.Resolve(home, "../examples/team/compose.yaml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := runtime.Open(team.Dir, exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +199,7 @@ func TestLocalWalkthrough(t *testing.T) {
 		t.Fatalf("bad history: %v %v", history, err)
 	}
 	// An unavailable worker executable only fails the new launch.
-	broken, err := runtime.Open(home, filepath.Join(home, "missing"))
+	broken, err := runtime.Open(team.Dir, filepath.Join(home, "missing"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +211,7 @@ func TestLocalWalkthrough(t *testing.T) {
 		t.Fatal("lost worker or failure record")
 	}
 	must("up", "review.compose.yaml")
-	if got := must("ps"); len(strings.Split(got, "\n")) != 3 || !strings.Contains(got, fmt.Sprintf("bob-review %s running", bob)) {
+	if got := must("ps"); !strings.Contains(got, "3 registered, 3 running, 0 idle") || !strings.Contains(got, bob) {
 		t.Fatalf("bad retry: %s", got)
 	}
 }

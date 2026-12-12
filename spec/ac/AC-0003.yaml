@@ -1,0 +1,12 @@
+id: AC-0003
+story: teams
+born: draft
+title: Preview leaves the registry unchanged
+touches:
+  - Manager.plan
+given:
+  projects: {}
+when: plan("work", "sample", "bob")
+then:
+  result: Ok(register alice, register bob, start bob)
+  changes: none

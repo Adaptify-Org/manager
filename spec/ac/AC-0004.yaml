@@ -1,0 +1,21 @@
+id: AC-0004
+story: teams
+born: draft
+title: Stop only this project and keep its registration
+touches:
+  - Manager.run
+given:
+  projects:
+    work:
+      bob: running
+    other:
+      bob: running
+when: run("work", "down", "")
+then:
+  result: Ok(stopped bob)
+  changes:
+    projects:
+      work:
+        bob: idle
+      other:
+        bob: running
