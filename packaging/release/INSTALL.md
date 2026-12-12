@@ -21,11 +21,15 @@ cd examples/team
 manager plan
 manager up
 manager ps
+manager compose ps
 manager down
+manager ps -a
 ```
 
 The local echo worker needs no model key. The sample registers three
-Actors and starts two Processes. Run `manager down` in the same project
+Actors and starts two Processes. Use `manager ps` anywhere to list running
+Processes across projects. Add `-a` to include idle Actors. For just this
+team, use `manager compose ps`. Run `manager down` in the same project
 before removing the executable. Manager keeps registrations and history
 in its state directory, which defaults to `~/.manager`.
 

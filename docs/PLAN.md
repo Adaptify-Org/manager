@@ -60,6 +60,7 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.4 | Replace one Process with the saved brief. Preserve other IDs and history. Repeated shutdown is safe. Foreground cleanup releases only workers that invocation started. | [Lifecycle](../tests/project_test.go), [ownership](../tests/lifecycle_test.go) |
 | F2.5 | Include live and idle Actors in the table and JSON. Resource lists and individual inspection agree. | [Status and inspection](../tests/project_test.go) |
 | F2.6 | Report a start, a stop and the replacement start once each. Actor filtering excludes other runs. Messages and tool arguments stay private. | [Lifecycle streams](../tests/project_test.go) |
+| F2.7 | Show running Processes across the selected home, distinguish duplicate names and include idle Actors with `-a`. Keep project status available with `compose ps`. | [Project scope](../tests/project_test.go), [installed CLI](../tests/installation_test.go) |
 
 Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
 also checks the spec and builds a report from this run's Go test results.

@@ -120,9 +120,18 @@ func TestPreviewSelection(t *testing.T) {
 
 // Two directories may share a basename. Named projects are an explicit
 // opt-in to sharing, and an old unscoped registry remains accessible.
-// Verifies: F2.2, F2.4.
+// Verifies: F2.2, F2.4, F2.7.
 func TestProjectScope(t *testing.T) {
 	a := newSandbox(t)
+	observer := a
+	observer.dir = filepath.Dir(a.home) // no compose file here
+	contains(t, observer.run("ps"), "0 running")
+	if got := observer.run("ps", "--json"); !strings.Contains(got, `"actors": []`) {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(a.home); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ps touched a missing home: %v", err)
+	}
 	b := a
 	b.dir = filepath.Join(filepath.Dir(a.home), "two", "team")
 	b.copyTeam()
@@ -143,13 +152,61 @@ func TestProjectScope(t *testing.T) {
 	contains(t, b.run("--project", "shared", "ps"), strings.Fields(named)[1])
 	old := a.run("--legacy", "up", "bob-review")
 	contains(t, b.run("--legacy", "ps"), strings.Fields(old)[1])
+	ids := []string{strings.Fields(first)[1], strings.Fields(second)[1], strings.Fields(named)[1], strings.Fields(old)[1]}
+	table := observer.run("ps")
+	contains(t, table, "PROJECT", "shared", "legacy", "4 running")
+	if strings.Count(table, "team@p-") != 2 || strings.Contains(table, "idle") {
+		t.Fatal(table)
+	}
+	contains(t, table, ids...)
+	if got := observer.run("ps", "--json"); got != a.run("ps", "--json") {
+		t.Fatalf("status depends on directory: %s", got)
+	}
+	var result struct {
+		Actors []struct {
+			Project   string
+			ProjectID string `json:"project_id"`
+			Actor     string
+			Status    string
+			Process   string
+		}
+	}
+	if err := json.Unmarshal([]byte(observer.run("ps", "--json")), &result); err != nil {
+		t.Fatal(err)
+	}
+	projects := map[string]bool{}
+	for _, row := range result.Actors {
+		if row.Project == "" || row.ProjectID == "" || row.Status != "running" || row.Process == "" || projects[row.ProjectID] {
+			t.Fatal(row)
+		}
+		projects[row.ProjectID] = true
+	}
+	if len(projects) != 4 {
+		t.Fatal(result)
+	}
+	contains(t, observer.run("ps", "--all"), "12 registered, 4 running, 8 idle")
+	contains(t, observer.run("ps", "--filter", "status=idle"), "8 registered, 0 running, 8 idle")
+	if got := observer.run("ps", "-q", "--filter", "project=shared"); got != ids[2] {
+		t.Fatal(got)
+	}
+	filtered := observer.run("ps", "--quiet", "--filter", "identity=alice", "--filter", "role=reviewer", "--filter", "actor=alice-review", "--filter", "actor=bob-review")
+	contains(t, filtered, ids[0], ids[1])
+	if len(strings.Fields(filtered)) != 2 {
+		t.Fatal(filtered)
+	}
+	if got := a.run("compose", "ps", "-q"); got != ids[0] {
+		t.Fatal(got)
+	}
 	contains(t, a.run("down"), "1 stopped")
 	contains(t, a.run("down"), "0 stopped")
 	r := a.registry()
 	if len(r.Actors) != 3 || len(r.Processes) != 1 || r.Processes[0].Status != "stopped" {
 		t.Fatal("lost history or registrations")
 	}
-	contains(t, b.run("ps"), strings.Fields(second)[1])
+	if got := observer.run("ps", "-a"); strings.Contains(got, ids[0]) || !strings.Contains(got, "3 running, 9 idle") {
+		t.Fatal(got)
+	}
+	contains(t, b.run("ps"), ids[1])
 	contains(t, a.run("-p", "shared", "ps"), strings.Fields(named)[1])
 	contains(t, a.run("--legacy", "ps"), strings.Fields(old)[1])
 }
@@ -163,12 +220,12 @@ func TestProjectViews(t *testing.T) {
 		t.Fatal(out)
 	}
 	id := strings.Fields(out)[1]
-	contains(t, s.run("ps"), "PROJECT", "team", "alice-review", "bob-review", "alice-dev", id, "3 registered, 1 running, 2 idle")
+	contains(t, s.run("compose", "ps"), "PROJECT", "team", "alice-review", "bob-review", "alice-dev", id, "3 registered, 1 running, 2 idle")
 	var status struct {
 		Project string
 		Actors  []struct{ Actor, Identity, Role, Status, Process string }
 	}
-	if err := json.Unmarshal([]byte(s.run("ps", "--json")), &status); err != nil {
+	if err := json.Unmarshal([]byte(s.run("-f", "compose.yaml", "ps", "--json")), &status); err != nil {
 		t.Fatal(err)
 	}
 	if status.Project != "team" || len(status.Actors) != 3 {

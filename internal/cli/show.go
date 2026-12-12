@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"slices"
 	"text/tabwriter"
@@ -12,57 +11,6 @@ import (
 
 	"manager/runtime"
 )
-
-// Status includes idle registrations alongside the live Process identifiers.
-// Satisfies: F2.5.
-type actorStatus struct {
-	Actor    string `json:"actor"`
-	Identity string `json:"identity"`
-	Role     string `json:"role"`
-	Status   string `json:"status"`
-	Process  string `json:"process,omitempty"`
-}
-
-func (o options) ps(project string, r runtime.Registry) error {
-	active := make(map[string]runtime.Process)
-	for _, p := range r.Processes {
-		if p.Status == "running" || p.Status == "starting" {
-			active[p.Actor] = p
-		}
-	}
-	rows := make([]actorStatus, 0, len(r.Actors))
-	running, starting := 0, 0
-	for _, name := range slices.Sorted(maps.Keys(r.Actors)) {
-		a := r.Actors[name]
-		row := actorStatus{name, a.Identity, a.Role, "idle", ""}
-		if p, ok := active[name]; ok {
-			row.Status, row.Process = p.Status, p.ID
-			if p.Status == "starting" {
-				starting++
-			} else {
-				running++
-			}
-		}
-		rows = append(rows, row)
-	}
-	if o.json {
-		return output(map[string]any{"project": project, "actors": rows, "revision": r.Revision})
-	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintf(w, "PROJECT  %s\n\nACTOR\tIDENTITY\tROLE\tSTATUS\tPROCESS\n", project)
-	for _, row := range rows {
-		if row.Process == "" {
-			row.Process = "-"
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", row.Actor, row.Identity, row.Role, row.Status, row.Process)
-	}
-	fmt.Fprintf(w, "\n%d registered, %d running, %d idle", len(rows), running, len(rows)-len(active))
-	if starting != 0 {
-		fmt.Fprintf(w, ", %d starting", starting)
-	}
-	fmt.Fprintln(w)
-	return w.Flush()
-}
 
 func printPlan(project string, p runtime.Preview) {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
@@ -121,12 +69,9 @@ func (o options) show() error {
 			records[proc.ID] = proc
 		}
 		return resource(records, o.args)
-	case "ps", "list":
+	case "list":
 		if len(o.args) != 0 {
 			return errors.New(usage)
-		}
-		if o.action == "ps" {
-			return o.ps(p.Name, r)
 		}
 		return output(r)
 	}
