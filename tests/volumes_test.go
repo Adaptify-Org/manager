@@ -93,6 +93,25 @@ connections:
 			failed("approve", q.ID)
 			finish("declined")
 			contains(t, s.run("mount", "runner"), "No volumes")
+			finish = start("decline-mount", "blue", "")
+			q = pending(t, s)
+			if q.Tool != "manager.mount" {
+				t.Fatal(q)
+			}
+			s.run("deny", q.ID)
+			finish("declined")
+			contains(t, s.run("mount", "runner"), "No volumes")
+			finish = start("temporary", "blue", "")
+			q = pending(t, s)
+			s.run("approve", q.ID, "--run")
+			contains(t, s.run("mount", "runner"), "this run", spec)
+			q = pending(t, s)
+			if q.Tool != "manager.read" {
+				t.Fatal(q)
+			}
+			s.run("approve", q.ID)
+			finish("received")
+			contains(t, s.run("mount", "runner"), "No volumes")
 			finish = start("ask", "blue", "")
 			mount := pending(t, s)
 			if mount.Tool != "manager.mount" || !strings.Contains(mount.Preview.Content, spec) {
@@ -120,6 +139,16 @@ connections:
 			s.run("approve", q.ID, "--always", "--confirm", q.Preview.Confirm)
 			finish("received")
 			start("replay", "blue", "")("received")
+			// A reused alias must not carry a file grant to another profile.
+			write(t, path, strings.Replace(host, fmt.Sprintf("config_dir: %q", dir), fmt.Sprintf("config_dir: %q", t.TempDir()), 1))
+			finish = start("different-profile", "blue", "")
+			q = pending(t, s)
+			if q.Tool != "manager.read" {
+				t.Fatal(q)
+			}
+			s.run("deny", q.ID)
+			finish("declined")
+			write(t, path, host)
 			finish = start("other-volume", "green", "")
 			mount = pending(t, s)
 			if mount.Volume != "green" || mount.Tool != "manager.mount" {

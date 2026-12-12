@@ -720,8 +720,9 @@ can save their own volumes at the same path. Disambiguate with
 
 **Saving a mount grants no file reads.** A separate `manager.read` decision
 applies to the exact Actor, volume and virtual path. Allow once, allow for
-the Process, deny or confirm a lasting grant. That grant includes future
-versions of the file until revoked. Manager records the alias, virtual path
+the Process, deny or confirm a lasting grant. A lasting grant covers future
+versions of the file. Changing the folder, file list or configured provider
+profiles requires a fresh decision. Manager records the alias, virtual path
 and decision. Model answers may quote approved contents.
 
 Manager uses [Compose Go](https://github.com/compose-spec/compose-go) for

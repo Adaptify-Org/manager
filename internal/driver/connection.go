@@ -6,6 +6,7 @@ package driver
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -165,22 +166,34 @@ func (c connection) validate() error {
 	return nil
 }
 
+// BoundStorage pins a file decision to the configured provider profiles
+// without including credentials or unrelated volumes in the decision.
+type BoundStorage struct {
+	volume.Storage
+	Profiles [sha256.Size]byte
+}
+
 // Storage resolves one approved alias. Every possible fallback must agree
 // on the folder and file list. Never choose a different root on retry.
 // Satisfies: F1.17.
-func Storage(home, name string, a agent.Actor, source string) (volume.Storage, bool) {
+func Storage(home, name string, a agent.Actor, source string) (BoundStorage, bool) {
 	profiles, err := load(home, name, a)
 	if err != nil || len(profiles) == 0 {
-		return volume.Storage{}, false
+		return BoundStorage{}, false
 	}
 	v, ok := profiles[0].Volumes[source]
-	for _, c := range profiles {
+	if !ok {
+		return BoundStorage{}, false
+	}
+	for i, c := range profiles {
 		other := c.Volumes[source]
 		if !slices.Contains(c.MCP["manager"], "read") || other.Root != v.Root || !slices.Equal(other.Files, v.Files) {
-			return volume.Storage{}, false
+			return BoundStorage{}, false
 		}
+		profiles[i].Volumes = nil
 	}
-	return v, ok
+	data, err := json.Marshal(profiles)
+	return BoundStorage{Storage: v, Profiles: sha256.Sum256(data)}, err == nil
 }
 
 // All bindings have been checked. Probe only until a login is available.
