@@ -16,7 +16,17 @@ type Limits struct {
 	Concurrency *int     `yaml:"concurrency,omitempty" json:"concurrency,omitempty"`
 }
 
-func (l *Limits) validate(project bool) error {
+// Capacity is the number of simultaneous Processes this Actor can own.
+// Resident workers and external clients always have one slot.
+// Satisfies: F1.15.
+func (a Actor) Capacity() int {
+	if a.Limits != nil && a.Limits.Concurrency != nil {
+		return *a.Limits.Concurrency
+	}
+	return 1
+}
+
+func (l *Limits) validate() error {
 	if l == nil {
 		return nil
 	}
@@ -26,8 +36,8 @@ func (l *Limits) validate(project bool) error {
 	if l.Cost != nil && (*l.Cost <= 0 || math.IsNaN(*l.Cost) || math.IsInf(*l.Cost, 0)) {
 		return errors.New("limits.cost must be a positive USD amount")
 	}
-	if l.Concurrency != nil && (!project || *l.Concurrency <= 0) {
-		return errors.New("limits.concurrency must be a positive project limit, each Actor has one lease")
+	if l.Concurrency != nil && *l.Concurrency <= 0 {
+		return errors.New("limits.concurrency must be positive")
 	}
 	if l.Duration != "" {
 		d, err := time.ParseDuration(l.Duration)

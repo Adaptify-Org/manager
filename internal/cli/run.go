@@ -1,7 +1,7 @@
 // implements Manager.select, Manager.plan, Manager.run, Manager.show
 
 // Package cli interprets Manager commands and presents project state.
-// Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7, F2.8.
+// Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7, F2.8, F2.11, F2.12.
 package cli
 
 import (
@@ -29,7 +29,9 @@ Everyday
   manager run ACTOR --json
   manager session ACTOR [--detach | --resume ID | --close ID] [--json]
   manager down
-  manager ps [-a] [-q | --json] [--filter FIELD=VALUE]
+  manager ps [-a] [--details] [-q | --json] [--filter FIELD=VALUE]
+  manager archive|restore PROJECT_NAME_OR_ID
+  manager daemon [start|status|stop] [--json]
   manager stats [ACTOR] [--by FIELD] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
   manager trace REQUEST_OR_PROCESS_ID [--json]
   manager logs [-f] [ACTOR]
@@ -54,13 +56,15 @@ Definitions and tools
   manager mcp ACTOR
 
 Across this Manager home
-  ps shows running Processes. Use -a for idle Actors or -q for IDs.
+  ps groups agents by project. Use --filter status=running for active agents,
+  -q for live Process IDs or --details for identities and roles.
+  archive hides an idle project from ps. Use ps -a to include archived projects.
   stats ranks Actors by reported tokens. Name an Actor for individual runs.
   Use --by actor, workflow, request, connection, model, identity, role or session.
   Use --since today for the UTC budget day or --since 24h for a rolling day.
   trace shows a request and its delegated tasks, including tool counts.
   ps and stats accept --filter with project, project_id, actor, identity, role,
-  process or status. For stats also use driver, model, connection, from,
+  driver, process or status. For stats also use model, connection, from,
   parent_id, request_id or session.
 
 One project
@@ -152,6 +156,9 @@ func (o options) compose() error {
 
 // Run dispatches one command using the arguments after the executable name.
 func Run(args []string) error {
+	if len(args) == 1 && args[0] == "__daemon" {
+		return serveDaemon()
+	}
 	if len(args) == 3 && args[0] == "__session" {
 		return serveSession(args[1], args[2])
 	}
@@ -168,6 +175,10 @@ func Run(args []string) error {
 		return err
 	}
 	switch o.action {
+	case "archive", "restore":
+		return o.archive()
+	case "daemon":
+		return o.daemon()
 	case "session":
 		return o.session()
 	case "connection", "run":

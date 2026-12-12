@@ -70,7 +70,7 @@ func (h *Host) CheckConnection(ctx context.Context, name string) error {
 	return driver.Check(ctx, h.home, name, a)
 }
 
-func (res *TaskResponse) admit(r *Registry, name string) bool {
+func (res *TaskResponse) admit(r *Registry, name string) (int, bool) {
 	for _, p := range r.Processes {
 		if p.RequestID != res.RequestID {
 			continue
@@ -81,16 +81,19 @@ func (res *TaskResponse) admit(r *Registry, name string) bool {
 			res.bind(p)
 			res.Error = "duplicate_request"
 		}
-		return false
+		return 0, false
 	}
 	if _, ok := r.Actors[name]; !ok {
 		res.Error = "unknown_actor"
-	} else if r.Live(name) != nil {
+		return 0, false
+	}
+	slot, available := r.nextSlot(name)
+	if !available {
 		res.Error = "actor_busy"
 	} else {
 		res.Error = r.limit(name, time.Now())
 	}
-	return res.Error == ""
+	return slot, res.Error == ""
 }
 
 // RunTask accepts one versioned request. The driver preflight and execution
@@ -112,7 +115,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.Error = "registry_unavailable"
 		return res
 	}
-	if !res.admit(&before, name) {
+	if _, ok := res.admit(&before, name); !ok {
 		return res
 	}
 	if from != nil && !from.allowed(&before, name) {
@@ -135,7 +138,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	}
 	var lease *os.File
 	err = h.locked(func(r *Registry) error {
-		if !res.admit(r, name) {
+		slot, ok := res.admit(r, name)
+		if !ok {
 			return nil
 		}
 		if ctx.Err() != nil {
@@ -150,8 +154,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			res.Error = "message_denied"
 			return nil
 		}
+		p := r.newProcess(name)
+		p.Slot = slot
 		var err error
-		lease, err = h.lease(name)
+		lease, err = h.lease(p.leaseName())
 		if err != nil {
 			return err
 		}
@@ -159,7 +165,6 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			res.Error = "actor_busy"
 			return nil
 		}
-		p := r.newProcess(name)
 		if q.session != nil {
 			p.SessionID = q.session.id
 		}
@@ -192,8 +197,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	}
 	result, runErr := task.Run(ctx, lease)
 	err = h.locked(func(r *Registry) error {
-		p := r.Live(name)
-		if p == nil || p.ID != res.ProcessID {
+		p := r.live(name, res.ProcessID)
+		if p == nil {
 			return errors.New("lost reservation")
 		}
 		p.BackendID, p.Connection = task.BackendID, task.Connection

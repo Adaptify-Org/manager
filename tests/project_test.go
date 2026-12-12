@@ -153,9 +153,14 @@ func TestProjectScope(t *testing.T) {
 	old := a.run("--legacy", "up", "bob-review")
 	contains(t, b.run("--legacy", "ps"), strings.Fields(old)[1])
 	ids := []string{strings.Fields(first)[1], strings.Fields(second)[1], strings.Fields(named)[1], strings.Fields(old)[1]}
-	table := observer.run("ps")
+	all := observer.run("ps")
+	contains(t, all, "12 registered, 4 running, 8 idle", "DRIVER", "echo", "alice-review", "alice-dev", "bob-review")
+	if all != observer.run("ps", "-a") || all != a.run("ps") {
+		t.Fatal("agent list depends on directory or -a")
+	}
+	table := observer.run("ps", "--filter", "status=running")
 	contains(t, table, "PROJECT", "shared", "legacy", "4 running")
-	if strings.Count(table, "team@p-") != 2 || strings.Contains(table, "idle") {
+	if strings.Count(table, "team@p-") != 2 || strings.Contains(table, " idle ") {
 		t.Fatal(table)
 	}
 	contains(t, table, ids...)
@@ -171,7 +176,10 @@ func TestProjectScope(t *testing.T) {
 			Process   string
 		}
 	}
-	if err := json.Unmarshal([]byte(observer.run("ps", "--json")), &result); err != nil {
+	if err := json.Unmarshal([]byte(observer.run("ps", "--json")), &result); err != nil || len(result.Actors) != 12 {
+		t.Fatal(result, err)
+	}
+	if err := json.Unmarshal([]byte(observer.run("ps", "--filter", "status=running", "--json")), &result); err != nil {
 		t.Fatal(err)
 	}
 	projects := map[string]bool{}

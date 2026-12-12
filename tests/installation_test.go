@@ -72,7 +72,7 @@ func TestStandaloneInstallation(t *testing.T) {
 	contains(t, s.run("ps"), "2 running", "alice-dev", "bob-review")
 	contains(t, s.run("ps", "-a"), "3 registered, 2 running, 1 idle")
 	contains(t, s.run("down"), "2 stopped")
-	contains(t, s.run("ps"), "0 running", "manager ps -a")
+	contains(t, s.run("ps"), "3 registered, 0 running, 3 idle", "alice-dev", "alice-review", "bob-review")
 	contains(t, s.run("ps", "--all"), "3 registered, 0 running, 3 idle")
 	providers := s
 	providers.dir = filepath.Join(base, "examples", "providers")

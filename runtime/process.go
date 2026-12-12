@@ -25,6 +25,7 @@ var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
 type Process struct {
 	ID         string        `json:"id"`
 	Actor      string        `json:"actor"`
+	Slot       int           `json:"slot,omitempty"`
 	Revision   uint64        `json:"revision"`
 	Status     string        `json:"status"`
 	Started    time.Time     `json:"started"`
@@ -58,7 +59,16 @@ func (p *Process) finish(status string) {
 	p.Status, p.Ended = status, &now
 }
 
-// Each Actor has one stable lease, separate from the registry lock. The
+// Slot zero keeps the original lease name. Actor names cannot contain dots.
+// Satisfies: F1.15.
+func (p Process) leaseName() string {
+	if p.Slot == 0 {
+		return p.Actor
+	}
+	return fmt.Sprintf("%s.%d", p.Actor, p.Slot)
+}
+
+// Each slot has a stable lease, separate from the registry lock. The
 // parent and worker share a file description across exec. Never unlock the
 // parent's copy explicitly, since that would also release the worker's lock.
 func (h *Host) lease(name string) (*os.File, error) {
@@ -85,7 +95,7 @@ func (h *Host) recover(r *Registry) error {
 		if !p.active() {
 			continue
 		}
-		lease, err := h.lease(p.Actor)
+		lease, err := h.lease(p.leaseName())
 		if err != nil {
 			return err
 		}
@@ -239,8 +249,8 @@ func (h *Host) stop(r *Registry, name, id string) error {
 	if _, ok := r.Actors[name]; !ok {
 		return fmt.Errorf("unknown actor %q", name)
 	}
-	p := r.Live(name)
-	if p == nil || (id != "" && p.ID != id) {
+	p := r.live(name, id)
+	if p == nil {
 		return nil
 	}
 	if p.RequestID != "" {

@@ -64,7 +64,7 @@ func Read(home string) (Registry, error) {
 		if !p.active() {
 			continue
 		}
-		f, err := os.Open(filepath.Join(home, p.Actor+".lease"))
+		f, err := os.Open(filepath.Join(home, p.leaseName()+".lease"))
 		if errors.Is(err, os.ErrNotExist) {
 			p.finish("exited")
 			continue
@@ -148,10 +148,10 @@ func (r Registry) Plan(c agent.Compose, expected *uint64) (Preview, error) {
 		detail, _ := json.Marshal(next.Limits)
 		result.add("update", "limits", "project", string(detail))
 	}
-	running := map[string]Process{}
+	running := map[string][]Process{}
 	for _, p := range r.Processes {
 		if p.active() {
-			running[p.Actor] = p
+			running[p.Actor] = append(running[p.Actor], p)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(next.Actors)) {
@@ -166,7 +166,7 @@ func (r Registry) Plan(c agent.Compose, expected *uint64) (Preview, error) {
 				result.add("grant", "access", name, grant)
 			}
 		}
-		if live, ok := running[name]; ok {
+		for _, live := range running[name] {
 			a := next.Actors[name]
 			// A reply task intentionally runs without its usual tool grants.
 			access := live.Access
@@ -180,7 +180,7 @@ func (r Registry) Plan(c agent.Compose, expected *uint64) (Preview, error) {
 	}
 	for _, name := range c.Start {
 		if live, ok := running[name]; ok {
-			result.add("keep", "process", name, live.ID)
+			result.add("keep", "process", name, live[0].ID)
 		} else {
 			result.add("start", "process", name, "")
 		}

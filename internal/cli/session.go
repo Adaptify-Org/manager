@@ -122,6 +122,11 @@ func (o options) session() error {
 			}
 			return write(sessionEvent{Type: "session", SessionID: id})
 		}
+		release, err := markSession(p.Dir, name, id)
+		if err != nil {
+			return err
+		}
+		defer release()
 		if o.json {
 			if err := write(sessionEvent{Type: "session", SessionID: id}); err != nil {
 				return err
