@@ -1,7 +1,7 @@
 // implements Manager.select, Manager.plan, Manager.run, Manager.show
 
 // Package cli interprets Manager commands and presents project state.
-// Satisfies: F1.5, F2.1, F2.3, F2.4.
+// Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4.
 package cli
 
 import (
@@ -19,6 +19,9 @@ import (
 	"manager/runtime"
 )
 
+// Release packages set the version at link time.
+var version = "dev"
+
 const usage = `Manager registers Actors and runs their Processes.
 
 Everyday
@@ -33,6 +36,7 @@ Preview and inspect
   manager config [-f FILE]
   manager inspect|history ACTOR
   manager list
+  manager --version
 
 Definitions and tools
   manager compose check|config|apply [FILE]
@@ -43,7 +47,6 @@ Definitions and tools
 
 Use -p NAME to share a named project or --legacy for an older registry.
 Projects default to the directory of compose.yaml. Use -f FILE to change it.
-"manager compose up" is an alias for "manager up".
 Use --if-revision N on plan, apply or up for conditional changes.`
 
 func output(value any) error {
@@ -127,6 +130,10 @@ func (o options) compose() error {
 
 // Run dispatches one command using the arguments after the executable name.
 func Run(args []string) error {
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Println("manager", version)
+		return nil
+	}
 	o, err := parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Println(usage)

@@ -55,14 +55,14 @@ func TestProjectRequiresPrivateHome(t *testing.T) {
 	}
 }
 
-// Project and file flags work around the Compose verb and target list.
+// Project and file flags work around the up verb and target list.
 // Follow uses its own short flag and text payloads cannot select a project.
 // Verifies: F2.1, F2.2, F2.6.
 func TestCommandOptions(t *testing.T) {
 	for _, args := range [][]string{
-		{"-p", "team", "compose", "-f", "alt.yml", "up", "alice"},
+		{"-p", "team", "-f", "alt.yml", "up", "alice"},
 		{"up", "alice", "-f", "alt.yml", "--project", "team"},
-		{"compose", "up", "-p", "team", "alt.yml", "alice"},
+		{"up", "-p", "team", "alt.yml", "alice"},
 	} {
 		o, err := parse(args)
 		if err != nil || o.file != "alt.yml" || o.name != "team" || o.action != "up" || len(o.args) != 1 || o.args[0] != "alice" {

@@ -27,16 +27,54 @@ Actor stays registered.
 worker repeats messages, returns skill instructions and calls a local MCP
 tool. You can try it without a model key. Model-backed execution is planned.
 
-[Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Docker](#docker) · [Plan](docs/PLAN.md)
+[Install](#install) · [Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Docker](#docker) · [Plan](docs/PLAN.md)
+
+## Install
+
+Manager runs from **one executable**. You can run it without Go, Docker,
+or a source checkout.
+
+**Preview status** — local packages are ready to try. Public downloads
+are part of the [first release](docs/PLAN.md#day-one-installation).
+Developers can [build a package](#development-and-license) from source.
+
+Choose the archive for your machine and its matching `.sha256` file.
+
+| Platform | Apple silicon or ARM64 | Intel or AMD 64-bit |
+| --- | --- | --- |
+| macOS | `darwin-arm64` | `darwin-amd64` |
+| Linux | `linux-arm64` | `linux-amd64` |
+
+For example, to verify and unpack the Apple silicon preview, run these
+commands in the folder containing both files. Substitute your archive name
+on other platforms. On Linux you can use `sha256sum -c` in place of
+`shasum -a 256 -c`.
+
+```sh
+archive=manager-dev-darwin-arm64.tar.gz
+shasum -a 256 -c "$archive.sha256" &&
+  tar -xzf "$archive" &&
+  cd "${archive%.tar.gz}"
+```
+
+After verification succeeds, install the executable from the extracted
+folder. This replaces any existing `manager` in `~/.local/bin`.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+install -m 755 ./manager "$HOME/.local/bin/manager"
+export PATH="$HOME/.local/bin:$PATH"
+manager --version
+```
+
+Add the `export PATH` line to your shell profile if needed for new terminals.
 
 ## Try it
 
-Build with Go 1.25 or newer. The first build downloads public dependencies.
-Use a fresh registry for this walkthrough.
+The [example team](examples/team/) comes with the executable. Start in
+the extracted folder and use a fresh registry for this walkthrough.
 
 ```sh
-go build -o bin/manager ./cmd/manager
-export PATH="$PWD/bin:$PATH"
 export MANAGER_HOME="$(mktemp -d /tmp/manager.XXXXXXXX)"
 cd examples/team
 manager plan
@@ -53,13 +91,12 @@ two Roles, and only her developer Process starts by default.
 | `alice-review` | Alice | Reviewer | Registered and idle |
 | `bob-review` | Bob | Reviewer | Running |
 
-`manager compose up` is the longer form of `manager up`. Both read
-`compose.yaml` in the current directory by default. Run it again and the
-two Process IDs stay the same. Then ask Bob for his review instructions
-and call a tool through his worker.
+`manager up` reads `compose.yaml` in the current directory. Run it again
+and check that the two Process IDs stay the same. Then ask Bob for his
+review instructions and call a tool through his worker.
 
 ```sh
-manager compose up
+manager up
 manager inspect alice-review
 manager send alice-dev "hello"
 manager skill bob-review review
@@ -166,9 +203,7 @@ start: [alice-review]
   names, including the complete assignment list for each supplied Identity.
   Omitted records remain registered. Use `manager compose apply --if-revision 1 FILE`
   to reject an edit if the current revision has changed.
-- **Run** with `manager up -f review.compose.yaml` or
-  `manager compose -f review.compose.yaml up`. Both start all three Actors.
-  The older positional `manager up review.compose.yaml` still works.
+- **Run** with `manager up -f review.compose.yaml` to start all three Actors.
   Removing an Actor from the start list leaves its Process running.
   Use `manager stop ACTOR` explicitly.
 
@@ -240,9 +275,9 @@ before calling a service.
 
 The registry uses a file lock and atomic replacement on a local filesystem.
 Each Process has its own ID, launch revision and history entry.
-This implementation targets one host. The next step is a CortexOS adapter
-that reuses its supervisor and per-run accounts. Multi-host scheduling and
-capacity measurements are on the [roadmap](docs/PLAN.md).
+This implementation targets one host. The [roadmap](docs/PLAN.md) covers
+executable distribution, a CortexOS adapter, multi-host scheduling and
+capacity measurements.
 
 ## Docker
 
@@ -262,6 +297,22 @@ The image runs as a non-root user. Its default command uses
 The disposable example keeps its registry inside the container.
 
 ## Development and license
+
+Developers need Go 1.25 or newer. The first build downloads public
+dependencies. From the repository root, build a development binary or
+package the CLI for installation.
+
+```sh
+go build -o bin/manager ./cmd/manager
+make package
+```
+
+`make package` writes a `.tar.gz` archive and its SHA-256 checksum to
+`bin/dist/`. It defaults to the host platform and version `dev`. Set
+`VERSION`, `GOOS` and `GOARCH` to build a specific release target.
+The [packaging script](packaging/release/package.sh) bundles the example
+team, [installation instructions](packaging/release/INSTALL.md), license
+and third-party notices.
 
 Run `make test` for `go vet` and the Go race suite. The [walkthrough](tests/lifecycle_test.go)
 and [project tests](tests/project_test.go) build the real CLI and launch

@@ -3,10 +3,14 @@ EDDA_COMMIT := 203c0ec25891ae2183a9f53383b17fa323488729
 EDDA := node "$(EDDA_DIR)/bin/edda.mjs"
 GO_FILES := $(shell find agent cmd internal runtime tests -type f -name '*.go' | sort)
 
-.PHONY: test verify edda
+.PHONY: test verify edda package
 test:
 	go vet ./...
 	go test -race ./...
+
+# Build a local archive. GOOS and GOARCH default to the build host.
+package:
+	sh packaging/release/package.sh
 
 verify: edda
 	go vet ./...
