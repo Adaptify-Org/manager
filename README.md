@@ -6,8 +6,8 @@ The **registry** remembers who your agents are and which roles they can fill.
 The **runtime** starts and stops their processes. Stop every process and
 your team is still registered.
 
-Write an [Agentfile](Agentfile) once to describe what an agent can do.
-Use [Compose](team.compose.yaml) to give it an Identity and a Role, connect
+Write an [examples/team/Agentfile](examples/team/Agentfile) once to describe what an agent can do.
+Use [Compose](examples/team/team.compose.yaml) to give it an Identity and a Role, connect
 it to services, and choose which agents to start.
 
 **Local prototype for macOS and Linux.** The bundled echo worker lets you
@@ -15,7 +15,7 @@ test registration, execution and tool access without a model key. It echoes
 messages and can call a local MCP tool. It does not reason over instructions
 or perform a code review.
 
-[Try it](#try-it) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Docker](#docker) · [Plan](PLAN.md)
+[Try it](#try-it) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Docker](#docker) · [Plan](docs/PLAN.md)
 
 ## Try it
 
@@ -25,8 +25,8 @@ Use a fresh registry for this walkthrough.
 ```sh
 go build -o bin/runtime ./cmd/runtime
 export AGENT_RUNTIME_HOME="$(mktemp -d /tmp/agent-runtime.XXXXXXXX)"
-bin/runtime compose check team.compose.yaml
-bin/runtime compose up team.compose.yaml
+bin/runtime compose check examples/team/team.compose.yaml
+bin/runtime compose up examples/team/team.compose.yaml
 bin/runtime ps
 ```
 
@@ -43,7 +43,7 @@ Run the same file again. The two Process IDs stay the same. Then ask Bob
 for his review instructions and call a tool through his worker.
 
 ```sh
-bin/runtime compose up team.compose.yaml
+bin/runtime compose up examples/team/team.compose.yaml
 bin/runtime inspect alice-review
 bin/runtime send alice-dev "hello"
 bin/runtime skill bob-review review
@@ -57,7 +57,7 @@ Start Alice as a reviewer too. Restart her developer Process and check
 its history. Only the developer Process gets a replacement ID.
 
 ```sh
-bin/runtime compose up review.compose.yaml
+bin/runtime compose up examples/team/review.compose.yaml
 bin/runtime stop alice-dev
 bin/runtime start alice-dev
 bin/runtime history alice-dev
@@ -76,10 +76,10 @@ Each file answers a separate question.
 
 | File | What it declares |
 | --- | --- |
-| [Agentfile](Agentfile) | Which driver runs the agent, which instruction sets it carries and which permissions and MCP tools it requests |
-| [catalog.compose.yaml](catalog.compose.yaml) | Which Identities, Roles, assignments and logical networks exist |
-| [team.compose.yaml](team.compose.yaml) | How to bind Actors to the catalog and Agentfile, and which Actors to start |
-| [review.compose.yaml](review.compose.yaml) | How to reuse the whole team and start one additional Actor |
+| [examples/team/Agentfile](examples/team/Agentfile) | Which driver runs the agent, which instruction sets it carries and which permissions and MCP tools it requests |
+| [examples/team/catalog.compose.yaml](examples/team/catalog.compose.yaml) | Which Identities, Roles, assignments and logical networks exist |
+| [examples/team/team.compose.yaml](examples/team/team.compose.yaml) | How to bind Actors to the catalog and examples/team/Agentfile, and which Actors to start |
+| [examples/team/review.compose.yaml](examples/team/review.compose.yaml) | How to reuse the whole team and start one additional Actor |
 
 Alice holds two Roles. Alice and Bob share the Reviewer Role. Charlie
 has no Role yet, and nobody holds the Auditor Role. An Actor selects
@@ -89,16 +89,16 @@ The entire review file is three lines.
 
 ```yaml
 version: 1
-include: [team.compose.yaml]
+include: [examples/team/team.compose.yaml]
 start: [alice-review]
 ```
 
-- **Resolve** each include and Agentfile relative to the file that names it.
+- **Resolve** each include and examples/team/Agentfile relative to the file that names it.
   References must stay inside the entry file's directory tree.
 - **Combine** assignments and start lists without duplicates, in first-seen
   order. Reuse identical named definitions. Reject conflicting definitions,
   include cycles, unknown fields and invalid assignments before saving.
-- **Preview** with `bin/runtime compose config review.compose.yaml`.
+- **Preview** with `bin/runtime compose config examples/team/review.compose.yaml`.
   Both `config` and `check` work without opening a registry.
 - **Register** with `compose apply FILE`. Supplied records replace matching
   names, including the complete assignment list for each supplied Identity.
@@ -112,14 +112,14 @@ This is a Compose-inspired format. The Agent Runtime CLI reads it.
 
 ### Skills, permissions and MCP
 
-The example [Agentfile](Agentfile) requests two permissions. The Role
+The example [examples/team/Agentfile](examples/team/Agentfile) requests two permissions. The Role
 must also allow each one. The local host supplies the available drivers
 and services.
 
 | Capability | Required at launch |
 | --- | --- |
-| Read `review` instructions | The Agentfile defines the skill and both files allow `skills.read` |
-| Call `text.uppercase` | The Agentfile names the tool, both files allow `mcp.call`, and an attached network lists the host's `text` service |
+| Read `review` instructions | The examples/team/Agentfile defines the skill and both files allow `skills.read` |
+| Call `text.uppercase` | The examples/team/Agentfile names the tool, both files allow `mcp.call`, and an attached network lists the host's `text` service |
 
 `workbench` is a logical set of services. A worker calls the bundled text
 service through the [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
@@ -139,7 +139,7 @@ registrations and running Processes separate.
 ```mermaid
 C4Component
     Person(operator, "Operator")
-    Container(cli, "CLI", "Go", "Reads Agentfile and Compose files")
+    Container(cli, "CLI", "Go", "Reads examples/team/Agentfile and Compose files")
     Container_Boundary(host, "Local runtime host") {
         Component(api, "Host API", "Go", "Applies definitions and handles lifecycle requests")
         ComponentDb(store, "Registry", "Local JSON", "Team, revision and Process history")
@@ -153,7 +153,7 @@ C4Component
     Rel(supervisor, worker, "Starts and contacts", "Private Unix socket")
 ```
 
-The [definition loader](compose.go) resolves a team before registration.
+The [definition loader](agent/compose.go) resolves a team before registration.
 The [host](runtime/) owns persistence and execution. The [CLI](cmd/runtime/)
 handles commands and output. Applications decide who gets a task.
 
@@ -169,12 +169,12 @@ The registry uses a file lock and atomic replacement on a local filesystem.
 Each Process has its own ID, launch revision and history entry.
 This implementation targets one host. The next step is a CortexOS adapter
 that reuses its supervisor and per-run accounts. Multi-host scheduling and
-capacity measurements are on the [roadmap](PLAN.md).
+capacity measurements are on the [roadmap](docs/PLAN.md).
 
 ## Docker
 
 The [Dockerfile](packaging/docker/Dockerfile) packages the runtime and
-example team. The Agentfile describes the agent inside that team.
+example team. The examples/team/Agentfile describes the agent inside that team.
 
 ```sh
 docker build -f packaging/docker/Dockerfile -t agent-runtime:local .
