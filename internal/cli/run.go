@@ -47,6 +47,7 @@ Definitions and tools
   manager send ACTOR TEXT
   manager skill ACTOR NAME
   manager call ACTOR SERVICE.TOOL TEXT
+  manager mcp ACTOR
 
 Use -p NAME to share a named project or --legacy for an older registry.
 Projects default to the directory of compose.yaml. Use -f FILE to change it.
@@ -153,7 +154,7 @@ func Run(args []string) error {
 	case "ps", "list", "inspect", "history", "logs", "actor", "role", "identity", "network", "process":
 		return o.show()
 	}
-	count, ok := map[string]int{"start": 1, "restart": 1, "stop": 1, "down": 0, "send": 2, "skill": 2, "call": 3}[o.action]
+	count, ok := map[string]int{"start": 1, "restart": 1, "stop": 1, "down": 0, "send": 2, "skill": 2, "call": 3, "mcp": 1}[o.action]
 	if !ok || len(o.args) < count || (len(o.args) > count && o.action != "send" && o.action != "call") {
 		return errors.New(usage)
 	}
@@ -192,6 +193,10 @@ func Run(args []string) error {
 		return nil
 	case "stop":
 		return host.Stop(name)
+	case "mcp":
+		ctx, cancel := interrupt()
+		defer cancel()
+		return host.ServeMCP(ctx, name, "")
 	case "send":
 		response, err = host.Send(name, strings.Join(o.args[1:], " "))
 	case "skill":

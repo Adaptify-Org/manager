@@ -15,12 +15,15 @@ import (
 	"manager/agent"
 )
 
-// Task is a validated, single-use driver invocation. Its payload and
-// connection are transient. Only BackendID belongs in the run history.
+// Task is a validated, single-use driver invocation. Only the selected
+// connection name and backend identifier belong in the run history.
 type Task struct {
-	BackendID string
-	timeout   time.Duration
-	run       func(context.Context, *os.File) (json.RawMessage, error)
+	MCP        MCP
+	BackendID  string
+	Connection string
+	profiles   []connection
+	timeout    time.Duration
+	run        func(context.Context, *os.File) (json.RawMessage, error)
 }
 
 // Prepare checks the request and host policy before reserving a Process.
@@ -59,36 +62,42 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			return nil, errors.New("invalid_schema")
 		}
 	}
-	c, err := connect(ctx, home, name, a)
+	profiles, err := connect(ctx, home, name, a)
 	if err != nil {
 		return nil, err
 	}
-	switch c.Driver {
+	t.profiles = profiles
+	t.Connection = profiles[0].Name
+	switch a.Agent.Driver {
 	case "codex":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			result, id, err := c.codex(ctx, lease, a.Agent.Model, brief, input, schema)
+			result, id, err := t.profiles[0].codex(ctx, lease, a.Agent.Model, brief, input, schema, t.MCP)
 			t.BackendID = id
 			return result, err
 		}
 	case "claude":
-		var id [16]byte
-		rand.Read(id[:])
-		id[6], id[8] = id[6]&15|64, id[8]&63|128
-		t.BackendID = fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+		t.BackendID = sessionID()
 		system := brief + "\n\n" + q.System
 		if schema != nil {
 			system += "\nReturn only JSON matching this schema:\n" + string(q.Schema)
 		}
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			return c.claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt, schema)
+			return t.profiles[0].claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt, schema)
 		}
 	case "cortexos":
 		t.BackendID = "mgr-" + strings.ToLower(rand.Text()[:18])
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			return c.review(ctx, lease, t.BackendID, q.Prompt)
+			return t.profiles[0].review(ctx, lease, t.BackendID, q.Prompt)
 		}
 	}
 	return t, nil
+}
+
+func sessionID() string {
+	var id [16]byte
+	rand.Read(id[:])
+	id[6], id[8] = id[6]&15|64, id[8]&63|128
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 }
 
 // Run only returns safe error codes. Stderr, payloads and provider errors
@@ -97,6 +106,17 @@ func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error)
 	ctx, cancel := context.WithTimeout(ctx, t.timeout)
 	defer cancel()
 	out, err := t.run(ctx, lease)
+	for err == quotaRefused && ctx.Err() == nil && len(t.profiles) > 1 {
+		next, unavailable := ready(ctx, t.profiles[1:])
+		if unavailable != nil || ctx.Err() != nil {
+			break
+		}
+		t.profiles, t.Connection = next, next[0].Name
+		if next[0].Driver == "claude" {
+			t.BackendID = sessionID()
+		}
+		out, err = t.run(ctx, lease)
+	}
 	switch ctx.Err() {
 	case context.Canceled:
 		return nil, errors.New("interrupted")

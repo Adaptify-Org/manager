@@ -14,6 +14,7 @@ import (
 type Access struct {
 	Skills map[string]string   `json:"skills,omitempty"`
 	MCP    map[string][]string `json:"mcp,omitempty"`
+	Networks []string `json:"networks,omitempty"`
 }
 
 // AccessFor resolves an Actor's effective skills and tools.
@@ -34,6 +35,9 @@ func (t Team) AccessFor(name string) Access {
 						access.MCP = map[string][]string{}
 					}
 					access.MCP[svc] = tools
+					if svc == "manager" {
+						access.Networks = union(access.Networks, []string{network})
+					}
 				}
 			}
 		}

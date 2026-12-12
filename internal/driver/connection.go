@@ -1,6 +1,6 @@
 // Package driver resolves host-approved connections and runs application tasks.
 // A Codex task uses a fresh session and returns only a checked answer.
-// Satisfies: F1.8, F1.9.
+// Satisfies: F1.8, F1.9, F1.10.
 package driver
 
 import (
@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -22,6 +23,9 @@ import (
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
 type connection struct {
+	Name         string   `yaml:"-"`
+	Networks     []string `yaml:"networks"`
+	MCP          map[string][]string `yaml:"mcp"`
 	Driver       string `yaml:"driver"`
 	Actor        string `yaml:"actor"`
 	Identity     string `yaml:"identity"`
@@ -32,36 +36,62 @@ type connection struct {
 	AnswerReader string `yaml:"answer_reader"`
 }
 
-func load(home, name string, a agent.Actor) (connection, error) {
+func load(home, name string, a agent.Actor) ([]connection, error) {
 	var file struct {
 		Version     int                   `yaml:"version"`
 		Connections map[string]connection `yaml:"connections"`
 	}
 	f, err := os.OpenFile(filepath.Join(home, "connections.yaml"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return connection{}, errors.New("connection_unavailable")
+		return nil, errors.New("connection_unavailable")
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 ||
 		info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return connection{}, errors.New("connection_unsafe")
+		return nil, errors.New("connection_unsafe")
 	}
 	dec := yaml.NewDecoder(io.LimitReader(f, 65537))
 	dec.KnownFields(true)
 	if dec.Decode(&file) != nil || file.Version != 1 || dec.Decode(new(any)) != io.EOF {
-		return connection{}, errors.New("connection_invalid")
+		return nil, errors.New("connection_invalid")
 	}
-	c, ok := file.Connections[a.Connection]
-	if !ok || c.Actor != name || c.Driver != a.Agent.Driver || c.Identity != a.Identity || c.Role != a.Role {
-		return connection{}, errors.New("connection_denied")
+	var profiles []connection
+	for _, key := range a.Connection {
+		c, ok := file.Connections[key]
+		if !ok || c.Actor != name || c.Driver != a.Agent.Driver || c.Identity != a.Identity || c.Role != a.Role {
+			return nil, errors.New("connection_denied")
+		}
+		for _, network := range a.Networks {
+			if !slices.Contains(c.Networks, network) {
+				return nil, errors.New("connection_denied")
+			}
+		}
+		// A Compose edit must never turn a login into an unattended tool
+		// grant. The host approves each requested tool for this profile.
+		for _, tool := range a.Agent.MCP["manager"] {
+			if len(a.Networks) != 0 && !slices.Contains(c.MCP["manager"], tool) {
+				return nil, errors.New("connection_denied")
+			}
+		}
+		if err := c.validate(); err != nil {
+			return nil, err
+		}
+		c.Name = key
+		profiles = append(profiles, c)
 	}
-	return c, nil
+	return profiles, nil
 }
 
 func executable(path string) bool {
 	info, err := os.Stat(path)
 	return filepath.IsAbs(path) && err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
+}
+
+// Permits checks the private host policy without starting a login probe.
+func Permits(home, name string, a agent.Actor) bool {
+	_, err := load(home, name, a)
+	return err == nil
 }
 
 // Check resolves the exact binding and verifies the provider login without
@@ -71,45 +101,61 @@ func Check(ctx context.Context, home, name string, a agent.Actor) error {
 	return err
 }
 
-func connect(ctx context.Context, home, name string, a agent.Actor) (connection, error) {
+func connect(ctx context.Context, home, name string, a agent.Actor) ([]connection, error) {
 	if a.Agent.Driver == "echo" {
-		return connection{}, nil
+		return nil, nil
 	}
-	c, err := load(home, name, a)
+	profiles, err := load(home, name, a)
 	if err != nil {
-		return connection{}, err
+		return nil, err
 	}
+	return ready(ctx, profiles)
+}
+
+func (c connection) validate() error {
 	switch c.Driver {
 	case "claude", "codex":
 		info, err := os.Stat(c.ConfigDir)
 		if !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
-			return connection{}, errors.New("connection_invalid")
-		}
-		check, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		if c.Driver == "codex" {
-			if _, err := c.command(check, nil, nil, c.Executable, "login", "status"); err != nil {
-				return connection{}, errors.New("login_required")
-			}
-			return c, nil
-		}
-		out, err := c.command(check, nil, nil, c.Executable, "auth", "status", "--json")
-		var state struct {
-			LoggedIn bool `json:"loggedIn"`
-		}
-		if err != nil || json.Unmarshal(out, &state) != nil || !state.LoggedIn {
-			return connection{}, errors.New("login_required")
+			return errors.New("connection_invalid")
 		}
 	case "cortexos":
 		info, err := os.Lstat(c.Socket)
 		if !filepath.IsAbs(c.Socket) || err != nil || info.Mode()&os.ModeSocket == 0 ||
 			!executable(c.AnswerReader) || c.Executable != "" || c.ConfigDir != "" {
-			return connection{}, errors.New("connection_invalid")
+			return errors.New("connection_invalid")
 		}
 	default:
-		return connection{}, errors.New("connection_invalid")
+		return errors.New("connection_invalid")
 	}
-	return c, nil
+	return nil
+}
+
+// All bindings have been checked. Probe only until a login is available.
+func ready(ctx context.Context, profiles []connection) ([]connection, error) {
+	check, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for i, c := range profiles {
+		if check.Err() != nil {
+			break
+		}
+		switch c.Driver {
+		case "codex":
+			if _, err := c.command(check, nil, nil, c.Executable, "login", "status"); err != nil {
+				continue
+			}
+		case "claude":
+			out, err := c.command(check, nil, nil, c.Executable, "auth", "status", "--json")
+			var state struct {
+				LoggedIn bool `json:"loggedIn"`
+			}
+			if err != nil || json.Unmarshal(out, &state) != nil || !state.LoggedIn {
+				continue
+			}
+		}
+		return profiles[i:], nil
+	}
+	return nil, errors.New("login_required")
 }
 
 // Callers cannot inject additional execution options.

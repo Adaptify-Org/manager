@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"unicode/utf8"
 
+	"manager/agent"
 	"manager/internal/driver"
 )
 
@@ -97,6 +98,10 @@ func (h *Host) RunTask(ctx context.Context, name string, src io.Reader) TaskResp
 	if !valid {
 		return TaskResponse{Status: "refused", Error: "invalid_request"}
 	}
+	return h.runTask(ctx, name, q, nil)
+}
+
+func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *messenger) TaskResponse {
 	res := TaskResponse{RequestID: q.RequestID, Status: "refused"}
 	before, err := h.Snapshot()
 	if err != nil {
@@ -104,6 +109,10 @@ func (h *Host) RunTask(ctx context.Context, name string, src io.Reader) TaskResp
 		return res
 	}
 	if !res.admit(&before, name) {
+		return res
+	}
+	if from != nil && !from.allowed(&before, name) {
+		res.Error = "message_denied"
 		return res
 	}
 	a := before.Actors[name]
@@ -125,6 +134,10 @@ func (h *Host) RunTask(ctx context.Context, name string, src io.Reader) TaskResp
 			res.Error = "revision_changed"
 			return nil
 		}
+		if from != nil && !from.allowed(r, name) {
+			res.Error = "message_denied"
+			return nil
+		}
 		var err error
 		lease, err = h.lease(name)
 		if err != nil {
@@ -135,6 +148,12 @@ func (h *Host) RunTask(ctx context.Context, name string, src io.Reader) TaskResp
 			return nil
 		}
 		p := r.newProcess(name)
+		if from != nil {
+			p.From, p.Access = from.name, agent.Access{}
+		} else if tools := p.Access.MCP["manager"]; a.Agent.Driver == "codex" && len(tools) > 0 {
+			task.MCP = driver.MCP{Executable: h.executable, Args: []string{"__mcp", h.home, name, p.ID}, Tools: tools}
+		}
+		p.Connection = task.Connection
 		p.RequestID, p.BackendID, p.Status = q.RequestID, task.BackendID, "running"
 		r.Processes = append(r.Processes, p)
 		if err := h.save(r); err != nil {
@@ -159,7 +178,7 @@ func (h *Host) RunTask(ctx context.Context, name string, src io.Reader) TaskResp
 		if p == nil || p.ID != res.ProcessID {
 			return errors.New("lost reservation")
 		}
-		p.BackendID = task.BackendID
+		p.BackendID, p.Connection = task.BackendID, task.Connection
 		if runErr != nil {
 			p.Failure = runErr.Error()
 			p.finish("failed")

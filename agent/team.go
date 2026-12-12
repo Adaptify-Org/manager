@@ -33,7 +33,7 @@ type Network struct {
 type Actor struct {
 	Identity   string    `yaml:"identity" json:"identity"`
 	Role       string    `yaml:"role" json:"role"`
-	Connection string    `yaml:"connection,omitempty" json:"connection,omitempty"`
+	Connection Connections `yaml:"connection,omitempty" json:"connection,omitempty"`
 	Agentfile  string    `yaml:"agentfile" json:"agentfile,omitempty"`
 	Driver     string    `yaml:"driver" json:"driver,omitempty"`
 	Networks   []string  `yaml:"networks" json:"networks,omitempty"`
@@ -91,7 +91,16 @@ func (a Agentfile) validate() error {
 	if a.Timeout < 0 || a.Timeout > 600 || (a.Driver == "echo" && a.Timeout != 0) {
 		return errors.New("timeout_seconds must be between 1 and 600 for a task driver")
 	}
-	if a.Driver != "echo" && (len(a.Permissions)+len(a.Skills)+len(a.MCP) != 0) {
+	if a.Driver == "codex" {
+		if len(a.Skills) != 0 || slices.Contains(a.Permissions, "skills.read") {
+			return errors.New("Codex tasks only support Manager messaging")
+		}
+		for service := range a.MCP {
+			if service != "manager" {
+				return errors.New("Codex tasks only support Manager messaging")
+			}
+		}
+	} else if a.Driver != "echo" && (len(a.Permissions)+len(a.Skills)+len(a.MCP) != 0) {
 		return errors.New("task drivers cannot grant Manager tools or skills")
 	}
 	if err := permissions(a.Permissions); err != nil {
@@ -168,12 +177,11 @@ func (c Compose) Validate() error {
 		if err := a.Agent.validate(); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}
-		if a.Agent.Driver == "echo" {
-			if a.Connection != "" {
-				return fmt.Errorf("actor %s: echo cannot use a connection", name)
-			}
-		} else if !namePattern.MatchString(a.Connection) || len(a.Networks) != 0 {
-			return fmt.Errorf("actor %s: task drivers require a named connection and no Manager networks", name)
+		if err := a.Connection.validate(a.Agent.Driver); err != nil {
+			return fmt.Errorf("actor %s: %w", name, err)
+		}
+		if a.Agent.Driver != "echo" && a.Agent.Driver != "codex" && len(a.Networks) != 0 {
+			return fmt.Errorf("actor %s: this driver cannot use Manager networks", name)
 		}
 		if a.Agent.Driver == "cortexos" && a.Role != "goldfish" {
 			return fmt.Errorf("actor %s: only the CortexOS goldfish review type is supported", name)
