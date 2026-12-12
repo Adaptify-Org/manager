@@ -53,6 +53,8 @@ connections:
 	}
 	write(t, filepath.Join(backup, "ready"), "")
 	s.run("connection", "check", "chat")
+	contains(t, s.run("ps", "--check"), "1 of 1 ready locally", "backup", "quota is unknown")
+	contains(t, s.run("inspect", "chat", "--check", "--json=false"), "work -> backup", "ready via backup", "quota unknown")
 	s.task("chat", chatRequest("logged-out", "valid"), true)
 	write(t, filepath.Join(work, "ready"), "")
 	s.task("chat", chatRequest("priority", "valid"), true)

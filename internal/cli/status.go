@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -18,23 +20,25 @@ import (
 // its project. Idle agents have no active Process.
 // Satisfies: F2.5, F2.7.
 type actorStatus struct {
-	Project   string     `json:"project,omitempty"`
-	ProjectID string     `json:"project_id,omitempty"`
-	Actor     string     `json:"actor"`
-	Identity  string     `json:"identity"`
-	Role      string     `json:"role"`
-	Status    string     `json:"status"`
-	Process   string     `json:"process,omitempty"`
-	Processes []string   `json:"processes,omitempty"`
-	Driver    string     `json:"driver"`
-	Capacity  int        `json:"capacity"`
-	Active    int        `json:"active"`
-	Sessions  []string   `json:"sessions,omitempty"`
-	Kind      string     `json:"project_kind"`
-	Archived  bool       `json:"archived,omitempty"`
-	Runs      int        `json:"runs"`
-	LastRun   *time.Time `json:"last_run,omitempty"`
-	Result    string     `json:"last_status,omitempty"`
+	Project     string             `json:"project,omitempty"`
+	DisplayName string             `json:"display_name,omitempty"`
+	Readiness   *runtime.Readiness `json:"readiness,omitempty"`
+	ProjectID   string             `json:"project_id,omitempty"`
+	Actor       string             `json:"actor"`
+	Identity    string             `json:"identity"`
+	Role        string             `json:"role"`
+	Status      string             `json:"status"`
+	Process     string             `json:"process,omitempty"`
+	Processes   []string           `json:"processes,omitempty"`
+	Driver      string             `json:"driver"`
+	Capacity    int                `json:"capacity"`
+	Active      int                `json:"active"`
+	Sessions    []string           `json:"sessions,omitempty"`
+	Kind        string             `json:"project_kind"`
+	Archived    bool               `json:"archived,omitempty"`
+	Runs        int                `json:"runs"`
+	LastRun     *time.Time         `json:"last_run,omitempty"`
+	Result      string             `json:"last_status,omitempty"`
 }
 
 type viewOptions struct {
@@ -78,7 +82,7 @@ func (o viewOptions) match(key, value string) bool {
 }
 
 func (o viewOptions) matches(row actorStatus) bool {
-	return o.match("project", row.Project) && o.match("project_id", row.ProjectID) && o.match("actor", row.Actor) &&
+	return (o.match("project", row.Project) || o.match("project", row.DisplayName)) && o.match("project_id", row.ProjectID) && o.match("actor", row.Actor) &&
 		o.match("role", row.Role) && o.match("identity", row.Identity) && o.match("status", row.Status) && o.match("process", row.Process)
 }
 
@@ -96,7 +100,7 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 	rows := make([]actorStatus, 0, len(r.Actors))
 	for _, name := range slices.Sorted(maps.Keys(r.Actors)) {
 		a := r.Actors[name]
-		row := actorStatus{Project: p.Name, ProjectID: p.ID, Actor: name, Identity: a.Identity, Role: a.Role, Status: "idle"}
+		row := actorStatus{Project: p.Name, DisplayName: p.Display(), ProjectID: p.ID, Actor: name, Identity: a.Identity, Role: a.Role, Status: "idle"}
 		row.Driver, row.Capacity, row.Sessions = a.Agent.Driver, a.Capacity(), sessions[name]
 		row.Kind, row.Archived, row.Runs = p.Kind(), archived, runs[name]
 		if proc, ok := last[name]; ok {
@@ -119,14 +123,36 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 	return rows
 }
 
+// Limit simultaneous login probes and keep their output in project order.
+// The selected rows are already filtered and no registry lock is held.
+// Satisfies: F2.14.
+func checkAgents(ctx context.Context, dir string, r runtime.Registry, rows []actorStatus) {
+	var checks sync.WaitGroup
+	slots := make(chan struct{}, 4)
+	for i := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		slots <- struct{}{}
+		checks.Go(func() {
+			defer func() { <-slots }()
+			result := r.CheckTask(ctx, dir, rows[i].Actor)
+			rows[i].Readiness = &result
+		})
+	}
+	checks.Wait()
+}
+
 func (o options) ps() error {
+	ctx, cancel := interrupt()
+	defer cancel()
 	rows := []actorStatus{}
-	var name string
+	var name, display string
 	var revision uint64
 	var statusErrors error
 	hidden := 0
 	problems := o.snapshots(func(p project.Project, r runtime.Registry) {
-		name, revision = p.Name, r.Revision
+		name, display, revision = p.Name, p.Display(), r.Revision
 		sessions, err := openSessions(p.Dir)
 		archived, problem := archiveState(p, r, sessions)
 		statusErrors = errors.Join(statusErrors, err, problem)
@@ -134,8 +160,15 @@ func (o options) ps() error {
 			hidden += len(r.Actors)
 			return
 		}
-		rows = append(rows, o.rows(p, r, sessions, archived)...)
+		selected := o.rows(p, r, sessions, archived)
+		if o.check {
+			checkAgents(ctx, p.Dir, r, selected)
+		}
+		rows = append(rows, selected...)
 	})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	problems = errors.Join(problems, statusErrors)
 	if !o.global && problems != nil {
 		return problems
@@ -143,11 +176,11 @@ func (o options) ps() error {
 	// Keep healthy projects visible, but signal an incomplete inventory.
 	if o.json {
 		if !o.global {
-			return output(map[string]any{"project": name, "actors": rows, "revision": revision})
+			return output(map[string]any{"project": name, "display_name": display, "actors": rows, "revision": revision})
 		}
 		return errors.Join(problems, output(map[string]any{"actors": rows}))
 	}
-	return errors.Join(problems, o.printRows(name, rows, hidden))
+	return errors.Join(problems, o.printRows(display, rows, hidden))
 }
 
 func (o options) snapshots(visit func(project.Project, runtime.Registry)) error {
@@ -208,9 +241,12 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 		return w.Flush()
 	}
 	names := projectNames{}
-	running, starting := 0, 0
+	running, starting, ready := 0, 0, 0
 	for _, row := range rows {
-		names.add(row.Project, row.ProjectID)
+		names.add(row.DisplayName, row.ProjectID)
+		if row.Readiness != nil && row.Readiness.State == "ready" {
+			ready++
+		}
 		switch row.Status {
 		case "running":
 			running++
@@ -225,9 +261,12 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 			end++
 		}
 		if o.global {
-			name = names.label(first.Project, first.ProjectID)
+			name = names.label(first.DisplayName, first.ProjectID)
 		}
 		fmt.Fprintf(w, "PROJECT  %s  (%s)", name, first.Kind)
+		if o.details && first.Project != "" && first.Project != first.DisplayName {
+			fmt.Fprintf(w, "  key=%s", first.Project)
+		}
 		if first.Archived {
 			fmt.Fprint(w, "  [archived]")
 		}
@@ -244,6 +283,13 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 		fmt.Fprintf(w, ", %d starting", starting)
 	}
 	fmt.Fprintln(w)
+	if o.check && len(rows) > 0 {
+		fmt.Fprintf(w, "%d of %d ready locally.", ready, len(rows))
+		if slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Driver == "codex" || row.Driver == "claude" }) {
+			fmt.Fprint(w, " Provider quota is unknown.")
+		}
+		fmt.Fprintln(w)
+	}
 	if hidden > 0 && len(o.filters) == 0 {
 		fmt.Fprintf(w, "%d archived agents hidden. Use manager ps -a to include them.\n", hidden)
 	}
@@ -264,7 +310,12 @@ func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 	if sessions {
 		fmt.Fprint(w, "\tSESSIONS")
 	}
-	fmt.Fprint(w, "\tRUNS\tLAST START (LOCAL)\tRESULT")
+	if o.check {
+		fmt.Fprint(w, "\tCHECK\tPROFILE")
+	}
+	if !o.check || o.details {
+		fmt.Fprint(w, "\tRUNS\tLAST START (LOCAL)\tRESULT")
+	}
 	if live {
 		fmt.Fprint(w, "\tPROCESS")
 	}
@@ -280,11 +331,20 @@ func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 		if sessions {
 			fmt.Fprintf(w, "\t%d", len(row.Sessions))
 		}
-		when, result := "never", "-"
-		if row.LastRun != nil {
-			when, result = row.LastRun.Local().Format("2006-01-02 15:04"), row.Result
+		if check := row.Readiness; check != nil {
+			profile := check.Connection
+			if profile == "" {
+				profile = "-"
+			}
+			fmt.Fprintf(w, "\t%s\t%s", checkText(*check), profile)
 		}
-		fmt.Fprintf(w, "\t%d\t%s\t%s", row.Runs, when, result)
+		if !o.check || o.details {
+			when, result := "never", "-"
+			if row.LastRun != nil {
+				when, result = row.LastRun.Local().Format("2006-01-02 15:04"), row.Result
+			}
+			fmt.Fprintf(w, "\t%d\t%s\t%s", row.Runs, when, result)
+		}
 		if live {
 			fmt.Fprint(w, "\t", strings.Join(row.Processes, ","))
 		}

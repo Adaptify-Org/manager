@@ -1,0 +1,247 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"text/tabwriter"
+	"unicode"
+
+	"manager/agent"
+	"manager/internal/project"
+	"manager/runtime"
+)
+
+// Explicit selectors stay local. For a bare name, prefer the current
+// registration, then look for one unambiguous visible match in this home.
+// Satisfies: F2.15.
+func (o options) inspectTarget() (project.Project, runtime.Registry, string, error) {
+	var p project.Project
+	var r runtime.Registry
+	var err error
+	if len(o.args) != 1 {
+		return p, r, "", errors.New("use manager inspect [PROJECT/]ACTOR [--check] [--json]")
+	}
+	name := o.args[0]
+	label, actor, qualified := strings.Cut(name, "/")
+	if qualified {
+		if !o.global || label == "" || actor == "" || strings.Contains(actor, "/") {
+			return p, r, "", errors.New("use a project selector or PROJECT/ACTOR")
+		}
+		p, err = selectProject(label)
+		name = actor
+	} else {
+		p, err = o.project()
+	}
+	if err != nil {
+		return p, r, name, err
+	}
+	r, err = runtime.Read(p.Dir)
+	if _, ok := r.Actors[name]; err != nil || ok {
+		return p, r, name, err
+	}
+	if o.global && !qualified {
+		var matches []string
+		var issue error
+		err = o.snapshots(func(candidate project.Project, reg runtime.Registry) {
+			if _, ok := reg.Actors[name]; !ok {
+				return
+			}
+			sessions, err := openSessions(candidate.Dir)
+			archived, problem := archiveState(candidate, reg, sessions)
+			issue = errors.Join(issue, err, problem)
+			if !archived {
+				p, r = candidate, reg
+				matches = append(matches, candidate.Display()+"@"+candidate.ID+"/"+name)
+			}
+		})
+		if err != nil || issue != nil {
+			return p, r, name, errors.Join(err, issue)
+		}
+		if len(matches) == 1 {
+			return p, r, name, nil
+		}
+		if len(matches) > 1 {
+			return p, r, name, fmt.Errorf("ambiguous agent %q, use manager inspect with one of %s", name, strings.Join(matches, ", "))
+		}
+	}
+	return p, r, name, fmt.Errorf("unknown actor %q", name)
+}
+
+func (o options) inspect() error {
+	p, r, name, err := o.inspectTarget()
+	if err != nil {
+		return err
+	}
+	sessions, err := openSessions(p.Dir)
+	if err != nil {
+		return err
+	}
+	archived, err := archiveState(p, r, sessions)
+	if err != nil {
+		return err
+	}
+	a := r.Actors[name]
+	access := r.AccessFor(name)
+	brief := r.Roles[a.Role].Brief
+	active := []runtime.Process{}
+	var last *runtime.Process
+	for i := range r.Processes {
+		proc := &r.Processes[i]
+		if proc.Actor == name {
+			last = proc
+			if proc.Status == "running" || proc.Status == "starting" {
+				active = append(active, *proc)
+			}
+		}
+	}
+	view := viewOptions{filters: map[string][]string{"actor": {name}}}
+	row := view.rows(p, r, sessions, archived)[0]
+	if o.check {
+		ctx, cancel := interrupt()
+		defer cancel()
+		check := r.CheckTask(ctx, p.Dir, name)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		row.Readiness = &check
+	}
+	if o.json {
+		report := map[string]any{
+			"project": p.Name, "project_id": p.ID, "display_name": p.Display(), "name": name,
+			"actor": a, "brief": brief, "access": access, "project_limits": r.Limits,
+			"revision": r.Revision, "process": r.Live(name), "processes": active, "activity": row,
+		}
+		if last != nil {
+			report["last_process_id"], report["last_connection"] = last.ID, last.Connection
+		}
+		if row.Readiness != nil {
+			report["readiness"] = row.Readiness
+		}
+		return output(report)
+	}
+	return printInspection(p, r, row, access, last)
+}
+
+func checkText(check runtime.Readiness) string {
+	switch check.Reason {
+	case "":
+		return check.State
+	case "actor_busy":
+		return "busy"
+	case "client_required":
+		return "needs client"
+	case "check_interrupted":
+		return "check timed out"
+	default:
+		return strings.ReplaceAll(check.Reason, "_", " ")
+	}
+}
+
+func printInspection(p project.Project, r runtime.Registry, row actorStatus, access agent.Access, last *runtime.Process) error {
+	a := r.Actors[row.Actor]
+	title := p.Display() + "/" + row.Actor
+	if row.Archived {
+		title += "  [archived]"
+	}
+	fmt.Println(title)
+	// The registered brief is operator-provided text, never terminal control.
+	brief := strings.Join(strings.Fields(r.Roles[a.Role].Brief), " ")
+	fmt.Println(strings.Map(func(c rune) rune {
+		if unicode.IsPrint(c) {
+			return c
+		}
+		return -1
+	}, brief))
+	fmt.Println()
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	field := func(label string, value any) { fmt.Fprintf(w, "%s\t%v\n", label, value) }
+	if p.Name != p.Display() {
+		field("Project key", p.Name)
+	}
+	field("Identity", a.Identity)
+	field("Role", a.Role)
+	driver := a.Agent.Driver
+	if a.Agent.Model != "" {
+		driver += " / " + a.Agent.Model
+	}
+	field("Driver", driver)
+	if len(a.Connection) > 0 {
+		field("Profiles", strings.Join(a.Connection, " -> "))
+	}
+	if check := row.Readiness; check != nil {
+		desc := checkText(*check)
+		if check.Connection != "" {
+			desc += " via " + check.Connection
+		}
+		if a.Agent.ModelTask() && check.State == "ready" {
+			desc += " (quota unknown)"
+		}
+		field("Check", desc)
+	}
+	field("Status", fmt.Sprintf("%s  (%d/%d slots in use)", row.Status, row.Active, row.Capacity))
+	if len(row.Sessions) > 0 {
+		field("Sessions", strings.Join(row.Sessions, ", "))
+	}
+	for _, id := range row.Processes {
+		field("Process", id)
+	}
+	if len(a.Connection) > 0 {
+		field("Timeout", r.Timeout(row.Actor))
+	}
+	if s := limitsText(r.Limits); s != "" {
+		field("Project limits", s)
+	}
+	if s := limitsText(a.Limits); s != "" {
+		field("Agent limits", s)
+	}
+	list := func(label string, values []string) {
+		if len(values) == 0 {
+			field(label, "none")
+		} else {
+			field(label, strings.Join(values, ", "))
+		}
+	}
+	list("Networks", a.Networks)
+	list("Skills", slices.Sorted(maps.Keys(access.Skills)))
+	var tools []string
+	for service, names := range access.MCP {
+		for _, name := range names {
+			tools = append(tools, service+"."+name)
+		}
+	}
+	slices.Sort(tools)
+	list("MCP tools", tools)
+	field("Runs", row.Runs)
+	if last != nil {
+		desc := last.Started.Local().Format("2006-01-02 15:04 MST") + "  " + last.Status
+		if last.Connection != "" {
+			desc += " via " + last.Connection
+		}
+		field("Latest start", desc)
+		if last.RequestID != "" && last.Usage != nil {
+			field("Trace", "manager trace "+last.ID)
+		}
+	}
+	return w.Flush()
+}
+
+func limitsText(l *agent.Limits) string {
+	if l == nil {
+		return ""
+	}
+	var parts []string
+	if l.Tokens != nil {
+		parts = append(parts, fmt.Sprintf("%d tokens/day", *l.Tokens))
+	}
+	if l.Cost != nil {
+		parts = append(parts, fmt.Sprintf("%g USD/day", *l.Cost))
+	}
+	if l.Concurrency != nil {
+		parts = append(parts, fmt.Sprintf("%d concurrent", *l.Concurrency))
+	}
+	return strings.Join(parts, ", ")
+}

@@ -1,5 +1,5 @@
 // Package project resolves a stable local registry for each team.
-// Satisfies: F2.2, F2.7.
+// Satisfies: F2.2, F2.7, F2.13.
 package project
 
 import (
@@ -16,9 +16,10 @@ var validName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
 
 // Project identifies the selected team and its private state directory.
 type Project struct {
-	ID   string
-	Name string
-	Dir  string
+	ID    string
+	Name  string
+	Dir   string
+	Label string
 }
 
 // CheckHome protects both the project directory and its parent from
@@ -83,5 +84,9 @@ func Resolve(home, file, name string) (Project, error) {
 		key = "directory:" + dir
 	}
 	id := digest(key)
-	return Project{ID: id, Name: name, Dir: filepath.Join(base, id)}, nil
+	p := Project{ID: id, Name: name, Dir: filepath.Join(base, id)}
+	if CheckHome(p.Dir) == nil {
+		p.Label = readLabel(p.Dir)
+	}
+	return p, nil
 }

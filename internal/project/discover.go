@@ -78,10 +78,10 @@ func Discover(home string) ([]Project, error) {
 			}
 			continue
 		}
-		projects = append(projects, Project{ID: id, Name: displayName(dir, id), Dir: dir})
+		projects = append(projects, Project{ID: id, Name: displayName(dir, id), Dir: dir, Label: readLabel(dir)})
 	}
 	slices.SortFunc(projects, func(a, b Project) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(a.Display(), b.Display()), cmp.Compare(a.ID, b.ID))
 	})
 	return projects, problems
 }

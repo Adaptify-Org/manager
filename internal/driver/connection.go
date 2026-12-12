@@ -100,8 +100,24 @@ func Permits(home, name string, a agent.Actor) bool {
 // Check resolves the exact binding and verifies the provider login without
 // passing task input or returning account details to the application.
 func Check(ctx context.Context, home, name string, a agent.Actor) error {
-	_, err := connect(ctx, home, name, a)
+	_, err := Probe(ctx, home, name, a)
 	return err
+}
+
+// Probe exposes only the first locally usable profile alias. Use the same
+// ordered validation and login checks as a task, without submitting input.
+// Satisfies: F2.14.
+func Probe(ctx context.Context, home, name string, a agent.Actor) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	profiles, err := connect(ctx, home, name, a)
+	if ctx.Err() != nil {
+		return "", errors.New("check_interrupted")
+	}
+	if err != nil || len(profiles) == 0 {
+		return "", err
+	}
+	return profiles[0].Name, nil
 }
 
 func connect(ctx context.Context, home, name string, a agent.Actor) ([]connection, error) {

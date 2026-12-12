@@ -49,6 +49,8 @@ func TestBudgetAdmission(t *testing.T) {
 		t.Fatal(res)
 	}
 	contains(t, s.input("more", "session", "chat"), "token_limit")
+	contains(t, s.run("ps", "--check", "--json"), `"state": "blocked"`, `"reason": "token_limit"`)
+	contains(t, s.run("inspect", "chat", "--json=false"), "65 tokens/day", "3 concurrent")
 	set("{cost: 5}")
 	s.run("compose", "apply")
 	if res := s.task("chat", next, false); res.Error != "cost_unavailable" {
@@ -96,6 +98,7 @@ actors:
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	contains(t, s.run("ps", "--check", "--json"), "actor_busy", "concurrency_limit")
 	if res := s.task("other", chatRequest("second", "valid"), false); res.Error != "concurrency_limit" {
 		t.Fatal(res)
 	}

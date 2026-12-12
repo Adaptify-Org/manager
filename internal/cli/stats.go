@@ -31,9 +31,13 @@ func (o options) stats() error {
 	}
 	report := stats.Report{By: o.by, Actors: []stats.Actor{}}
 	problems := o.snapshots(func(p project.Project, r runtime.Registry) {
+		key := p.Name
+		if !o.json {
+			p.Name = p.Display()
+		}
 		report.Include(p, r, since, o.details, func(proc runtime.Process) bool {
 			a := proc.Definition
-			row := actorStatus{Project: p.Name, ProjectID: p.ID, Actor: proc.Actor, Identity: a.Identity, Role: a.Role, Status: proc.Status, Process: proc.ID}
+			row := actorStatus{Project: key, DisplayName: p.Display(), ProjectID: p.ID, Actor: proc.Actor, Identity: a.Identity, Role: a.Role, Status: proc.Status, Process: proc.ID}
 			return (actor == "" || actor == proc.Actor) && o.matches(row) && o.match("driver", a.Agent.Driver) &&
 				o.match("model", a.Agent.Model) && o.match("connection", proc.Connection) && o.match("from", proc.From) &&
 				o.match("parent_id", proc.ParentID) && o.match("request_id", proc.RequestID) && o.match("session", proc.SessionID)

@@ -63,7 +63,7 @@ func selectProject(target string) (project.Project, error) {
 	}
 	var match project.Project
 	for _, p := range projects {
-		if target != p.ID && target != p.Name && target != p.Name+"@"+p.ID {
+		if target != p.ID && target != p.Name && target != p.Display() && target != p.Display()+"@"+p.ID {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(p.Dir, "registry.json")); errors.Is(err, os.ErrNotExist) {
@@ -80,6 +80,22 @@ func selectProject(target string) (project.Project, error) {
 		return match, fmt.Errorf("unknown project %q, see manager ps -a", target)
 	}
 	return match, nil
+}
+
+func (o options) rename() error {
+	p, err := selectProject(o.args[0])
+	if err != nil {
+		return err
+	}
+	label := o.args[1]
+	if err := p.SetLabel(label); err != nil {
+		return err
+	}
+	if o.json {
+		return output(map[string]any{"project": p.Name, "project_id": p.ID, "display_name": label})
+	}
+	fmt.Printf("%s now displays as %s\n", p.Name, label)
+	return nil
 }
 
 func (o options) archive() error {
@@ -134,6 +150,6 @@ func (o options) archive() error {
 	if o.json {
 		return output(map[string]any{"project": p.Name, "project_id": p.ID, "archived": o.action == "archive", "agents": len(r.Actors)})
 	}
-	fmt.Printf("%sd %s (%d agents)\n", o.action, p.Name, len(r.Actors))
+	fmt.Printf("%sd %s (%d agents)\n", o.action, p.Display(), len(r.Actors))
 	return nil
 }

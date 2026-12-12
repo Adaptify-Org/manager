@@ -66,6 +66,9 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.10 | Group filtered work by originating request, Actor, session, model or profile and measure repeated context without logging it. | [Grouping](../internal/usage/trace_test.go), [conversations](../tests/session_test.go) |
 | F2.11 | Monitor private registries for abandoned Processes across projects. Keep workers running when the daemon stops. | [Daemon tests](../tests/daemon_test.go) |
 | F2.12 | Archive and restore idle projects by exact name or registry ID. Preserve history and show new activity automatically. | [Archive tests](../tests/status_test.go) |
+| F2.13 | Label a project without moving its registry or changing its existing key. | [Display names](../tests/operator_test.go) |
+| F2.14 | Check capacity, budgets and ordered logins on visible agents without submitting work. | [Readiness](../tests/operator_test.go), [profiles](../tests/connections_test.go), [limits](../tests/limits_test.go) |
+| F2.15 | Inspect an agent by name or project, including its purpose, effective grants, profiles and activity. | [Inspection](../tests/operator_test.go) |
 
 Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
 also checks the spec and builds a report from this run's Go test results.
