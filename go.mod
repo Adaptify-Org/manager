@@ -1,4 +1,4 @@
-module agent-runtime
+module manager
 
 go 1.25.0
 

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"agent-runtime/internal/services"
+	"manager/internal/services"
 )
 
 // Agentfile defines one reusable agent without a deployment or an Identity.

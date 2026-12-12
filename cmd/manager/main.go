@@ -1,4 +1,4 @@
-// Command runtime registers teams and controls local workers.
+// Command manager registers teams and controls local workers.
 // Satisfies: F1.5.
 package main
 
@@ -15,20 +15,26 @@ import (
 	"strings"
 	"syscall"
 
-	"agent-runtime/agent"
-	"agent-runtime/runtime"
+	"manager/agent"
+	"manager/runtime"
 )
 
-const usage = `runtime compose check|config FILE
-runtime compose apply|up [--if-revision N] [--foreground] FILE
-runtime list | ps
-runtime inspect|start|stop|history ACTOR
-runtime send ACTOR TEXT
-runtime skill ACTOR NAME
-runtime call ACTOR SERVICE.TOOL TEXT`
+const usage = `Manager registers agents and runs their Processes.
+
+manager up [--if-revision N] [--foreground] [FILE]
+manager compose up [--if-revision N] [--foreground] [FILE]
+manager compose check|config [FILE]
+manager compose apply [--if-revision N] [FILE]
+manager list | ps
+manager inspect|start|stop|history ACTOR
+manager send ACTOR TEXT
+manager skill ACTOR NAME
+manager call ACTOR SERVICE.TOOL TEXT
+
+Both forms of up use the same command. FILE defaults to ./compose.yaml.`
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -40,14 +46,34 @@ func output(value any) error {
 	return enc.Encode(value)
 }
 
-func open() (*runtime.Host, error) {
-	home := os.Getenv("AGENT_RUNTIME_HOME")
-	if home == "" {
-		base, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
+// Keep existing workers reachable without moving any registry or socket.
+func managerHome() (string, error) {
+	for _, key := range []string{"MANAGER_HOME", "AGENT_RUNTIME_HOME"} {
+		if home := os.Getenv(key); home != "" {
+			return home, nil
 		}
-		home = filepath.Join(base, ".agent-runtime")
+	}
+	base, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	home := filepath.Join(base, ".manager")
+	for _, dir := range []string{home, filepath.Join(base, ".agent-runtime")} {
+		_, err := os.Stat(filepath.Join(dir, "registry.json"))
+		if err == nil {
+			return dir, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	return home, nil
+}
+
+func open() (*runtime.Host, error) {
+	home, err := managerHome()
+	if err != nil {
+		return nil, err
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -57,11 +83,20 @@ func open() (*runtime.Host, error) {
 }
 
 func compose(args []string) error {
-	if len(args) < 2 {
+	if len(args) == 0 {
 		return errors.New(usage)
 	}
 	action := args[0]
-	flags := flag.NewFlagSet("compose", flag.ContinueOnError)
+	switch action {
+	case "check", "config", "apply", "up":
+	case "--help", "-h", "help":
+		fmt.Println(usage)
+		return nil
+	default:
+		return errors.New(usage)
+	}
+	flags := flag.NewFlagSet("manager compose "+action, flag.ContinueOnError)
+	flags.Usage = func() { fmt.Fprintln(flags.Output(), usage) }
 	var expected *uint64
 	if action == "up" || action == "apply" {
 		flags.Func("if-revision", "expected registry revision", func(s string) error {
@@ -77,10 +112,14 @@ func compose(args []string) error {
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	if flags.NArg() != 1 {
+	if flags.NArg() > 1 {
 		return errors.New(usage)
 	}
-	c, err := agent.Load(flags.Arg(0))
+	file := "compose.yaml"
+	if flags.NArg() == 1 {
+		file = flags.Arg(0)
+	}
+	c, err := agent.Load(file)
 	if err != nil {
 		return err
 	}
@@ -90,9 +129,6 @@ func compose(args []string) error {
 		return nil
 	case "config":
 		return output(c)
-	case "apply", "up":
-	default:
-		return errors.New(usage)
 	}
 	host, err := open()
 	if err != nil {
@@ -125,14 +161,17 @@ func compose(args []string) error {
 }
 
 func run(args []string) error {
-	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
 		fmt.Println(usage)
 		return nil
 	}
 	if args[0] == "__worker" && len(args) == 2 {
 		return runtime.ServeWorker(args[1])
 	}
-	if args[0] == "compose" {
+	switch args[0] {
+	case "up":
+		return compose(args)
+	case "compose":
 		return compose(args[1:])
 	}
 	n, ok := map[string]int{"list": 1, "ps": 1, "inspect": 2, "history": 2, "start": 2, "stop": 2, "skill": 3, "send": 3, "call": 4}[args[0]]

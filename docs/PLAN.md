@@ -1,4 +1,4 @@
-# First release plan
+# Manager release plan
 
 **Goal** · A developer can register a team from declarative files, run it
 locally and trace each Process to its Actor. CortexOS can then use the
@@ -12,9 +12,9 @@ same definitions with its own supervisor.
 | F1.2 | Save registrations across invocations. Reject invalid or stale edits. Preserve omitted records and existing history. | [Registry tests](../tests/lifecycle_test.go), [damaged state](../runtime/recovery_test.go) |
 | F1.3 | Start at most one Process per Actor. Preserve snapshots and retry failed launches. Keep a reservation until the worker releases its lock. | [Concurrent starts and restart](../tests/lifecycle_test.go), [recovery](../runtime/recovery_test.go) |
 | F1.4 | Restrict skill reads and local MCP calls to capabilities granted by the host, Agentfile, Role and applicable network. | [Grant checks](../tests/compose_test.go), [worker calls](../tests/lifecycle_test.go) |
-| F1.5 | Run the [walkthrough](../README.md#try-it) using the CLI with no model key or external services. | [CLI integration](../tests/lifecycle_test.go) |
+| F1.5 | Run the [walkthrough](../README.md#try-it) offline. `manager up` and `manager compose up` read the same `compose.yaml` and reuse the same Processes. | [CLI integration](../tests/lifecycle_test.go), [home selection](../cmd/manager/main_test.go) |
 
-The [example team](../examples/team/team.compose.yaml) registers three Roles, three
+The [example team](../examples/team/compose.yaml) registers three Roles, three
 Identities, three assignment pairs and three Actors. Reapplying it keeps
 the same two live Process IDs. [Review mode](../examples/team/review.compose.yaml) adds
 Alice's reviewer without changing who she represents.
@@ -27,7 +27,7 @@ Alice's reviewer without changing who she represents.
 2. **Portability and capacity.** Run the lifecycle tests against a second
    backend. Measure idle Actors, live Processes, start latency and recovery
    time separately. Record the hardware and storage configuration.
-3. **Public release.** Confirm the name and module path, test a clean build
+3. **Public release.** Confirm the public Go module path, test a clean build
    with public dependencies, and review the [license](../LICENSE) and
    [dependency notices](../packaging/THIRD_PARTY_NOTICES).
 

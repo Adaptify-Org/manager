@@ -14,7 +14,7 @@ import (
 	"reflect"
 	"syscall"
 
-	"agent-runtime/agent"
+	"manager/agent"
 )
 
 // Host uses a worker executable that dispatches "__worker" to ServeWorker.

@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"agent-runtime/agent"
+	"manager/agent"
 )
 
 var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
@@ -146,7 +146,7 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 	}
 	if len(h.socket(p.ID)) >= 104 {
 		lease.Close()
-		return Process{}, errors.New("socket path too long, choose a shorter AGENT_RUNTIME_HOME")
+		return Process{}, errors.New("socket path too long, choose a shorter MANAGER_HOME")
 	}
 	r.Processes = append(r.Processes, p)
 	current := &r.Processes[len(r.Processes)-1]
