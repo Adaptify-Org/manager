@@ -18,7 +18,11 @@ import (
 // Satisfies: F2.1, F2.2.
 type options struct {
 	viewOptions
+	detach                           bool
+	resume, closeID                  string
+	by                               string
 	since                            time.Duration
+	today                            bool
 	details                          bool
 	action                           string
 	args                             []string
@@ -45,11 +49,29 @@ func (o *options) flags(f *flag.FlagSet) {
 	f.BoolVar(&o.legacy, "legacy", o.legacy, "address the original unscoped registry")
 	f.BoolVar(&o.json, "json", o.json, "machine-readable output")
 	f.Func("file", "team file", required(&o.file))
+	if o.action == "session" {
+		f.BoolVar(&o.detach, "detach", false, "start a session in the background")
+		f.Func("resume", "attach to a live session", required(&o.resume))
+		f.Func("close", "close a detached session", required(&o.closeID))
+	}
 	if o.action == "ps" || o.action == "stats" {
 		f.Func("filter", "select rows by field=value", o.addFilter)
 	}
 	if o.action == "stats" {
-		f.DurationVar(&o.since, "since", 0, "include runs started within this duration")
+		f.Func("by", "group task usage", required(&o.by))
+		f.Func("since", "duration or today (midnight UTC)", func(value string) error {
+			o.today = value == "today"
+			o.since = 0
+			if o.today {
+				return nil
+			}
+			d, err := time.ParseDuration(value)
+			if err != nil || d <= 0 {
+				return errors.New("expected today or a positive duration such as 24h")
+			}
+			o.since = d
+			return nil
+		})
 		f.BoolVar(&o.details, "details", false, "show individual runs")
 	}
 	if o.action == "ps" {
@@ -136,7 +158,12 @@ func parse(args []string) (options, error) {
 		}
 	}
 	if o.action == "stats" {
-		if len(args) > 1 || o.since < 0 {
+		switch o.by {
+		case "", "actor", "workflow", "request", "connection", "model", "identity", "role", "session":
+		default:
+			return o, errors.New("use --by actor, workflow, request, connection, model, identity, role or session")
+		}
+		if len(args) > 1 {
 			return o, errors.New("use manager stats [ACTOR] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]")
 		}
 		o.details = o.details || len(args) == 1
@@ -149,7 +176,7 @@ func parse(args []string) (options, error) {
 			return o, errors.New("choose --json or --quiet")
 		}
 	}
-	if o.action == "ps" || o.action == "stats" {
+	if o.action == "ps" || o.action == "stats" || o.action == "trace" {
 		o.global = !compose && !o.legacy && o.file == "" && o.name == ""
 	}
 	if o.file == "" {

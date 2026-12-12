@@ -82,5 +82,10 @@ connections:
 	if b.command(t.Context(), "stats", "--since", "-1h").Run() == nil {
 		t.Fatal("accepted a negative duration")
 	}
+	b.task("chat", chatRequest("summary", "valid"), true)
+	if out, err := observer.command(t.Context(), "trace", "summary").CombinedOutput(); err == nil || !strings.Contains(string(out), "multiple projects") {
+		t.Fatal("ambiguous request", string(out), err)
+	}
+	contains(t, b.run("-f", "compose.yaml", "trace", "summary"), "1040 tokens", "cached=900")
 	a.checkPrivate()
 }

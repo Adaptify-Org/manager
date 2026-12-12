@@ -38,6 +38,9 @@ in its state directory, which defaults to `~/.manager`.
 After running provider tasks, use `manager stats --since 24h` to rank
 Actors by measured tokens. Run `manager stats ACTOR` for request context,
 tool counts and reported cost estimates. A dash means unavailable.
+Use `manager stats --by request` to include delegated work, then
+`manager trace ID` to see a request tree. `manager stats --since today`
+uses the same midnight UTC boundary as optional daily task budgets.
 
 The `examples/tasks` directory shows how to select a Claude profile.
 From that directory, register with `manager -p support compose apply`.
@@ -63,3 +66,9 @@ Run `manager -p providers ps` to see the registered team. Codex and
 Claude start on demand with `manager -p providers run ACTOR --json`.
 An external client can start `manager -p providers mcp guest` as its
 stdio server for the duration of a session.
+
+For a conversation, run `manager -p providers session codex`. Send EOF
+to end it. Use `--detach` to print a session ID and `--resume ID` to
+reconnect. Detached conversations keep their last 16 successful turns
+within 64 KiB of memory until `--close ID`, 30 minutes idle or shutdown.
+Each turn resends that context and may consume provider usage.

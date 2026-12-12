@@ -38,6 +38,7 @@ type Process struct {
 	Connection string        `json:"connection,omitempty"`
 	From       string        `json:"from,omitempty"`
 	ParentID   string        `json:"parent_id,omitempty"`
+	SessionID  string        `json:"session_id,omitempty"`
 	Usage      *driver.Usage `json:"usage,omitempty"`
 }
 

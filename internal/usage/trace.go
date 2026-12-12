@@ -1,0 +1,136 @@
+package usage
+
+import (
+	"errors"
+
+	"manager/internal/project"
+	"manager/runtime"
+)
+
+// Trace follows recorded parent IDs within a single registry. A Process
+// name or a timestamp is never enough to infer a missing parent.
+// Satisfies: F2.9, F2.10.
+type Trace struct {
+	Root       *Node   `json:"root"`
+	Totals     Summary `json:"totals"`
+	Incomplete bool    `json:"incomplete"`
+}
+
+// Node describes only this Process. Its children have separate measurements.
+type Node struct {
+	Run
+	Children []*Node `json:"children,omitempty"`
+}
+
+type lineage map[string]*runtime.Process
+
+func index(r runtime.Registry) lineage {
+	byID := make(lineage, len(r.Processes))
+	for i := range r.Processes {
+		p := &r.Processes[i]
+		byID[p.ID] = p
+	}
+	return byID
+}
+
+func (l lineage) root(p *runtime.Process) (*runtime.Process, error) {
+	for depth := 0; p.ParentID != ""; depth++ {
+		parent := l[p.ParentID]
+		if parent == nil || parent.Actor != p.From {
+			break
+		}
+		if depth >= len(l) {
+			return nil, errors.New("cyclic Process history")
+		}
+		p = parent
+	}
+	return p, nil
+}
+
+func (l lineage) group(p runtime.Process, by string) string {
+	switch by {
+	case "workflow", "request":
+		root, err := l.root(&p)
+		if err != nil || root.From != "" || root.ParentID != "" {
+			return "(unlinked)"
+		}
+		if by == "workflow" {
+			return root.Actor
+		}
+		if root.RequestID == "" {
+			return root.ID
+		}
+		return root.RequestID
+	case "connection":
+		if p.Connection != "" {
+			return p.Connection
+		}
+		return "(unknown)"
+	case "session":
+		if p.SessionID == "" {
+			return "(no session)"
+		}
+		return p.SessionID
+	case "model":
+		if p.Definition.Agent.Model == "" {
+			return p.Definition.Agent.Driver + "/(default)"
+		}
+		return p.Definition.Agent.Driver + "/" + p.Definition.Agent.Model
+	case "identity":
+		return p.Definition.Identity
+	case "role":
+		return p.Definition.Role
+	default:
+		return p.Actor
+	}
+}
+
+// FindTrace accepts a request ID or Process ID, including one of the
+// children. A nil result means this project has no match.
+func FindTrace(project project.Project, r runtime.Registry, id string) (*Trace, error) {
+	var match *runtime.Process
+	for i := range r.Processes {
+		p := &r.Processes[i]
+		if id == "" || (p.RequestID != id && p.ID != id) {
+			continue
+		}
+		if match != nil {
+			return nil, errors.New("ambiguous request or Process ID")
+		}
+		match = p
+	}
+	if match == nil {
+		return nil, nil
+	}
+	parents := index(r)
+	if len(parents) != len(r.Processes) {
+		return nil, errors.New("duplicate Process ID")
+	}
+	root, err := parents.root(match)
+	if err != nil {
+		return nil, err
+	}
+	children := make(map[string][]*runtime.Process)
+	for i := range r.Processes {
+		p := &r.Processes[i]
+		if p.ParentID != "" {
+			children[p.ParentID] = append(children[p.ParentID], p)
+		}
+	}
+	trace := &Trace{Incomplete: root.From != "" || root.ParentID != ""}
+	var walk func(*runtime.Process) *Node
+	walk = func(p *runtime.Process) *Node {
+		node := &Node{Run: describe(project, *p)}
+		trace.Totals.count(*p, node.Tokens)
+		for _, child := range children[p.ID] {
+			if child.From != p.Actor {
+				trace.Incomplete = true
+				continue
+			}
+			node.Children = append(node.Children, walk(child))
+		}
+		return node
+	}
+	trace.Root = walk(root)
+	return trace, nil
+}

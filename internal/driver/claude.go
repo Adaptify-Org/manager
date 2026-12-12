@@ -48,6 +48,10 @@ func (m MCP) claudeArgs(id string) []string {
 // Check the session and correlate every tool use with its result. Do not
 // retry a quota refusal after any assistant output or tool activity.
 func claudeStream(data []byte, id string, tools []string, schema *jsonschema.Resolved, usage *Usage) (json.RawMessage, error) {
+	return readClaudeStream(data, id, tools, schema, usage, false)
+}
+
+func readClaudeStream(data []byte, id string, tools []string, schema *jsonschema.Resolved, usage *Usage, partial bool) (json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	invalid := errors.New("invalid_response")
 	pending := map[string]bool{}
@@ -82,6 +86,12 @@ func claudeStream(data []byte, id string, tools []string, schema *jsonschema.Res
 		}
 		switch event.Type {
 		case "system", "rate_limit_event":
+		case "stream_event":
+			if !partial || event.Session != id {
+				return nil, invalid
+			}
+			// Partial output counts as activity, never retry it for quota.
+			used = true
 		case "assistant", "user":
 			used = true
 			for _, block := range event.Message.Content {

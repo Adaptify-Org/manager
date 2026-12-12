@@ -87,6 +87,12 @@ func union(a, b []string) []string {
 }
 
 func (c *Compose) merge(other Compose) error {
+	if other.Limits != nil {
+		if c.Limits != nil && !reflect.DeepEqual(c.Limits, other.Limits) {
+			return errors.New("conflicting project limits")
+		}
+		c.Limits = other.Limits
+	}
 	if err := add(c.Roles, other.Roles, "role"); err != nil {
 		return err
 	}

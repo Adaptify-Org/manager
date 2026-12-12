@@ -31,6 +31,7 @@ type Network struct {
 }
 
 type Actor struct {
+	Limits     *Limits     `yaml:"limits,omitempty" json:"limits,omitempty"`
 	Identity   string      `yaml:"identity" json:"identity"`
 	Role       string      `yaml:"role" json:"role"`
 	Connection Connections `yaml:"connection,omitempty" json:"connection,omitempty"`
@@ -42,6 +43,7 @@ type Actor struct {
 
 // Team holds registrations only. Start is a request for this invocation.
 type Team struct {
+	Limits      *Limits             `yaml:"limits,omitempty" json:"limits,omitempty"`
 	Roles       map[string]Role     `yaml:"roles" json:"roles"`
 	Identities  map[string]struct{} `yaml:"identities" json:"identities"`
 	Assignments map[string][]string `yaml:"assignments" json:"assignments"`
@@ -132,6 +134,9 @@ func (a Agentfile) validate() error {
 
 // Validate checks a complete team including assignments and dormant Actors.
 func (c Compose) Validate() error {
+	if err := c.Limits.validate(true); err != nil {
+		return err
+	}
 	if c.Version != 1 {
 		return errors.New("expected Compose version 1")
 	}
@@ -169,6 +174,12 @@ func (c Compose) Validate() error {
 		}
 	}
 	for name, a := range c.Actors {
+		if err := a.Limits.validate(false); err != nil {
+			return fmt.Errorf("actor %s: %w", name, err)
+		}
+		if a.Limits != nil && !a.Agent.ModelTask() && a.Agent.Driver != "cortexos" {
+			return fmt.Errorf("actor %s: limits require a task driver", name)
+		}
 		if !slices.Contains(c.Assignments[a.Identity], a.Role) {
 			return fmt.Errorf("actor %s: %s is not assigned role %s", name, a.Identity, a.Role)
 		}

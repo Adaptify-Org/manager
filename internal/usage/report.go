@@ -1,6 +1,6 @@
 // Package usage ranks model tasks by measured consumption. It reads the
 // launch snapshot so later edits to a team cannot change attribution.
-// Satisfies: F2.8.
+// Satisfies: F2.8, F2.9, F2.10.
 package usage
 
 import (
@@ -15,6 +15,7 @@ import (
 
 // Report contains one summary per project and Actor. Run details are opt-in.
 type Report struct {
+	By     string  `json:"by,omitempty"`
 	Totals Summary `json:"totals"`
 	Actors []Actor `json:"actors"`
 	Runs   []Run   `json:"runs,omitempty"`
@@ -24,15 +25,24 @@ type Report struct {
 type Actor struct {
 	Project   string `json:"project"`
 	ProjectID string `json:"project_id"`
-	Actor     string `json:"actor"`
+	Actor     string `json:"actor,omitempty"`
+	Group     string `json:"group,omitempty"`
 	Summary
 }
 
 // Summary includes coverage so a partial sum cannot be mistaken for a bill.
 // Token averages use only runs for which the provider returned counts.
 type Summary struct {
-	Runs        int            `json:"runs"`
-	Failed      int            `json:"failed"`
+	Runs         int   `json:"runs"`
+	Failed       int   `json:"failed"`
+	Delegated    int   `json:"delegated"`
+	PromptBytes  int64 `json:"prompt_bytes"`
+	SystemBytes  int64 `json:"system_bytes"`
+	SchemaBytes  int64 `json:"schema_bytes"`
+	RoleBytes    int64 `json:"role_bytes"`
+	HistoryBytes int64 `json:"history_bytes"`
+
+	Repeated    int            `json:"repeated_prompts"`
 	TokenRuns   int            `json:"token_runs"`
 	CostRuns    int            `json:"cost_runs"`
 	ToolRuns    int            `json:"tool_reports"`
@@ -62,6 +72,7 @@ type Run struct {
 	ParentID   string        `json:"parent_id,omitempty"`
 	From       string        `json:"from,omitempty"`
 	RequestID  string        `json:"request_id"`
+	SessionID  string        `json:"session_id,omitempty"`
 	Started    time.Time     `json:"started"`
 	DurationMS *int64        `json:"duration_ms,omitempty"`
 	Status     string        `json:"status"`
@@ -84,12 +95,23 @@ func add[T int64 | float64](sum **T, n *T) {
 
 func (s *Summary) count(p runtime.Process, total *int64) {
 	s.Runs++
+	if p.From != "" {
+		s.Delegated++
+	}
 	if p.Status == "failed" || p.Status == "exited" {
 		s.Failed++
 	}
 	u := p.Usage
 	if u == nil {
 		return
+	}
+	s.PromptBytes += int64(u.PromptBytes)
+	s.SystemBytes += int64(u.SystemBytes)
+	s.SchemaBytes += int64(u.SchemaBytes)
+	s.RoleBytes += int64(u.RoleBytes)
+	s.HistoryBytes += int64(u.HistoryBytes)
+	if u.Repeated {
+		s.Repeated++
 	}
 	if u.CostUSD != nil {
 		s.CostRuns++
@@ -121,39 +143,53 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 	}
 }
 
+func describe(project project.Project, p runtime.Process) Run {
+	a := p.Definition
+	run := Run{
+		Project: project.Name, ProjectID: project.ID, Actor: p.Actor, Identity: a.Identity, Role: a.Role,
+		Revision: p.Revision, Process: p.ID, ParentID: p.ParentID, From: p.From, RequestID: p.RequestID,
+		Started: p.Started, Status: p.Status, Failure: p.Failure, Driver: a.Agent.Driver, Model: a.Agent.Model,
+		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage,
+	}
+	if p.Usage != nil && p.Usage.Tokens != nil {
+		n := p.Usage.Tokens.Input + p.Usage.Tokens.Output
+		run.Tokens = &n
+	}
+	if p.Ended != nil && p.Status != "exited" {
+		ms := p.Ended.Sub(p.Started).Milliseconds()
+		run.DurationMS = &ms
+	}
+	return run
+}
+
 // Include scans one registry once. Count each task once, including delegated
 // requests, failed output validation and old runs without counters.
 func (r *Report) Include(project project.Project, reg runtime.Registry, since time.Time, details bool, match func(runtime.Process) bool) {
 	indices := make(map[string]int)
+	var parents lineage
+	if r.By == "workflow" || r.By == "request" {
+		parents = index(reg)
+	}
 	for _, p := range reg.Processes {
 		a := p.Definition
 		if p.RequestID == "" || a.Agent.Driver == "echo" || p.Started.Before(since) || !match(p) {
 			continue
 		}
-		index, found := indices[p.Actor]
+		key := parents.group(p, r.By)
+		index, found := indices[key]
 		if !found {
 			index = len(r.Actors)
-			indices[p.Actor] = index
-			r.Actors = append(r.Actors, Actor{Project: project.Name, ProjectID: project.ID, Actor: p.Actor})
+			indices[key] = index
+			group := Actor{Project: project.Name, ProjectID: project.ID, Actor: p.Actor}
+			if r.By != "" && r.By != "actor" {
+				group.Actor, group.Group = "", key
+			}
+			r.Actors = append(r.Actors, group)
 		}
-		var total *int64
-		if p.Usage != nil && p.Usage.Tokens != nil {
-			n := p.Usage.Tokens.Input + p.Usage.Tokens.Output
-			total = &n
-		}
-		r.Actors[index].count(p, total)
-		r.Totals.count(p, total)
+		run := describe(project, p)
+		r.Actors[index].count(p, run.Tokens)
+		r.Totals.count(p, run.Tokens)
 		if details {
-			run := Run{
-				Project: project.Name, ProjectID: project.ID, Actor: p.Actor, Identity: a.Identity, Role: a.Role,
-				Revision: p.Revision, Process: p.ID, ParentID: p.ParentID, From: p.From, RequestID: p.RequestID,
-				Started: p.Started, Status: p.Status, Failure: p.Failure, Driver: a.Agent.Driver, Model: a.Agent.Model,
-				Connection: p.Connection, Tokens: total, Usage: p.Usage,
-			}
-			if p.Ended != nil && p.Status != "exited" {
-				ms := p.Ended.Sub(p.Started).Milliseconds()
-				run.DurationMS = &ms
-			}
 			r.Runs = append(r.Runs, run)
 		}
 	}
@@ -170,7 +206,7 @@ func rank(n *int64) int64 {
 func (r *Report) Rank() {
 	slices.SortFunc(r.Actors, func(a, b Actor) int {
 		return cmp.Or(cmp.Compare(rank(b.Tokens), rank(a.Tokens)), cmp.Compare(a.Project, b.Project),
-			cmp.Compare(a.ProjectID, b.ProjectID), cmp.Compare(a.Actor, b.Actor))
+			cmp.Compare(a.ProjectID, b.ProjectID), cmp.Compare(a.Actor, b.Actor), cmp.Compare(a.Group, b.Group))
 	})
 	slices.SortStableFunc(r.Runs, func(a, b Run) int {
 		return cmp.Or(cmp.Compare(rank(b.Tokens), rank(a.Tokens)), b.Started.Compare(a.Started))
