@@ -788,7 +788,9 @@ mcp: {manager: [list, request]}
 Claude and external MCP clients use the same tools. Each private model
 profile must explicitly allow the requested tools and network. Keep
 `send` off the requester's profile. The recipient needs `send` on the
-shared network. Delegated model replies have no tools.
+shared network. Delegated model replies have no tools. When `send` is
+the recipient's only tool and no other registered recipient shares its
+network, its direct model turns also run without an MCP server.
 
 The agent calls `manager.request` with a reachable Actor, a reason
 (`review`, `clarification` or `assistance`), and the message. Manager keeps

@@ -103,6 +103,39 @@ func TestActorMessaging(t *testing.T) {
 	s.checkPrivate()
 }
 
+// Verifies: F1.11.
+func TestRecipientOnly(t *testing.T) {
+	s := newSandbox(t)
+	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
+identities: {app: {}}
+roles: {review: {brief: Review., permissions: [mcp.call]}}
+assignments: {app: [review]}
+networks: {team: {services: [manager]}}
+actors:
+  reviewer: {identity: app, role: review, agentfile: Codex, connection: approved, networks: [team]}
+`)
+	write(t, filepath.Join(s.dir, "Codex"), "version: 1\ndriver: codex\npermissions: [mcp.call]\nmcp: {manager: [send]}\n")
+	s.run("compose", "apply")
+	dir := t.TempDir()
+	exe := script(t, dir, "codex", `#!/bin/sh
+if test "$*" = "login status"; then exit 0; fi
+case "$*" in *mcp_servers*) exit 7;; esac
+cat >/dev/null
+echo '{"type":"thread.started","thread_id":"01234567-abcd-1234-dead-0123456789ab"}'
+echo '{"type":"turn.started"}'
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"reviewed"}}'
+echo '{"type":"turn.completed"}'
+`)
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+connections:
+  approved: {actor: reviewer, identity: app, role: review, driver: codex, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [send]}}
+`, exe, dir))
+	r := s.task("reviewer", `{"version":1,"request_id":"solo","input":{"prompt":"check draft"}}`, true)
+	if string(r.Result) != `"reviewed"` {
+		t.Fatal(r)
+	}
+}
+
 // A delegated Codex task has no messaging tools. Host approval is checked
 // again for every call. Ordinary model tasks cannot add their own tools.
 // Verifies: F1.11, F1.9, F2.8.

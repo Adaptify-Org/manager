@@ -60,6 +60,11 @@ func main() {
 		}
 		fmt.Println(`{"type":"thread.started","thread_id":"01234567-abcd-1234-dead-0123456789ab"}`)
 		fmt.Println(`{"type":"turn.started"}`)
+		if s.Command == "" && strings.Contains(string(data), "check direct review") {
+			fmt.Println(`{"type":"item.completed","item":{"type":"agent_message","text":"direct review"}}`)
+			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}`)
+			return
+		}
 		if s.Command == "" && strings.Contains(string(data), "from Actor project-runner.") {
 			fmt.Println(`{"type":"item.completed","item":{"type":"agent_message","text":"secret review"}}`)
 			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}`)
