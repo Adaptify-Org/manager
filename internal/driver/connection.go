@@ -20,11 +20,13 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"manager/agent"
+	"manager/internal/volume"
 )
 
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
 type connection struct {
+	Volumes map[string]volume.Storage `yaml:"volumes"`
 	Name         string              `yaml:"-"`
 	Networks     []string            `yaml:"networks"`
 	MCP          map[string][]string `yaml:"mcp"`
@@ -137,6 +139,9 @@ func connect(ctx context.Context, home, name string, a agent.Actor) ([]connectio
 var serviceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 func (c connection) validate() error {
+	for name,storage:=range c.Volumes{
+		if !volume.ValidName(name)||!storage.Valid(){return errors.New("connection_invalid")}
+	}
 	if c.Keychain != "" && (c.Driver != "claude" || runtime.GOOS != "darwin" || !serviceName.MatchString(c.Keychain)) {
 		return errors.New("connection_invalid")
 	}
@@ -156,6 +161,20 @@ func (c connection) validate() error {
 		return errors.New("connection_invalid")
 	}
 	return nil
+}
+
+// Storage resolves one approved alias. Every possible fallback must agree
+// on the folder and file list. Never choose a different root on retry.
+// Satisfies: F1.17.
+func Storage(home,name string,a agent.Actor,source string)(volume.Storage,bool){
+	profiles,err:=load(home,name,a)
+	if err!=nil||len(profiles)==0{return volume.Storage{},false}
+	v,ok:=profiles[0].Volumes[source]
+	for _,c:=range profiles{
+		other:=c.Volumes[source]
+		if !slices.Contains(c.MCP["manager"],"read")||other.Root!=v.Root||!slices.Equal(other.Files,v.Files){return volume.Storage{},false}
+	}
+	return v,ok
 }
 
 // All bindings have been checked. Probe only until a login is available.

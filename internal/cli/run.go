@@ -36,6 +36,8 @@ Everyday
   manager stats [ACTOR] [--live] [--by FIELD] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
   manager trace REQUEST_OR_PROCESS_ID [--json]
   manager logs [-f] [ACTOR]
+  manager mount ACTOR [VOLUME:/target:ro [--save]] [--json]
+  manager unmount ACTOR /target
   manager permissions [--all] [--request-id ID] [--json]
   manager approve ID [--run | --always [--confirm HASH]]
   manager deny|revoke ID
@@ -184,6 +186,8 @@ func Run(args []string) error {
 		return err
 	}
 	switch o.action {
+	case "mount","unmount":
+		return o.mount()
 	case "permissions", "approve", "deny", "revoke":
 		return o.permissions()
 	case "rename":

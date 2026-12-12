@@ -144,7 +144,7 @@ func (o options) session() error {
 	watch := false
 	if registry, err := runtime.Read(p.Dir); err == nil {
 		for _, tool := range registry.AccessFor(name).MCP["manager"] {
-			watch = watch || tool == "request"
+			watch = watch || tool == "request" || tool=="read"
 		}
 	}
 	for {

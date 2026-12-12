@@ -117,6 +117,7 @@ func grants(t agent.Team, name string) map[string]bool {
 		}
 	}
 	access := t.AccessFor(name)
+	for _,v:=range a.Volumes{result["volume:"+v]=true}
 	for skill := range access.Skills {
 		result["skill:"+skill] = true
 	}

@@ -206,6 +206,8 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		}
 	}
 	list("Networks", a.Networks)
+	list("Volume targets", a.Agent.Volumes)
+	list("Compose volumes", a.Volumes)
 	list("Skills", slices.Sorted(maps.Keys(access.Skills)))
 	var tools []string
 	for service, names := range access.MCP {
