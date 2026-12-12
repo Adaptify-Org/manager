@@ -1,0 +1,23 @@
+version: 1
+
+roles:
+  developer:
+    brief: Implement the requested change.
+  reviewer:
+    brief: Check a change and report findings.
+    permissions: [skills.read, mcp.call]
+  auditor:
+    brief: Examine completed runs.
+
+identities:
+  alice: {}
+  bob: {}
+  charlie: {}
+
+assignments:
+  alice: [developer, reviewer]
+  bob: [reviewer]
+
+networks:
+  workbench:
+    services: [text]

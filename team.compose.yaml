@@ -1,37 +1,20 @@
-# Design example only. The format and command names are proposals.
-# The echo driver represents a bundled local worker that needs no provider.
 version: 1
-
-roles:
-  developer:
-    brief: Implement the requested change.
-  reviewer:
-    brief: Check a change and report findings.
-  auditor:
-    brief: Examine completed runs.
-
-identities:
-  alice: {}
-  bob: {}
-  charlie: {}
-
-assignments:
-  alice: [developer, reviewer]
-  bob: [reviewer]
+include: [catalog.compose.yaml]
 
 actors:
   alice-dev:
     identity: alice
     role: developer
-    driver: echo
+    agentfile: Agentfile
   alice-review:
     identity: alice
     role: reviewer
-    driver: echo
+    agentfile: Agentfile
+    networks: [workbench]
   bob-review:
     identity: bob
     role: reviewer
-    driver: echo
+    agentfile: Agentfile
+    networks: [workbench]
 
-# Compose starts only these Actors on "up".
 start: [alice-dev, bob-review]

@@ -1,0 +1,10 @@
+# A reusable agent definition. No Identity or deployment choices here.
+version: 1
+driver: echo
+skills:
+  review: |
+    Check the proposed change against its requirements.
+    Describe the smallest reproducible example for each finding.
+permissions: [skills.read, mcp.call]
+mcp:
+  text: [uppercase]
