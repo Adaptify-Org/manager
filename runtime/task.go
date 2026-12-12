@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"time"
 	"unicode/utf8"
 
 	"manager/agent"
@@ -33,6 +34,7 @@ func (res *TaskResponse) bind(p Process) {
 }
 
 type taskRequest struct {
+	session   *Session
 	Version   int             `json:"version"`
 	RequestID string          `json:"request_id"`
 	Input     json.RawMessage `json:"input"`
@@ -85,6 +87,8 @@ func (res *TaskResponse) admit(r *Registry, name string) bool {
 		res.Error = "unknown_actor"
 	} else if r.Live(name) != nil {
 		res.Error = "actor_busy"
+	} else {
+		res.Error = r.limit(name, time.Now())
 	}
 	return res.Error == ""
 }
@@ -116,7 +120,15 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		return res
 	}
 	a := before.Actors[name]
-	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input)
+	var stream *driver.Stream
+	if q.session != nil {
+		if !a.Agent.ModelTask() || before.Revision != q.session.revision {
+			res.Error = "session_changed"
+			return res
+		}
+		stream = &q.session.stream
+	}
+	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name))
 	if err != nil {
 		res.Error = err.Error()
 		return res
@@ -148,6 +160,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return nil
 		}
 		p := r.newProcess(name)
+		if q.session != nil {
+			p.SessionID = q.session.id
+		}
 		if from != nil {
 			p.From, p.ParentID, p.Access = from.name, from.id, agent.Access{}
 		} else if tools := p.Access.MCP["manager"]; a.Agent.ModelTask() && len(tools) > 0 {
@@ -172,6 +187,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if res.Error != "" {
 		return res
 	}
+	if stream != nil {
+		stream.Emit("started", res.ProcessID)
+	}
 	result, runErr := task.Run(ctx, lease)
 	err = h.locked(func(r *Registry) error {
 		p := r.Live(name)
@@ -195,6 +213,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	})
 	if err != nil {
 		res.Status, res.Error = "unknown", "registry_unavailable"
+	} else if runErr == nil {
+		task.Remember(result)
 	}
 	return res
 }

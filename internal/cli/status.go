@@ -38,7 +38,7 @@ func (o *options) addFilter(expr string) error {
 	}
 	switch key {
 	case "project", "project_id", "actor", "identity", "role", "process":
-	case "driver", "model", "connection", "from", "parent_id", "request_id":
+	case "driver", "model", "connection", "from", "parent_id", "request_id", "session":
 		if o.action != "stats" {
 			return fmt.Errorf("%s is a stats filter", key)
 		}

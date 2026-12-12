@@ -52,6 +52,9 @@ func (c connection) command(ctx context.Context, files []*os.File, stdin io.Read
 	}
 	var out limitedOutput
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = stdin, &out, files
+	if stream, ok := ctx.Value(streamKey{}).(*Stream); ok {
+		cmd.Stdout = &progressWriter{output: &out, stream: stream, provider: c.Driver}
+	}
 	if err := cmd.Run(); err != nil {
 		// A provider can report an explicit refusal on stdout and exit 1.
 		// Never treat truncated output, a signal or a timeout as a refusal.
@@ -75,13 +78,34 @@ func (c connection) claude(ctx context.Context, lease *os.File, id, model, syste
 		defer w.Close()
 		_, _ = io.WriteString(w, system)
 	}()
+	stream, interactive := ctx.Value(streamKey{}).(*Stream)
 	args := append(c.claudeAuth(), m.claudeArgs(id)...)
+	if interactive {
+		if len(m.Tools) == 0 {
+			for i, arg := range args {
+				if arg == "--output-format" {
+					args[i+1] = "stream-json"
+				}
+			}
+			args = append(args, "--verbose")
+		}
+		if stream.preview {
+			args = append(args, "--include-partial-messages")
+		}
+		stream.session = id
+	}
 	if model != "" {
 		args = append(args, "--model", model)
 	}
 	data, err := c.command(ctx, []*os.File{lease, r}, strings.NewReader(prompt), c.Executable, args...)
-	if len(m.Tools) > 0 {
-		result, failure := claudeStream(data, id, m.Tools, schema, usage)
+	if len(m.Tools) > 0 || interactive {
+		var result json.RawMessage
+		var failure error
+		if interactive && stream.preview {
+			result, failure = readClaudeStream(data, id, m.Tools, schema, usage, true)
+		} else {
+			result, failure = claudeStream(data, id, m.Tools, schema, usage)
+		}
 		if err != nil && failure != quotaRefused {
 			return nil, err
 		}

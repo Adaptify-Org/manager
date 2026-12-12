@@ -27,9 +27,11 @@ const usage = `Manager registers Actors and runs their Processes.
 Everyday
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
+  manager session ACTOR [--detach | --resume ID | --close ID] [--json]
   manager down
   manager ps [-a] [-q | --json] [--filter FIELD=VALUE]
-  manager stats [ACTOR] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
+  manager stats [ACTOR] [--by FIELD] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
+  manager trace REQUEST_OR_PROCESS_ID [--json]
   manager logs [-f] [ACTOR]
   manager start|stop|restart ACTOR
 
@@ -54,14 +56,17 @@ Definitions and tools
 Across this Manager home
   ps shows running Processes. Use -a for idle Actors or -q for IDs.
   stats ranks Actors by reported tokens. Name an Actor for individual runs.
-  Both accept --filter with project, project_id, actor, identity, role,
+  Use --by actor, workflow, request, connection, model, identity, role or session.
+  Use --since today for the UTC budget day or --since 24h for a rolling day.
+  trace shows a request and its delegated tasks, including tool counts.
+  ps and stats accept --filter with project, project_id, actor, identity, role,
   process or status. For stats also use driver, model, connection, from,
-  parent_id or request_id.
+  parent_id, request_id or session.
 
 One project
   compose ps shows the current team, including idle Actors.
   Use -f FILE for its directory, -p NAME for a shared named project or
-  --legacy for the original registry. These also limit ps and stats.
+  --legacy for the original registry. These also limit ps, stats and trace.
   Other commands default to the directory of compose.yaml.
 
 Use --if-revision N on plan, apply or up for conditional changes.`
@@ -147,6 +152,9 @@ func (o options) compose() error {
 
 // Run dispatches one command using the arguments after the executable name.
 func Run(args []string) error {
+	if len(args) == 3 && args[0] == "__session" {
+		return serveSession(args[1], args[2])
+	}
 	if len(args) == 1 && args[0] == "--version" {
 		fmt.Println("manager", version)
 		return nil
@@ -160,6 +168,8 @@ func Run(args []string) error {
 		return err
 	}
 	switch o.action {
+	case "session":
+		return o.session()
 	case "connection", "run":
 		return o.task()
 	case "check", "config", "apply", "plan", "up":
@@ -168,6 +178,8 @@ func Run(args []string) error {
 		return o.ps()
 	case "stats":
 		return o.stats()
+	case "trace":
+		return o.trace()
 	case "list", "inspect", "history", "logs", "actor", "role", "identity", "network", "process":
 		return o.show()
 	}

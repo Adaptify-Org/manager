@@ -6,6 +6,9 @@ import "encoding/json"
 // tool arguments and provider event stream must stay out of Process history.
 // Satisfies: F2.8.
 type Usage struct {
+	HistoryBytes int  `json:"history_bytes,omitempty"`
+	Repeated     bool `json:"repeated_prompt,omitempty"`
+
 	PromptBytes int            `json:"prompt_bytes"`
 	SystemBytes int            `json:"system_bytes"`
 	SchemaBytes int            `json:"schema_bytes"`

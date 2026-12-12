@@ -17,6 +17,8 @@ import (
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
+	remember   func(json.RawMessage)
+	stream     *Stream
 	MCP        MCP
 	Usage      *Usage
 	BackendID  string
@@ -28,11 +30,8 @@ type Task struct {
 
 // Prepare checks the request and host policy before reserving a Process.
 // The caller never gets to supply a backend name or grant additional tools.
-func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage) (*Task, error) {
-	t := &Task{timeout: time.Duration(a.Agent.Timeout) * time.Second}
-	if t.timeout == 0 {
-		t.timeout = 120 * time.Second
-	}
+func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage, stream *Stream, timeout time.Duration) (*Task, error) {
+	t := &Task{timeout: timeout}
 	if a.Agent.Driver == "echo" {
 		t.run = func(context.Context, *os.File) (json.RawMessage, error) { return input, nil }
 		return t, nil
@@ -42,8 +41,8 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	}
 	var q struct {
 		Prompt string          `json:"prompt"`
-		System string          `json:"system"`
-		Schema json.RawMessage `json:"schema"`
+		System string          `json:"system,omitempty"`
+		Schema json.RawMessage `json:"schema,omitempty"`
 	}
 	if !decode(input, &q) || strings.TrimSpace(q.Prompt) == "" {
 		return nil, errors.New("invalid_input")
@@ -72,6 +71,15 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	t.profiles = profiles
 	t.Connection = profiles[0].Name
 	t.Usage = &Usage{PromptBytes: len(q.Prompt), SystemBytes: len(q.System), SchemaBytes: len(q.Schema), RoleBytes: len(brief)}
+	if stream != nil {
+		if err := t.converse(stream, &q.Prompt, q.Schema == nil); err != nil {
+			return nil, err
+		}
+		input, err = json.Marshal(q)
+		if err != nil {
+			return nil, errors.New("invalid_input")
+		}
+	}
 	switch a.Agent.Driver {
 	case "codex":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
@@ -107,6 +115,10 @@ func sessionID() string {
 // Run only returns safe error codes. Stderr, payloads and provider errors
 // must never be copied into a Process record.
 func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error) {
+	if t.stream != nil {
+		t.stream.tools = t.MCP.Tools
+		ctx = context.WithValue(ctx, streamKey{}, t.stream)
+	}
 	ctx, cancel := context.WithTimeout(ctx, t.timeout)
 	defer cancel()
 	if t.Usage != nil {

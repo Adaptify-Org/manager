@@ -144,6 +144,10 @@ func (r Registry) Plan(c agent.Compose, expected *uint64) (Preview, error) {
 	registrations(&result, "assignment", r.Assignments, next.Assignments)
 	registrations(&result, "network", r.Networks, next.Networks)
 	registrations(&result, "actor", r.Actors, next.Actors)
+	if !same(r.Limits, next.Limits) {
+		detail, _ := json.Marshal(next.Limits)
+		result.add("update", "limits", "project", string(detail))
+	}
 	running := map[string]Process{}
 	for _, p := range r.Processes {
 		if p.active() {

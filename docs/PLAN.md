@@ -62,6 +62,8 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.6 | Report a start, a stop and the replacement start once each. Actor filtering excludes other runs. Messages and tool arguments stay private. | [Lifecycle streams](../tests/project_test.go) |
 | F2.7 | Show running Processes across the selected home, distinguish duplicate names and include idle Actors with `-a`. Keep project status available with `compose ps`. | [Project scope](../tests/project_test.go), [installed CLI](../tests/installation_test.go) |
 | F2.8 | Rank Actor usage and trace measured tokens, cost estimates, tool calls and context sizes to a run. Keep unreported values unknown. | [Usage reports](../tests/stats_test.go), [delegation](../tests/messages_test.go), [MCP](../tests/client_test.go) |
+| F2.9 | Resolve a request or Process ID to a project-local tree. Count each recorded child once and reject ambiguous matches. | [Trace tests](../internal/usage/trace_test.go), [project selection](../tests/stats_test.go) |
+| F2.10 | Group filtered work by originating request, Actor, session, model or profile and measure repeated context without logging it. | [Grouping](../internal/usage/trace_test.go), [conversations](../tests/session_test.go) |
 
 Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
 also checks the spec and builds a report from this run's Go test results.
@@ -86,6 +88,8 @@ Project names separate registries. They provide no OS isolation.
 | F1.10 | Try approved profiles in order on unavailable logins and confirmed quota refusals before work. Keep one Process and stop on ambiguous outcomes. | [Profile tests](../tests/connections_test.go) |
 | F1.11 | Expose reachable peers and one-hop messaging over MCP. Bind the caller to a live Process and check the network and tool grants on each call. | [MCP tests](../tests/messages_test.go) |
 | F1.12 | Route questions between Codex and Claude with separate logins. Allow other clients to attach over stdio for the lifetime of their session. | [Claude transcript checks](../internal/driver/claude_test.go), [external client checks](../tests/client_test.go), [live team](../examples/providers/) |
+| F1.13 | Stream turns and reconnect to an in-memory conversation. Bind retained context to the original team and selected provider profile. | [Interactive clients](../tests/session_test.go) |
+| F1.14 | Apply daily token and estimated USD budgets, per-task deadlines and team concurrency at task admission. | [Task limits](../tests/limits_test.go), [daily accounting](../runtime/limits_test.go) |
 
 ### First adapters
 

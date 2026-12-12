@@ -1,6 +1,6 @@
 // Package runtime provides a single-machine registry and Process supervisor
 // for macOS and Linux. Each command reopens the same private state directory.
-// Satisfies: F1.2, F1.12.
+// Satisfies: F1.2, F1.12, F1.13, F1.14.
 package runtime
 
 import (
@@ -194,9 +194,13 @@ func (r Registry) prepare(c agent.Compose, expected *uint64) (Registry, error) {
 	}
 	before := r.Team
 	r.Team = agent.Team{
-		Roles: maps.Clone(r.Roles), Identities: maps.Clone(r.Identities),
+		Limits: before.Limits,
+		Roles:  maps.Clone(r.Roles), Identities: maps.Clone(r.Identities),
 		Networks: maps.Clone(r.Networks), Assignments: maps.Clone(r.Assignments),
 		Actors: maps.Clone(r.Actors),
+	}
+	if c.Limits != nil {
+		r.Limits = c.Limits
 	}
 	maps.Copy(r.Roles, c.Roles)
 	maps.Copy(r.Identities, c.Identities)

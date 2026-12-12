@@ -140,6 +140,8 @@ connections:
 	if p.From != "builder" || p.ParentID != s.registry().Live("builder").ID || len(p.Access.MCP) != 0 || p.Status != "succeeded" {
 		t.Fatal(p)
 	}
+	contains(t, s.run("trace", p.RequestID), "builder", "└── reviewer", "1 delegated", p.ParentID)
+	contains(t, s.run("stats", "--by", "workflow"), "builder", "WORKFLOW")
 	run := func(id, code string) {
 		r := s.task("reviewer", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":%q}}`, id, id), code == "")
 		if r.Error != code || code == "" && string(r.Result) != `"secret answer"` {

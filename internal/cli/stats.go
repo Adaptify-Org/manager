@@ -20,21 +20,23 @@ import (
 // Satisfies: F2.8.
 func (o options) stats() error {
 	var since time.Time
-	if o.since > 0 {
+	if o.today {
+		since = time.Now().UTC().Truncate(24 * time.Hour)
+	} else if o.since > 0 {
 		since = time.Now().Add(-o.since)
 	}
 	var actor string
 	if len(o.args) > 0 {
 		actor = o.args[0]
 	}
-	report := stats.Report{Actors: []stats.Actor{}}
+	report := stats.Report{By: o.by, Actors: []stats.Actor{}}
 	problems := o.snapshots(func(p project.Project, r runtime.Registry) {
 		report.Include(p, r, since, o.details, func(proc runtime.Process) bool {
 			a := proc.Definition
 			row := actorStatus{Project: p.Name, ProjectID: p.ID, Actor: proc.Actor, Identity: a.Identity, Role: a.Role, Status: proc.Status, Process: proc.ID}
 			return (actor == "" || actor == proc.Actor) && o.matches(row) && o.match("driver", a.Agent.Driver) &&
 				o.match("model", a.Agent.Model) && o.match("connection", proc.Connection) && o.match("from", proc.From) &&
-				o.match("parent_id", proc.ParentID) && o.match("request_id", proc.RequestID)
+				o.match("parent_id", proc.ParentID) && o.match("request_id", proc.RequestID) && o.match("session", proc.SessionID)
 		})
 	})
 	if !o.global && problems != nil {
@@ -79,24 +81,40 @@ func printStats(r stats.Report) error {
 	for _, a := range r.Actors {
 		names.add(a.Project, a.ProjectID)
 	}
-	fmt.Fprintln(w, "PROJECT\tACTOR\tRUNS\tFAILED\tMEASURED\tTOKENS\tAVG\tMAX\tINPUT\tCACHED\tOUTPUT\tTOOLS\tEST USD")
+	column := strings.ToUpper(r.By)
+	if column == "" {
+		column = "ACTOR"
+	}
+	fmt.Fprintf(w, "PROJECT\t%s\tRUNS\tDELEGATED\tFAILED\tMEASURED\tTOKENS\tAVG\tMAX\tINPUT\tCACHED\tOUTPUT\tTOOLS\tEST USD\n", column)
 	printRow := func(project, actor string, s stats.Summary) {
 		calls := "-"
 		if s.ToolRuns > 0 {
 			calls = fmt.Sprint(s.Calls)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d/%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			project, actor, s.Runs, s.Failed, s.TokenRuns, s.Runs, number(s.Tokens), number(s.Average),
+		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d/%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			project, actor, s.Runs, s.Delegated, s.Failed, s.TokenRuns, s.Runs, number(s.Tokens), number(s.Average),
 			number(s.Peak), number(s.Input), number(s.CacheRead), number(s.Output), calls, cost(s.CostUSD))
 	}
 	for _, a := range r.Actors {
-		printRow(names.label(a.Project, a.ProjectID), a.Actor, a.Summary)
+		label := a.Actor
+		if label == "" {
+			label = a.Group
+		}
+		printRow(names.label(a.Project, a.ProjectID), label, a.Summary)
 	}
 	printRow("TOTAL", "", r.Totals)
 	fmt.Fprintf(w, "\nReported values only. Cache reads are included in input. Cost reported for %d/%d runs.\n",
 		r.Totals.CostRuns, r.Totals.Runs)
 	if len(r.Totals.Tools) > 0 {
 		fmt.Fprintln(w, "Tool calls", tools(r.Totals.Tools))
+	}
+	s := r.Totals
+	if s.PromptBytes+s.HistoryBytes > 0 {
+		fmt.Fprintf(w, "Recorded bytes  prompt=%d system=%d schema=%d role=%d history=%d  repeated session prompts=%d\n",
+			s.PromptBytes, s.SystemBytes, s.SchemaBytes, s.RoleBytes, s.HistoryBytes, s.Repeated)
+	}
+	if s.PeakProcess != "" {
+		fmt.Fprintln(w, "Largest run  manager trace", s.PeakProcess)
 	}
 	if len(r.Runs) == 0 {
 		fmt.Fprintln(w, "Use manager stats ACTOR for individual runs, largest first.")
@@ -112,6 +130,9 @@ func printStats(r stats.Report) error {
 			fmt.Fprint(w, " connection=", run.Connection)
 		}
 		fmt.Fprint(w, "\n  request=", run.RequestID)
+		if run.SessionID != "" {
+			fmt.Fprint(w, " session=", run.SessionID)
+		}
 		if run.From != "" {
 			fmt.Fprint(w, " from=", run.From, " parent=", run.ParentID)
 		}
@@ -127,7 +148,7 @@ func printStats(r stats.Report) error {
 				fmt.Fprintln(w, "  MCP calls", tools(u.Tools))
 				continue
 			}
-			fmt.Fprintf(w, "  bytes  prompt=%d system=%d schema=%d role=%d\n", u.PromptBytes, u.SystemBytes, u.SchemaBytes, u.RoleBytes)
+			fmt.Fprintf(w, "  bytes  prompt=%d system=%d schema=%d role=%d history=%d\n", u.PromptBytes, u.SystemBytes, u.SchemaBytes, u.RoleBytes, u.HistoryBytes)
 			if t := u.Tokens; t != nil {
 				fmt.Fprintf(w, "  tokens input=%d cache_read=%s cache_write=%s output=%d reasoning=%s\n",
 					t.Input, number(t.CacheRead), number(t.CacheWrite), t.Output, number(t.Reasoning))

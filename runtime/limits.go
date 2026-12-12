@@ -1,0 +1,68 @@
+package runtime
+
+import (
+	"time"
+
+	"manager/agent"
+)
+
+// limit runs before driver preparation and again under the reservation
+// lock. Completed usage belongs to the UTC date on which the task began.
+// Satisfies: F1.14.
+func (r Registry) limit(name string, now time.Time) string {
+	a := r.Actors[name]
+	if !a.Agent.ModelTask() && a.Agent.Driver != "cortexos" {
+		return ""
+	}
+	start := now.UTC().Truncate(24 * time.Hour)
+	if reason := r.checkLimits(r.Limits, "", start); reason != "" {
+		return reason
+	}
+	return r.checkLimits(a.Limits, name, start)
+}
+
+func (r Registry) checkLimits(l *agent.Limits, actor string, start time.Time) string {
+	if l == nil || (l.Tokens == nil && l.Cost == nil && l.Concurrency == nil) {
+		return ""
+	}
+	active := 0
+	var tokens int64
+	var usd float64
+	var missingTokens, missingCost bool
+	for _, p := range r.Processes {
+		a := p.Definition.Agent
+		if (actor != "" && actor != p.Actor) || p.RequestID == "" || (!a.ModelTask() && a.Driver != "cortexos") {
+			continue
+		}
+		if p.active() {
+			active++
+			continue
+		}
+		if p.Started.Before(start) || !p.Started.Before(start.Add(24*time.Hour)) {
+			continue
+		}
+		if p.Usage == nil || p.Usage.Tokens == nil {
+			missingTokens = true
+		} else {
+			tokens += p.Usage.Tokens.Input + p.Usage.Tokens.Output
+		}
+		if p.Usage == nil || p.Usage.CostUSD == nil {
+			missingCost = true
+		} else {
+			usd += *p.Usage.CostUSD
+		}
+	}
+	switch {
+	case l.Concurrency != nil && active >= *l.Concurrency:
+		return "concurrency_limit"
+	case l.Tokens != nil && tokens >= *l.Tokens:
+		return "token_limit"
+	case l.Cost != nil && usd >= *l.Cost:
+		return "cost_limit"
+	case l.Tokens != nil && missingTokens:
+		return "tokens_unavailable"
+	case l.Cost != nil && missingCost:
+		return "cost_unavailable"
+	}
+	return ""
+}

@@ -1,0 +1,57 @@
+package agent
+
+import (
+	"errors"
+	"math"
+	"time"
+)
+
+// Limits governs provider tasks. Team limits apply across Actors. An Actor
+// may add a smaller daily budget or a shorter timeout for its own calls.
+// Satisfies: F1.14.
+type Limits struct {
+	Tokens      *int64   `yaml:"tokens,omitempty" json:"tokens,omitempty"`
+	Cost        *float64 `yaml:"cost,omitempty" json:"cost,omitempty"`
+	Duration    string   `yaml:"duration,omitempty" json:"duration,omitempty"`
+	Concurrency *int     `yaml:"concurrency,omitempty" json:"concurrency,omitempty"`
+}
+
+func (l *Limits) validate(project bool) error {
+	if l == nil {
+		return nil
+	}
+	if l.Tokens != nil && *l.Tokens <= 0 {
+		return errors.New("limits.tokens must be positive")
+	}
+	if l.Cost != nil && (*l.Cost <= 0 || math.IsNaN(*l.Cost) || math.IsInf(*l.Cost, 0)) {
+		return errors.New("limits.cost must be a positive USD amount")
+	}
+	if l.Concurrency != nil && (!project || *l.Concurrency <= 0) {
+		return errors.New("limits.concurrency must be a positive project limit, each Actor has one lease")
+	}
+	if l.Duration != "" {
+		d, err := time.ParseDuration(l.Duration)
+		if err != nil || d <= 0 || d > 10*time.Minute {
+			return errors.New("limits.duration must be positive and at most 10m")
+		}
+	}
+	return nil
+}
+
+// Timeout returns the shortest explicit deadline, defaulting to two minutes.
+func (t Team) Timeout(name string) time.Duration {
+	a := t.Actors[name]
+	timeout := time.Duration(a.Agent.Timeout) * time.Second
+	for _, limits := range []*Limits{t.Limits, a.Limits} {
+		if limits != nil && limits.Duration != "" {
+			d, _ := time.ParseDuration(limits.Duration)
+			if timeout == 0 || d < timeout {
+				timeout = d
+			}
+		}
+	}
+	if timeout == 0 {
+		return 2 * time.Minute
+	}
+	return timeout
+}

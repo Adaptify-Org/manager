@@ -21,7 +21,8 @@ Actor stays registered.
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Memory and storage | Keep registrations and Process history across restarts. | Mount volumes for files. Store memory locally or in CortexOS and choose which Actors share it. |
 | Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
-| Operations | List running Processes across projects and [trace token use](#investigate-agent-usage) to an Actor or request. | Set usage budgets and cost limits. |
+| Operations | [Trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
+| Sessions | [Talk to Codex or Claude](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
 
 **The current prototype runs locally on macOS and Linux.** The bundled echo
 worker repeats messages, returns skill instructions and calls a local MCP
@@ -136,6 +137,8 @@ cd ../..
 | `manager ps -a` | Include idle Actors and starting Processes. |
 | `manager compose ps` | Show the current project's team, including idle Actors. |
 | `manager stats` | Rank Actors by measured tokens across projects. Add an Actor name for individual runs. |
+| `manager trace ID` | Follow a request or Process through its recorded delegations and total the measured usage. |
+| `manager session ACTOR` | Start an interactive conversation with a registered Codex or Claude Actor. |
 | `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
 | `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager inspect ACTOR` | Compare the registered definition and access with the live Process snapshot. |
@@ -167,18 +170,55 @@ reported tokens. Only those runs contribute to the average.
 | Question | Command |
 | --- | --- |
 | Which Actors used the most tokens in the last 24 hours? | `manager stats --since 24h` |
+| Which workflows used the most tokens including delegated work? | `manager stats --by workflow --since today` |
+| Which individual request was the largest? | `manager stats --by request --since 24h` |
+| How much did each profile use? | `manager stats --by connection` |
+| How much context did this conversation replay? | `manager stats --filter session=ID --details` |
 | Which requests made `chat` expensive? | `manager stats chat --since 24h` |
 | What ran under a particular profile? | `manager stats --filter connection=work --details` |
 | How much did failed Codex tasks use? | `manager stats --filter driver=codex --filter status=failed` |
 | Which runs did `builder` delegate? | `manager stats --filter from=builder --details` |
 | What did one project use? | `manager -p reviews stats --json` |
 
-Omit `--since` for all recorded history. Durations such as `30m` or `168h`
+Omit `--since` for all recorded history. Use `--since today` from midnight
+UTC. Durations such as `30m` or `168h`
 select runs by start time. `--details` lists runs largest first. Naming an
 Actor turns on details automatically. Filter by `project`, `project_id`,
 `actor`, `identity`, `role`, `status`, `process`, `driver`, `model`,
-`connection`, `request_id`, `from` or `parent_id`. Add `--json` to export
+`connection`, `request_id`, `from`, `parent_id` or `session`. Add `--json` to export
 the same selection with totals and per-Actor measurements.
+
+`--by` groups each project's selected runs by `actor`, `identity`, `role`,
+`connection`, `model`, `session`, `workflow` or `request`. A workflow is
+the Actor that started a chain of tasks. Grouping by request keeps each
+chain separate. The model column uses the configured model and shows
+`(default)` when the provider chose it. In JSON, grouped rows use `group`
+in the `actors` array. Ordinary Actor rows keep their `actor` field.
+
+### Trace one request
+
+Take a request ID from `manager stats --by request` or the Process ID
+printed beside `Largest run`. For example, a request to a review team
+might produce this tree.
+
+```text
+$ manager -p reviews trace review-42
+writer       1200 tokens
+    manager.list=1 manager.send=1
+└── reviewer  650 tokens
+
+2 runs, 1 delegated, 1850 tokens (2/2 measured)
+```
+
+The tree follows recorded parent Process IDs. Looking up the child
+returns the whole chain. Each row shows the tokens used by that Actor
+alone. Tool counts show attempts by name. A call to a teammate with its
+own Process has a child row. Counts do not establish the order of calls.
+For long-lived clients, the root can span several questions.
+
+Use `manager trace ID --json` for a nested `root` with `children` and
+overall `totals`. Missing parent links produce an incomplete trace when
+detectable. If two projects used the same ID, select one with `-p` or `-f`.
 
 Each run identifies its request, Process, Role, registration revision,
 driver, configured model if specified, selected connection and outcome.
@@ -197,7 +237,9 @@ records without putting sensitive information into an ID.
 - **Context sizes** show bytes in the application prompt, system field,
   schema and Role brief. These help identify large inputs. Provider
   instructions, tools and conversation history can also consume tokens.
-  Manager discards task prompts, replies, tool arguments and results.
+  `history` measures bytes of conversation replayed to the provider.
+  A repeated session prompt matches a retained earlier prompt exactly.
+  Manager keeps message bodies and tool arguments out of its registry.
 - **Tools** count observed Manager MCP calls by name in Codex and Claude
   events or an attached MCP client. Discovery during startup is excluded.
   Tool counts do not measure tokens per tool.
@@ -209,6 +251,88 @@ Stats reads local snapshots and makes no provider requests. Runs from
 before metering, interrupted runs and external clients can lack token
 counts. Resident echo workers are excluded. Use `manager ps` for live
 Processes, including tasks that have yet to report usage.
+
+## Interactive sessions
+
+With the [provider team](#run-a-team-with-real-providers) registered,
+run `manager -p providers session codex`. Type one prompt per line.
+Each turn can use the tools allowed by both the team and its private
+connection. Provider usage can incur charges. EOF ends a foreground
+conversation. To reconnect after closing your terminal, start detached.
+
+```sh
+session=$(manager -p providers session codex --detach)
+manager -p providers session codex --resume "$session"
+# Send EOF to disconnect, then reconnect using the same ID.
+manager -p providers session codex --resume "$session"
+manager -p providers stats --filter session="$session" --details
+manager -p providers session codex --close "$session"
+```
+
+A detached session is a local process with a private Unix socket. It
+expires after 30 minutes without a client request. Its history disappears
+on close, expiry or host restart. `manager ps` shows active turns. An idle
+session holds no Actor lease. Close detached sessions with `--close`.
+
+Each conversation holds up to 16 successful exchanges and 64 KiB of
+serialized history in memory, evicting whole turns oldest first. An
+oversized exchange can empty that history. Each turn starts a fresh
+provider invocation with the retained conversation in the prompt.
+This replay can consume input tokens. Failed turns stay out of context.
+After the first successful turn, Manager pins the selected profile.
+If the registration revision or profile configuration changes, start a
+new session. Different Actors can run in parallel. One Actor still has
+one active Process across all its conversations.
+
+### Stream turns from an application
+
+Keep `manager session ACTOR --json` open or add `--resume ID`. Write one
+[task request](#running-a-task-from-an-application) per line with a fresh
+request ID. Read one JSON event per line. Wait for `result` before sending
+the next turn. Ordinary `manager run ACTOR --json` stays single-response.
+
+| Event | Meaning |
+| --- | --- |
+| `session` | The stream is open. Only detached sessions support reconnecting. |
+| `started` | Manager admitted a task and assigned `process_id`. |
+| `tool` | The provider announced an approved Manager tool. |
+| `message` or `delta` | Provisional Codex message or Claude text fragment. Display only. Schema-constrained requests omit previews. |
+| `result` | Final task status with a validated result or a safe error code. A refused request can go straight to this event. |
+
+## Task limits
+
+Add a top-level `limits` block to a project's `compose.yaml`. All fields
+are optional. This example allows three concurrent provider tasks across
+the team. It limits each task to ten minutes and sets daily budgets.
+
+```yaml
+limits:
+  tokens: 100000
+  cost: 5.00
+  duration: 10m
+  concurrency: 3
+```
+
+For an individual Actor, set `limits` under its entry in `actors` with
+`tokens`, `cost` or `duration`. Both project and Actor budgets apply.
+The shortest explicit duration or Agentfile `timeout_seconds` wins,
+up to ten minutes. With neither set, the default is two minutes.
+Run `manager plan` before `manager compose apply`. Project limits survive
+partial registration. Use `limits: {}` to clear the project policy.
+
+**Budgets govern admission.** Manager checks usage before preparation
+and again under the project lock. Runs that start on the same UTC day
+count together, including failed and delegated tasks. Already admitted
+tasks can exceed a budget before their providers report usage. A timeout
+ends Manager's wait and an external service may still finish the job.
+
+`token_limit`, `cost_limit` and `concurrency_limit` refuse a new task
+without starting a Process. With a matching budget enabled, missing
+measurements on a completed task that day block further tasks in scope
+with `tokens_unavailable` or `cost_unavailable`. This includes older
+history. Use a cost budget only where the provider reports USD estimates.
+Use `manager stats --since today` to check coverage. Echo workers and
+external MCP clients consume no task slots. Their model-backed delegates do.
 
 ## Projects
 
@@ -549,13 +673,16 @@ C4Component
     Container(cli, "CLI", "Go", "Selects one project or lists activity across projects")
     Container_Boundary(host, "Local runtime host") {
         Component(api, "Host API", "Go", "Applies definitions and handles lifecycle requests")
+        Component(session, "Conversation", "Go", "Keeps bounded context in memory and streams events")
         ComponentDb(store, "Project registries", "Local JSON", "Team, revision and Process history per project")
         Component(supervisor, "Supervisor", "Go", "Reserves starts and checks worker ownership")
     }
     Container(worker, "Process", "Echo worker", "One running Actor with local skills and MCP tools")
     Rel(operator, cli, "Chooses a team or Actor")
     Rel(cli, api, "Applies or runs")
-    Rel(cli, store, "Reads status snapshots")
+    Rel(cli, session, "Starts or resumes a conversation")
+    Rel(session, api, "Submits a turn under the registered Actor's limits")
+    Rel(cli, store, "Reads status, usage and trace metadata")
     Rel(api, store, "Validates and saves")
     Rel(api, supervisor, "Requests a start or stop")
     Rel(supervisor, worker, "Starts and contacts", "Private Unix socket")
