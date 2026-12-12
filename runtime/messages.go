@@ -26,8 +26,8 @@ type messenger struct {
 var unavailable = errors.New("Actor messaging unavailable")
 
 func (m messenger) sender(r *Registry) *Process {
-	p := r.Live(m.name)
-	if p == nil || p.ID != m.id || p.Status != "running" || p.From != "" ||
+	p := r.live(m.name, m.id)
+	if p == nil || p.Status != "running" || p.From != "" ||
 		len(p.Access.MCP["manager"]) == 0 || !same(p.Access, r.AccessFor(m.name)) {
 		return nil
 	}
@@ -55,7 +55,7 @@ func (m messenger) peer(r *Registry, p *Process, name string) (services.Peer, bo
 		}
 		peer.Brief = live.Brief
 	case a.Agent.ModelTask():
-		if live != nil || !driver.Permits(m.host.home, name, a) {
+		if _, available := r.nextSlot(name); !available || !driver.Permits(m.host.home, name, a) {
 			return services.Peer{}, false
 		}
 	default:
@@ -111,7 +111,7 @@ func (m messenger) Send(ctx context.Context, actor, message string) (string, err
 	if err != nil || !m.allowed(&r, actor) {
 		return "", unavailable
 	}
-	if target := r.Live(actor); target != nil {
+	if target := r.Live(actor); target != nil && target.RequestID == "" {
 		answer, err := m.host.exchange(target.ID, request{Op: "send", Text: message})
 		if err != nil {
 			return "", unavailable
@@ -137,8 +137,8 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 	if err != nil {
 		return messenger{}, nil, unavailable
 	}
-	p := r.Live(name)
-	if p == nil || (id == "" && p.RequestID != "") || (id != "" && p.ID != id) {
+	p := r.live(name, id)
+	if p == nil || (id == "" && p.RequestID != "") {
 		return messenger{}, nil, unavailable
 	}
 	m := messenger{h, name, p.ID}

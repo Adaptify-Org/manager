@@ -1,6 +1,6 @@
 // Package runtime provides a single-machine registry and Process supervisor
 // for macOS and Linux. Each command reopens the same private state directory.
-// Satisfies: F1.2, F1.12, F1.13, F1.14.
+// Satisfies: F1.2, F1.12, F1.13, F1.14, F1.15.
 package runtime
 
 import (
@@ -48,15 +48,35 @@ type Registry struct {
 	Processes []Process `json:"processes"`
 }
 
-// Live locates the active reservation of a registered Actor, if any.
+// Live returns the most recently started active Process, if any.
 func (r Registry) Live(name string) *Process {
+	return r.live(name, "")
+}
+
+func (r Registry) live(name, id string) *Process {
 	for i := len(r.Processes) - 1; i >= 0; i-- {
 		p := &r.Processes[i]
-		if p.Actor == name && p.active() {
+		if p.Actor == name && p.active() && (id == "" || p.ID == id) {
 			return p
 		}
 	}
 	return nil
+}
+
+// nextSlot finds the first hole without allocating the configured maximum.
+// Callers repeat the check under the registry lock before reserving it.
+func (r Registry) nextSlot(name string) (int, bool) {
+	used := make(map[int]bool)
+	for _, p := range r.Processes {
+		if p.Actor == name && p.active() {
+			used[p.Slot] = true
+		}
+	}
+	slot := 0
+	for used[slot] {
+		slot++
+	}
+	return slot, slot < r.Actors[name].Capacity()
 }
 
 func (h *Host) read() (*Registry, error) {
@@ -91,10 +111,13 @@ func (h *Host) read() (*Registry, error) {
 		}
 		switch p.Status {
 		case "starting", "running":
-			if active[p.Actor] {
+			if p.Slot < 0 || p.Slot >= r.Actors[p.Actor].Capacity() || (p.Slot > 0 && p.RequestID == "") {
+				return nil, fmt.Errorf("invalid slot for %s", p.Actor)
+			}
+			if active[p.leaseName()] {
 				return nil, fmt.Errorf("multiple reservations for %s", p.Actor)
 			}
-			active[p.Actor] = true
+			active[p.leaseName()] = true
 		case "failed", "stopped", "exited", "succeeded":
 		default:
 			return nil, fmt.Errorf("invalid process status %q", p.Status)
@@ -133,12 +156,16 @@ func (h *Host) save(r *Registry) error {
 }
 
 func (h *Host) locked(fn func(*Registry) error) error {
-	f, err := os.OpenFile(filepath.Join(h.home, "registry.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	return h.withLock(syscall.LOCK_EX, fn)
+}
+
+func (h *Host) withLock(mode int, fn func(*Registry) error) error {
+	f, err := os.OpenFile(filepath.Join(h.home, "registry.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err = syscall.Flock(int(f.Fd()), mode); err != nil {
 		return err
 	}
 	r, err := h.read()
@@ -149,6 +176,25 @@ func (h *Host) locked(fn func(*Registry) error) error {
 		return err
 	}
 	return fn(r)
+}
+
+// Reconcile recovers abandoned leases without waiting behind a foreground
+// command. An idle project can be skipped until its registry changes.
+// Satisfies: F2.11.
+func (h *Host) Reconcile() (idle bool, err error) {
+	err = h.withLock(syscall.LOCK_EX|syscall.LOCK_NB, func(r *Registry) error {
+		for _, p := range r.Processes {
+			if p.active() {
+				return nil
+			}
+		}
+		idle = true
+		return nil
+	})
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
+	return idle, err
 }
 
 // Snapshot reconciles interrupted starts and exits before returning a copy.
@@ -221,6 +267,10 @@ func (r Registry) prepare(c agent.Compose, expected *uint64) (Registry, error) {
 			continue
 		}
 		a := r.Actors[p.Actor]
+		if p.Slot >= a.Capacity() {
+			conflicts = append(conflicts, fmt.Errorf("wait for %s to finish before reducing concurrency for %s", p.ID, p.Actor))
+			continue
+		}
 		if a.Identity != p.Definition.Identity || a.Role != p.Definition.Role ||
 			!same(a.Connection, p.Definition.Connection) || a.Agent.Driver != p.Definition.Agent.Driver ||
 			(p.From == "" && !same(r.AccessFor(p.Actor), p.Access)) ||

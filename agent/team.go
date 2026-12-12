@@ -134,7 +134,7 @@ func (a Agentfile) validate() error {
 
 // Validate checks a complete team including assignments and dormant Actors.
 func (c Compose) Validate() error {
-	if err := c.Limits.validate(true); err != nil {
+	if err := c.Limits.validate(); err != nil {
 		return err
 	}
 	if c.Version != 1 {
@@ -174,7 +174,7 @@ func (c Compose) Validate() error {
 		}
 	}
 	for name, a := range c.Actors {
-		if err := a.Limits.validate(false); err != nil {
+		if err := a.Limits.validate(); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}
 		if a.Limits != nil && !a.Agent.ModelTask() && a.Agent.Driver != "cortexos" {

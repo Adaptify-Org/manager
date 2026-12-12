@@ -36,7 +36,7 @@ Cross-compilation alone leaves execution on each target to be verified.
 | --- | --- | --- |
 | F1.1 | Resolve reusable Agentfiles and Compose includes. Validate the complete team before opening the registry. | [Composition tests](../tests/compose_test.go) |
 | F1.2 | Save registrations across invocations. Reject invalid or stale edits. Preserve omitted records and existing history. | [Registry tests](../tests/lifecycle_test.go), [damaged state](../runtime/recovery_test.go) |
-| F1.3 | Start at most one Process per Actor. Preserve snapshots and retry failed launches. Keep a reservation until the worker releases its lock. | [Concurrent starts and restart](../tests/lifecycle_test.go), [recovery](../runtime/recovery_test.go) |
+| F1.3 | Reserve a separate lease for each occupied slot. Preserve snapshots and retry failed launches. Keep a reservation until the worker releases its lock. | [Concurrent starts and restart](../tests/lifecycle_test.go), [recovery](../runtime/recovery_test.go) |
 | F1.4 | Restrict skill reads and local MCP calls to capabilities granted by the host, Agentfile, Role and applicable network. | [Grant checks](../tests/compose_test.go), [worker calls](../tests/lifecycle_test.go) |
 | F1.5 | Run the [walkthrough](../README.md#try-it) offline. Repeating `manager up` reuses the same Processes. Starting through the Compose subcommand is rejected before registration. | [CLI integration](../tests/lifecycle_test.go), [home selection](../internal/cli/options_test.go) |
 | F1.6 | Verify the archive checksum, install one executable and run the example without Go. Checking the version leaves project state untouched. | [Standalone installation](../tests/installation_test.go) |
@@ -60,10 +60,12 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.4 | Replace one Process with the saved brief. Preserve other IDs and history. Repeated shutdown is safe. Foreground cleanup releases only workers that invocation started. | [Lifecycle](../tests/project_test.go), [ownership](../tests/lifecycle_test.go) |
 | F2.5 | Include live and idle Actors in the table and JSON. Resource lists and individual inspection agree. | [Status and inspection](../tests/project_test.go) |
 | F2.6 | Report a start, a stop and the replacement start once each. Actor filtering excludes other runs. Messages and tool arguments stay private. | [Lifecycle streams](../tests/project_test.go) |
-| F2.7 | Show running Processes across the selected home, distinguish duplicate names and include idle Actors with `-a`. Keep project status available with `compose ps`. | [Project scope](../tests/project_test.go), [installed CLI](../tests/installation_test.go) |
+| F2.7 | Show all registered agents across the selected home, distinguish duplicate names and list active Process IDs and open sessions. Keep project status available with `compose ps`. | [Project scope](../tests/project_test.go), [installed CLI](../tests/installation_test.go) |
 | F2.8 | Rank Actor usage and trace measured tokens, cost estimates, tool calls and context sizes to a run. Keep unreported values unknown. | [Usage reports](../tests/stats_test.go), [delegation](../tests/messages_test.go), [MCP](../tests/client_test.go) |
 | F2.9 | Resolve a request or Process ID to a project-local tree. Count each recorded child once and reject ambiguous matches. | [Trace tests](../internal/usage/trace_test.go), [project selection](../tests/stats_test.go) |
 | F2.10 | Group filtered work by originating request, Actor, session, model or profile and measure repeated context without logging it. | [Grouping](../internal/usage/trace_test.go), [conversations](../tests/session_test.go) |
+| F2.11 | Monitor private registries for abandoned Processes across projects. Keep workers running when the daemon stops. | [Daemon tests](../tests/daemon_test.go) |
+| F2.12 | Archive and restore idle projects by exact name or registry ID. Preserve history and show new activity automatically. | [Archive tests](../tests/status_test.go) |
 
 Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
 also checks the spec and builds a report from this run's Go test results.
@@ -82,7 +84,7 @@ Project names separate registries. They provide no OS isolation.
 
 | Requirement | Observable result | Checks |
 | --- | --- | --- |
-| F1.7 | A request starts one Process and returns a result. A busy Actor refuses further work. Retries report status without launching again or replaying sensitive data. | [Task tests](../tests/task_test.go) |
+| F1.7 | A request starts one Process and returns a result. An Actor refuses further work when it reaches its limit. Retries report status without launching again or replaying sensitive data. | [Task tests](../tests/task_test.go) |
 | F1.8 | A named connection binds one Actor, Identity, Role and driver to a host profile. Missing or mismatched profiles refuse the task. | [Connection tests](../tests/task_test.go) |
 | F1.9 | Codex runs one task from stdin. Manager checks the final reply and records the thread ID. Failed, incomplete or unauthorized tool calls prevent a result. | [Codex tests](../tests/codex_test.go) |
 | F1.10 | Try approved profiles in order on unavailable logins and confirmed quota refusals before work. Keep one Process and stop on ambiguous outcomes. | [Profile tests](../tests/connections_test.go) |
@@ -90,6 +92,7 @@ Project names separate registries. They provide no OS isolation.
 | F1.12 | Route questions between Codex and Claude with separate logins. Allow other clients to attach over stdio for the lifetime of their session. | [Claude transcript checks](../internal/driver/claude_test.go), [external client checks](../tests/client_test.go), [live team](../examples/providers/) |
 | F1.13 | Stream turns and reconnect to an in-memory conversation. Bind retained context to the original team and selected provider profile. | [Interactive clients](../tests/session_test.go) |
 | F1.14 | Apply daily token and estimated USD budgets, per-task deadlines and team concurrency at task admission. | [Task limits](../tests/limits_test.go), [daily accounting](../runtime/limits_test.go) |
+| F1.15 | Use one task slot per Actor by default. Allow bounded parallel work when configured. | [Parallel tasks](../tests/concurrency_test.go) |
 
 ### First adapters
 
@@ -145,7 +148,7 @@ hardware and storage configuration.
 ## Open decisions
 
 How should authors customize a shared team when additive includes are
-insufficient? When should one Actor support concurrent Processes? How
+insufficient? How
 should a host handle revocation for a running model-backed agent?
 
 Remote MCP services, credentials, automatic scaling, billing and task

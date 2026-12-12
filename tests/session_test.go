@@ -51,7 +51,7 @@ func (s sandbox) input(data string, args ...string) string {
 
 // Each conversation keeps its own messages in memory and checks the team
 // revision and host binding again on every turn, even after reattachment.
-// Verifies: F1.13, F2.10.
+// Verifies: F1.13, F2.7, F2.10.
 func TestSessions(t *testing.T) {
 	s := newSandbox(t)
 	path := chatHost(t, s)
@@ -60,6 +60,11 @@ func TestSessions(t *testing.T) {
 	}
 	id := s.run("session", "chat", "--detach")
 	t.Cleanup(func() { s.command(context.Background(), "session", "chat", "--close", id).Run() })
+	contains(t, s.run("ps"), "SESSIONS", "1 registered, 0 running, 1 idle")
+	contains(t, s.run("ps", "--json"), id, `"sessions"`)
+	if s.command(t.Context(), "archive", "team").Run() == nil {
+		t.Fatal("archived a live conversation")
+	}
 	ask := func(prompt string) string {
 		return s.input(prompt, "session", "chat", "--resume", id)
 	}
@@ -94,6 +99,9 @@ func TestSessions(t *testing.T) {
 	s.run("session", "chat", "--close", id)
 	if s.command(t.Context(), "session", "chat", "--resume", id).Run() == nil {
 		t.Fatal("closed conversation attached")
+	}
+	if strings.Contains(s.run("ps", "--json"), id) {
+		t.Fatal("closed conversation still listed")
 	}
 	s.checkPrivate()
 }
@@ -179,6 +187,7 @@ connections:
 			if s.registry().Live("chat") == nil {
 				t.Fatal("message was buffered")
 			}
+			contains(t, s.run("ps"), "SESSIONS", "1 registered, 1 running, 0 idle")
 			write(t, filepath.Join(dir, "continue"), "")
 		}
 	}

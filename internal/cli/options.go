@@ -75,8 +75,9 @@ func (o *options) flags(f *flag.FlagSet) {
 		f.BoolVar(&o.details, "details", false, "show individual runs")
 	}
 	if o.action == "ps" {
-		f.BoolVar(&o.all, "a", false, "include idle Actors")
-		f.BoolVar(&o.all, "all", false, "include idle Actors")
+		f.BoolVar(&o.all, "a", false, "include archived projects")
+		f.BoolVar(&o.all, "all", false, "include archived projects")
+		f.BoolVar(&o.details, "details", false, "include Identity and Role")
 		f.BoolVar(&o.quiet, "q", false, "only show Process IDs")
 		f.BoolVar(&o.quiet, "quiet", false, "only show Process IDs")
 	}
@@ -175,6 +176,14 @@ func parse(args []string) (options, error) {
 		if o.json && o.quiet {
 			return o, errors.New("choose --json or --quiet")
 		}
+	}
+	if o.action == "archive" || o.action == "restore" {
+		if len(args) != 1 || o.legacy || o.file != "" || o.name != "" {
+			return o, errors.New("use manager " + o.action + " PROJECT_NAME_OR_ID")
+		}
+	}
+	if o.action == "daemon" && (o.legacy || o.file != "" || o.name != "") {
+		return o, errors.New("daemon manages the entire Manager home")
 	}
 	if o.action == "ps" || o.action == "stats" || o.action == "trace" {
 		o.global = !compose && !o.legacy && o.file == "" && o.name == ""

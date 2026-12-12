@@ -34,6 +34,26 @@ func CheckHome(dir string) error {
 	return nil
 }
 
+// Kind distinguishes a named project from a directory with a similar
+// label, without storing the operator's working directory.
+func (p Project) Kind() string {
+	if p.ID == "legacy" {
+		return "legacy"
+	}
+	if p.ID == p.Name {
+		return "unknown"
+	}
+	if p.ID == digest("named:"+p.Name) {
+		return "named"
+	}
+	return "directory"
+}
+
+func digest(key string) string {
+	hash := sha256.Sum256([]byte(key))
+	return fmt.Sprintf("p-%x", hash[:8])
+}
+
 // Resolve uses the canonical directory of the entry file unless a name
 // explicitly joins several folders. The digest keeps socket paths short.
 func Resolve(home, file, name string) (Project, error) {
@@ -62,7 +82,6 @@ func Resolve(home, file, name string) (Project, error) {
 		name = filepath.Base(dir)
 		key = "directory:" + dir
 	}
-	hash := sha256.Sum256([]byte(key))
-	id := fmt.Sprintf("p-%x", hash[:8])
+	id := digest(key)
 	return Project{ID: id, Name: name, Dir: filepath.Join(base, id)}, nil
 }

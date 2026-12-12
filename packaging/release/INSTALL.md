@@ -23,14 +23,15 @@ manager up
 manager ps
 manager compose ps
 manager down
-manager ps -a
+manager ps
 ```
 
 The local echo worker needs no model key. The sample registers three
-Actors and starts two Processes. Use `manager ps` anywhere to list running
-Processes across projects. Add `-a` to include idle Actors. For just this
-team, use `manager compose ps`. Run `manager down` in the same project
-before removing the executable. Manager keeps registrations and history
+Actors and starts two Processes. Use `manager ps` anywhere to list every
+registered agent in unarchived projects. Use `manager ps -a` to include
+archived projects or `manager compose ps` for just this team. Run
+`manager down` before removing the executable. Use `manager archive team`
+to hide this example and `manager restore team` to show it again. Manager keeps registrations and history
 in its state directory, which defaults to `~/.manager`.
 
 ## Optional application tasks

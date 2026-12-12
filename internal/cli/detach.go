@@ -38,11 +38,17 @@ func sessionSocket(dir, id string) string {
 }
 
 func detachSession(dir, name, id string) error {
+	return background(dir, "detached session", "__session", name, id)
+}
+
+// Only the readiness pipe is shared with the caller. Provider logins and
+// terminal descriptors stay with the foreground command.
+func background(dir, label string, args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, "__session", name, id)
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.Getenv("TMPDIR")}
@@ -55,9 +61,12 @@ func detachSession(dir, name, id string) error {
 		return err
 	}
 	defer cmd.Process.Release()
+	if pipe, ok := ready.(*os.File); ok {
+		pipe.SetReadDeadline(time.Now().Add(8 * time.Second))
+	}
 	line, err := bufio.NewReader(ready).ReadString('\n')
 	if err != nil || line != "ready\n" {
-		return errors.New("could not start detached session, check Actor and Manager home path length")
+		return fmt.Errorf("could not start %s, check the project and Manager home path length", label)
 	}
 	return nil
 }
@@ -80,6 +89,11 @@ func serveSession(name, id string) error {
 		return err
 	}
 	defer listener.Close()
+	release, err := markSession(dir, name, id)
+	if err != nil {
+		return err
+	}
+	defer release()
 	ctx, cancel := interrupt()
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { listener.Close() })

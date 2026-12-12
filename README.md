@@ -9,8 +9,8 @@ No orchestration code required.
 
 The **registry** pairs an Identity with a Role to create an **Actor**, such as
 Alice working as a reviewer. The **runtime** starts a **Process** for each
-Actor you choose to run. Stop the whole team with `manager down` and every
-Actor stays registered.
+worker or task. Use `manager ps` from any directory to see your agents.
+Stop a team with `manager down` and every Actor stays registered.
 
 ## What Manager supports
 
@@ -21,7 +21,7 @@ Actor stays registered.
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Memory and storage | Keep registrations and Process history across restarts. | Mount volumes for files. Store memory locally or in CortexOS and choose which Actors share it. |
 | Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
-| Operations | [Trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
+| Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
 | Sessions | [Talk to Codex or Claude](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
 
 **The current prototype runs locally on macOS and Linux.** The bundled echo
@@ -86,8 +86,8 @@ manager ps
 ```
 
 The sample registers three Actors and starts two Processes. Alice has
-two Roles, and only her developer Process starts by default. Run
-`manager ps -a` to see all three Actors.
+two Roles, and only her developer Process starts by default. All three
+Actors appear in `manager ps`.
 
 | Actor | Identity | Role | After the first start |
 | --- | --- | --- | --- |
@@ -120,7 +120,7 @@ manager restart alice-dev
 manager logs alice-dev
 manager history alice-dev
 manager down
-manager ps -a
+manager ps
 cd ../..
 ```
 
@@ -130,11 +130,14 @@ cd ../..
 | --- | --- |
 | `manager plan [ACTOR ...]` | Preview registration changes, grants, revocations, starts, reused Processes and pending restarts. A blocked change explains why and exits nonzero. No files or workers change. |
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
-| `manager run ACTOR --json` | Run one task on an idle registered Actor. Read one request from stdin and write one response to stdout. |
+| `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
 | `manager connection path` | Print the private path for this project's host configuration. |
 | `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
-| `manager ps` | Show running Processes across projects from any directory. |
-| `manager ps -a` | Include idle Actors and starting Processes. |
+| `manager ps` | Group agents by project and show recent activity, including idle agents. |
+| `manager ps -a` | Include archived projects. |
+| `manager archive PROJECT` | Hide an idle project from the default list. Use `manager restore PROJECT` to bring it back. |
+| `manager ps --filter status=running` | Show only agents with running Processes. |
+| `manager daemon start` | Monitor all projects in this Manager home for interrupted work. |
 | `manager compose ps` | Show the current project's team, including idle Actors. |
 | `manager stats` | Rank Actors by measured tokens across projects. Add an Actor name for individual runs. |
 | `manager trace ID` | Follow a request or Process through its recorded delegations and total the measured usage. |
@@ -271,8 +274,8 @@ manager -p providers session codex --close "$session"
 
 A detached session is a local process with a private Unix socket. It
 expires after 30 minutes without a client request. Its history disappears
-on close, expiry or host restart. `manager ps` shows active turns. An idle
-session holds no Actor lease. Close detached sessions with `--close`.
+on close, expiry or host restart. `manager ps` counts open sessions, including
+those waiting for input. Only an active turn occupies a task slot. Close detached sessions with `--close`.
 
 Each conversation holds up to 16 successful exchanges and 64 KiB of
 serialized history in memory, evicting whole turns oldest first. An
@@ -281,8 +284,8 @@ provider invocation with the retained conversation in the prompt.
 This replay can consume input tokens. Failed turns stay out of context.
 After the first successful turn, Manager pins the selected profile.
 If the registration revision or profile configuration changes, start a
-new session. Different Actors can run in parallel. One Actor still has
-one active Process across all its conversations.
+new session. Turns within a session run one at a time. Independent
+sessions can run in parallel when the Actor has enough slots.
 
 ### Stream turns from an application
 
@@ -313,8 +316,26 @@ limits:
   concurrency: 3
 ```
 
-For an individual Actor, set `limits` under its entry in `actors` with
-`tokens`, `cost` or `duration`. Both project and Actor budgets apply.
+An Actor accepts one task at a time by default. To allow two independent
+requests or session turns on the same agent, set `limits.concurrency`
+under that Actor in `compose.yaml`.
+
+```yaml
+actors:
+  chat:
+    identity: app
+    role: chat
+    agentfile: Agentfile
+    connection: approved
+    limits: {concurrency: 2}
+```
+
+Each task gets a separate Process and shares the Actor's approved profiles.
+The Actor returns `actor_busy` when all its slots are occupied. The team
+limit still applies across Actors. Wait for occupied slots to drain before
+removing them. Resident workers and external MCP clients keep one slot.
+
+Actor limits also accept `tokens`, `cost` and `duration`. Both budgets apply.
 The shortest explicit duration or Agentfile `timeout_seconds` wins,
 up to ten minutes. With neither set, the default is two minutes.
 Run `manager plan` before `manager compose apply`. Project limits survive
@@ -336,32 +357,81 @@ external MCP clients consume no task slots. Their model-backed delegates do.
 
 ## Projects
 
-`manager ps` lists running Processes in the current `MANAGER_HOME`.
-An on-demand Actor appears while it handles a request. Between requests
-it appears as idle in `manager ps -a`. Use `manager history ACTOR` for
-previous runs. Status reads the local registries without starting workers
-or contacting providers.
+`manager ps` groups agents by project across the current `MANAGER_HOME`.
+The heading distinguishes a directory from a named project selected with
+`-p`. Each row shows the driver, current status, number of runs, local time
+of the latest start and its outcome. An agent can be `idle` now and have a
+successful run on record. `never` means it has no recorded runs.
+`SLOTS` appears for parallel work and `SESSIONS` appears for open conversations.
+The totals count agents. Use `manager history ACTOR` for previous runs.
+
+Status reads local registries without starting workers or checking logins.
+An idle registration alone tells you nothing about provider availability.
 
 | What you want to see | Command |
 | --- | --- |
+| Identity and Role for each Actor | `manager ps --details` |
 | Running Process IDs only | `manager ps -q` |
-| Every Actor with the reviewer Role | `manager ps -a --filter role=reviewer` |
+| Codex agents across projects | `manager ps --filter driver=codex` |
+| Every Actor with the reviewer Role | `manager ps --filter role=reviewer` |
 | Idle Actors in projects named `reviews` | `manager ps --filter project=reviews --filter status=idle` |
 | One named team with its registry revision | `manager -p reviews ps --json` |
 | The whole team in the current directory | `manager compose ps` |
 
 Filters match `project`, `project_id`, `actor`, `identity`, `role`,
-`process` or `status` exactly.
+`driver`, `process` or `status` exactly.
 Different fields must all match. Repeat a field to accept any of its
 values. An explicit status selects `running`, `starting` or `idle`.
 `--all` and `--quiet` are the long forms of `-a` and `-q`.
 
 For scripts, `manager ps --json` returns an `actors` array with `project`
-and `project_id` on every row. The table adds the ID to duplicate project
+and `project_id` on every row. Use `active` and `capacity` for slot usage,
+`processes` for matching live IDs and `sessions` for open session IDs. Empty lists are
+omitted. The original `process` field holds the latest matching live ID.
+The table adds the ID to duplicate project
 names. Older registries show their ID until the next project write.
 Use `manager compose ps --json` for the previous single-project response.
 If a registry cannot be read, Manager reports the error on stderr, lists
 the readable projects and exits nonzero.
+
+### Clean up the agent list
+
+`manager down` stops workers and keeps the team registered. To put away a
+preview or an old project, use its exact, case-sensitive project name.
+
+```sh
+manager archive preview
+manager ps
+manager ps -a
+manager restore preview
+```
+
+An archive hides an idle project from global `ps`. It preserves bindings,
+run history, usage reports and project commands. Active work or an open
+conversation prevents archiving. A new Process or a registration change
+brings the project back automatically. An open session also keeps it visible.
+
+If two projects have the same name, use the `project_id` from
+`manager ps -a --json`. You can also use the `name@id` shown in the heading.
+The `[archived]` label identifies hidden projects in `ps -a` and scoped views.
+
+### Local daemon
+
+The optional daemon checks projects in one private Manager home every
+second. It records an exit when a Process loses its lease, even if nobody
+runs another command. The CLI continues to work with the daemon stopped.
+
+```sh
+manager daemon start
+manager daemon status --json
+manager daemon stop
+```
+
+Starting it twice keeps the same supervisor. Status reports its PID, the
+number of projects and problems in the last scan. Control stays on a
+private Unix socket. Stopping the daemon leaves workers and conversations
+alone. It never submits or retries model requests. Start it again after a
+host restart if you want continuous monitoring.
 
 ### Selecting one project
 
@@ -371,8 +441,8 @@ From elsewhere, run `manager -f examples/team/compose.yaml ps` to select
 that directory, or use the same explicit name on every command, such as
 `manager -p reviews up` and `manager -p reviews down`. A named project
 has its own registry and works across directories. A project selector
-limits `ps` to its team and includes idle Actors. Commands that change
-state, including `down`, always operate on one project.
+limits `ps` to its team. Commands that change registrations or stop
+workers, including `down`, operate on one project.
 
 Keep the same `MANAGER_HOME` across shells. The default is `~/.manager`.
 Use a short path to a private directory you own (mode `0700`) for the Unix
@@ -476,7 +546,7 @@ granted `send` can receive questions. A client with just `list` can discover pee
 
 Manager checks the calling Process and its grants on each call. Restarting
 the caller ends the old session's authority. A running echo worker repeats
-the message. An idle Codex or Claude Actor starts one task with the question and
+the message. A Codex or Claude Actor with a free slot starts one task with the question and
 sender's name. It has no tools for that reply. The caller receives the
 answer and Manager keeps the Process metadata. Treat replies as data.
 
@@ -675,7 +745,8 @@ C4Component
         Component(api, "Host API", "Go", "Applies definitions and handles lifecycle requests")
         Component(session, "Conversation", "Go", "Keeps bounded context in memory and streams events")
         ComponentDb(store, "Project registries", "Local JSON", "Team, revision and Process history per project")
-        Component(supervisor, "Supervisor", "Go", "Reserves starts and checks worker ownership")
+        Component(supervisor, "Supervisor", "Go", "Reserves slots and checks Process ownership")
+        Component(daemon, "Optional daemon", "Go", "Checks for lost leases across projects")
     }
     Container(worker, "Process", "Echo worker", "One running Actor with local skills and MCP tools")
     Rel(operator, cli, "Chooses a team or Actor")
@@ -685,6 +756,8 @@ C4Component
     Rel(cli, store, "Reads status, usage and trace metadata")
     Rel(api, store, "Validates and saves")
     Rel(api, supervisor, "Requests a start or stop")
+    Rel(cli, daemon, "Checks status or stops monitoring", "Private Unix socket")
+    Rel(daemon, supervisor, "Reconciles abandoned Processes")
     Rel(supervisor, worker, "Starts and contacts", "Private Unix socket")
 ```
 
@@ -703,7 +776,7 @@ before calling a service.
 
 | Event | Runtime behavior |
 | --- | --- |
-| Two clients start one Actor | Both receive the same live Process ID. |
+| Two clients start one resident worker | Both receive the same live Process ID. |
 | A Role brief changes | The next Process uses the new brief. Running Processes retain their snapshots. |
 | An edit changes a running Actor's binding or effective access | Stop that Actor before applying the edit. |
 | One start fails | Keep successful starts, record the failure and retry on the next `up`. |
@@ -738,7 +811,7 @@ C4Container
 
 `manager up` starts resident echo workers. Use `compose apply` to register
 Actors without starting workers. Leave Codex, Claude and CortexOS Actors out of
-`start`. Only `run` submits their tasks.
+`start`. Use `run` for individual requests and `session` for conversations with Codex or Claude.
 
 To try the interface offline from `examples/team`, use a fresh project.
 
