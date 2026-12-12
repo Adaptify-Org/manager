@@ -66,14 +66,51 @@ also checks the spec and builds a report from this run's Go test results.
 The [five acceptance examples](../spec/ac/) link to those tests. A future
 adapter can run the contracts against an independent model.
 
-## After the first release
+## Application integration
 
-1. **CortexOS adapter.** Run one real review through the shared definitions.
-   Map CortexOS Roles and per-run accounts to the Actor and Process IDs.
-   Keep the existing CortexOS supervisor responsible for its workers.
-2. **Portability and capacity.** Run the lifecycle tests against a second
-   backend. Measure idle Actors, live Processes, start latency and recovery
-   time separately. Record the hardware and storage configuration.
+The [application interface](../README.md#running-a-task-from-an-application)
+is a proposal. Today, give each application its own `compose.yaml` and
+Agentfiles. Use the same `-p NAME` on every command for that application.
+Test `plan --json`, `up`, `ps --json`, `send` and `down` with synthetic
+text and the echo driver. Project names separate registries. They provide
+no OS isolation. The current `send` command takes text on the command line.
+
+### One task per Process
+
+1. Register the [example team](../examples/team/) with
+   `manager -p reviews compose apply compose.yaml`. This works today
+   and leaves all three Actors idle in a fresh project.
+2. Add `manager -p reviews run bob-review --json`. Read one JSON object
+   containing `version` (initially `1`), `request_id` and `input` from standard input.
+   The registered Actor determines the driver and maximum permissions.
+   Refuse the task before sending any input if the Actor is busy or
+   the backend cannot enforce the required restrictions.
+3. Return one JSON object on standard output with `request_id`, `process_id`,
+   `status` and either `result` or a safe error code. Use a nonzero exit
+   status for failures. A refusal before launch has no Process ID. Keep
+   prompts, answers and tool arguments out of command lines, errors, logs
+   and Manager's registry.
+4. Link each request to its Actor, definition revision, Process ID, backend
+   run ID and outcome. A retry with the same project and request ID
+   returns the recorded status without launching a second Process.
+   If the caller loses the answer, Manager can identify the run but
+   cannot replay its contents.
+
+### First adapters
+
+| Pilot | What the application owns | What to verify with synthetic tasks |
+| --- | --- | --- |
+| Structured chat | Mask names before passing `{system, prompt, schema}` as `input`. Validate the answer, restore names and authorize actions in the application. | Run one turn with no tools, MCP servers or saved session. Reject malformed results and timeouts. Check that a unique test string stays out of logs and history. |
+| CortexOS review | Map a reviewer to an approved CortexOS type. CortexOS creates each run's account and workspace, enforces tool and time limits and supervises the worker. | Submit two reviews through the same Actor. Match each Process to a distinct CortexOS run and read its own answer. A completion status alone is insufficient. |
+
+Use a test driver first. Try one opt-in model run per adapter after these
+checks pass. Keep the existing application runners available during rollout.
+
+## Portability and capacity
+
+Run the lifecycle tests against a second backend. Measure idle Actors,
+live Processes, start latency and recovery time separately. Record the
+hardware and storage configuration.
 
 ## Open decisions
 
