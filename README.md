@@ -1,23 +1,31 @@
 # Manager
 
-**Register agents and run them from declarative files. No orchestration code required.**
+**Docker made applications deployable. Manager makes agents deployable.**
 
-Manager’s **registry** remembers who your agents are and which roles they can fill.
-The **runtime** starts and stops their processes. Stop every process and
-your team is still registered.
+Manager is an open-source **registry and runtime for agents**. Describe an agent
+once in an [Agentfile](examples/team/Agentfile), assemble a team in
+[compose.yaml](examples/team/compose.yaml), and run `manager up`.
+No orchestration code required.
 
-Write an [Agentfile](examples/team/Agentfile) once to describe what an agent can do.
-Use [Compose](examples/team/compose.yaml) to give it an Identity and a Role, connect
-it to services, and choose which agents to start.
+The **registry** pairs an Identity with a Role to create an **Actor**, such as
+Alice working as a reviewer. The **runtime** starts a **Process** for each
+Actor you choose to run. Stop the whole team with `manager down` and every
+Actor stays registered.
 
-From the team directory, run `manager up`. The longer form,
-`manager compose up`, does exactly the same thing. Both read
-`compose.yaml` in the current directory unless you supply a file.
+## What Manager supports
 
-**Local prototype for macOS and Linux.** The bundled echo worker lets you
-test registration, execution and tool access without a model key. It echoes
-messages and can call a local MCP tool. It does not reason over instructions
-or perform a code review.
+| Capability | Available today | Our vision |
+| --- | --- | --- |
+| Agent definitions | Reuse Agentfiles, Role instructions and skills across a team. | Choose a model and provider for each Actor. |
+| Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
+| Tools and access | Use permissions and logical networks to control access to the bundled MCP tool. | Deploy MCP servers alongside agents and manage their secrets. |
+| Memory and storage | Keep registrations and Process history across restarts. | Mount volumes for files. Store memory locally or in CortexOS and choose which Actors share it. |
+| Communication | Send a message to a running worker. | Let Actors message each other and respond to events. |
+| Operations | Inspect status, permissions and lifecycle logs by project. | Trace tool calls, track usage and set cost limits. |
+
+**The current prototype runs locally on macOS and Linux.** The bundled echo
+worker repeats messages, returns skill instructions and calls a local MCP
+tool. You can try it without a model key. Model-backed execution is planned.
 
 [Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Docker](#docker) · [Plan](docs/PLAN.md)
 
@@ -36,8 +44,8 @@ manager up
 manager ps
 ```
 
-An **Actor** is a registered agent. A **Process** is one execution of that
-Actor. The sample registers three Actors and starts two Processes.
+The sample registers three Actors and starts two Processes. Alice has
+two Roles, and only her developer Process starts by default.
 
 | Actor | Identity | Role | After the first start |
 | --- | --- | --- | --- |
@@ -45,8 +53,10 @@ Actor. The sample registers three Actors and starts two Processes.
 | `alice-review` | Alice | Reviewer | Registered and idle |
 | `bob-review` | Bob | Reviewer | Running |
 
-Run the longer form. The two Process IDs stay the same. Then ask Bob
-for his review instructions and call a tool through his worker.
+`manager compose up` is the longer form of `manager up`. Both read
+`compose.yaml` in the current directory by default. Run it again and the
+two Process IDs stay the same. Then ask Bob for his review instructions
+and call a tool through his worker.
 
 ```sh
 manager compose up
