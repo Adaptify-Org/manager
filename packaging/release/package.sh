@@ -19,13 +19,15 @@ mkdir -p "$out"
 stage=$(mktemp -d "$out/.package.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 base=$stage/$name
-mkdir -p "$base/examples/team"
+mkdir -p "$base/examples/team" "$base/examples/tasks"
 
 CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false \
     -ldflags "-X manager/internal/cli.version=$version" -o "$base/manager" ./cmd/manager
 cp LICENSE packaging/THIRD_PARTY_NOTICES packaging/release/INSTALL.md "$base/"
 cp examples/team/Agentfile examples/team/compose.yaml examples/team/catalog.compose.yaml \
     examples/team/review.compose.yaml "$base/examples/team/"
+cp examples/tasks/Agentfile examples/tasks/compose.yaml examples/tasks/request.json \
+    examples/tasks/connections.example.yaml "$base/examples/tasks/"
 
 archive=$name.tar.gz
 (

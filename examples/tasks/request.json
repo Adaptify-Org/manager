@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "request_id": "sample-001",
+  "input": {
+    "system": "Use a short, friendly reply.",
+    "prompt": "Say hello to the team.",
+    "schema": {
+      "type": "object",
+      "properties": {"reply": {"type": "string"}},
+      "required": ["reply"],
+      "additionalProperties": false
+    }
+  }
+}

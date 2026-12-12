@@ -16,7 +16,7 @@ Actor stays registered.
 
 | Capability | Available today | Our vision |
 | --- | --- | --- |
-| Agent definitions | Reuse Agentfiles, Role instructions and skills across a team. | Choose a model and provider for each Actor. |
+| Agent definitions | Reuse Agentfiles, select a Claude model and bind an Actor to a host connection. | Add more providers and share model policies. |
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to the bundled MCP tool. | Deploy MCP servers alongside agents and manage their secrets. |
 | Memory and storage | Keep registrations and Process history across restarts. | Mount volumes for files. Store memory locally or in CortexOS and choose which Actors share it. |
@@ -25,9 +25,11 @@ Actor stays registered.
 
 **The current prototype runs locally on macOS and Linux.** The bundled echo
 worker repeats messages, returns skill instructions and calls a local MCP
-tool. You can try it without a model key. Model-backed execution is planned.
+tool. You can try it without a model key. Applications can also run one
+task through a configured Claude Code profile or request a CortexOS
+review. Both adapters have been tested with local stand-ins.
 
-[Install](#install) · [Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Applications](#running-a-task-from-an-application) · [Docker](#docker) · [Plan](docs/PLAN.md)
+[Install](#install) · [Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Logins](#logins-and-secrets) · [Architecture](#architecture) · [Applications](#running-a-task-from-an-application) · [Docker](#docker) · [Plan](docs/PLAN.md)
 
 ## Install
 
@@ -126,11 +128,14 @@ cd ../..
 | --- | --- |
 | `manager plan [ACTOR ...]` | Preview registration changes, grants, revocations, starts, reused Processes and pending restarts. A blocked change explains why and exits nonzero. No files or workers change. |
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
+| `manager run ACTOR --json` | Run one task on an idle registered Actor. Read one request from stdin and write one response to stdout. |
+| `manager connection path` | Print the private path for this project's host configuration. |
+| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Claude also checks its login. |
 | `manager ps` | Show each Actor's Identity, Role, status and Process ID, including idle Actors. Use `--json` for scripts. |
 | `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager inspect ACTOR` | Compare the registered definition and access with the live Process snapshot. |
 | `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
-| `manager down` | Stop all Processes in this project. Keep registrations and history. |
+| `manager down` | Stop resident workers in this project. Keep registrations and history. Interrupt foreground tasks at their caller. |
 
 For example, `manager plan bob-review alice-review` previews two targeted
 starts. Run `manager up bob-review alice-review` to apply the same selection.
@@ -230,6 +235,64 @@ The operator can inspect all definitions with `manager list`. These
 permissions limit the worker's built-in operations. All local workers
 share the operator's OS account. Keep secrets out of the files.
 
+## Logins and secrets
+
+Declare **which connection an Actor needs** in `compose.yaml`. Configure
+the login on the machine that runs the Actor. The [task example](examples/tasks/)
+uses one Claude Code profile.
+
+| Where | What belongs there |
+| --- | --- |
+| [Agentfile](examples/tasks/Agentfile) | The driver, model and timeout. The same file can serve multiple Actors. |
+| [compose.yaml](examples/tasks/compose.yaml) | An Actor's Identity, Role and connection name. |
+| [Private connections.yaml](examples/tasks/connections.example.yaml) | The permitted Actor, Identity, Role and driver, plus absolute paths on this host. |
+| Provider account | The actual login, keys and refresh tokens. Manager has no credential store. |
+
+```yaml
+# compose.yaml
+actors:
+  chat:
+    identity: assistant
+    role: chat
+    agentfile: Agentfile
+    connection: company-chat
+```
+
+From `examples/tasks`, register the Actor and locate the host file.
+
+```sh
+manager -p support compose apply compose.yaml
+manager -p support connection path
+```
+
+Create that file with mode `0600` as its owner, or add this entry to
+its existing `connections` map. Replace the paths with the Claude Code
+executable and the profile directory you control.
+
+```yaml
+version: 1
+connections:
+  company-chat:
+    actor: chat
+    identity: assistant
+    role: chat
+    driver: claude
+    executable: /absolute/path/to/claude
+    config_dir: /absolute/path/to/claude-profile
+```
+
+Use the provider's [sign-in flow](https://code.claude.com/docs/en/authentication)
+for that profile. For example, set `CLAUDE_CONFIG_DIR` to the same directory
+when running `claude auth login`. Run `manager -p support connection check chat`
+to check the binding and [login status](https://code.claude.com/docs/en/cli-reference).
+Manager returns a status only. A missing login or mismatched binding
+refuses the task before a Process starts.
+
+Keep the host file outside the repository. Treat the executable and profile
+as trusted host configuration. Review definitions before registering them.
+Anyone running as the same OS user can access that user's files. Use
+separate OS accounts for workloads that need isolation.
+
 ## Architecture
 
 The CLI submits the resolved team to one local host. The host keeps
@@ -281,7 +344,7 @@ and capacity measurements.
 
 ## Running a task from an application
 
-**Proposed** — the application chooses the task and the Actor. Manager
+The application chooses the task and the Actor. Manager
 looks up that Actor, runs one Process and returns the result to the caller.
 
 ```mermaid
@@ -290,27 +353,54 @@ C4Container
     System_Boundary(manager, "Manager") {
         Container(cli, "Local CLI", "Go", "Resolves the Actor and records the run")
         ContainerDb(registry, "Project registry", "Local JSON", "Definitions and run metadata")
+        ContainerDb(profiles, "Host connections", "Private YAML", "Approved profile and executable paths")
     }
     System_Ext(driver, "Execution backend", "Runs one task under the approved restrictions")
     Rel(app, cli, "Requests a task for one Actor", "JSON on stdin")
     Rel(cli, registry, "Reads grants and records status")
+    Rel(cli, profiles, "Matches the Actor and connection")
     Rel(cli, driver, "Starts a fresh run and collects its answer")
     Rel(cli, app, "Returns the Process ID, status and result", "JSON on stdout")
 ```
 
-Today, `manager up` starts long-lived workers and reuses them on the
-next call. The proposed `manager -p reviews run bob-review --json` would
-use a registered Actor for one task. Two successive reviews would share
-the Actor's Identity and Role. Each would get a new Process ID and a
-fresh workspace.
+`manager up` starts resident echo workers. Use `compose apply` to register
+Actors without starting workers. Leave Claude and CortexOS Actors out of
+`start`. Only `run` submits their tasks.
 
-The application owns its workflow, memory and approvals. A project can
-define a runner, executor and reviewer as separate Actors. The application
-decides when a review follows an execution. A chat application can use
-the same interface with a single Actor and no tools.
+To try the interface offline from `examples/team`, use a fresh project.
 
-Only the echo worker is available today. See the [integration plan](docs/PLAN.md#application-integration)
-for the proposed request format and the first two adapters.
+```sh
+manager -p demo compose apply compose.yaml
+echo '{"version":1,"request_id":"review-1","input":{"text":"hello"}}' |
+  manager -p demo run bob-review --json
+manager -p demo history bob-review
+```
+
+For a real Claude request, complete the [login setup](#logins-and-secrets).
+From `examples/tasks`, `manager -p support run chat --json < request.json`
+submits the [sample request](examples/tasks/request.json) to the provider.
+This can incur usage charges. Applications should pipe requests directly.
+
+- **Input** is one JSON object up to 1 MiB. Use `version: 1`, a unique
+  non-sensitive `request_id` and an `input` object. Echo returns that object.
+  Claude accepts `prompt`, optional `system` and an optional inline JSON
+  `schema`. The driver runs one turn with tools, MCP and saved sessions off.
+  It validates the result locally when given a schema.
+- **Output** contains `request_id`, `process_id`, `status` and either `result`
+  or a safe `error` code. Model runs also include `backend_id`. Accept
+  a result only on exit zero with matching IDs and status `succeeded`.
+  Use `manager process inspect ID` to look up a Process.
+- **Retries** with a used request ID in the same project exit nonzero
+  with `duplicate_request` and the recorded status for the same Actor.
+  The caller keeps its result. Manager retains the launch definition and
+  identifiers, timing and outcome. It discards the task input and answer.
+- **Cancellation** of a foreground task happens at the caller. A timeout
+  or interrupt ends Manager's wait. CortexOS can still be supervising its
+  run. Use the backend ID to reconcile the outcome before trying again.
+
+Applications own masking, memory, approval and any actions derived from
+the result. The [integration plan](docs/PLAN.md#application-integration)
+covers the review adapter and what remains to verify with real accounts.
 
 ## Docker
 

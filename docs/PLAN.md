@@ -69,32 +69,17 @@ adapter can run the contracts against an independent model.
 ## Application integration
 
 The [application interface](../README.md#running-a-task-from-an-application)
-is a proposal. Today, give each application its own `compose.yaml` and
-Agentfiles. Use the same `-p NAME` on every command for that application.
-Test `plan --json`, `up`, `ps --json`, `send` and `down` with synthetic
-text and the echo driver. Project names separate registries. They provide
-no OS isolation. The current `send` command takes text on the command line.
+is available for local testing. Give each application its own `compose.yaml`
+and Agentfiles. Use the same `-p NAME` on every command for that application.
+Keep real tasks out of `send`, which takes text on the command line.
+Project names separate registries. They provide no OS isolation.
 
 ### One task per Process
 
-1. Register the [example team](../examples/team/) with
-   `manager -p reviews compose apply compose.yaml`. This works today
-   and leaves all three Actors idle in a fresh project.
-2. Add `manager -p reviews run bob-review --json`. Read one JSON object
-   containing `version` (initially `1`), `request_id` and `input` from standard input.
-   The registered Actor determines the driver and maximum permissions.
-   Refuse the task before sending any input if the Actor is busy or
-   the backend cannot enforce the required restrictions.
-3. Return one JSON object on standard output with `request_id`, `process_id`,
-   `status` and either `result` or a safe error code. Use a nonzero exit
-   status for failures. A refusal before launch has no Process ID. Keep
-   prompts, answers and tool arguments out of command lines, errors, logs
-   and Manager's registry.
-4. Link each request to its Actor, definition revision, Process ID, backend
-   run ID and outcome. A retry with the same project and request ID
-   returns the recorded status without launching a second Process.
-   If the caller loses the answer, Manager can identify the run but
-   cannot replay its contents.
+| Requirement | Observable result | Checks |
+| --- | --- | --- |
+| F1.7 | A request starts one Process and returns a result. A busy Actor refuses further work. Retries report status without launching again or replaying sensitive data. | [Task tests](../tests/task_test.go) |
+| F1.8 | A named connection binds one Actor, Identity, Role and driver to a host profile. Missing or mismatched profiles refuse the task. | [Connection tests](../tests/task_test.go) |
 
 ### First adapters
 
@@ -103,8 +88,41 @@ no OS isolation. The current `send` command takes text on the command line.
 | Structured chat | Mask names before passing `{system, prompt, schema}` as `input`. Validate the answer, restore names and authorize actions in the application. | Run one turn with no tools, MCP servers or saved session. Reject malformed results and timeouts. Check that a unique test string stays out of logs and history. |
 | CortexOS review | Map a reviewer to an approved CortexOS type. CortexOS creates each run's account and workspace, enforces tool and time limits and supervises the worker. | Submit two reviews through the same Actor. Match each Process to a distinct CortexOS run and read its own answer. A completion status alone is insufficient. |
 
-Use a test driver first. Try one opt-in model run per adapter after these
-checks pass. Keep the existing application runners available during rollout.
+The CLI tests use a stand-in Claude executable and a disposable CortexOS
+operator socket. An authorized live run for each adapter remains open.
+Keep existing application runners available during rollout.
+
+### CortexOS connection
+
+The review Actor uses Role `goldfish` and an Agentfile with `version: 1`
+and `driver: cortexos`. The private file at `manager -p cortexos connection path`
+binds its connection to the operator socket and an application-owned reader.
+
+```yaml
+version: 1
+connections:
+  reviews:
+    actor: goldfish
+    identity: cortexos
+    role: goldfish
+    driver: cortexos
+    socket: /absolute/path/to/operator.sock
+    answer_reader: /absolute/path/to/authorized-reader
+```
+
+Set `connection: reviews` on the Actor. Send only `{"prompt":"…"}` as
+`input`. The [driver](../internal/driver/cortexos.go) submits a typed
+review and waits for `state done`. CortexOS creates `proc.<backend_id>`
+and controls the workspace, model and tools. Manager passes only
+`/answers/<backend_id>` as an argument to the trusted reader. The reader
+must authorize access through the application and return a JSON record
+on stdout with the same `path`, `kind: answer`, `content_encoding: utf-8`
+and nonempty `content`. Treat the returned content as untrusted.
+
+The reader is an application integration dependency. Manager neither
+ships a signed-in reader nor reads a browser session. Connection checks
+verify the local socket and executable paths. The actual request can
+still fail if the reader lacks permission or the answer is missing.
 
 ## Portability and capacity
 

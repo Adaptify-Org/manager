@@ -26,6 +26,7 @@ const usage = `Manager registers Actors and runs their Processes.
 
 Everyday
   manager up [-f FILE] [--foreground] [ACTOR ...]
+  manager run ACTOR --json
   manager down
   manager ps [--json]
   manager logs [-f] [ACTOR]
@@ -40,6 +41,8 @@ Preview and inspect
 
 Definitions and tools
   manager compose check|config|apply [FILE]
+  manager connection path
+  manager connection check ACTOR
   manager actor|role|identity|network|process [list | inspect NAME]
   manager send ACTOR TEXT
   manager skill ACTOR NAME
@@ -143,6 +146,8 @@ func Run(args []string) error {
 		return err
 	}
 	switch o.action {
+	case "connection", "run":
+		return o.task()
 	case "check", "config", "apply", "plan", "up":
 		return o.compose()
 	case "ps", "list", "inspect", "history", "logs", "actor", "role", "identity", "network", "process":

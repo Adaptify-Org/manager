@@ -1,0 +1,280 @@
+package tests
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"manager/runtime"
+)
+
+func (s sandbox) task(name, body string, success bool) runtime.TaskResponse {
+	s.t.Helper()
+	cmd:=s.command(s.t.Context(),"run",name,"--json")
+	cmd.Env=append(cmd.Env,"ANTHROPIC_API_KEY=ambient-secret","UNRELATED_API_KEY=unrelated","CORTEXOS_SOCKET=wrong")
+	cmd.Stdin = strings.NewReader(body)
+	var stderr bytes.Buffer
+	cmd.Stderr=&stderr
+	out,err:=cmd.Output()
+	var res runtime.TaskResponse
+	if (err==nil)!=success || json.Unmarshal(out,&res)!=nil || (success!=(res.Error=="")) ||
+		strings.Contains(stderr.String(),"secret") || strings.Contains(string(out),"private-error") {
+		s.t.Fatalf("task output %s stderr %s error %v",out,stderr.String(),err)
+	}
+	return res
+}
+
+func (s sandbox) checkPrivate() {
+	s.t.Helper()
+	err:=filepath.WalkDir(s.home,func(path string, d os.DirEntry, err error) error {
+		if err!=nil || !d.Type().IsRegular() {
+			return err
+		}
+		b,err:=os.ReadFile(path)
+		if bytes.Contains(b,[]byte("secret")) || bytes.Contains(b,[]byte("private-error")) {
+			s.t.Errorf("task content leaked to %s",path)
+		}
+		return err
+	})
+	if err!=nil {
+		s.t.Fatal(err)
+	}
+}
+
+// An idle Actor runs separate tasks. A repeated request returns status
+// without replaying the answer or reserving a new Process.
+// Verifies: F1.7.
+func TestOneTask(t *testing.T) {
+	s:=newSandbox(t)
+	s.run("compose","apply")
+	body:=`{"version":1,"request_id":"r1","input":{"text":"secret"}}`
+	one:=s.task("bob-review",body,true)
+	if one.Status!="succeeded" || one.ProcessID=="" || string(one.Result)!=`{"text":"secret"}` {
+		t.Fatal(one)
+	}
+	again:=s.task("bob-review",body,false)
+	if again.ProcessID!=one.ProcessID || again.Error!="duplicate_request" || again.Status!="succeeded" || again.Result!=nil {
+		t.Fatal(again)
+	}
+	if r:=s.task("alice-dev",body,false); r.Error!="request_conflict" || r.ProcessID!="" {
+		t.Fatal(r)
+	}
+	two:=s.task("bob-review",strings.Replace(body,"r1","r2",1),true)
+	if one.ProcessID==two.ProcessID || len(s.registry().Processes)!=2 {
+		t.Fatal(two)
+	}
+	for _,bad:=range []string{"",body+body,strings.Repeat("x",1<<20+1),`{"version":2,"request_id":"x","input":{}}`,
+		`{"version":1,"request_id":"x","input":{},"connection":"other"}`,`{"version":1,"request_id":"a b","input":{}}`} {
+		if r:=s.task("bob-review",bad,false); r.ProcessID!="" || r.Error!="invalid_request" {
+			t.Fatal(r)
+		}
+	}
+	s.run("up","alice-dev")
+	if r:=s.task("alice-dev",strings.Replace(body,"r1","r3",1),false); r.Error!="actor_busy" || r.ProcessID!="" {
+		t.Fatal(r)
+	}
+	s.run("down")
+	s.checkPrivate()
+}
+
+func script(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	p:=filepath.Join(dir,name)
+	write(t,p,"#!/bin/sh\nset -eu\n"+body)
+	if err:=os.Chmod(p,0700); err!=nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func (s sandbox) register(name, driver string) string {
+	s.t.Helper()
+	write(s.t,filepath.Join(s.dir,"compose.yaml"),fmt.Sprintf(`version: 1
+identities: {app: {}}
+roles: {%[1]s: {brief: Registered instructions.}}
+assignments: {app: [%[1]s]}
+actors:
+  %[1]s: {identity: app, role: %[1]s, connection: approved, agentfile: Agentfile}
+`,name))
+	write(s.t,filepath.Join(s.dir,"Agentfile"),"version: 1\ndriver: "+driver+"\n")
+	s.run("compose","apply")
+	return s.run("connection","path")
+}
+
+const fakeClaude = `
+if env | grep -E '^(ANTHROPIC_API_KEY|UNRELATED_API_KEY|CORTEXOS_SOCKET)='; then exit 5; fi
+test -n "$CLAUDE_CONFIG_DIR"
+if test "$1" = auth; then
+  test "$*" = "auth status --json"
+  test -f "$CLAUDE_CONFIG_DIR/ready" || exit 1
+  echo '{"loggedIn":true,"email":"secret@example.org"}'
+  exit 0
+fi
+test "$1" = -p
+case "$*" in *secret*) exit 2;; esac
+case "$*" in *"--max-turns 1 --tools  --disable-slash-commands --strict-mcp-config --mcp-config"*"--no-session-persistence"*"--system-prompt-file /dev/fd/4 --model sonnet") ;; *) exit 3;; esac
+test ! -f compose.yaml
+sys=$(cat /dev/fd/4)
+case "$sys" in *"Registered instructions."*"secret-policy"*"schema"*) ;; *) exit 4;; esac
+echo hit >> "$CLAUDE_CONFIG_DIR/hits"
+case "$(cat)" in
+  secret-prompt) echo '{"result":"{\"reply\":\"secret-answer\"}"}';;
+  bad) echo '{"result":"{\"reply\":42}"}';;
+  wait) exec sleep 15;;
+  *) echo secret-private-error >&2; echo secret-private-error; exit 7;;
+esac
+`
+
+func claudeSetup(t *testing.T, s sandbox, timeout int) (string,string,string) {
+	t.Helper()
+	dir:=t.TempDir()
+	path:=s.register("chat",fmt.Sprintf("claude\nmodel: sonnet\ntimeout_seconds: %d",timeout))
+	exe:=script(t,dir,"claude",fakeClaude)
+	host:=fmt.Sprintf(`version: 1
+connections:
+  approved:
+    driver: claude
+    actor: chat
+    identity: app
+    role: chat
+    executable: %q
+    config_dir: %q
+`,exe,dir)
+	return dir,path,host
+}
+
+func chatRequest(id, prompt string) string {
+	return fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"system":"secret-policy","prompt":%q,"schema":{"type":"object","properties":{"reply":{"type":"string"}},"required":["reply"]}}}`,id,prompt)
+}
+
+// The Actor requires an explicit matching host profile. No submission
+// reaches the driver before login. Provider output is never a diagnostic.
+// Verifies: F1.7, F1.8.
+func TestClaudeConnection(t *testing.T) {
+	s:=newSandbox(t)
+	dir,path,host:=claudeSetup(t,s,30)
+	body:=chatRequest("first","secret-prompt")
+	for _,test:=range []struct{profile,code string}{
+		{"","connection_unavailable"},
+		{strings.Replace(host,"identity: app","identity: other",1),"connection_denied"},
+		{strings.Replace(host,"actor: chat","actor: other",1),"connection_denied"},
+		{strings.Replace(host,"role: chat","role: other",1),"connection_denied"},
+		{strings.Replace(host,"driver: claude","driver: cortexos",1),"connection_denied"},
+		{host+"    token: secret-value\n","connection_invalid"},
+		{host,"login_required"},
+	} {
+		if test.profile!="" {
+			write(t,path,test.profile)
+		}
+		if r:=s.task("chat",body,false); r.Error!=test.code || r.ProcessID!="" {
+			t.Fatalf("want %s, got %+v",test.code,r)
+		}
+	}
+	if err:=os.Chmod(path,0644); err!=nil { t.Fatal(err) }
+	if r:=s.task("chat",body,false); r.Error!="connection_unsafe" { t.Fatal(r) }
+	if err:=os.Chmod(path,0600); err!=nil { t.Fatal(err) }
+	write(t,filepath.Join(dir,"ready"),"")
+	if s.run("connection","check","chat")!="ready" {
+		t.Fatal("connection not ready")
+	}
+	for _,command:=range []string{"up","start","restart"} {
+		if err:=s.command(t.Context(),command,"chat").Run(); err==nil {
+			t.Fatal(command,"started a resident model process")
+		}
+	}
+	if r:=s.task("chat",strings.Replace(body,`"prompt"`,`"tools":["shell"],"prompt"`,1),false); r.Error!="invalid_input" { t.Fatal(r) }
+	if r:=s.task("chat",strings.Replace(body,`"type":"object"`,`"$ref":"#"`,1),false); r.Error!="invalid_schema" { t.Fatal(r) }
+	if len(s.registry().Processes)!=0 { t.Fatal("preflight started a process") }
+	res:=s.task("chat",body,true)
+	if res.Status!="succeeded" || res.BackendID=="" || string(res.Result)!=`{"reply":"secret-answer"}` { t.Fatal(res) }
+	if r:=s.task("chat",chatRequest("bad","bad"),false); r.Error!="invalid_result" { t.Fatal(r) }
+	if r:=s.task("chat",chatRequest("fail","fail"),false); r.Error!="driver_failed" { t.Fatal(r) }
+	if r:=s.task("chat",body,false); r.Error!="duplicate_request" { t.Fatal(r) }
+	if hits,err:=os.ReadFile(filepath.Join(dir,"hits")); err!=nil || string(hits)!="hit\nhit\nhit\n" { t.Fatal("unexpected attempts",err,string(hits)) }
+	s.checkPrivate()
+}
+
+// Keep other callers responsive during a run. Repeated and competing
+// requests cannot create a second Process. A timeout releases the Actor.
+// Verifies: F1.7, F1.8.
+func TestTaskTimeout(t *testing.T) {
+	s:=newSandbox(t)
+	dir,path,host:=claudeSetup(t,s,2)
+	write(t,path,host)
+	write(t,filepath.Join(dir,"ready"),"")
+	body:=chatRequest("wait","wait")
+	cmd:=s.command(t.Context(),"run","chat","--json")
+	cmd.Stdin=strings.NewReader(body)
+	var out bytes.Buffer
+	cmd.Stdout=&out
+	if err:=cmd.Start(); err!=nil { t.Fatal(err) }
+	end:=time.Now().Add(1500*time.Millisecond)
+	for {
+		if _,err:=os.Stat(filepath.Join(dir,"hits")); err==nil { break }
+		if time.Now().After(end) { t.Fatal("task did not start") }
+		time.Sleep(10*time.Millisecond)
+	}
+	if r:=s.task("chat",body,false); r.Status!="running" || r.Error!="duplicate_request" { t.Fatal(r) }
+	if r:=s.task("chat",chatRequest("other","secret-prompt"),false); r.Error!="actor_busy" { t.Fatal(r) }
+	if err:=cmd.Wait(); err==nil || !strings.Contains(out.String(),`"error":"timeout"`) { t.Fatal(err,out.String()) }
+	if r:=s.registry(); len(r.Processes)!=1 || r.Live("chat")!=nil || r.Processes[0].Failure!="timeout" { t.Fatal(r) }
+	s.task("chat",chatRequest("other","secret-prompt"),true)
+}
+
+// Only the approved review type reaches the operator socket. Completion
+// alone cannot substitute for the answer belonging to this exact run.
+// Verifies: F1.7, F1.8.
+func TestCortexReview(t *testing.T) {
+	s:=newSandbox(t)
+	path:=s.register("goldfish","cortexos")
+	dir:=filepath.Dir(s.home)
+	socket:=filepath.Join(dir,"op.sock")
+	listener,err:=net.Listen("unix",socket)
+	if err!=nil { t.Fatal(err) }
+	var ids sync.Map
+	server:=&http.Server{Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		id:=r.URL.Query().Get("name")
+		if !strings.HasPrefix(id,"mgr-") { t.Error("missing backend id") }
+		switch r.Method+" "+r.URL.Path {
+		case "POST /run":
+			data,_:=io.ReadAll(r.Body)
+			if r.URL.Query().Get("type")!="goldfish" || string(data)!="secret-plan" { t.Error("bad review input") }
+			if _,loaded:=ids.LoadOrStore(id,true); loaded { t.Error("reused run") }
+		case "GET /wait":
+			if _,ok:=ids.Load(id); !ok { t.Error("unknown run") }
+			fmt.Fprintln(w,"state done")
+		default:
+			t.Error("unexpected operation")
+			w.WriteHeader(404)
+		}
+	})}
+	go server.Serve(listener)
+	t.Cleanup(func(){server.Close()})
+	reader:=script(t,dir,"reader",`printf '{"path":"%s","kind":"answer","content_encoding":"utf-8","content":"secret-review"}' "$1"`)
+	write(t,path,fmt.Sprintf(`version: 1
+connections:
+  approved:
+    driver: cortexos
+    actor: goldfish
+    identity: app
+    role: goldfish
+    socket: %q
+    answer_reader: %q
+`,socket,reader))
+	body:=`{"version":1,"request_id":"r1","input":{"prompt":"secret-plan"}}`
+	first:=s.task("goldfish",body,true)
+	next:=s.task("goldfish",strings.Replace(body,"r1","r2",1),true)
+	if first.BackendID==next.BackendID || first.ProcessID==next.ProcessID || !strings.Contains(string(next.Result),"/answers/"+next.BackendID) { t.Fatal(first,next) }
+	script(t,dir,"reader",`echo '{"path":"/answers/old","kind":"answer","content_encoding":"utf-8","content":"secret-review"}'`)
+	if r:=s.task("goldfish",strings.Replace(body,"r1","r3",1),false); r.Error!="invalid_answer" || r.Result!=nil { t.Fatal(r) }
+	s.checkPrivate()
+}

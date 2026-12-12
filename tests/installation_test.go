@@ -72,4 +72,12 @@ func TestStandaloneInstallation(t *testing.T) {
 	contains(t, s.run("ps"), "3 registered, 2 running, 1 idle")
 	contains(t, s.run("down"), "2 stopped")
 	contains(t, s.run("ps"), "3 registered, 0 running, 3 idle")
+	tasks := s
+	tasks.dir = filepath.Join(base, "examples", "tasks")
+	contains(t, tasks.run("check"), "1 actors, 0 starts")
+	for _, file := range []string{"connections.example.yaml", "request.json"} {
+		if _, err := os.Stat(filepath.Join(tasks.dir, file)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

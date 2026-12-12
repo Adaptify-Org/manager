@@ -1,0 +1,55 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"manager/runtime"
+)
+
+// Application calls exchange a single JSON document in each direction.
+// Connection checks never print provider output, including on failure.
+// Satisfies: F1.7, F1.8.
+func (o options) task() error {
+	if o.action=="run" && (!o.json || len(o.args)!=1) {
+		return errors.New("use manager run ACTOR --json with a request on stdin")
+	}
+	if o.action=="connection" && !(len(o.args)==1 && o.args[0]=="path" || len(o.args)==2 && o.args[0]=="check") {
+		return errors.New("use manager connection path or manager connection check ACTOR")
+	}
+	ctx,cancel := interrupt()
+	defer cancel()
+	p,err:=o.project()
+	var h *runtime.Host
+	if err==nil {
+		h,err=open(p)
+	}
+	if o.action=="connection" {
+		if err!=nil {
+			return err
+		}
+		if o.args[0]=="path" {
+			fmt.Println(filepath.Join(p.Dir,"connections.yaml"))
+			return nil
+		}
+		if err:=h.CheckConnection(ctx,o.args[1]); err!=nil {
+			return err
+		}
+		fmt.Println("ready")
+		return nil
+	}
+	res:=runtime.TaskResponse{Status:"refused",Error:"registry_unavailable"}
+	if err==nil {
+		res=h.RunTask(ctx,o.args[0],os.Stdin)
+	}
+	if err:=json.NewEncoder(os.Stdout).Encode(res); err!=nil {
+		return err
+	}
+	if res.Error!="" {
+		return errors.New(res.Error)
+	}
+	return nil
+}

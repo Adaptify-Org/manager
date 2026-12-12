@@ -4,6 +4,7 @@
 bin
 .agent-runtime
 .manager
+**/connections.yaml
 **/.env*
 **/*.sock
 tests
