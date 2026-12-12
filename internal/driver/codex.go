@@ -75,12 +75,12 @@ func codexResult(data []byte, schema *jsonschema.Resolved, tools []string) (json
 			Type     string `json:"type"`
 			ThreadID string `json:"thread_id"`
 			Item     struct {
-				ID string `json:"id"`
-				Type   string `json:"type"`
-				Text   string `json:"text"`
-				Server string `json:"server"`
-				Tool   string `json:"tool"`
-				Status string `json:"status"`
+				ID      string `json:"id"`
+				Type    string `json:"type"`
+				Text    string `json:"text"`
+				Server  string `json:"server"`
+				Tool    string `json:"tool"`
+				Status  string `json:"status"`
 				Message string `json:"message"`
 			} `json:"item"`
 		}

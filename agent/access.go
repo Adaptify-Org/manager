@@ -12,9 +12,9 @@ import (
 // visibility. Both the Role and the Agentfile must also allow the operation.
 // Satisfies: F1.4.
 type Access struct {
-	Skills map[string]string   `json:"skills,omitempty"`
-	MCP    map[string][]string `json:"mcp,omitempty"`
-	Networks []string `json:"networks,omitempty"`
+	Skills   map[string]string   `json:"skills,omitempty"`
+	MCP      map[string][]string `json:"mcp,omitempty"`
+	Networks []string            `json:"networks,omitempty"`
 }
 
 // AccessFor resolves an Actor's effective skills and tools.

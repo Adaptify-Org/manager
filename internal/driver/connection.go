@@ -23,17 +23,17 @@ import (
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
 type connection struct {
-	Name         string   `yaml:"-"`
-	Networks     []string `yaml:"networks"`
+	Name         string              `yaml:"-"`
+	Networks     []string            `yaml:"networks"`
 	MCP          map[string][]string `yaml:"mcp"`
-	Driver       string `yaml:"driver"`
-	Actor        string `yaml:"actor"`
-	Identity     string `yaml:"identity"`
-	Role         string `yaml:"role"`
-	Executable   string `yaml:"executable"`
-	ConfigDir    string `yaml:"config_dir"`
-	Socket       string `yaml:"socket"`
-	AnswerReader string `yaml:"answer_reader"`
+	Driver       string              `yaml:"driver"`
+	Actor        string              `yaml:"actor"`
+	Identity     string              `yaml:"identity"`
+	Role         string              `yaml:"role"`
+	Executable   string              `yaml:"executable"`
+	ConfigDir    string              `yaml:"config_dir"`
+	Socket       string              `yaml:"socket"`
+	AnswerReader string              `yaml:"answer_reader"`
 }
 
 func load(home, name string, a agent.Actor) ([]connection, error) {
