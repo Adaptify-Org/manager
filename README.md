@@ -27,7 +27,7 @@ Actor stays registered.
 worker repeats messages, returns skill instructions and calls a local MCP
 tool. You can try it without a model key. Model-backed execution is planned.
 
-[Install](#install) · [Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Docker](#docker) · [Plan](docs/PLAN.md)
+[Install](#install) · [Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Applications](#running-a-task-from-an-application) · [Docker](#docker) · [Plan](docs/PLAN.md)
 
 ## Install
 
@@ -276,8 +276,41 @@ before calling a service.
 The registry uses a file lock and atomic replacement on a local filesystem.
 Each Process has its own ID, launch revision and history entry.
 This implementation targets one host. The [roadmap](docs/PLAN.md) covers
-executable distribution, a CortexOS adapter, multi-host scheduling and
-capacity measurements.
+executable distribution, application integration, multi-host scheduling
+and capacity measurements.
+
+## Running a task from an application
+
+**Proposed** — the application chooses the task and the Actor. Manager
+looks up that Actor, runs one Process and returns the result to the caller.
+
+```mermaid
+C4Container
+    System_Ext(app, "Application", "Prepares the task and decides what to do with the result")
+    System_Boundary(manager, "Manager") {
+        Container(cli, "Local CLI", "Go", "Resolves the Actor and records the run")
+        ContainerDb(registry, "Project registry", "Local JSON", "Definitions and run metadata")
+    }
+    System_Ext(driver, "Execution backend", "Runs one task under the approved restrictions")
+    Rel(app, cli, "Requests a task for one Actor", "JSON on stdin")
+    Rel(cli, registry, "Reads grants and records status")
+    Rel(cli, driver, "Starts a fresh run and collects its answer")
+    Rel(cli, app, "Returns the Process ID, status and result", "JSON on stdout")
+```
+
+Today, `manager up` starts long-lived workers and reuses them on the
+next call. The proposed `manager -p reviews run bob-review --json` would
+use a registered Actor for one task. Two successive reviews would share
+the Actor's Identity and Role. Each would get a new Process ID and a
+fresh workspace.
+
+The application owns its workflow, memory and approvals. A project can
+define a runner, executor and reviewer as separate Actors. The application
+decides when a review follows an execution. A chat application can use
+the same interface with a single Actor and no tools.
+
+Only the echo worker is available today. See the [integration plan](docs/PLAN.md#application-integration)
+for the proposed request format and the first two adapters.
 
 ## Docker
 
