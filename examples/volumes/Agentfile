@@ -1,0 +1,5 @@
+version: 1
+driver: codex
+volumes: [/workspace]
+permissions: [mcp.call]
+mcp: {manager: [read]}

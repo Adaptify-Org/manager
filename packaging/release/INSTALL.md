@@ -75,6 +75,16 @@ send a real request and incur provider usage, run
 `manager -p support run chat --json < request.json`. Use a fresh
 request ID for a new task.
 
+## Attach a read-only volume
+
+From `examples/volumes`, run `manager compose apply`. Adapt
+`connections.example.yaml` at the private path from `manager connection path`.
+Use mode `0600` and list only text files that can be shared with a model.
+Run `manager mount reader docs:/workspace:ro --save`. Inspect the result
+with `manager mount reader`. In `manager session reader` ask for
+`/workspace/README.md`. An operator decision releases the file to the
+provider. To detach, run `manager unmount reader /workspace`.
+
 ## Real model teams
 
 From `examples/providers`, run `manager -p providers compose apply`.

@@ -19,7 +19,7 @@ Stop a team with `manager down` and every Actor stays registered.
 | Agent definitions | Reuse Agentfiles, select Codex or Claude and order the profiles an Actor can use. | Add more providers and share model policies. |
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
-| Memory and storage | Keep registrations and Process history across restarts. | Mount volumes for files. Store memory locally or in CortexOS and choose which Actors share it. |
+| Memory and storage | [Mount read-only volumes](#mount-storage-on-an-agent) on a running agent. Keep registrations and Process history across restarts. | Store memory locally or in CortexOS and choose which Actors share it. |
 | Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
 | Sessions | [Talk to Codex or Claude](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
@@ -143,6 +143,8 @@ cd ../..
 | `manager compose ps` | Show the current project's team, including idle Actors. |
 | `manager stats` | Rank Actors by measured tokens across projects. Add an Actor name for individual runs. |
 | `manager permissions` | See pending requests and active grants. Add `--all` for earlier decisions. |
+| `manager mount ACTOR` | List declared, saved and live mounts. Add `NAME:/target:ro` to attach and `--save` to remember it. |
+| `manager unmount ACTOR /target` | Detach a local volume and revoke outstanding reads on it. |
 | `manager stats --live` | Watch active requests, tool calls and totals as tasks finish. |
 | `manager trace ID` | Follow delegations and compare reported tokens with visible context sizes. |
 | `manager session ACTOR` | Start an interactive conversation with a registered Codex or Claude Actor. |
@@ -665,10 +667,73 @@ the message. A Codex or Claude Actor with a free slot starts one task with the q
 sender's name. It has no tools for that reply. The caller receives the
 answer and Manager keeps the Process metadata. Treat replies as data.
 
+### Mount storage on an agent
+
+An agent sees a virtual path. Manager keeps the real folder on the host
+and sends only the contents of an approved file to Codex or Claude.
+
+```text
+Agentfile        /workspace            Where the agent looks
+Compose          docs:/workspace:ro    Which volume to attach
+Host connection  docs                  Which folder and files it can supply
+```
+
+Use the [volumes example](examples/volumes/compose.yaml). Its
+[Agentfile](examples/volumes/Agentfile) declares `volumes: [/workspace]`
+and requests `manager.read`. The Role and Agentfile both need `mcp.call`.
+Run `manager compose apply` in that folder. In the
+[private connection](examples/volumes/connections.example.yaml) at
+`manager connection path`, configure the login, network, tool and storage.
+Each fallback profile must agree on the root and file list.
+
+```yaml
+# Inside connections.reader on the host
+volumes:
+  docs:
+    root: /absolute/path/to/project
+    files: [README.md, docs/guide.md]
+```
+
+Attach storage during a running turn, or save it before the next one.
+
+```sh
+manager mount reader docs:/workspace:ro
+manager mount reader docs:/workspace:ro --save
+manager mount reader
+manager unmount reader /workspace
+```
+
+The first command lasts for one Process. Run it while one task is active.
+The second also works while idle and writes `mount-reader.compose.yaml`
+beside the private connections file. To share the declaration with the team,
+set `volumes: [docs:/workspace:ro]` on the Actor in Compose instead.
+Remove a shared mount through Compose. Local settings cannot replace it.
+
+For applications, pass the trusted project name as the optional top-level
+`project` field of a task request. Manager selects the volume matching that
+name. A session cannot change projects. If the mount point is empty,
+`manager.read` on an eligible path first offers a `manager.mount` decision.
+Approve it for the Process, or preview and confirm the private mount file
+with `--always`. The agent cannot choose a host directory. Different projects
+can save their own volumes at the same path. Disambiguate with
+`manager unmount reader docs:/workspace:ro`.
+
+**Saving a mount grants no file reads.** A separate `manager.read` decision
+applies to the exact Actor, volume and virtual path. Allow once, allow for
+the Process, deny or confirm a lasting grant. That grant includes future
+versions of the file until revoked. Manager records the alias, virtual path
+and decision. Model answers may quote approved contents.
+
+Manager uses [Compose Go](https://github.com/compose-spec/compose-go) for
+the short volume syntax and the [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
+for access. No Docker daemon or shell is required. The initial storage backend
+uses existing local directories. Only listed, regular UTF-8 files up to
+64 KiB are supported. Hidden components, traversal, links, directory
+listing, arbitrary host paths and writes are unavailable.
+
 ### Ask before messaging a teammate
 
-An agent can ask for more access while it is running. Manager currently
-supports this for one operation, sending a message to a named teammate.
+An agent can also ask to send a message to a named teammate during a turn.
 The sender needs `mcp.call` in both its Agentfile and Role, plus a shared
 network with the Manager service. Choose `request` for questions that
 need permission. Direct `send` and `request` are mutually exclusive on
