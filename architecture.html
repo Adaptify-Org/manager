@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Runtime | Proposed architecture</title>
+<style>
+  :root { --ink:#142e31; --muted:#486264; --line:#c8d6d3; --teal:#086654; --paper:#f8faf7; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.53 system-ui,sans-serif }
+  main,nav,footer { width:min(940px,92%); margin:auto }
+  nav,footer { display:flex; align-items:center; flex-wrap:wrap; gap:1.2rem; padding:1.2rem 0; font-size:.87rem }
+  nav { border-bottom:1px solid var(--line) }
+  nav b { margin-right:auto }
+  a { color:var(--teal); text-underline-offset:.2em }
+  a:hover { text-decoration-thickness:2px }
+  header { padding:clamp(2rem,5vw,4rem) 0 1.6rem }
+  h1,h2,h3,p,figure,dl,dd { margin:0 }
+  h1,h2 { font-family:Georgia,serif; font-weight:normal; letter-spacing:-.03em; line-height:1.1 }
+  h1 { font-size:clamp(2.3rem,5vw,3.8rem); margin:.5rem 0 .85rem }
+  h2 { font-size:clamp(1.7rem,3vw,2.25rem); margin:0 0 .9rem }
+  h3 { font-size:1.02rem; margin-bottom:.35rem }
+  p { max-width:76ch }
+  p+p { margin-top:.85rem }
+  .label,code,pre,figcaption { font-family:ui-monospace,Menlo,Consolas,monospace }
+  .label,figcaption { text-transform:uppercase; font-weight:600; letter-spacing:.09em; font-size:.73rem }
+  .label { color:var(--teal) }
+  figure { border-radius:12px; background:#123437; color:#f0f8f6; padding:clamp(.85rem,3vw,2rem) }
+  figcaption { color:#a0e2cb; margin-bottom:1.3rem }
+  .pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(.7rem,3vw,1.7rem) }
+  .diagram { text-align:center; font-size:.94rem }
+  .box { background:#22484b; display:grid; align-content:center; padding:.75rem; border-radius:6px; border:1px solid #547376 }
+  .box b { font-size:1.06rem }
+  .box span { font-size:.86rem }
+  .engine { outline:1px dashed #88baac; outline-offset:-1px; padding:1rem; border-radius:8px }
+  .api { background:#ccf3e4; color:#123437; border:0 }
+  .relation { color:#ffd58b; font-size:.82rem; display:grid; justify-items:center; margin-bottom:.15rem }
+  .relation::before,.relation::after { display:block; content:"" }
+  .relation::before { height:.65rem; border-left:1px solid }
+  .relation::after { border:5px solid transparent; border-top:7px solid currentColor; border-bottom:0; margin-top:.25rem }
+  .legend { margin:.85rem auto 0; font-size:.82rem; color:#cae2de }
+  section { border-bottom:1px solid var(--line); padding:2rem 0 }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:.68rem 1.3rem; margin:1.2rem 0 }
+  dt { font-weight:650; color:var(--teal) }
+  code { font-size:.88em; overflow-wrap:anywhere }
+  pre { margin:1rem 0; background:#e4efea; border-left:3px solid var(--teal); padding:1rem; font-size:.88rem; white-space:pre-wrap; overflow-wrap:anywhere }
+  .columns { margin-top:1.1rem }
+  .columns p,.note,dd { font-size:.95rem; color:var(--muted) }
+  .note { margin-top:1.1rem }
+  footer { padding-bottom:2.4rem }
+  @media(max-width:620px) {
+    body { font-size:16px }
+    .columns { grid-template-columns:1fr }
+    .engine { padding:.65rem }
+    .box { padding:.65rem .35rem }
+    .box b { font-size:.96rem }
+    .relation { font-size:.74rem }
+    dl { grid-template-columns:1fr; gap:0 }
+    dd { margin-bottom:.7rem }
+    nav { gap:.8rem }
+    nav b { flex-basis:100% }
+  }
+  @media print {
+    body { font-size:11pt; background:white }
+    nav,footer { display:none }
+    header,section { padding:1rem 0 }
+    figure,section,pre { break-inside:avoid }
+    figure { print-color-adjust:exact; -webkit-print-color-adjust:exact }
+    main { width:100% }
+  }
+</style>
+</head>
+<body>
+<nav aria-label="Project documents">
+  <b>Agent Runtime</b>
+  <a href="README.md">Intent</a>
+  <a href="PLAN.md">Delivery plan</a>
+  <a href="team.compose.yaml">Example team</a>
+</nav>
+<main>
+  <header>
+    <div class="label">Proposed architecture &nbsp; / &nbsp; Local first</div>
+    <h1>An Actor outlives its Process.</h1>
+    <p>Compose and CortexOS call the same runtime API. Each installation has one registry and one supervisor responsible for its Processes.</p>
+  </header>
+
+  <figure aria-labelledby="view">
+    <figcaption id="view">C4 component view &nbsp; / &nbsp; One runtime host</figcaption>
+    <div class="diagram">
+      <div class="pair">
+        <div class="box"><b>Compose CLI</b><span>Reads the team file</span></div>
+        <div class="box"><b>CortexOS</b><span>Chooses work and reviews</span></div>
+      </div>
+      <div class="pair">
+        <div class="relation">Applies definitions</div>
+        <div class="relation">Requests runs</div>
+      </div>
+      <div class="engine">
+        <div class="box api"><b>Runtime API</b><span>Checks each request and resolves the Actor</span></div>
+        <div class="pair">
+          <div class="relation">Checks and saves</div>
+          <div class="relation">Starts and stops</div>
+        </div>
+        <div class="pair">
+          <div class="box"><b>Agent registry</b><span>Roles, Identities, assignments and Actors</span></div>
+          <div class="box"><b>Process supervisor</b><span>Execution, isolation, status and recovery</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="legend">The dashed boundary encloses the runtime. Either client can use it alone. The host supplies the supervisor.</p>
+  </figure>
+
+  <section>
+    <h2>One team, two ways to start it</h2>
+    <p>A developer runs <code>runtime compose up team.compose.yaml</code>. Compose validates the file, applies its definitions, then starts only the named Actors. CortexOS can request a single start directly when a review is ready.</p>
+    <pre aria-label="Illustrative calls against the proposed API">Compose     runtime.apply(team)             -&gt; revision 1
+Compose     runtime.start("alice-dev")      -&gt; process p17
+CortexOS    runtime.start("bob-review")     -&gt; process p18
+Operator    runtime.stop("alice-dev")       -&gt; p17 stopped
+Operator    runtime.start("alice-dev")      -&gt; process p19
+Operator    runtime.history("alice-dev")    -&gt; p17, p19</pre>
+    <p class="note">These calls illustrate a shared installation. The local walkthrough uses Compose for both starts. The IDs are examples. A Process ID remains useful after the operating system reuses a machine process number.</p>
+  </section>
+
+  <section>
+    <h2>What each name means</h2>
+    <dl>
+      <dt>Role</dt><dd>A reusable brief and allowed capabilities. A Role can have zero assignees.</dd>
+      <dt>Identity</dt><dd>A stable name such as <code>alice</code>. An Identity can have zero Roles.</dd>
+      <dt>Assignment</dt><dd>One Identity may hold many Roles. Each Role may belong to many Identities.</dd>
+      <dt>Actor</dt><dd>A registered agent with a stable ID. In this proposal, each Actor selects one assigned Role, one Identity and one execution driver.</dd>
+      <dt>Process</dt><dd>One execution with its own ID, access account, Actor ID and definition revision. An Actor can have zero live Processes and a history of many.</dd>
+    </dl>
+    <p>Looking up <code>role:reviewer</code> returns eligible Identities, including Alice and Bob. The application chooses an Actor. The runtime verifies the assignment and enforces the host's limits at launch.</p>
+    <p>For the first release, allow one live Process per Actor. Alice can work in two Roles at once through two Actors. If two clients start the same Actor, both get the same live Process ID.</p>
+  </section>
+
+  <section>
+    <h2>How the API handles failure</h2>
+    <div class="pair columns">
+      <div>
+        <h3>Apply the team as a unit</h3>
+        <p>Validate references and assignments before saving a revision. Applying identical definitions returns the existing revision. Reject a stale edit. Omitting a record never deletes it. A change to a brief applies on the next launch.</p>
+      </div>
+      <div>
+        <h3>Recover each Process separately</h3>
+        <p>Reserve a Process ID against its Actor before launch. The supervisor uses that ID to find an existing launch after a crash. If the result is uncertain, report it and block a second launch until resolved.</p>
+      </div>
+      <div>
+        <h3>Retry only what failed</h3>
+        <p>If Bob fails to start, keep Alice running. Show Bob's failure in his Actor history. A second Compose run retries Bob and returns Alice's existing Process.</p>
+      </div>
+      <div>
+        <h3>Keep authority local</h3>
+        <p>The host selects installed drivers and enforces isolation. The example uses a bundled echo worker. A team file cannot grant itself access to more tools, credentials or files.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Where CortexOS fits</h2>
+    <p>Start with a small Go library and a local command. A standalone host supplies durable local storage and an execution backend. CortexOS can embed the library and supply its existing stores and supervisor. Only one host owns a given registry.</p>
+    <div class="pair columns">
+      <div>
+        <h3>Reuse in CortexOS</h3>
+        <p>Map Role operations to <code>cmd/cortexos/roles.go</code>. Keep <code>/roles</code> authoritative there. Keep process recovery in <code>kernel/process/follow.go</code>. The kernel continues to manage generic processes.</p>
+      </div>
+      <div>
+        <h3>Add above the kernel</h3>
+        <p>Record the Actor ID with each run in <code>cmd/cortexos/runrecord.go</code>. Give each start a fresh run name and keep the separate <code>proc.&lt;name&gt;</code> account created in <code>cmd/cortexos/procs.go</code>.</p>
+      </div>
+    </div>
+    <p class="note">Observed in CortexOS at <code>df73849b</code>. The supervisor targets macOS. Typed launches select Claude. Isolate these choices in host and provider adapters. The public build must work without access to the CortexOS repository.</p>
+  </section>
+
+  <section>
+    <h2>Why this shape</h2>
+    <p>A command that wraps CortexOS would reuse the most code immediately. Every new user would also need CortexOS. A separate always-on service would isolate releases, but add a second service for existing installations to operate.</p>
+    <p>The proposed library keeps one API and lets each host supply execution. The cost is maintaining the same lifecycle checks for both hosts. A network service can come later if multiple machines need one point of management.</p>
+    <p class="note"><strong>Open decisions.</strong> When should one Actor support concurrent Processes? How should a running Process respond to a revoked assignment? Resolve revocation before exposing role edits to live workers. The first proof can reject those edits while the affected Actor runs.</p>
+  </section>
+</main>
+<footer><a href="PLAN.md">Read the first release plan</a><a href="team.compose.yaml">Inspect the team definition</a></footer>
+</body>
+</html>
