@@ -134,7 +134,9 @@ cd ../..
 | `manager connection path` | Print the private path for this project's host configuration. |
 | `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
 | `manager ps` | Group agents by project and show recent activity, including idle agents. |
+| `manager ps --check` | Check available slots, task limits and provider logins for the selected agents. |
 | `manager ps -a` | Include archived projects. |
+| `manager rename PROJECT LABEL` | Set a local display name while keeping the original project key. |
 | `manager archive PROJECT` | Hide an idle project from the default list. Use `manager restore PROJECT` to bring it back. |
 | `manager ps --filter status=running` | Show only agents with running Processes. |
 | `manager daemon start` | Monitor all projects in this Manager home for interrupted work. |
@@ -144,7 +146,7 @@ cd ../..
 | `manager session ACTOR` | Start an interactive conversation with a registered Codex or Claude Actor. |
 | `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
 | `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
-| `manager inspect ACTOR` | Compare the registered definition and access with the live Process snapshot. |
+| `manager inspect [PROJECT/]ACTOR` | Show the agent's purpose, effective tools, profiles and activity. Add `--check` to verify local readiness. |
 | `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
 | `manager down` | Stop resident workers in this project. Keep registrations and history. Interrupt foreground tasks at their caller. |
 
@@ -365,8 +367,8 @@ successful run on record. `never` means it has no recorded runs.
 `SLOTS` appears for parallel work and `SESSIONS` appears for open conversations.
 The totals count agents. Use `manager history ACTOR` for previous runs.
 
-Status reads local registries without starting workers or checking logins.
-An idle registration alone tells you nothing about provider availability.
+Plain `ps` reads local registries without starting workers or checking logins.
+Use `manager ps --check` to see whether an idle agent can take a new task.
 
 | What you want to see | Command |
 | --- | --- |
@@ -393,6 +395,67 @@ names. Older registries show their ID until the next project write.
 Use `manager compose ps --json` for the previous single-project response.
 If a registry cannot be read, Manager reports the error on stderr, lists
 the readable projects and exits nonzero.
+
+### Check agent readiness
+
+```sh
+manager ps --check
+manager ps --check --filter driver=codex
+manager ps --check --json
+manager inspect reviews/reviewer --check
+```
+
+Manager checks only the selected rows. It checks free slots and budgets
+before probing the host-approved profiles in order. The first locally
+usable profile appears under `PROFILE`. A check never sends a task,
+reserves a slot or verifies remaining provider quota.
+
+| Check | Meaning |
+| --- | --- |
+| `ready` | The local checks passed. Another request can still take the slot. |
+| `busy` | The Actor has no free slots. |
+| `concurrency limit`, `token limit` or `cost limit` | A configured limit is blocking new work. |
+| `login required` | None of the approved profiles passed its login check. |
+| `connection unavailable`, `invalid`, `unsafe` or `denied` | Check the project's private host bindings and permissions. |
+| `configured` | The CortexOS socket and answer reader are present. No review was submitted. |
+| `needs client` | An external MCP client owns the model and login. |
+
+For scripts, read `readiness.state`, `readiness.reason` and
+`readiness.connection` in each checked row. A blocked agent is a result
+in the list. Registry errors still cause a nonzero exit.
+
+### Name and inspect a project
+
+Give an existing project a label independent of its provider. This example
+keeps the original `reviews-codex` key for the application's commands.
+
+```sh
+manager rename reviews-codex Reviews
+manager ps --filter project=Reviews
+manager inspect Reviews/reviewer
+manager -p reviews-codex inspect reviewer --json
+manager rename Reviews reviews-codex
+```
+
+The label appears in terminal reports. Filters accept the label or the
+original key. Use the original key with `-p`. The registry ID, login
+bindings, running Processes and history stay in place. Names are case
+sensitive. Use the registry ID if two projects share a name.
+
+`manager inspect ACTOR` prefers the current project. If the Actor is
+absent there, Manager looks for one visible match across projects.
+Use `PROJECT/ACTOR` to resolve ambiguity or inspect an archived project.
+Explicit `-p`, `-f` and `--legacy` selectors always stay in their project.
+
+The terminal view shows the registered Role brief, effective skills and
+MCP tools, profile order, limits and last activity. `--check` adds the
+current local check. The last run may have used a different profile.
+Profile names identify configured connections. They do not reveal
+account details or subscription plans.
+
+Pipes keep the original JSON format with extra metadata, including the
+display name and activity. Use `--json` to request it explicitly or
+`--json=false` to capture the terminal view.
 
 ### Clean up the agent list
 

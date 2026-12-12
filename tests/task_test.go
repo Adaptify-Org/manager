@@ -175,6 +175,7 @@ func TestClaudeConnection(t *testing.T) {
 		if test.profile != "" {
 			write(t, path, test.profile)
 		}
+		contains(t, s.run("ps", "--check", "--json"), test.code)
 		if r := s.task("chat", body, false); r.Error != test.code || r.ProcessID != "" {
 			t.Fatalf("want %s, got %+v", test.code, r)
 		}
@@ -182,6 +183,7 @@ func TestClaudeConnection(t *testing.T) {
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
+	contains(t, s.run("ps", "--check", "--json"), "connection_unsafe")
 	if r := s.task("chat", body, false); r.Error != "connection_unsafe" {
 		t.Fatal(r)
 	}
@@ -317,6 +319,7 @@ connections:
     answer_reader: %q
 `, socket, reader))
 	body := `{"version":1,"request_id":"r1","input":{"prompt":"secret-plan"}}`
+	contains(t, s.run("ps", "--check"), "configured", "approved")
 	first := s.task("goldfish", body, true)
 	next := s.task("goldfish", strings.Replace(body, "r1", "r2", 1), true)
 	if first.BackendID == next.BackendID || first.ProcessID == next.ProcessID || !strings.Contains(string(next.Result), "/answers/"+next.BackendID) {

@@ -1,7 +1,7 @@
 // implements Manager.select, Manager.plan, Manager.run, Manager.show
 
 // Package cli interprets Manager commands and presents project state.
-// Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7, F2.8, F2.11, F2.12.
+// Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7, F2.8, F2.11, F2.12, F2.13, F2.14, F2.15.
 package cli
 
 import (
@@ -29,7 +29,8 @@ Everyday
   manager run ACTOR --json
   manager session ACTOR [--detach | --resume ID | --close ID] [--json]
   manager down
-  manager ps [-a] [--details] [-q | --json] [--filter FIELD=VALUE]
+  manager ps [-a] [--check] [--details] [-q | --json] [--filter FIELD=VALUE]
+  manager rename PROJECT_NAME_OR_ID DISPLAY_NAME
   manager archive|restore PROJECT_NAME_OR_ID
   manager daemon [start|status|stop] [--json]
   manager stats [ACTOR] [--by FIELD] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
@@ -41,7 +42,8 @@ Preview and inspect
   manager compose ps
   manager plan [-f FILE] [ACTOR ...]
   manager config [-f FILE]
-  manager inspect|history ACTOR
+  manager inspect [PROJECT/]ACTOR [--check] [--json]
+  manager history ACTOR
   manager list
   manager --version
 
@@ -58,6 +60,8 @@ Definitions and tools
 Across this Manager home
   ps groups agents by project. Use --filter status=running for active agents,
   -q for live Process IDs or --details for identities and roles.
+  --check verifies local readiness without sending a task or testing quota.
+  rename sets a display name. Keep the original key for -p.
   archive hides an idle project from ps. Use ps -a to include archived projects.
   stats ranks Actors by reported tokens. Name an Actor for individual runs.
   Use --by actor, workflow, request, connection, model, identity, role or session.
@@ -175,6 +179,10 @@ func Run(args []string) error {
 		return err
 	}
 	switch o.action {
+	case "rename":
+		return o.rename()
+	case "inspect":
+		return o.inspect()
 	case "archive", "restore":
 		return o.archive()
 	case "daemon":
@@ -191,7 +199,7 @@ func Run(args []string) error {
 		return o.stats()
 	case "trace":
 		return o.trace()
-	case "list", "inspect", "history", "logs", "actor", "role", "identity", "network", "process":
+	case "list", "history", "logs", "actor", "role", "identity", "network", "process":
 		return o.show()
 	}
 	count, ok := map[string]int{"start": 1, "restart": 1, "stop": 1, "down": 0, "send": 2, "skill": 2, "call": 3, "mcp": 1}[o.action]

@@ -17,6 +17,7 @@ func TestExternalClient(t *testing.T) {
 	write(t, filepath.Join(s.dir, "Guest"), strings.Replace(messageAgent, "echo", "mcp", 1))
 	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  guest: {identity: app, role: builder, agentfile: Guest, networks: [team]}\n", 1)
 	messageSetup(s, doc)
+	contains(t, s.run("ps", "--check", "--filter", "driver=mcp"), "guest", "needs client")
 	ctx := t.Context()
 	if r := s.task("guest", chatRequest("direct", "valid"), false); r.Error != "client_required" || r.ProcessID != "" {
 		t.Fatal(r)

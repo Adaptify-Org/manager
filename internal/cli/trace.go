@@ -19,6 +19,9 @@ func (o options) trace() error {
 	var trace *stats.Trace
 	var problem error
 	err := o.snapshots(func(p project.Project, r runtime.Registry) {
+		if !o.json {
+			p.Name = p.Display()
+		}
 		found, err := stats.FindTrace(p, r, o.args[0])
 		if err != nil {
 			problem = err

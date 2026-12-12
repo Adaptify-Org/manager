@@ -23,7 +23,7 @@ type options struct {
 	by                               string
 	since                            time.Duration
 	today                            bool
-	details                          bool
+	details, check                   bool
 	action                           string
 	args                             []string
 	file                             string
@@ -53,6 +53,9 @@ func (o *options) flags(f *flag.FlagSet) {
 		f.BoolVar(&o.detach, "detach", false, "start a session in the background")
 		f.Func("resume", "attach to a live session", required(&o.resume))
 		f.Func("close", "close a detached session", required(&o.closeID))
+	}
+	if o.action == "ps" || o.action == "inspect" {
+		f.BoolVar(&o.check, "check", false, "check capacity, budget and provider login")
 	}
 	if o.action == "ps" || o.action == "stats" {
 		f.Func("filter", "select rows by field=value", o.addFilter)
@@ -131,6 +134,12 @@ func parse(args []string) (options, error) {
 			return o, flag.ErrHelp
 		}
 		o.action, args = args[0], args[1:]
+		if o.action == "inspect" && !o.json {
+			// Existing pipelines consume JSON. An interactive terminal gets
+			// the operator view unless the caller explicitly requests JSON.
+			info, err := os.Stdout.Stat()
+			o.json = err != nil || info.Mode()&os.ModeCharDevice == 0
+		}
 		if compose {
 			switch o.action {
 			case "up":
@@ -173,9 +182,15 @@ func parse(args []string) (options, error) {
 		if len(args) != 0 {
 			return o, errors.New(usage)
 		}
+		if o.quiet && o.check {
+			return o, errors.New("choose --check or --quiet")
+		}
 		if o.json && o.quiet {
 			return o, errors.New("choose --json or --quiet")
 		}
+	}
+	if o.action == "rename" && (len(args) != 2 || o.legacy || o.file != "" || o.name != "") {
+		return o, errors.New("use manager rename PROJECT_NAME_OR_ID DISPLAY_NAME")
 	}
 	if o.action == "archive" || o.action == "restore" {
 		if len(args) != 1 || o.legacy || o.file != "" || o.name != "" {
@@ -185,7 +200,7 @@ func parse(args []string) (options, error) {
 	if o.action == "daemon" && (o.legacy || o.file != "" || o.name != "") {
 		return o, errors.New("daemon manages the entire Manager home")
 	}
-	if o.action == "ps" || o.action == "stats" || o.action == "trace" {
+	if o.action == "ps" || o.action == "stats" || o.action == "trace" || o.action == "inspect" {
 		o.global = !compose && !o.legacy && o.file == "" && o.name == ""
 	}
 	if o.file == "" {

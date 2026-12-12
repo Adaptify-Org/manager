@@ -31,8 +31,15 @@ Actors and starts two Processes. Use `manager ps` anywhere to list every
 registered agent in unarchived projects. Use `manager ps -a` to include
 archived projects or `manager compose ps` for just this team. Run
 `manager down` before removing the executable. Use `manager archive team`
-to hide this example and `manager restore team` to show it again. Manager keeps registrations and history
-in its state directory, which defaults to `~/.manager`.
+to hide this example and `manager restore team` to show it again.
+Manager keeps registrations and history in its state directory, which
+defaults to `~/.manager`.
+
+Use `manager ps --check` to check local capacity and provider logins.
+Checks never send model prompts or test quota. Use `manager inspect
+team/alice-review` to see the agent's purpose and effective access.
+`manager rename team Reviews` changes the displayed project name.
+Existing application selectors keep their original keys.
 
 ## Optional application tasks
 

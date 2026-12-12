@@ -79,21 +79,8 @@ func (o options) show() error {
 		return errors.New(usage)
 	}
 	name := o.args[0]
-	a, ok := r.Actors[name]
-	if !ok {
+	if _, ok := r.Actors[name]; !ok {
 		return fmt.Errorf("unknown actor %q", name)
-	}
-	if o.action == "inspect" {
-		active := []runtime.Process{}
-		for _, proc := range r.Processes {
-			if proc.Actor == name && (proc.Status == "running" || proc.Status == "starting") {
-				active = append(active, proc)
-			}
-		}
-		return output(map[string]any{
-			"project": p.Name, "name": name, "actor": a, "access": r.AccessFor(name),
-			"revision": r.Revision, "process": r.Live(name), "processes": active,
-		})
 	}
 	history := []runtime.Process{}
 	for _, proc := range r.Processes {
