@@ -38,7 +38,9 @@ func (c connection) command(ctx context.Context, files []*os.File, stdin io.Read
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	cmd.Env = []string{"PATH=" + filepath.Dir(path) + ":/usr/bin:/bin", "HOME=" + os.Getenv("HOME"), "TMPDIR=" + dir}
-	if c.ConfigDir != "" {
+	if c.Driver == "codex" {
+		cmd.Env = append(cmd.Env, "CODEX_HOME="+c.ConfigDir)
+	} else if c.ConfigDir != "" {
 		cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+c.ConfigDir)
 	}
 	var out limitedOutput
@@ -80,10 +82,14 @@ func (c connection) claude(ctx context.Context, lease *os.File, id, model, syste
 	if json.Unmarshal(data, &reply) != nil || reply.Error || strings.TrimSpace(reply.Result) == "" {
 		return nil, errors.New("invalid_response")
 	}
+	return checkedResult(reply.Result, schema)
+}
+
+func checkedResult(text string, schema *jsonschema.Resolved) (json.RawMessage, error) {
 	if schema == nil {
-		return json.Marshal(reply.Result)
+		return json.Marshal(text)
 	}
-	value := json.RawMessage(reply.Result)
+	value := json.RawMessage(text)
 	var result any
 	if json.Unmarshal(value, &result) != nil || schema.Validate(result) != nil {
 		return nil, errors.New("invalid_result")
