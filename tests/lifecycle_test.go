@@ -115,6 +115,15 @@ func TestLocalWalkthrough(t *testing.T) {
 		}
 		return out
 	}
+	// The old spelling must reject even a valid team, before registration.
+	for _, args := range [][]string{{"compose", "up"}, {"compose", "-f", "compose.yaml", "up", "alice-dev"}} {
+		if out, err := run(args...); err == nil || !strings.Contains(out, "manager up") {
+			t.Fatalf("expected guidance for %v, got %q (%v)", args, out, err)
+		}
+	}
+	if r := snapshot(t, h); len(r.Actors) != 0 || len(r.Processes) != 0 {
+		t.Fatal("rejected command changed the project")
+	}
 	must("compose", "check")
 	must("compose", "apply")
 	if r := snapshot(t, h); len(r.Processes) != 0 || len(r.Actors) != 3 {
@@ -123,9 +132,9 @@ func TestLocalWalkthrough(t *testing.T) {
 	var wg sync.WaitGroup
 	commands := [][]string{
 		{"up"},
-		{"compose", "up"},
+		{"up", "-f", "compose.yaml"},
 		{"up", "compose.yaml"},
-		{"compose", "up", "compose.yaml"},
+		{"-f", "compose.yaml", "up"},
 		{"up", "--if-revision", "1"},
 	}
 	starts := make([]string, len(commands))
@@ -144,10 +153,8 @@ func TestLocalWalkthrough(t *testing.T) {
 			t.Fatalf("different starts: %q", starts)
 		}
 	}
-	for _, args := range [][]string{{"up", "--if-revision", "0"}, {"compose", "up", "--if-revision", "0"}} {
-		if out, err := run(args...); err == nil || !strings.Contains(out, "stale revision") {
-			t.Fatalf("expected stale revision for %v, got %s (%v)", args, out, err)
-		}
+	if out, err := run("up", "--if-revision", "0"); err == nil || !strings.Contains(out, "stale revision") {
+		t.Fatalf("expected stale revision, got %s (%v)", out, err)
 	}
 	r := snapshot(t, h)
 	if r.Revision != 1 || len(r.Processes) != 2 || r.Live("alice-review") != nil || r.Live("alice-dev") == nil || r.Live("bob-review") == nil {

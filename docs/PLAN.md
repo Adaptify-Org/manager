@@ -1,8 +1,34 @@
 # Manager release plan
 
-**Goal** · A developer can register a team from declarative files, run it
-locally and trace each Process to its Actor. CortexOS can then use the
-same definitions with its own supervisor.
+**Goal** · Anyone can install one executable, run a team from declarative
+files and trace each Process to its Actor. Only contributors need Go.
+
+## Day-one installation
+
+The first public release includes a prebuilt `manager` executable.
+The [installation guide](../README.md#install) is the default starting
+point. The CLI and its workers run from the same binary.
+
+1. **Package each target.** Build versioned archives for macOS and Linux
+   on ARM64 and x86-64. Include a working example, installation instructions,
+   the [license](../LICENSE) and [third-party notices](../packaging/THIRD_PARTY_NOTICES).
+   Generate a SHA-256 checksum for each archive.
+2. **Test the download experience.** On each target, verify the checksum,
+   extract the package and install it without administrator privileges.
+   With no Go, Docker, source checkout or model key, confirm `manager --version`
+   reports the release version. Run `plan`, `up` twice, `ps` and `down`
+   on the bundled example. The two Process IDs must survive the second
+   start. All three Actors must remain registered and idle after shutdown.
+3. **Check upgrades.** Replace only the executable after stopping the team.
+   Confirm that registrations and history survive. Document how to remove
+   the executable while keeping the state directory.
+4. **Publish the verified packages.** Confirm the public repository and module
+   path, set up release signing and macOS notarization, then publish the
+   archives and checksums for the same tag. Link the downloads from the README.
+
+Local preview packages are available through `make package`. The
+[installation test](../tests/installation_test.go) checks the host package.
+Cross-compilation alone leaves execution on each target to be verified.
 
 ## Local prototype
 
@@ -12,7 +38,8 @@ same definitions with its own supervisor.
 | F1.2 | Save registrations across invocations. Reject invalid or stale edits. Preserve omitted records and existing history. | [Registry tests](../tests/lifecycle_test.go), [damaged state](../runtime/recovery_test.go) |
 | F1.3 | Start at most one Process per Actor. Preserve snapshots and retry failed launches. Keep a reservation until the worker releases its lock. | [Concurrent starts and restart](../tests/lifecycle_test.go), [recovery](../runtime/recovery_test.go) |
 | F1.4 | Restrict skill reads and local MCP calls to capabilities granted by the host, Agentfile, Role and applicable network. | [Grant checks](../tests/compose_test.go), [worker calls](../tests/lifecycle_test.go) |
-| F1.5 | Run the [walkthrough](../README.md#try-it) offline. `manager up` and `manager compose up` read the same `compose.yaml` and reuse the same Processes. | [CLI integration](../tests/lifecycle_test.go), [home selection](../internal/cli/options_test.go) |
+| F1.5 | Run the [walkthrough](../README.md#try-it) offline. Repeating `manager up` reuses the same Processes. Starting through the Compose subcommand is rejected before registration. | [CLI integration](../tests/lifecycle_test.go), [home selection](../internal/cli/options_test.go) |
+| F1.6 | Verify the archive checksum, install one executable and run the example without Go. Checking the version leaves project state untouched. | [Standalone installation](../tests/installation_test.go) |
 
 The [example team](../examples/team/compose.yaml) registers three Roles, three
 Identities, three assignment pairs and three Actors. Reapplying it keeps
@@ -39,7 +66,7 @@ also checks the spec and builds a report from this run's Go test results.
 The [five acceptance examples](../spec/ac/) link to those tests. A future
 adapter can run the contracts against an independent model.
 
-## Next milestones
+## After the first release
 
 1. **CortexOS adapter.** Run one real review through the shared definitions.
    Map CortexOS Roles and per-run accounts to the Actor and Process IDs.
@@ -47,9 +74,6 @@ adapter can run the contracts against an independent model.
 2. **Portability and capacity.** Run the lifecycle tests against a second
    backend. Measure idle Actors, live Processes, start latency and recovery
    time separately. Record the hardware and storage configuration.
-3. **Public release.** Confirm the public Go module path, test a clean build
-   with public dependencies, and review the [license](../LICENSE) and
-   [dependency notices](../packaging/THIRD_PARTY_NOTICES).
 
 ## Open decisions
 

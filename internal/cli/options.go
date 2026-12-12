@@ -93,12 +93,14 @@ func parse(args []string) (options, error) {
 		o.action, args = args[0], args[1:]
 		if compose {
 			switch o.action {
-			case "up", "plan", "check", "config", "apply", "down", "ps", "logs", "restart", "start", "stop":
+			case "up":
+				return o, errors.New("use 'manager up' to start a team")
+			case "plan", "check", "config", "apply", "down", "ps", "logs", "restart", "start", "stop":
 			default:
 				return o, errors.New(usage)
 			}
 		} else if o.action == "compose" {
-			// Also accept the familiar "compose -f FILE up" order.
+			// Allow file selection before the Compose subcommand.
 			compose, o.action = true, ""
 		}
 	}
