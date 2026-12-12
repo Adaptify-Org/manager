@@ -82,8 +82,11 @@ From `examples/volumes`, run `manager compose apply`. Adapt
 Use mode `0600` and list only text files that can be shared with a model.
 Run `manager mount reader docs:/workspace:ro --save`. Inspect the result
 with `manager mount reader`. In `manager session reader` ask for
-`/workspace/README.md`. An operator decision releases the file to the
-provider. To detach, run `manager unmount reader /workspace`.
+the names in `/workspace`, a literal text search or the Git status of
+listed files. Git inspection requires a repository with a commit and
+`/usr/bin/git`. A separate operator decision releases a file such as
+`/workspace/README.md` to the provider. To detach, run
+`manager unmount reader /workspace`.
 
 ## Real model teams
 

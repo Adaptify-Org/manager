@@ -19,7 +19,7 @@ Stop a team with `manager down` and every Actor stays registered.
 | Agent definitions | Reuse Agentfiles, select Codex or Claude and order the profiles an Actor can use. | Add more providers and share model policies. |
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
-| Memory and storage | [Mount read-only volumes](#mount-storage-on-an-agent) on a running agent. Keep registrations and Process history across restarts. | Store memory locally or in CortexOS and choose which Actors share it. |
+| Memory and storage | [Mount read-only volumes](#mount-storage-on-an-agent) on a running agent. Browse files, search for text and inspect Git changes with approval. Keep registrations and Process history across restarts. | Store memory locally or in CortexOS and choose which Actors share it. |
 | Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
 | Sessions | [Talk to Codex or Claude](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
@@ -680,7 +680,7 @@ Host connection  docs                  Which folder and files it can supply
 
 Use the [volumes example](examples/volumes/compose.yaml). Its
 [Agentfile](examples/volumes/Agentfile) declares `volumes: [/workspace]`
-and requests `manager.read`. The Role and Agentfile both need `mcp.call`.
+and requests `manager.read` and `manager.workspace`. The Role and Agentfile both need `mcp.call`.
 Run `manager compose apply` in that folder. In the
 [private connection](examples/volumes/connections.example.yaml) at
 `manager connection path`, configure the login, network, tool and storage.
@@ -729,8 +729,45 @@ Manager uses [Compose Go](https://github.com/compose-spec/compose-go) for
 the short volume syntax and the [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
 for access. No Docker daemon or shell is required. The initial storage backend
 uses existing local directories. Only listed, regular UTF-8 files up to
-64 KiB are supported. Hidden components, traversal, links, directory
-listing, arbitrary host paths and writes are unavailable.
+64 KiB are supported. Hidden components, traversal, links, arbitrary host
+paths and writes are unavailable.
+
+### Inspect a workspace
+
+Ask the reader to find a function in `/workspace` and report which files
+have changed. The optional `workspace` tool must be enabled alongside
+`read` in both the Agentfile and every private connection.
+
+```yaml
+mcp: {manager: [read, workspace]}
+```
+
+An inspection decision covers the selected path and listed files below
+it. **Allow once** permits one call. **Allow this run** lets the agent
+combine the following actions at the same path during the Process.
+**Always allow** remembers that exact scope and configuration. Searches
+can confirm that text occurs. File contents require a separate read decision.
+
+| Action on `manager.workspace` | What the agent gets |
+|---|---|
+| `list` | Names of direct children derived from the allowed files. |
+| `search` | Paths and line numbers for a case-sensitive literal `query` up to 256 bytes. |
+| `git_status` | Per-file status for staged and working tree content, including clean entries. |
+
+Use `path` for an absolute virtual file or directory. The tool checks at
+most 256 listed files and returns up to 100 entries. Narrow the path when
+`truncated` is true. `skipped` counts unavailable files. Search terms
+and results stay out of Manager's logs. The model may repeat its findings.
+
+Git inspection needs `/usr/bin/git` and a repository root with a commit.
+Manager uses Git's `ls-tree` and `ls-files` to compare committed and staged
+blobs with raw file bytes. It skips filters and ignores mode-only changes.
+Renames appear as separate paths. The model cannot issue Git commands.
+
+For a shared application runner, add `project: docs` to the private
+`volumes.docs` entry. The application must send the matching top-level
+`project` on the request. A missing key or a different project cannot
+use that volume, even with a saved mount. Prompt text never sets the key.
 
 ### Ask before messaging a teammate
 

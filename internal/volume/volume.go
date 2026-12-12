@@ -52,8 +52,9 @@ func Parse(spec string) (source, target string, ok bool) {
 
 // Storage belongs to the private connection. Only listed files can be requested.
 type Storage struct {
-	Root  string   `yaml:"root"`
-	Files []string `yaml:"files"`
+	Project string   `yaml:"project,omitempty" json:",omitempty"`
+	Root    string   `yaml:"root"`
+	Files   []string `yaml:"files"`
 }
 
 // Valid checks the private declaration without opening any files.
@@ -78,6 +79,14 @@ func (v Storage) Read(name string) (string, error) {
 	if !v.Allows(name) {
 		return "", unavailable
 	}
+	data, err := v.readListed(name)
+	if err != nil {
+		return "", unavailable
+	}
+	return data, nil
+}
+
+func (v Storage) readListed(name string) (string, error) {
 	const flags = unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK
 	fd, err := unix.Open("/", flags|unix.O_DIRECTORY, 0)
 	if err != nil {
@@ -95,7 +104,11 @@ func (v Storage) Read(name string) (string, error) {
 	defer unix.Close(fd)
 	leaf := parts[len(parts)-1]
 	var st unix.Stat_t
-	if unix.Fstatat(fd, leaf, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || st.Size > 65536 {
+	err = unix.Fstatat(fd, leaf, &st, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) {
+		return "", os.ErrNotExist
+	}
+	if err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 || st.Size > 65536 {
 		return "", unavailable
 	}
 	file, err := unix.Openat(fd, leaf, flags|unix.O_NOCTTY, 0)

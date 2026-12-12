@@ -14,7 +14,7 @@ import (
 	"manager/runtime"
 )
 
-// Verifies: F1.17.
+// Verifies: F1.17, F1.18.
 func TestVolume(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -29,7 +29,7 @@ func TestVolume(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			s := newSandbox(t)
 			doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n", 1)
-			write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: "+driver+"\npermissions: [mcp.call]\nmcp: {manager: [read]}\nvolumes: [/workspace]\n")
+			write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: "+driver+"\npermissions: [mcp.call]\nmcp: {manager: [read, workspace]}\nvolumes: [/workspace]\n")
 			messageSetup(s, doc)
 			host := fmt.Sprintf(`version: 1
 connections:
@@ -41,14 +41,14 @@ connections:
     executable: %q
     config_dir: %q
     networks: [team]
-    mcp: {manager: [read]}
+    mcp: {manager: [read, workspace]}
     volumes:
       blue: {root: %q, files: [README.md]}
       green: {root: %q, files: [README.md]}
 `, driver, exe, dir, dir, dir)
 			path := s.run("connection", "path")
 			write(t, path, host)
-			ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
 			failed := func(args ...string) {
 				t.Helper()
@@ -127,8 +127,28 @@ connections:
 			finish("declined")
 			contains(t, s.run("mount", "runner"), "saved", spec)
 			start("wrong-project", "red", "")("")
+			const inspect = "inspect workspace"
+			finish = start("browse", "blue", inspect)
+			q = pending(t, s)
+			if q.Tool != "manager.workspace" || q.Target != "/workspace" || q.Volume != "blue" || !strings.Contains(q.Preview.Content, "manager.workspace:blue:/workspace") {
+				t.Fatal(q)
+			}
+			s.run("approve", q.ID, "--always", "--confirm", q.Preview.Confirm)
+			finish("received")
+			start("inspect-again", "blue", inspect)("received")
+			write(t, path, strings.Replace(host, "blue: {root:", "blue: {project: blue, root:", 1))
+			start("no-project", "", inspect)("")
+			start("unscoped-read", "", "")("")
+			finish = start("changed-binding", "blue", inspect)
+			q = pending(t, s)
+			s.run("deny", q.ID)
+			finish("declined")
+			write(t, path, host)
 			finish = start("one", "blue", "")
 			q = pending(t, s)
+			if q.Tool != "manager.read" {
+				t.Fatal("inspection must not grant file access", q)
+			}
 			write(t, path, strings.Replace(host, "[README.md]", "[other.md]", 1))
 			failed("approve", q.ID)
 			write(t, path, host)
@@ -170,9 +190,30 @@ connections:
 			q = pending(t, s)
 			s.run("deny", q.ID)
 			finish("declined")
-			contains(t, s.run("logs", "runner"), "manager.read", "manager.mount", "permission_revoked")
-			contains(t, s.run("stats", "runner"), "manager.read=")
+			finish = start("revoked-inspect", "blue", inspect)
+			q = pending(t, s)
 			s.run("unmount", "runner", "/workspace")
+			failed("approve", q.ID)
+			finish("declined")
+			finish = start("auto-inspect", "blue", inspect)
+			q = pending(t, s)
+			if q.Tool != "manager.mount" || q.Target != "/workspace" {
+				t.Fatal(q)
+			}
+			s.run("approve", q.ID, "--run")
+			q = pending(t, s)
+			if q.Tool != "manager.workspace" {
+				t.Fatal(q)
+			}
+			s.run("approve", q.ID)
+			finish("received")
+			contains(t, s.run("mount", "runner"), "No volumes")
+			logs := s.run("logs", "runner", "--json")
+			contains(t, logs, "manager.read", "manager.workspace", "manager.mount", "permission_revoked")
+			if strings.Contains(logs+s.run("permissions", "--all", "--json"), "secret review") {
+				t.Fatal("search query or file contents in history")
+			}
+			contains(t, s.run("stats", "runner"), "manager.read=")
 			write(t, filepath.Join(s.dir, "compose.yaml"), strings.Replace(doc, "agentfile: Runner", "agentfile: Runner, volumes: [blue:/workspace:ro]", 1))
 			contains(t, s.run("plan"), "volume:blue:/workspace:ro")
 			s.run("compose", "apply")

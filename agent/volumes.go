@@ -12,6 +12,9 @@ import (
 // Satisfies: F1.17.
 func (a Actor) ValidateVolumes(mounts []string) error {
 	read := slices.Contains(a.Agent.MCP["manager"], "read")
+	if !read && slices.Contains(a.Agent.MCP["manager"], "workspace") {
+		return errors.New("manager.workspace requires manager.read and a volume target")
+	}
 	if read != (len(a.Agent.Volumes) > 0) || read && !a.Agent.ModelTask() {
 		return errors.New("volumes require a Codex or Claude Agentfile with manager.read and declared targets")
 	}
