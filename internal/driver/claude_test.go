@@ -28,9 +28,10 @@ func TestClaudeTranscript(t *testing.T) {
 		{quota, "quota_refused"},
 		{use + reply + quota, "driver_failed"},
 	} {
-		result, err := claudeStream([]byte(tc.stream), "abc", []string{"list"}, nil)
+		usage := new(Usage)
+		result, err := claudeStream([]byte(tc.stream), "abc", []string{"list"}, nil, usage)
 		if tc.code == "" {
-			if err != nil || string(result) != `"93"` {
+			if err != nil || string(result) != `"93"` || usage.Tools["manager.list"] != 1 {
 				t.Fatal(err, string(result))
 			}
 		} else if err == nil || err.Error() != tc.code || result != nil {

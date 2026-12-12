@@ -61,6 +61,7 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.5 | Include live and idle Actors in the table and JSON. Resource lists and individual inspection agree. | [Status and inspection](../tests/project_test.go) |
 | F2.6 | Report a start, a stop and the replacement start once each. Actor filtering excludes other runs. Messages and tool arguments stay private. | [Lifecycle streams](../tests/project_test.go) |
 | F2.7 | Show running Processes across the selected home, distinguish duplicate names and include idle Actors with `-a`. Keep project status available with `compose ps`. | [Project scope](../tests/project_test.go), [installed CLI](../tests/installation_test.go) |
+| F2.8 | Rank Actor usage and trace measured tokens, cost estimates, tool calls and context sizes to a run. Keep unreported values unknown. | [Usage reports](../tests/stats_test.go), [delegation](../tests/messages_test.go), [MCP](../tests/client_test.go) |
 
 Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
 also checks the spec and builds a report from this run's Go test results.

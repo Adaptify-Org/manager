@@ -149,11 +149,11 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		p := r.newProcess(name)
 		if from != nil {
-			p.From, p.Access = from.name, agent.Access{}
+			p.From, p.ParentID, p.Access = from.name, from.id, agent.Access{}
 		} else if tools := p.Access.MCP["manager"]; a.Agent.ModelTask() && len(tools) > 0 {
 			task.MCP = driver.MCP{Executable: h.executable, Args: []string{"__mcp", h.home, name, p.ID}, Tools: tools}
 		}
-		p.Connection = task.Connection
+		p.Connection, p.Usage = task.Connection, task.Usage
 		p.RequestID, p.BackendID, p.Status = q.RequestID, task.BackendID, "running"
 		r.Processes = append(r.Processes, p)
 		if err := h.save(r); err != nil {
@@ -179,6 +179,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return errors.New("lost reservation")
 		}
 		p.BackendID, p.Connection = task.BackendID, task.Connection
+		p.Usage = task.Usage
 		if runErr != nil {
 			p.Failure = runErr.Error()
 			p.finish("failed")

@@ -105,7 +105,7 @@ func TestActorMessaging(t *testing.T) {
 
 // A delegated Codex task has no messaging tools. Host approval is checked
 // again for every call. Ordinary model tasks cannot add their own tools.
-// Verifies: F1.11, F1.9.
+// Verifies: F1.11, F1.9, F2.8.
 func TestModelMessages(t *testing.T) {
 	s := newSandbox(t)
 	doc := strings.Replace(messageTeam, "agentfile: Agentfile, networks: [team]}", "agentfile: Codex, connection: approved, networks: [team]}", 1)
@@ -137,7 +137,7 @@ connections:
 	}
 	ps := s.registry().Processes
 	p := ps[len(ps)-1]
-	if p.From != "builder" || len(p.Access.MCP) != 0 || p.Status != "succeeded" {
+	if p.From != "builder" || p.ParentID != s.registry().Live("builder").ID || len(p.Access.MCP) != 0 || p.Status != "succeeded" {
 		t.Fatal(p)
 	}
 	run := func(id, code string) {
@@ -151,6 +151,10 @@ connections:
 	run("wrong-tool", "unexpected_tool")
 	run("unfinished", "invalid_response")
 	run("rejected", "tool_failed")
+	contains(t, s.run("stats", "reviewer"), "from=builder", "parent="+p.ParentID, "manager.list=3")
+	if got := s.run("stats", "--json"); strings.Contains(got, "secret") || strings.Contains(got, "manager.other") {
+		t.Fatal("unexpected tool name or content in usage")
+	}
 	write(t, path, strings.Replace(host, "networks: [team]", "networks: []", 1))
 	if s.command(t.Context(), "call", "builder", "manager.send", `{"actor":"reviewer","message":"secret"}`).Run() == nil {
 		t.Fatal("ignored revoked host network")

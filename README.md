@@ -21,7 +21,7 @@ Actor stays registered.
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Memory and storage | Keep registrations and Process history across restarts. | Mount volumes for files. Store memory locally or in CortexOS and choose which Actors share it. |
 | Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
-| Operations | Inspect status, permissions and lifecycle logs by project. | Trace tool calls, track usage and set cost limits. |
+| Operations | List running Processes across projects and [trace token use](#investigate-agent-usage) to an Actor or request. | Set usage budgets and cost limits. |
 
 **The current prototype runs locally on macOS and Linux.** The bundled echo
 worker repeats messages, returns skill instructions and calls a local MCP
@@ -135,6 +135,7 @@ cd ../..
 | `manager ps` | Show running Processes across projects from any directory. |
 | `manager ps -a` | Include idle Actors and starting Processes. |
 | `manager compose ps` | Show the current project's team, including idle Actors. |
+| `manager stats` | Rank Actors by measured tokens across projects. Add an Actor name for individual runs. |
 | `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
 | `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager inspect ACTOR` | Compare the registered definition and access with the live Process snapshot. |
@@ -156,6 +157,59 @@ Actor's runs. Each of `actor`, `identity`, `role`, `network` and `process`
 accepts `list` or `inspect NAME`. For example, `manager role inspect reviewer`
 shows the registered Role. Use a Process ID for `manager process inspect`.
 
+## Investigate agent usage
+
+Start with `manager stats --since 24h`. The busiest Actors by total
+tokens come first. Compare `RUNS`, `AVG` and `MAX` to distinguish a busy
+Actor from a single expensive request. `MEASURED` shows how many runs
+reported tokens. Only those runs contribute to the average.
+
+| Question | Command |
+| --- | --- |
+| Which Actors used the most tokens in the last 24 hours? | `manager stats --since 24h` |
+| Which requests made `chat` expensive? | `manager stats chat --since 24h` |
+| What ran under a particular profile? | `manager stats --filter connection=work --details` |
+| How much did failed Codex tasks use? | `manager stats --filter driver=codex --filter status=failed` |
+| Which runs did `builder` delegate? | `manager stats --filter from=builder --details` |
+| What did one project use? | `manager -p reviews stats --json` |
+
+Omit `--since` for all recorded history. Durations such as `30m` or `168h`
+select runs by start time. `--details` lists runs largest first. Naming an
+Actor turns on details automatically. Filter by `project`, `project_id`,
+`actor`, `identity`, `role`, `status`, `process`, `driver`, `model`,
+`connection`, `request_id`, `from` or `parent_id`. Add `--json` to export
+the same selection with totals and per-Actor measurements.
+
+Each run identifies its request, Process, Role, registration revision,
+driver, configured model if specified, selected connection and outcome.
+For delegated work, match `parent_id` to the calling Process. The callee
+has its own token count. A fallback keeps one Process and records the
+number of attempts. Use opaque request IDs to correlate with application
+records without putting sensitive information into an ID.
+
+### Reading the numbers
+
+- **Tokens** equal input plus output. Cache reads and writes are part
+  of input. Reasoning tokens are part of output. Manager normalizes
+  [Codex turn reports](https://developers.openai.com/codex/noninteractive/)
+  and [Claude result reports](https://code.claude.com/docs/en/agent-sdk/cost-tracking)
+  before summing. A failed result can still consume tokens.
+- **Context sizes** show bytes in the application prompt, system field,
+  schema and Role brief. These help identify large inputs. Provider
+  instructions, tools and conversation history can also consume tokens.
+  Manager discards task prompts, replies, tool arguments and results.
+- **Tools** count observed Manager MCP calls by name in Codex and Claude
+  events or an attached MCP client. Discovery during startup is excluded.
+  Tool counts do not measure tokens per tool.
+- **Estimated USD** sums reported `total_cost_usd` values. A dash means
+  unavailable. This is a partial estimate when only some runs report cost.
+  Manager has no visibility into subscription balances or actual invoices.
+
+Stats reads local snapshots and makes no provider requests. Runs from
+before metering, interrupted runs and external clients can lack token
+counts. Resident echo workers are excluded. Use `manager ps` for live
+Processes, including tasks that have yet to report usage.
+
 ## Projects
 
 `manager ps` lists running Processes in the current `MANAGER_HOME`.
@@ -172,7 +226,8 @@ or contacting providers.
 | One named team with its registry revision | `manager -p reviews ps --json` |
 | The whole team in the current directory | `manager compose ps` |
 
-Filters match `project`, `actor`, `identity`, `role` or `status` exactly.
+Filters match `project`, `project_id`, `actor`, `identity`, `role`,
+`process` or `status` exactly.
 Different fields must all match. Repeat a field to accept any of its
 values. An explicit status selects `running`, `starting` or `idle`.
 `--all` and `--quiet` are the long forms of `-a` and `-q`.
@@ -583,7 +638,8 @@ This can incur usage charges. Applications should pipe requests directly.
 - **Retries** with a used request ID in the same project exit nonzero
   with `duplicate_request` and the recorded status for the same Actor.
   The caller keeps its result. Manager retains the launch definition and
-  identifiers, timing and outcome. It discards the task input and answer.
+  identifiers, timing, outcome and usage measurements. It discards the
+  task input and answer.
 - **Cancellation** of a foreground task happens at the caller. A timeout
   or interrupt ends Manager's wait. CortexOS can still be supervising its
   run. Use the backend ID to reconcile the outcome before trying again.

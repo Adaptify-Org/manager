@@ -68,6 +68,9 @@ connections:
 	if len(p) != 8 || p[0].Connection != "backup" || p[1].Connection != "work" || p[2].Connection != "backup" {
 		t.Fatal(p)
 	}
+	if p[0].Usage.Attempts != 1 || p[2].Usage.Attempts != 2 {
+		t.Fatal("fallback attempts counted incorrectly")
+	}
 	hits, err := os.ReadFile(filepath.Join(dir, "hits"))
 	if err != nil || string(hits) != "backup\nwork\nwork\nbackup\nwork\nwork\nwork\nwork\nwork\nbackup\n" {
 		t.Fatalf("unexpected profile attempts %q %v", hits, err)
