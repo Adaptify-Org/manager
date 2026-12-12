@@ -55,7 +55,7 @@ func (m messenger) file(r *Registry, path string) *fileAccess {
 			return nil
 		}
 		data, _ := json.Marshal([]any{m.name, p.Definition, p.Access, p.Brief, p.Project, source, target, v})
-		return &fileAccess{p, v, source, target, relative, fmt.Sprintf("%x", sha256.Sum256(data)), mounts, attached}
+		return &fileAccess{p, v.Storage, source, target, relative, fmt.Sprintf("%x", sha256.Sum256(data)), mounts, attached}
 	}
 	return nil
 }
