@@ -29,7 +29,9 @@ func main() {
 	}
 	data, _ := io.ReadAll(os.Stdin)
 	tool := "request"
-	if strings.Contains(string(data), "read file") {
+	if strings.Contains(string(data), "inspect workspace") {
+		tool = "workspace"
+	} else if strings.Contains(string(data), "read file") {
 		tool = "read"
 	}
 	claude := args[0] == "-p"
@@ -75,6 +77,8 @@ func main() {
 	input := map[string]string{"actor": "reviewer", "reason": "review", "message": "secret review"}
 	if tool == "read" {
 		input = map[string]string{"path": "/workspace/README.md"}
+	} else if tool == "workspace" {
+		input = map[string]string{"path": "/workspace", "action": "search", "query": "secret review"}
 	}
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: input})
 	if strings.Contains(string(data), "attach live") {
@@ -88,7 +92,9 @@ func main() {
 		os.Exit(5)
 	}
 	answer := res.Content[0].(*mcp.TextContent).Text
-	if tool == "read" && (strings.Contains(answer, "denied") || strings.Contains(answer, "revoked")) {
+	if tool == "workspace" && strings.Contains(answer, `"path":"/workspace/README.md","line":1`) && !strings.Contains(answer, "secret") {
+		answer = "received"
+	} else if (tool == "read" || tool == "workspace") && (strings.Contains(answer, "denied") || strings.Contains(answer, "revoked")) {
 		answer = "declined"
 	} else if strings.Contains(string(data), "deny this") && strings.Contains(answer, "denied") {
 		answer = "declined"

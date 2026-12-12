@@ -21,12 +21,15 @@ type fileAccess struct {
 	attached                          bool
 }
 
-// file resolves an exact, listed path. A missing mount can only be proposed
+// file resolves a listed file or inspection scope. A missing mount can only be proposed
 // for a trusted application project. The tool has no source or host argument.
-// Satisfies: F1.17.
-func (m messenger) file(r *Registry, path string) *fileAccess {
+// Satisfies: F1.17, F1.18.
+func (m messenger) file(r *Registry, path string, inspect bool) *fileAccess {
 	p := m.sender(r)
 	if p == nil || p.RequestID == "" || !p.Definition.Agent.ModelTask() || !volume.ValidPath(path) || !slices.Contains(p.Access.MCP["manager"], "read") {
+		return nil
+	}
+	if inspect && !slices.Contains(p.Access.MCP["manager"], "workspace") {
 		return nil
 	}
 	mounts, err := m.host.mounts(m.name, p.Definition, p)
@@ -36,8 +39,11 @@ func (m messenger) file(r *Registry, path string) *fileAccess {
 	}
 	for _, target := range p.Definition.Agent.Volumes {
 		relative, ok := strings.CutPrefix(path, target+"/")
-		if !ok {
+		if !ok && !(inspect && path == target) {
 			continue
+		}
+		if path == target {
+			relative = ""
 		}
 		source, attached := p.Project, false
 		for _, spec := range active {
@@ -51,7 +57,10 @@ func (m messenger) file(r *Registry, path string) *fileAccess {
 			return nil
 		}
 		v, ok := driver.Storage(m.host.home, m.name, p.Definition, source)
-		if !ok || !v.Allows(relative) {
+		if !ok || v.Project != "" && v.Project != p.Project {
+			return nil
+		}
+		if inspect && !v.Covers(relative) || !inspect && !v.Allows(relative) {
 			return nil
 		}
 		data, _ := json.Marshal([]any{m.name, p.Definition, p.Access, p.Brief, p.Project, source, target, v})
@@ -69,13 +78,14 @@ func (m messenger) resolve(r *Registry, q *Permission) *Process {
 	case "manager.send":
 		p = m.mayRequest(r, q.Target)
 		binding = r.binding(m.name, q.Target)
-	case "manager.read", "manager.mount":
-		file := m.file(r, q.Target)
+	case "manager.read", "manager.workspace", "manager.mount":
+		inspect := q.Tool == "manager.workspace" || q.Tool == "manager.mount" && q.Reason == "inspect"
+		file := m.file(r, q.Target, inspect)
 		if file == nil {
 			return nil
 		}
 		p, binding = file.process, file.binding
-		if q.ID != "" && (q.Volume != file.source || (q.Tool == "manager.read") != file.attached) {
+		if q.ID != "" && (q.Volume != file.source || (q.Tool != "manager.mount") != file.attached) {
 			return nil
 		}
 		q.Volume = file.source
@@ -86,6 +96,9 @@ func (m messenger) resolve(r *Registry, q *Permission) *Process {
 				return nil
 			}
 			q.Tool, q.Reason, q.Mount, q.Saved = "manager.mount", "mount", file.target, after
+			if inspect {
+				q.Reason = "inspect"
+			}
 		}
 	default:
 		return nil
@@ -100,7 +113,7 @@ func (m messenger) resolve(r *Registry, q *Permission) *Process {
 // A mount decision cannot consume or create a file grant. The caller waits
 // on a second decision unless that exact file already has a valid grant.
 func (m messenger) approveMount(r *Registry, q *Permission, decision, confirm string) error {
-	f := m.file(r, q.Target)
+	f := m.file(r, q.Target, q.Reason == "inspect")
 	if f == nil || f.attached || f.binding != q.Binding {
 		return stalePermission
 	}
@@ -132,12 +145,31 @@ func (m messenger) Read(ctx context.Context, path string) (string, error) {
 	if ctx.Err() != nil || !volume.ValidPath(path) {
 		return "", unavailable
 	}
-	return m.authorize(ctx, Permission{Tool: "manager.read", Target: path, Reason: "read"}, func(m messenger) (string, error) {
+	return m.useVolume(ctx, Permission{Tool: "manager.read", Target: path, Reason: "read"}, func(file *fileAccess) (string, error) {
+		return file.storage.Read(file.relative)
+	})
+}
+
+// Workspace asks for bounded inspection of a virtual scope. Search terms
+// stay on the MCP call. No inspection grant can be used to call Read.
+// Satisfies: F1.18.
+func (m messenger) Workspace(ctx context.Context, query volume.Query) (string, error) {
+	if ctx.Err() != nil || !query.Valid() {
+		return "", unavailable
+	}
+	want := Permission{Tool: "manager.workspace", Target: query.Path, Reason: "inspect"}
+	return m.useVolume(ctx, want, func(file *fileAccess) (string, error) {
+		return file.storage.Inspect(ctx, file.target, query)
+	})
+}
+
+func (m messenger) useVolume(ctx context.Context, want Permission, use func(*fileAccess) (string, error)) (string, error) {
+	return m.authorize(ctx, want, func(m messenger) (string, error) {
 		var file *fileAccess
 		err := m.host.locked(func(r *Registry) error {
-			file = m.file(r, path)
+			file = m.file(r, want.Target, want.Tool == "manager.workspace")
 			q := r.permission(m.permission)
-			if file == nil || !file.attached || q == nil || q.Tool != "manager.read" || q.State != "approved" || q.Actor != m.name || q.Target != path ||
+			if file == nil || !file.attached || q == nil || q.Tool != want.Tool || q.State != "approved" || q.Actor != m.name || q.Target != want.Target ||
 				q.Volume != file.source || q.Binding != file.binding || !m.inScope(q, file.process) || ctx.Err() != nil {
 				return stalePermission
 			}
@@ -150,6 +182,6 @@ func (m messenger) Read(ctx context.Context, path string) (string, error) {
 		if err != nil || ctx.Err() != nil {
 			return "", stalePermission
 		}
-		return file.storage.Read(file.relative)
+		return use(file)
 	})
 }

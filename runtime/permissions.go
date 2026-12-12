@@ -203,6 +203,9 @@ func (m messenger) authorize(ctx context.Context, want Permission, perform func(
 		return "Permission " + q.State + ". The volume was not attached.", nil
 	}
 	if q.State != "approved" {
+		if want.Tool == "manager.workspace" {
+			return "Permission " + q.State + ". The workspace was not inspected.", nil
+		}
 		if want.Tool == "manager.read" {
 			return "Permission " + q.State + ". The file was not read.", nil
 		}

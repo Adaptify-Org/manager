@@ -221,7 +221,8 @@ func (r *Registry) revokeMount(name, source, target string) {
 	for i := range r.Processes {
 		for j := range r.Processes[i].Permissions {
 			q := &r.Processes[i].Permissions[j]
-			if q.Actor == name && q.Volume == source && q.Tool == "manager.read" && strings.HasPrefix(q.Target, target+"/") && (q.State == "pending" || q.State == "approved") {
+			if q.Actor == name && q.Volume == source && (q.Tool == "manager.read" || q.Tool == "manager.workspace") &&
+				(q.Target == target || strings.HasPrefix(q.Target, target+"/")) && (q.State == "pending" || q.State == "approved") {
 				q.close("revoked", time.Now().UTC())
 			}
 		}

@@ -141,7 +141,7 @@ var serviceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 func (c connection) validate() error {
 	for name, storage := range c.Volumes {
-		if !volume.ValidName(name) || !storage.Valid() {
+		if !volume.ValidName(name) || !storage.Valid() || storage.Project != "" && storage.Project != name {
 			return errors.New("connection_invalid")
 		}
 	}
@@ -187,7 +187,7 @@ func Storage(home, name string, a agent.Actor, source string) (BoundStorage, boo
 	}
 	for i, c := range profiles {
 		other := c.Volumes[source]
-		if !slices.Contains(c.MCP["manager"], "read") || other.Root != v.Root || !slices.Equal(other.Files, v.Files) {
+		if !slices.Contains(c.MCP["manager"], "read") || other.Project != v.Project || other.Root != v.Root || !slices.Equal(other.Files, v.Files) {
 			return BoundStorage{}, false
 		}
 		profiles[i].Volumes = nil

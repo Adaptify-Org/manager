@@ -79,7 +79,10 @@ func promptPermission(p project.Project, scanner *bufio.Scanner, q runtime.Permi
 		fmt.Fprintln(os.Stderr, "The file contents will be sent to the model.")
 	}
 	if q.Tool == "manager.mount" {
-		fmt.Fprintln(os.Stderr, "Mount for this run or save the mount. Reading the file is a separate decision.")
+		fmt.Fprintln(os.Stderr, "Mount for this run or save the mount. Inspection and reading require separate decisions.")
+	}
+	if q.Tool == "manager.workspace" {
+		fmt.Fprintln(os.Stderr, "The model can list names, search for text and see matching line numbers and Git status for listed files under this path. Reading file text requires separate approval.")
 	}
 	if len(q.ID) < 6 {
 		return fmt.Errorf("invalid permission ID")

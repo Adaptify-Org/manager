@@ -9,7 +9,7 @@ connections:
     executable: /absolute/path/to/codex
     config_dir: /absolute/path/to/codex-home
     networks: [local]
-    mcp: {manager: [read]}
+    mcp: {manager: [read, workspace]}
     volumes:
       docs:
         root: /absolute/path/to/project

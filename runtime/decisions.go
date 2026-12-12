@@ -26,7 +26,7 @@ type Override struct {
 func (q Permission) Preview() Override {
 	file := "permission-" + q.ID + ".compose.yaml"
 	grant := q.Tool + ":" + q.Target
-	if q.Tool == "manager.read" {
+	if q.Tool == "manager.read" || q.Tool == "manager.workspace" {
 		grant = q.Tool + ":" + q.Volume + ":" + q.Target
 	}
 	content := fmt.Sprintf("version: 1\nactors:\n  %q:\n    permissions: [%q]\n", q.Actor, grant)
