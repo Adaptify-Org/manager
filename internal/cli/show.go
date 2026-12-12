@@ -101,7 +101,7 @@ type event struct {
 	Action string    `json:"event"`
 
 	Permission string `json:"permission_id,omitempty"`
-	Volume string `json:"volume,omitempty"`
+	Volume     string `json:"volume,omitempty"`
 	Target     string `json:"target,omitempty"`
 	Scope      string `json:"scope,omitempty"`
 
@@ -158,7 +158,7 @@ func (o options) logs(home string) error {
 			// A count is observed at the poll or at completion. Exact
 			// invocation timestamps are not stored in Process history.
 			if u := p.Usage; u != nil {
-				for _, tool := range []string{"manager.list", "manager.send", "manager.request","manager.read"} {
+				for _, tool := range []string{"manager.list", "manager.send", "manager.request", "manager.read"} {
 					key := p.ID + "/" + tool
 					if n := u.Tools[tool]; n > counts[key] {
 						call := event{At: time.Now().UTC(), Actor: p.Actor, ID: p.ID, Action: "tool_calls", RequestID: p.RequestID, Tool: tool, Count: n}
@@ -187,13 +187,15 @@ func (o options) logs(home string) error {
 					line += " from=" + e.From + " parent=" + e.ParentID
 				}
 				if e.Permission != "" {
-					line += " " + e.Permission + " "+e.Tool+" to=" + e.Target
-					if e.Volume!=""{line+=" volume="+e.Volume}
+					line += " " + e.Permission + " " + e.Tool + " to=" + e.Target
+					if e.Volume != "" {
+						line += " volume=" + e.Volume
+					}
 					if e.Scope != "" {
 						line += " scope=" + e.Scope
 					}
 				}
-				if e.Tool != "" && e.Permission=="" {
+				if e.Tool != "" && e.Permission == "" {
 					line += fmt.Sprintf(" %s=%d", e.Tool, e.Count)
 				}
 				if e.Tokens != nil {

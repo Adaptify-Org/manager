@@ -13,9 +13,13 @@ type permissionFlags struct {
 	runScope, always bool
 }
 
-func targetLabel(q runtime.Permission)string{
-	if q.Tool=="manager.mount"{return q.Volume+":"+q.Mount+":ro for "+q.Target}
-	if q.Volume!=""{return q.Volume+":"+q.Target}
+func targetLabel(q runtime.Permission) string {
+	if q.Tool == "manager.mount" {
+		return q.Volume + ":" + q.Mount + ":ro for " + q.Target
+	}
+	if q.Volume != "" {
+		return q.Volume + ":" + q.Target
+	}
 	return q.Target
 }
 
@@ -109,7 +113,7 @@ func (o options) permissions() error {
 
 func permissionEvents(q runtime.Permission) []event {
 	e := event{At: q.Created, Actor: q.Actor, ID: q.Process, Action: "permission_pending", RequestID: q.RequestID,
-		Permission: q.ID, Target: q.Target, Tool:q.Tool,Volume:q.Volume}
+		Permission: q.ID, Target: q.Target, Tool: q.Tool, Volume: q.Volume}
 	out := []event{e}
 	if q.Decided != nil && q.Scope != "" {
 		e.At, e.Action, e.Scope = *q.Decided, "permission_approved", q.Scope

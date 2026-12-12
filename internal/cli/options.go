@@ -54,7 +54,9 @@ func (o *options) flags(f *flag.FlagSet) {
 	f.BoolVar(&o.legacy, "legacy", o.legacy, "address the original unscoped registry")
 	f.BoolVar(&o.json, "json", o.json, "machine-readable output")
 	f.Func("file", "team file", required(&o.file))
-	if o.action=="mount"{f.BoolVar(&o.save,"save",false,"keep this named mount in the private project config")}
+	if o.action == "mount" {
+		f.BoolVar(&o.save, "save", false, "keep this named mount in the private project config")
+	}
 	if o.action == "permissions" || o.action == "approve" || o.action == "deny" || o.action == "revoke" {
 		f.Func("request-id", "limit to one application request", required(&o.request))
 		if o.action == "permissions" {
