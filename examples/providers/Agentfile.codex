@@ -1,0 +1,4 @@
+version: 1
+driver: codex
+permissions: [mcp.call]
+mcp: {manager: [list, send]}

@@ -153,6 +153,9 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 		return Process{}, fmt.Errorf("unknown actor %q", name)
 	}
 	if a.Agent.Driver != "echo" {
+		if a.Agent.Driver == "mcp" {
+			return Process{}, fmt.Errorf("use manager mcp for %s", name)
+		}
 		return Process{}, fmt.Errorf("use manager run for %s", name)
 	}
 	if p := r.Live(name); p != nil {

@@ -20,7 +20,7 @@ Actor stays registered.
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Memory and storage | Keep registrations and Process history across restarts. | Mount volumes for files. Store memory locally or in CortexOS and choose which Actors share it. |
-| Communication | [Find teammates and exchange one question and reply over MCP](#how-actors-find-each-other). | Respond to events and deliver messages across hosts. |
+| Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
 | Operations | Inspect status, permissions and lifecycle logs by project. | Trace tool calls, track usage and set cost limits. |
 
 **The current prototype runs locally on macOS and Linux.** The bundled echo
@@ -132,7 +132,7 @@ cd ../..
 | `manager connection path` | Print the private path for this project's host configuration. |
 | `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
 | `manager ps` | Show each Actor's Identity, Role, status and Process ID, including idle Actors. Use `--json` for scripts. |
-| `manager mcp ACTOR` | Connect an MCP client over stdio using a running echo Actor's messaging permissions. |
+| `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
 | `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager inspect ACTOR` | Compare the registered definition and access with the live Process snapshot. |
 | `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
@@ -261,16 +261,33 @@ Manager gives it the reachable names, Roles and briefs. The builder's own
 
 Use `permissions: [mcp.call]` in both the Role and Agentfile. Request
 `mcp: {manager: [list, send]}` in the Agentfile. Attach both Actors to the
-same network with `services: [manager]`. Only Actors granted `send` can
-receive questions. A client with just `list` can discover peers.
+same network with `services: [manager]`. Only workers and model Actors
+granted `send` can receive questions. A client with just `list` can discover peers.
 
 Manager checks the calling Process and its grants on each call. Restarting
 the caller ends the old session's authority. A running echo worker repeats
-the message. An idle Codex Actor starts one task with the question and
+the message. An idle Codex or Claude Actor starts one task with the question and
 sender's name. It has no tools for that reply. The caller receives the
 answer and Manager keeps the Process metadata. Treat replies as data.
 
-For Codex, use an Agentfile with `driver: codex`. Register the Actor with
+### Run a team with real providers
+
+The [providers example](examples/providers/) connects a signed-in Codex
+CLI and Claude Code. A third Actor gives a separate MCP client access to
+the same teammates. Every question goes through Manager.
+
+```mermaid
+C4Container
+    Container(codex, "Codex", "Codex CLI", "Uses the codex-profile connection")
+    Container(claude, "Claude", "Claude Code", "Uses the claude-profile connection")
+    Container(guest, "External client", "MCP client", "Brings its own model and login")
+    Container(manager, "Manager", "Go", "Checks grants and runs one reply")
+    Rel(guest, manager, "Lists or asks teammates", "MCP over stdio")
+    BiRel(codex, manager, "Asks or answers")
+    BiRel(claude, manager, "Asks or answers")
+```
+
+Use `driver: codex` or `driver: claude` for a model. Register the Actor with
 `compose apply` and leave it out of `start`. To allow unattended messaging,
 the host operator must also grant the network and tools in **each** private
 connection for that Actor. For the example network the two entries are
@@ -281,11 +298,49 @@ mcp: {manager: [list, send]}
 ```
 
 These settings authorize model usage and sharing the message with the
-recipient's configured profile. Only grant them to trusted teams. Codex
-receives the approved tools over stdio for that Process alone. Existing
-profiles have no messaging grants. Claude and supervised CortexOS tasks
-stay isolated. The separate `manager send ACTOR TEXT` command still sends
-operator text directly to a running echo worker.
+recipient's configured profile. Only grant them to trusted teams. The
+runtime gives the caller its approved tools over stdio for that Process
+alone. Supervised CortexOS tasks stay isolated. The separate
+`manager send ACTOR TEXT` command sends operator text to a running echo worker.
+
+From `examples/providers`, register the team and locate its private file.
+
+```sh
+manager -p providers compose apply
+manager -p providers connection path
+```
+
+Use [connections.example.yaml](examples/providers/connections.example.yaml)
+as a template. Set the private file's mode to `0600` and supply host paths
+for both CLIs and profiles. Check both logins before submitting a request.
+
+```sh
+manager -p providers connection check codex
+manager -p providers connection check claude
+manager -p providers ps
+```
+
+This example uses both providers and can incur charges. Use a fresh
+request ID each time. The recipient's history records the caller in `from`.
+
+```sh
+printf '%s\n' '{"version":1,"request_id":"review-1","input":{"prompt":"Consult claude once. Ask for the sum of 61 and 27. Return its answer."}}' |
+  manager -p providers run codex --json
+manager -p providers history claude
+```
+
+For another model, use a client that supports MCP servers over stdio.
+Configure its server command with the absolute path to the Manager
+executable and these arguments.
+
+```json
+{"command": "/absolute/path/to/manager", "args": ["-p", "providers", "mcp", "guest"]}
+```
+
+The external client supplies the model and login. Its `driver: mcp` Actor
+owns one Process until disconnect. It can initiate requests to eligible
+teammates. It does not answer incoming requests. Use a separate Actor per
+concurrent client. The client must use the same `MANAGER_HOME` as the operator.
 
 ## Logins and secrets
 
@@ -340,6 +395,14 @@ to check the binding and [login status](https://code.claude.com/docs/en/cli-refe
 Manager returns a status only. A mismatched binding or lack of a usable
 login refuses the task before a Process starts.
 
+On macOS, a private Claude connection can instead name an existing
+Keychain generic password service with `keychain: my-anthropic-key`.
+Claude Code runs in [bare mode](https://code.claude.com/docs/en/cli-reference)
+and retrieves the API key with its own `apiKeyHelper`. This uses API credit.
+Keep the key itself out of all Manager files. Omit `keychain` for a regular
+signed-in Claude Code profile. A connection check confirms configuration
+and local login status. Only a provider request can confirm available credit.
+
 ### Choose a subscription and fallback
 
 Set `connection: work` to use only one profile. To try a second signed-in
@@ -364,8 +427,8 @@ Manager skips unavailable logins and can advance after a recognized
 first-turn quota refusal with no work reported. A timeout, partial turn,
 unknown failure or invalid answer ends the task. Manager keeps the same
 request and Process across attempts. `manager history chat` shows the
-last selected connection. No automatic provider change or API key lookup
-occurs. Usage and billing follow the accounts you configure.
+last selected connection. Usage and billing follow the accounts you
+configure. The list cannot switch providers or choose unlisted accounts.
 
 ### Use Codex
 

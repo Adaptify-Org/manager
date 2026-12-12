@@ -37,6 +37,9 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		t.run = func(context.Context, *os.File) (json.RawMessage, error) { return input, nil }
 		return t, nil
 	}
+	if a.Agent.Driver == "mcp" {
+		return nil, errors.New("client_required")
+	}
 	var q struct {
 		Prompt string          `json:"prompt"`
 		System string          `json:"system"`
@@ -82,7 +85,7 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			system += "\nReturn only JSON matching this schema:\n" + string(q.Schema)
 		}
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			return t.profiles[0].claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt, schema)
+			return t.profiles[0].claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt, schema, t.MCP)
 		}
 	case "cortexos":
 		t.BackendID = "mgr-" + strings.ToLower(rand.Text()[:18])

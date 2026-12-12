@@ -1,6 +1,6 @@
 // Package driver resolves host-approved connections and runs application tasks.
 // A Codex task uses a fresh session and returns only a checked answer.
-// Satisfies: F1.8, F1.9, F1.10.
+// Satisfies: F1.8, F1.9, F1.10, F1.12.
 package driver
 
 import (
@@ -11,6 +11,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"syscall"
 	"time"
@@ -32,6 +34,7 @@ type connection struct {
 	Role         string              `yaml:"role"`
 	Executable   string              `yaml:"executable"`
 	ConfigDir    string              `yaml:"config_dir"`
+	Keychain     string              `yaml:"keychain"`
 	Socket       string              `yaml:"socket"`
 	AnswerReader string              `yaml:"answer_reader"`
 }
@@ -102,6 +105,9 @@ func Check(ctx context.Context, home, name string, a agent.Actor) error {
 }
 
 func connect(ctx context.Context, home, name string, a agent.Actor) ([]connection, error) {
+	if a.Agent.Driver == "mcp" {
+		return nil, errors.New("client_required")
+	}
 	if a.Agent.Driver == "echo" {
 		return nil, nil
 	}
@@ -112,7 +118,12 @@ func connect(ctx context.Context, home, name string, a agent.Actor) ([]connectio
 	return ready(ctx, profiles)
 }
 
+var serviceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+
 func (c connection) validate() error {
+	if c.Keychain != "" && (c.Driver != "claude" || runtime.GOOS != "darwin" || !serviceName.MatchString(c.Keychain)) {
+		return errors.New("connection_invalid")
+	}
 	switch c.Driver {
 	case "claude", "codex":
 		info, err := os.Stat(c.ConfigDir)
@@ -145,7 +156,13 @@ func ready(ctx context.Context, profiles []connection) ([]connection, error) {
 				continue
 			}
 		case "claude":
-			out, err := c.command(check, nil, nil, c.Executable, "auth", "status", "--json")
+			if c.Keychain != "" {
+				if _, err := c.command(check, nil, nil, "/usr/bin/security", "find-generic-password", "-s", c.Keychain); err != nil {
+					continue
+				}
+			}
+			args := append(c.claudeAuth(), "auth", "status", "--json")
+			out, err := c.command(check, nil, nil, c.Executable, args...)
 			var state struct {
 				LoggedIn bool `json:"loggedIn"`
 			}

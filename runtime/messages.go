@@ -31,7 +31,7 @@ func (m messenger) sender(r *Registry) *Process {
 		len(p.Access.MCP["manager"]) == 0 || !same(p.Access, r.AccessFor(m.name)) {
 		return nil
 	}
-	if p.RequestID != "" && (p.Definition.Agent.Driver != "codex" || !driver.Permits(m.host.home, m.name, p.Definition)) {
+	if p.Definition.Agent.ModelTask() && !driver.Permits(m.host.home, m.name, p.Definition) {
 		return nil
 	}
 	return p
@@ -48,13 +48,13 @@ func (m messenger) peer(r *Registry, p *Process, name string) (services.Peer, bo
 	}
 	live := r.Live(name)
 	peer := services.Peer{Actor: name, Role: a.Role, Brief: r.Roles[a.Role].Brief}
-	switch a.Agent.Driver {
-	case "echo":
+	switch {
+	case a.Agent.Driver == "echo":
 		if live == nil || live.RequestID != "" || live.Status != "running" || !same(live.Access, access) {
 			return services.Peer{}, false
 		}
 		peer.Brief = live.Brief
-	case "codex":
+	case a.Agent.ModelTask():
 		if live != nil || !driver.Permits(m.host.home, name, a) {
 			return services.Peer{}, false
 		}
@@ -130,7 +130,7 @@ func (m messenger) Send(ctx context.Context, actor, message string) (string, err
 	return answer, nil
 }
 
-// An external client may attach to a running worker. Codex tasks use the
+// An external client may attach to a running worker. Model tasks use the
 // internal invocation pinned to their own Process ID.
 func (h *Host) messaging(name, id string) (messenger, []string, error) {
 	r, err := h.Snapshot()
@@ -150,6 +150,15 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 
 // ServeMCP gives one local client the tools of the selected Actor.
 func (h *Host) ServeMCP(ctx context.Context, name, id string) error {
+	if id == "" {
+		r, err := h.Snapshot()
+		if err != nil {
+			return err
+		}
+		if r.Actors[name].Agent.Driver == "mcp" {
+			return h.attach(ctx, name)
+		}
+	}
 	m, tools, err := h.messaging(name, id)
 	if err != nil {
 		return err

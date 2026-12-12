@@ -1,0 +1,4 @@
+version: 1
+driver: mcp
+permissions: [mcp.call]
+mcp: {manager: [list, send]}
