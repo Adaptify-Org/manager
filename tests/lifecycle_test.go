@@ -33,7 +33,7 @@ func TestRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := load(t, "examples/team/team.compose.yaml")
+	c := load(t, "examples/team/compose.yaml")
 	for i := 0; i < 2; i++ {
 		if rev, err := h.Apply(c, nil); rev != 1 || err != nil {
 			t.Fatalf("revision %d: %v", rev, err)
@@ -110,7 +110,7 @@ func TestLocalWalkthrough(t *testing.T) {
 		}
 		return out
 	}
-	const file = "../examples/team/team.compose.yaml"
+	const file = "../examples/team/compose.yaml"
 	must("compose", "apply", file)
 	if r := snapshot(t, h); len(r.Processes) != 0 || len(r.Actors) != 3 {
 		t.Fatal("apply must register only")
@@ -155,12 +155,12 @@ func TestLocalWalkthrough(t *testing.T) {
 			t.Fatalf("missing denial for %s: %s", args, out)
 		}
 	}
-	changed := load(t, "examples/team/team.compose.yaml")
+	changed := load(t, "examples/team/compose.yaml")
 	changed.Roles["reviewer"] = agent.Role{Brief: "Revoke tool access"}
 	if _, err := h.Apply(changed, nil); err == nil {
 		t.Fatal("live worker lost its grants without a stop")
 	}
-	changed = load(t, "examples/team/team.compose.yaml")
+	changed = load(t, "examples/team/compose.yaml")
 	changed.Roles["developer"] = agent.Role{Brief: "New developer brief"}
 	if _, err := h.Apply(changed, nil); err != nil {
 		t.Fatal(err)

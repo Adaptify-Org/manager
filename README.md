@@ -7,7 +7,7 @@ The **runtime** starts and stops their processes. Stop every process and
 your team is still registered.
 
 Write an [Agentfile](examples/team/Agentfile) once to describe what an agent can do.
-Use [Compose](examples/team/team.compose.yaml) to give it an Identity and a Role, connect
+Use [Compose](examples/team/compose.yaml) to give it an Identity and a Role, connect
 it to services, and choose which agents to start.
 
 **Local prototype for macOS and Linux.** The bundled echo worker lets you
@@ -25,8 +25,8 @@ Use a fresh registry for this walkthrough.
 ```sh
 go build -o bin/runtime ./cmd/runtime
 export AGENT_RUNTIME_HOME="$(mktemp -d /tmp/agent-runtime.XXXXXXXX)"
-bin/runtime compose check examples/team/team.compose.yaml
-bin/runtime compose up examples/team/team.compose.yaml
+bin/runtime compose check examples/team/compose.yaml
+bin/runtime compose up examples/team/compose.yaml
 bin/runtime ps
 ```
 
@@ -43,7 +43,7 @@ Run the same file again. The two Process IDs stay the same. Then ask Bob
 for his review instructions and call a tool through his worker.
 
 ```sh
-bin/runtime compose up examples/team/team.compose.yaml
+bin/runtime compose up examples/team/compose.yaml
 bin/runtime inspect alice-review
 bin/runtime send alice-dev "hello"
 bin/runtime skill bob-review review
@@ -80,7 +80,7 @@ the team can run from a different location.
 | --- | --- |
 | [Agentfile](examples/team/Agentfile) | Which driver runs the agent, which instruction sets it carries and which permissions and MCP tools it requests |
 | [catalog.compose.yaml](examples/team/catalog.compose.yaml) | Which Identities, Roles, assignments and logical networks exist |
-| [team.compose.yaml](examples/team/team.compose.yaml) | How to bind Actors to the catalog and Agentfile, and which Actors to start |
+| [team.compose.yaml](examples/team/compose.yaml) | How to bind Actors to the catalog and Agentfile, and which Actors to start |
 | [review.compose.yaml](examples/team/review.compose.yaml) | How to reuse the whole team and start one additional Actor |
 
 Alice holds two Roles. Alice and Bob share the Reviewer Role. Charlie
@@ -155,7 +155,7 @@ C4Component
     Rel(supervisor, worker, "Starts and contacts", "Private Unix socket")
 ```
 
-The [CLI](cmd/runtime/) calls two public Go packages. Applications decide
+The [CLI](cmd/manager/) calls two public Go packages. Applications decide
 who gets a task.
 
 | Package | Responsibility |

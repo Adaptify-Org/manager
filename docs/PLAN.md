@@ -14,7 +14,7 @@ same definitions with its own supervisor.
 | F1.4 | Restrict skill reads and local MCP calls to capabilities granted by the host, Agentfile, Role and applicable network. | [Grant checks](../tests/compose_test.go), [worker calls](../tests/lifecycle_test.go) |
 | F1.5 | Run the [walkthrough](../README.md#try-it) using the CLI with no model key or external services. | [CLI integration](../tests/lifecycle_test.go) |
 
-The [example team](../examples/team/team.compose.yaml) registers three Roles, three
+The [example team](../examples/team/compose.yaml) registers three Roles, three
 Identities, three assignment pairs and three Actors. Reapplying it keeps
 the same two live Process IDs. [Review mode](../examples/team/review.compose.yaml) adds
 Alice's reviewer without changing who she represents.

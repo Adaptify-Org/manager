@@ -117,7 +117,7 @@ func TestPermissions(t *testing.T) {
 	const name = "bob-review"
 	for _, remove := range []string{"role", "request", "network", "service", "tool"} {
 		t.Run(remove, func(t *testing.T) {
-			c := load(t, "examples/team/team.compose.yaml")
+			c := load(t, "examples/team/compose.yaml")
 			a := c.Actors[name]
 			switch remove {
 			case "role":

@@ -9,8 +9,8 @@
 !runtime/
 !runtime/*.go
 !cmd/
-!cmd/runtime/
-!cmd/runtime/*.go
+!cmd/manager/
+!cmd/manager/*.go
 !LICENSE
 !packaging/
 !packaging/THIRD_PARTY_NOTICES
@@ -18,6 +18,6 @@
 !examples/team/
 !examples/team/Agentfile
 !examples/team/catalog.compose.yaml
-!examples/team/team.compose.yaml
+!examples/team/compose.yaml
 !examples/team/review.compose.yaml
 **/*_test.go

@@ -15,7 +15,7 @@ COPY --from=build /out/runtime /runtime
 COPY --from=build /data /data
 COPY LICENSE packaging/THIRD_PARTY_NOTICES /licenses/
 COPY examples/team/Agentfile examples/team/catalog.compose.yaml \
-    examples/team/team.compose.yaml examples/team/review.compose.yaml /team/
+    examples/team/compose.yaml examples/team/review.compose.yaml /team/
 WORKDIR /team
 ENV AGENT_RUNTIME_HOME=/data/state
 USER 65532:65532
