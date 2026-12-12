@@ -1,48 +1,44 @@
 # First release plan
 
-**Goal** · A developer can run [one team file](team.compose.yaml) locally,
-restart an Actor and trace both Processes back to it. CortexOS can then
-use the same API without taking on a second process supervisor.
+**Goal** · A developer can register a team from declarative files, run it
+locally and trace each Process to its Actor. CortexOS can then use the
+same definitions with its own supervisor.
 
-This draft covers the first local proof and the path to adoption.
-The commands below describe a proposed interface.
+## Local prototype
 
-## Milestones
-
-| Order | Deliverable | Evidence to move on |
+| Requirement | Observable result | Checks |
 | --- | --- | --- |
-| 1 | Define the Compose format and durable registry. | Applying the example twice produces the same records. Invalid references leave the registry unchanged. |
-| 2 | Run the bundled echo worker on one machine. | The local walkthrough passes without a network connection or model key. |
-| 3 | Connect one CortexOS reviewer through an adapter. | A real review appears once in CortexOS. Its Actor links to the run, which keeps its own access account. |
-| 4 | Test portability and capacity. | A second backend passes the same lifecycle checks. Publish measurements for idle Actors, concurrent Processes, start latency and recovery on the tested hardware. |
+| F1.1 | Resolve reusable Agentfiles and Compose includes. Validate the complete team before opening the registry. | [Composition tests](tests/compose_test.go) |
+| F1.2 | Save registrations across invocations. Reject invalid or stale edits. Preserve omitted records and existing history. | [Registry tests](tests/lifecycle_test.go), [damaged state](runtime/recovery_test.go) |
+| F1.3 | Start at most one Process per Actor. Preserve snapshots and retry failed launches. Keep a reservation until the worker releases its lock. | [Concurrent starts and restart](tests/lifecycle_test.go), [recovery](runtime/recovery_test.go) |
+| F1.4 | Restrict skill reads and local MCP calls to capabilities granted by the host, Agentfile, Role and applicable network. | [Grant checks](tests/compose_test.go), [worker calls](tests/lifecycle_test.go) |
+| F1.5 | Run the [walkthrough](README.md#try-it) using the CLI with no model key or external services. | [CLI integration](tests/lifecycle_test.go) |
 
-## Local walkthrough
+The [example team](team.compose.yaml) registers three Roles, three
+Identities, three assignment pairs and three Actors. Reapplying it keeps
+the same two live Process IDs. [Review mode](review.compose.yaml) adds
+Alice's reviewer without changing who she represents.
 
-Start with an empty registry. The echo worker stays alive until stopped
-and echoes a test message so the check can verify it is responding.
+## Next milestones
 
-1. Run `runtime compose up team.compose.yaml` twice. Expect 3 Roles,
-   3 Identities, 3 assignment pairs, 3 Actors and 2 live Processes.
-   The second call preserves both Process IDs.
-2. Run `runtime inspect alice-review`. Expect a registered Actor with
-   no Process. Charlie has no assignment and nobody holds the Auditor Role.
-3. Run `runtime stop alice-dev`, then `runtime start alice-dev`.
-   Expect a new Process ID. Bob's Process keeps its original ID.
-4. Reopen the runtime. Run `runtime history alice-dev`. Expect 1 stopped
-   Process and 1 live Process under the original Actor. Verify the live
-   worker answers and that recovery created no extra Process.
-5. In a copy of the file, change Bob's Actor to use the Developer Role.
-   Apply that copy. Expect an error naming the missing assignment. Both
-   live Processes and the registered team stay unchanged.
+1. **CortexOS adapter.** Run one real review through the shared definitions.
+   Map CortexOS Roles and per-run accounts to the Actor and Process IDs.
+   Keep the existing CortexOS supervisor responsible for its workers.
+2. **Portability and capacity.** Run the lifecycle tests against a second
+   backend. Measure idle Actors, live Processes, start latency and recovery
+   time separately. Record the hardware and storage configuration.
+3. **Public release.** Confirm the name and module path, test a clean build
+   with public dependencies, and review the [license](LICENSE) and
+   [dependency notices](packaging/THIRD_PARTY_NOTICES).
 
-## Release boundary
+## Open decisions
 
-Keep the first proof local. Leave task routing, automatic scaling, billing
-and multi-host scheduling for separate product decisions.
+How should authors customize a shared team when additive includes are
+insufficient? When should one Actor support concurrent Processes? How
+should a host handle revocation for a running model-backed agent?
 
-Before a public release, confirm the project name and build from a clean
-checkout without any private CortexOS dependency. Review distribution
-rights for reused code and dependencies. Include the [Apache 2.0 license](LICENSE)
-and any required third-party notices in the release.
+Remote MCP services, credentials, automatic scaling, billing and task
+routing are outside the local proof. Managed hosting and paid support
+could use the same open-source definitions and runtime.
 
-[Intent](README.md) · [Architecture and open decisions](architecture.html)
+[Architecture](README.md#architecture) · [Compose rules](README.md#compose-a-team)

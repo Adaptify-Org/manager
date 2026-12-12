@@ -1,0 +1,226 @@
+package runtime
+
+import (
+	"bytes"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"syscall"
+	"time"
+
+	agent "agent-runtime"
+)
+
+var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
+
+// Process captures one start, including its original brief and effective access.
+// The worker owns an inherited lock until exit. A PID is never used as proof
+// of ownership or as the target of a stop request.
+// Satisfies: F1.3.
+type Process struct {
+	ID         string       `json:"id"`
+	Actor      string       `json:"actor"`
+	Revision   uint64       `json:"revision"`
+	Status     string       `json:"status"`
+	Started    time.Time    `json:"started"`
+	Ended      *time.Time   `json:"ended,omitempty"`
+	Definition agent.Actor  `json:"definition"`
+	Brief      string       `json:"brief"`
+	Access     agent.Access `json:"access"`
+	Failure    string       `json:"failure,omitempty"`
+}
+
+func (p Process) active() bool { return p.Status == "running" || p.Status == "starting" }
+func (p *Process) finish(status string) {
+	now := time.Now().UTC()
+	p.Status, p.Ended = status, &now
+}
+
+// Each Actor has one stable lease, separate from the registry lock. The
+// parent and worker share a file description across exec. Never unlock the
+// parent's copy explicitly, since that would also release the worker's lock.
+func (h *Host) lease(name string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(h.home, name+".lease"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return f, nil
+}
+
+func (h *Host) socket(id string) string { return filepath.Join(h.home, id+".sock") }
+
+func (h *Host) recover(r *Registry) error {
+	changed := false
+	for i := range r.Processes {
+		p := &r.Processes[i]
+		if !p.active() {
+			continue
+		}
+		lease, err := h.lease(p.Actor)
+		if err != nil {
+			return err
+		}
+		if lease != nil {
+			lease.Close()
+			p.finish("exited")
+			_ = os.Remove(h.socket(p.ID))
+			changed = true
+		} else if p.Status == "starting" {
+			if _, err := h.exchange(p.ID, request{Op: "ping"}); err == nil {
+				p.Status = "running"
+				changed = true
+			}
+		}
+	}
+	if changed {
+		return h.save(r)
+	}
+	return nil
+}
+
+// Up applies one revision, then tries each requested start under the same
+// registry lock. A failed launch leaves other workers and registrations intact.
+func (h *Host) Up(c agent.Compose, expected *uint64) ([]Process, error) {
+	var started []Process
+	err := h.locked(func(r *Registry) error {
+		if err := h.apply(r, c, expected); err != nil {
+			return err
+		}
+		var problems []error
+		for _, name := range c.Start {
+			p, err := h.start(r, name)
+			if err != nil {
+				problems = append(problems, fmt.Errorf("%s: %w", name, err))
+				continue
+			}
+			started = append(started, p)
+		}
+		return errors.Join(problems...)
+	})
+	return started, err
+}
+
+func (h *Host) Start(name string) (Process, error) {
+	var p Process
+	err := h.locked(func(r *Registry) error {
+		var err error
+		p, err = h.start(r, name)
+		return err
+	})
+	return p, err
+}
+
+func (h *Host) start(r *Registry, name string) (Process, error) {
+	a, ok := r.Actors[name]
+	if !ok {
+		return Process{}, fmt.Errorf("unknown actor %q", name)
+	}
+	if p := r.Live(name); p != nil {
+		if _, err := h.exchange(p.ID, request{Op: "ping"}); err != nil {
+			return *p, fmt.Errorf("worker holds its lease but is unreachable: %w", err)
+		}
+		return *p, nil
+	}
+	lease, err := h.lease(name)
+	if err != nil {
+		return Process{}, err
+	}
+	if lease == nil {
+		return Process{}, errors.New("worker holds a lease, refusing duplicate start")
+	}
+	p := Process{
+		ID: rand.Text(), Actor: name, Revision: r.Revision,
+		Started: time.Now().UTC(), Status: "starting",
+		Definition: a, Brief: r.Roles[a.Role].Brief, Access: r.AccessFor(name),
+	}
+	if len(h.socket(p.ID)) >= 104 {
+		lease.Close()
+		return Process{}, errors.New("socket path too long, choose a shorter AGENT_RUNTIME_HOME")
+	}
+	r.Processes = append(r.Processes, p)
+	current := &r.Processes[len(r.Processes)-1]
+	if err := h.save(r); err != nil {
+		lease.Close()
+		r.Processes = r.Processes[:len(r.Processes)-1]
+		return Process{}, err
+	}
+	cmd := exec.Command(h.executable, "__worker", p.ID)
+	cmd.Dir = h.home
+	cmd.Env = []string{}
+	var diagnostics bytes.Buffer
+	cmd.Stderr = &diagnostics
+	cmd.ExtraFiles = []*os.File{lease}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	err = cmd.Start()
+	lease.Close()
+	if err == nil {
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		deadline := time.Now().Add(4 * time.Second)
+		for {
+			if _, e := h.exchange(p.ID, request{Op: "ping"}); e == nil {
+				current.Status = "running"
+				return *current, h.save(r)
+			}
+			if time.Now().After(deadline) {
+				return *current, errors.New("worker readiness unknown, reservation retained")
+			}
+			select {
+			case e := <-done:
+				err = fmt.Errorf("worker exited before readiness: %v: %s", e, diagnostics.String())
+			case <-time.After(15 * time.Millisecond):
+				continue
+			}
+			break
+		}
+	}
+	current.finish("failed")
+	current.Failure = err.Error()
+	return *current, errors.Join(err, h.save(r))
+}
+
+// Stop waits for the worker to release its lease before recording a stop.
+func (h *Host) Stop(name string) error {
+	return h.StopProcess(name, "")
+}
+
+// StopProcess leaves any newer replacement running when an ID is supplied.
+func (h *Host) StopProcess(name, id string) error {
+	return h.locked(func(r *Registry) error {
+		if _, ok := r.Actors[name]; !ok {
+			return fmt.Errorf("unknown actor %q", name)
+		}
+		p := r.Live(name)
+		if p == nil || (id != "" && p.ID != id) {
+			return nil
+		}
+		if _, err := h.exchange(p.ID, request{Op: "stop"}); err != nil {
+			return err
+		}
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			f, err := h.lease(name)
+			if err != nil {
+				return err
+			}
+			if f != nil {
+				f.Close()
+				p.finish("stopped")
+				return h.save(r)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return errors.New("stop not confirmed, reservation retained")
+	})
+}

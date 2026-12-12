@@ -20,9 +20,9 @@ type textInput struct {
 	Text string `json:"text"`
 }
 
-// callTool connects the running Actor to a local MCP service. The server
+// CallTool connects the running Actor to a local MCP service. The server
 // receives only the tool selected from this Process's effective grants.
-func (a Access) callTool(name, input string) (string, error) {
+func (a Access) CallTool(name, input string) (string, error) {
 	service, tool, ok := strings.Cut(name, ".")
 	if !ok || !contains(a.MCP[service], tool) {
 		return "", errors.New("MCP tool unavailable to this Process")

@@ -1,137 +1,198 @@
 # Agent Runtime
 
-**Register and run AI agents from one Compose file, without writing code.**
+**Register agents and run them from declarative files. No orchestration code required.**
 
-The **agent registry** keeps track of who your agents are and which roles
-they can fill. The **process runtime** starts, monitors and stops their
-processes. Your agents stay registered even when every process has stopped.
+The **registry** remembers who your agents are and which roles they can fill.
+The **runtime** starts and stops their processes. Stop every process and
+your team is still registered.
 
-**Compose** is the declarative layer over both. You describe the team
-and choose which agents to start. Compose applies that definition to the
-registry and asks the runtime to start the selected agents.
+Write an [Agentfile](Agentfile) once to describe what an agent can do.
+Use [Compose](team.compose.yaml) to give it an Identity and a Role, connect
+it to services, and choose which agents to start.
 
-[Example](#one-team-three-agents-two-running) · [Architecture](#architecture) · [Roadmap](#roadmap) · [License](#license)
+**Local prototype for macOS and Linux.** The bundled echo worker lets you
+test registration, execution and tool access without a model key. It echoes
+messages and can call a local MCP tool. It does not reason over instructions
+or perform a code review.
 
-## One team, three agents, two running
+[Try it](#try-it) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Docker](#docker) · [Plan](PLAN.md)
 
-The [example Compose file](team.compose.yaml) shows how the proposed
-system works. Alice can develop and review code. Bob can review.
-Each named agent is an **Actor**. Each execution is a **Process**.
+## Try it
 
-| Registered Actor | Identity | Role | Process |
+Build with Go 1.25 or newer. The first build downloads public dependencies.
+Use a fresh registry for this walkthrough.
+
+```sh
+go build -o bin/runtime ./cmd/runtime
+export AGENT_RUNTIME_HOME="$(mktemp -d /tmp/agent-runtime.XXXXXXXX)"
+bin/runtime compose check team.compose.yaml
+bin/runtime compose up team.compose.yaml
+bin/runtime ps
+```
+
+An **Actor** is a registered agent. A **Process** is one execution of that
+Actor. The sample registers three Actors and starts two Processes.
+
+| Actor | Identity | Role | After the first start |
 | --- | --- | --- | --- |
 | `alice-dev` | Alice | Developer | Running |
-| `alice-review` | Alice | Reviewer | None |
+| `alice-review` | Alice | Reviewer | Registered and idle |
 | `bob-review` | Bob | Reviewer | Running |
 
-To have Alice review a change too, add `alice-review` to the start list
-and apply the file again. The runtime starts one new Process. The other
-two keep running.
+Run the same file again. The two Process IDs stay the same. Then ask Bob
+for his review instructions and call a tool through his worker.
 
-The registry also holds Charlie, who has no role yet, and an Auditor role
-that nobody holds. You can define either one first and connect them later.
+```sh
+bin/runtime compose up team.compose.yaml
+bin/runtime inspect alice-review
+bin/runtime send alice-dev "hello"
+bin/runtime skill bob-review review
+bin/runtime call bob-review text.uppercase "ready for review"
+```
+
+The tool returns `READY FOR REVIEW`. Try the same call as `alice-dev`.
+The developer lacks the grant and the network connection.
+
+Start Alice as a reviewer too. Restart her developer Process and check
+its history. Only the developer Process gets a replacement ID.
+
+```sh
+bin/runtime compose up review.compose.yaml
+bin/runtime stop alice-dev
+bin/runtime start alice-dev
+bin/runtime history alice-dev
+bin/runtime stop alice-dev
+bin/runtime stop alice-review
+bin/runtime stop bob-review
+```
+
+Workers outlive the CLI. Keep the same `AGENT_RUNTIME_HOME` to manage
+them from another shell. The default is `~/.agent-runtime`. Use a short
+path to a private, user-owned directory for the Unix sockets.
+
+## Compose a team
+
+Each file answers a separate question.
+
+| File | What it declares |
+| --- | --- |
+| [Agentfile](Agentfile) | Which driver runs the agent, which instruction sets it carries and which permissions and MCP tools it requests |
+| [catalog.compose.yaml](catalog.compose.yaml) | Which Identities, Roles, assignments and logical networks exist |
+| [team.compose.yaml](team.compose.yaml) | How to bind Actors to the catalog and Agentfile, and which Actors to start |
+| [review.compose.yaml](review.compose.yaml) | How to reuse the whole team and start one additional Actor |
+
+Alice holds two Roles. Alice and Bob share the Reviewer Role. Charlie
+has no Role yet, and nobody holds the Auditor Role. An Actor selects
+one Identity and one of its assigned Roles.
+
+The entire review file is three lines.
+
+```yaml
+version: 1
+include: [team.compose.yaml]
+start: [alice-review]
+```
+
+- **Resolve** each include and Agentfile relative to the file that names it.
+  References must stay inside the entry file's directory tree.
+- **Combine** assignments and start lists without duplicates, in first-seen
+  order. Reuse identical named definitions. Reject conflicting definitions,
+  include cycles, unknown fields and invalid assignments before saving.
+- **Preview** with `bin/runtime compose config review.compose.yaml`.
+  Both `config` and `check` work without opening a registry.
+- **Register** with `compose apply FILE`. Supplied records replace matching
+  names, including the complete assignment list for each supplied Identity.
+  Omitted records remain registered. Use `compose apply --if-revision 1 FILE`
+  to reject an edit if the current revision has changed.
+- **Run** with `compose up FILE`. This also registers the team. The start
+  list adds running Processes. Removing an Actor from it leaves a running
+  Process alone. Use `stop` explicitly.
+
+This is a Compose-inspired format. The Agent Runtime CLI reads it.
+
+### Skills, permissions and MCP
+
+The example [Agentfile](Agentfile) requests two permissions. The Role
+must also allow each one. The local host supplies the available drivers
+and services.
+
+| Capability | Required at launch |
+| --- | --- |
+| Read `review` instructions | The Agentfile defines the skill and both files allow `skills.read` |
+| Call `text.uppercase` | The Agentfile names the tool, both files allow `mcp.call`, and an attached network lists the host's `text` service |
+
+`workbench` is a logical set of services. A worker calls the bundled text
+service through the [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
+using an in-memory connection. There are no remote servers, network
+listeners or shell commands in the format. A skill is instruction text.
+The echo worker returns that text on request.
+
+The operator can inspect all definitions with `bin/runtime list`. These
+permissions limit the worker's built-in operations. All local workers
+share the operator's OS account. Keep secrets out of the files.
 
 ## Architecture
 
-Compose and applications use the same API to register agents and run them.
+The CLI submits the resolved team to one local host. The host keeps
+registrations and running Processes separate.
 
-```text
-[Compose] ----- applies a team ---+
-                                  +--> [Runtime API]
-[Application] -- requests a run --+          |
-                                             +-- saves Actors --> [Registry]
-                                             |
-                                             +-- runs Actors ---> [Runtime]
+```mermaid
+C4Component
+    Person(operator, "Operator")
+    Container(cli, "CLI", "Go", "Reads Agentfile and Compose files")
+    Container_Boundary(host, "Local runtime host") {
+        Component(api, "Host API", "Go", "Applies definitions and handles lifecycle requests")
+        ComponentDb(store, "Registry", "Local JSON", "Team, revision and Process history")
+        Component(supervisor, "Supervisor", "Go", "Reserves starts and checks worker ownership")
+    }
+    Container(worker, "Process", "Echo worker", "One running Actor with local skills and MCP tools")
+    Rel(operator, cli, "Chooses a team or Actor")
+    Rel(cli, api, "Applies or runs")
+    Rel(api, store, "Validates and saves")
+    Rel(api, supervisor, "Requests a start or stop")
+    Rel(supervisor, worker, "Starts and contacts", "Private Unix socket")
 ```
 
-### The agent layer
+The [definition loader](compose.go) resolves a team before registration.
+The [host](runtime/) owns persistence and execution. The [CLI](cmd/runtime/)
+handles commands and output. Applications decide who gets a task.
 
-An **Identity** names who an agent represents. A **Role** describes its
-responsibilities and allowed tools. An **assignment** connects the two.
-One Identity can hold several Roles, and several Identities can share a Role.
-
-An **Actor** is a named agent you can start. In the proposed design, it
-selects one Identity, one assigned Role and a driver that knows how to run it.
-
-Looking up the Reviewer Role finds Alice and Bob. Looking up Alice finds
-both her Actors. The application decides who gets the work.
-
-### The runtime layer
-
-A **Process** is one execution of an Actor. It has a unique ID, an access
-account and a record of the definition it started with. Restarting
-`alice-dev` creates a new Process. Both runs remain visible in that
-Actor's history.
-
-The first version would allow one live Process per Actor. Two clients
-starting the same Actor get the same Process. Alice's two Actors can
-still run at the same time.
-
-### What happens when you apply the file again
-
-| Situation | Expected behavior |
+| Event | Runtime behavior |
 | --- | --- |
-| Nothing changed | Keep the current definitions and running Processes. |
-| Bob's Actor names a Role he lacks | Reject the invalid definition before changing the team. |
-| A Role's brief changed | Use the new brief on the next start. |
-| An entry is omitted | Keep the registered record. Deletion requires an explicit request. |
-| One start failed | Keep the other Processes running. Retry the failed start on the next apply. |
-| The host restarted | Reconnect to surviving Processes. If a Process might still be running, block a duplicate start until its state is known. |
+| Two clients start one Actor | Both receive the same live Process ID. |
+| A Role brief changes | The next Process uses the new brief. Running Processes retain their snapshots. |
+| An edit changes a running Actor's binding or effective access | Stop that Actor before applying the edit. |
+| One start fails | Keep successful starts, record the failure and retry on the next `up`. |
+| A launcher exits mid-start | Check the worker's inherited lock. A held lock blocks a duplicate even if the worker cannot answer. |
 
-The registry validates all assignments before saving a revision. It
-rejects stale edits. The runtime reserves a Process ID before launch so
-the supervisor can find that execution after a crash.
+The registry uses a file lock and atomic replacement on a local filesystem.
+Each Process has its own ID, launch revision and history entry.
+This implementation targets one host. The next step is a CortexOS adapter
+that reuses its supervisor and per-run accounts. Multi-host scheduling and
+capacity measurements are on the [roadmap](PLAN.md).
 
-The host controls available drivers, tools and credentials. A team file
-cannot grant itself additional access.
+## Docker
 
-### Standalone and embedded use
+The [Dockerfile](packaging/docker/Dockerfile) packages the runtime and
+example team. The Agentfile describes the agent inside that team.
 
-The proposed design uses a small Go library with a local command line.
-Each host supplies storage and a supervisor that manages Processes.
-One host owns each registry.
+```sh
+docker build -f packaging/docker/Dockerfile -t agent-runtime:local .
+docker run --rm --network none -d --name agent-demo agent-runtime:local
+docker exec agent-demo /runtime ps
+docker exec agent-demo /runtime call bob-review text.uppercase hello
+docker stop agent-demo
+```
 
-**CortexOS** is the proposed first application. It can embed the library,
-reuse its Role store and supervisor, and link each run to an Actor while
-keeping separate access accounts. CortexOS decides who gets a task and
-when to request a review.
+The image runs as a non-root user. Its default command uses
+`compose up --foreground` to keep the runtime attached until shutdown.
+The disposable example keeps its registry inside the container.
 
-The standalone host runs without CortexOS. Both hosts must pass the same
-lifecycle checks.
+## Development and license
 
-## Local walkthrough
+Run `go test -race ./...` and `go vet ./...`. The [walkthrough test](tests/lifecycle_test.go)
+builds the real CLI and launches workers with private Unix sockets.
 
-The first demonstration will use a local echo worker that responds to
-a message without a model key, a hosted account or a network connection.
-
-1. Apply the original example twice. Expect three Actors and the same two live Process IDs.
-2. Inspect `alice-review`. It should be registered with no live Process.
-3. Stop and start `alice-dev`. It should get a fresh Process ID while Bob's stays the same.
-4. Reopen the runtime. Check that Alice's history shows both runs and that the live worker responds.
-5. Change Bob's Actor to use the Developer Role without assigning it to Bob. The runtime should reject the change and leave both workers running.
-
-## Roadmap
-
-1. **Registry and Compose.** Validate team definitions and preserve registrations across restarts.
-2. **Local execution.** Complete the walkthrough with the echo worker.
-3. **CortexOS integration.** Run one review through the shared API and trace it back to its Actor.
-4. **Portability and scale.** Repeat the lifecycle checks on a second backend. Measure idle Actor capacity, concurrent Processes, startup time and recovery time separately.
-
-Two questions remain open for later versions. When should one Actor run
-several Processes at once? What should happen to a live Process when
-its Role assignment is revoked?
-
-Before a public release, verify that a clean build needs no private
-CortexOS dependencies. Review distribution rights for reused code and
-include the license and any required third-party notices.
-
-## What stays open
-
-The open-source project covers the registry, runtime, Compose format,
-command line and local execution backend. Paid support and managed hosting
-could use the same team file and API.
-
-## License
-
-Agent Runtime, including its documentation and examples, is licensed under
-the [Apache License, Version 2.0](LICENSE).
+The registry, runtime, CLI, Compose format, documentation and examples
+are open source under [Apache 2.0](LICENSE). See the
+[third-party notices](packaging/THIRD_PARTY_NOTICES) for dependencies.

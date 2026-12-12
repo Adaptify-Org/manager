@@ -53,7 +53,8 @@ type Team struct {
 	Actors      map[string]Actor    `yaml:"actors" json:"actors"`
 }
 
-func emptyTeam() Team {
+// NewTeam allocates an empty registry of definitions.
+func NewTeam() Team {
 	return Team{Roles: map[string]Role{}, Identities: map[string]struct{}{}, Assignments: map[string][]string{}, Networks: map[string]Network{}, Actors: map[string]Actor{}}
 }
 
@@ -134,7 +135,7 @@ func Load(path string) (Compose, error) {
 		return Compose{}, err
 	}
 	defer root.Close()
-	result := Compose{Version: 1, Team: emptyTeam()}
+	result := Compose{Version: 1, Team: NewTeam()}
 	seen := map[string]bool{}
 	agents := map[string]Agentfile{}
 	var visit func(string) error
@@ -317,7 +318,9 @@ type Access struct {
 	MCP    map[string][]string `json:"mcp,omitempty"`
 }
 
-func (t Team) access(a Actor) Access {
+// AccessFor resolves an Actor's effective skills and tools.
+func (t Team) AccessFor(name string) Access {
+	a := t.Actors[name]
 	var access Access
 	allowed := func(p string) bool {
 		return contains(t.Roles[a.Role].Permissions, p) && contains(a.Agent.Permissions, p)
@@ -326,10 +329,12 @@ func (t Team) access(a Actor) Access {
 		access.Skills = a.Agent.Skills
 	}
 	if allowed("mcp.call") {
-		access.MCP = map[string][]string{}
 		for _, network := range a.Networks {
 			for _, svc := range t.Networks[network].Services {
 				if tools := a.Agent.MCP[svc]; len(tools) > 0 {
+					if access.MCP == nil {
+						access.MCP = map[string][]string{}
+					}
 					access.MCP[svc] = tools
 				}
 			}

@@ -1,0 +1,8 @@
+# Legacy Docker builds send the context before reading the Dockerfile.
+.git
+bin
+.agent-runtime
+**/.env*
+**/*.sock
+tests
+**/*_test.go
