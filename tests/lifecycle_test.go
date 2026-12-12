@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	agent "agent-runtime"
+	"agent-runtime/agent"
 	"agent-runtime/runtime"
 )
 

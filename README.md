@@ -6,7 +6,7 @@ The **registry** remembers who your agents are and which roles they can fill.
 The **runtime** starts and stops their processes. Stop every process and
 your team is still registered.
 
-Write an [examples/team/Agentfile](examples/team/Agentfile) once to describe what an agent can do.
+Write an [Agentfile](examples/team/Agentfile) once to describe what an agent can do.
 Use [Compose](examples/team/team.compose.yaml) to give it an Identity and a Role, connect
 it to services, and choose which agents to start.
 
@@ -72,14 +72,16 @@ path to a private, user-owned directory for the Unix sockets.
 
 ## Compose a team
 
-Each file answers a separate question.
+The [sample team](examples/team/) is self-contained. Copy the directory
+to start a new team. Keep the references inside the files relative so
+the team can run from a different location.
 
 | File | What it declares |
 | --- | --- |
-| [examples/team/Agentfile](examples/team/Agentfile) | Which driver runs the agent, which instruction sets it carries and which permissions and MCP tools it requests |
-| [examples/team/catalog.compose.yaml](examples/team/catalog.compose.yaml) | Which Identities, Roles, assignments and logical networks exist |
-| [examples/team/team.compose.yaml](examples/team/team.compose.yaml) | How to bind Actors to the catalog and examples/team/Agentfile, and which Actors to start |
-| [examples/team/review.compose.yaml](examples/team/review.compose.yaml) | How to reuse the whole team and start one additional Actor |
+| [Agentfile](examples/team/Agentfile) | Which driver runs the agent, which instruction sets it carries and which permissions and MCP tools it requests |
+| [catalog.compose.yaml](examples/team/catalog.compose.yaml) | Which Identities, Roles, assignments and logical networks exist |
+| [team.compose.yaml](examples/team/team.compose.yaml) | How to bind Actors to the catalog and Agentfile, and which Actors to start |
+| [review.compose.yaml](examples/team/review.compose.yaml) | How to reuse the whole team and start one additional Actor |
 
 Alice holds two Roles. Alice and Bob share the Reviewer Role. Charlie
 has no Role yet, and nobody holds the Auditor Role. An Actor selects
@@ -89,11 +91,11 @@ The entire review file is three lines.
 
 ```yaml
 version: 1
-include: [examples/team/team.compose.yaml]
+include: [team.compose.yaml]
 start: [alice-review]
 ```
 
-- **Resolve** each include and examples/team/Agentfile relative to the file that names it.
+- **Resolve** each include and Agentfile relative to the file that names it.
   References must stay inside the entry file's directory tree.
 - **Combine** assignments and start lists without duplicates, in first-seen
   order. Reuse identical named definitions. Reject conflicting definitions,
@@ -112,14 +114,14 @@ This is a Compose-inspired format. The Agent Runtime CLI reads it.
 
 ### Skills, permissions and MCP
 
-The example [examples/team/Agentfile](examples/team/Agentfile) requests two permissions. The Role
+The example [Agentfile](examples/team/Agentfile) requests two permissions. The Role
 must also allow each one. The local host supplies the available drivers
 and services.
 
 | Capability | Required at launch |
 | --- | --- |
-| Read `review` instructions | The examples/team/Agentfile defines the skill and both files allow `skills.read` |
-| Call `text.uppercase` | The examples/team/Agentfile names the tool, both files allow `mcp.call`, and an attached network lists the host's `text` service |
+| Read `review` instructions | The Agentfile defines the skill and both files allow `skills.read` |
+| Call `text.uppercase` | The Agentfile names the tool, both files allow `mcp.call`, and an attached network lists the host's `text` service |
 
 `workbench` is a logical set of services. A worker calls the bundled text
 service through the [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
@@ -139,7 +141,7 @@ registrations and running Processes separate.
 ```mermaid
 C4Component
     Person(operator, "Operator")
-    Container(cli, "CLI", "Go", "Reads examples/team/Agentfile and Compose files")
+    Container(cli, "CLI", "Go", "Reads Agentfile and Compose files")
     Container_Boundary(host, "Local runtime host") {
         Component(api, "Host API", "Go", "Applies definitions and handles lifecycle requests")
         ComponentDb(store, "Registry", "Local JSON", "Team, revision and Process history")
@@ -153,9 +155,17 @@ C4Component
     Rel(supervisor, worker, "Starts and contacts", "Private Unix socket")
 ```
 
-The [definition loader](agent/compose.go) resolves a team before registration.
-The [host](runtime/) owns persistence and execution. The [CLI](cmd/runtime/)
-handles commands and output. Applications decide who gets a task.
+The [CLI](cmd/runtime/) calls two public Go packages. Applications decide
+who gets a task.
+
+| Package | Responsibility |
+| --- | --- |
+| [`agent`](agent/) | `agent.Load` reads a Compose file, resolves the Agentfiles and validates the whole team. `Team.AccessFor` calculates the permissions each Actor can use. |
+| [`runtime`](runtime/) | `Host.Apply` registers a team. `Host.Up` also starts the selected Actors. The host owns the registry, worker lifecycle and recovery. |
+
+The [internal services package](internal/services/) owns the local tool
+catalog and MCP transport. The worker checks the Process's permissions
+before calling a service.
 
 | Event | Runtime behavior |
 | --- | --- |
@@ -174,7 +184,7 @@ capacity measurements are on the [roadmap](docs/PLAN.md).
 ## Docker
 
 The [Dockerfile](packaging/docker/Dockerfile) packages the runtime and
-example team. The examples/team/Agentfile describes the agent inside that team.
+example team. The Agentfile describes the agent inside that team.
 
 ```sh
 docker build -f packaging/docker/Dockerfile -t agent-runtime:local .

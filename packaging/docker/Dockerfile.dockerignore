@@ -1,8 +1,11 @@
 **
 !go.mod
 !go.sum
-!agent/compose.go
-!internal/services/mcp.go
+!agent/
+!agent/*.go
+!internal/
+!internal/services/
+!internal/services/*.go
 !runtime/
 !runtime/*.go
 !cmd/
@@ -11,6 +14,8 @@
 !LICENSE
 !packaging/
 !packaging/THIRD_PARTY_NOTICES
+!examples/
+!examples/team/
 !examples/team/Agentfile
 !examples/team/catalog.compose.yaml
 !examples/team/team.compose.yaml
