@@ -16,6 +16,9 @@ import (
 // waiting MCP call. Only the operator can decide a pending request.
 // Satisfies: F1.16, F2.18.
 type Permission struct {
+	Mount string `json:"mount,omitempty"`
+	Saved []string `json:"saved_volumes,omitempty"`
+	Volume string `json:"volume,omitempty"`
 	ID        string     `json:"id"`
 	Process   string     `json:"process"`
 	RequestID string     `json:"request_id,omitempty"`
@@ -110,6 +113,10 @@ func (m messenger) canSend(r *Registry, p *Process, target string) bool {
 		q.Binding != r.binding(m.name, target) {
 		return false
 	}
+	return m.inScope(q,p)
+}
+
+func(m messenger) inScope(q *Permission,p *Process)bool{
 	switch q.Scope {
 	case "once", "run":
 		return q.Process == p.ID
@@ -127,10 +134,10 @@ func (m messenger) recordSend(r *Registry) {
 	}
 }
 
-func (m messenger) beginRequest(target, reason string) (Permission, error) {
+func (m messenger) beginRequest(want Permission) (Permission, error) {
 	var request Permission
 	err := m.host.locked(func(r *Registry) error {
-		p := m.mayRequest(r, target)
+		p := m.resolve(r,&want)
 		if p == nil {
 			return unavailable
 		}
@@ -138,32 +145,36 @@ func (m messenger) beginRequest(target, reason string) (Permission, error) {
 			if q.Process == p.ID && q.State == "pending" {
 				return errors.New("another permission is pending")
 			}
-			if q.Actor == m.name && q.Target == target && q.State == "approved" && q.Scope != "once" {
-				m.permission = q.ID
-				if m.canSend(r, p, target) {
+			if q.Actor == m.name && q.Target == want.Target && q.Tool==want.Tool && q.Volume==want.Volume &&
+				q.Binding==want.Binding && q.State == "approved" && q.Scope != "once" {
+				if m.inScope(&q,p) {
 					request = q
 					return nil
 				}
 			}
 		}
 		now := time.Now().UTC()
-		request = Permission{ID: rand.Text(), Actor: p.Actor, Process: p.ID, RequestID: p.RequestID,
-			Tool: "manager.send", Target: target, Reason: reason, State: "pending", Created: now,
-			Deadline: now.Add(90 * time.Second), Binding: r.binding(p.Actor, target)}
+		request = want
+		request.ID,request.Actor,request.Process,request.RequestID=rand.Text(),p.Actor,p.ID,p.RequestID
+		request.State,request.Created,request.Deadline="pending",now,now.Add(90*time.Second)
 		p.Permissions = append(p.Permissions, request)
 		return m.host.save(r)
 	})
 	return request, err
 }
 
-// Request is the only agent-facing escalation operation. A denial is an
+// Request asks to message a teammate. A denial is an
 // ordinary tool result so the agent can continue without calling its peer.
 func (m messenger) Request(ctx context.Context, actor, reason, message string) (string, error) {
 	if !slices.Contains([]string{"review", "clarification", "assistance"}, reason) ||
 		len(message) > 65536 || strings.TrimSpace(message) == "" || ctx.Err() != nil {
 		return "", errors.New("expected a teammate, review, clarification or assistance, and a message up to 64 KiB")
 	}
-	q, err := m.beginRequest(actor, reason)
+	return m.authorize(ctx,Permission{Tool:"manager.send",Target:actor,Reason:reason},func(m messenger)(string,error){return m.Send(ctx,actor,message)})
+}
+
+func(m messenger) authorize(ctx context.Context,want Permission,perform func(messenger)(string,error))(string,error){
+	q, err := m.beginRequest(want)
 	if err != nil {
 		return "", err
 	}
@@ -185,10 +196,15 @@ func (m messenger) Request(ctx context.Context, actor, reason, message string) (
 			q = *r.permission(q.ID)
 		}
 	}
+	if q.Tool=="manager.mount"{
+		if q.State=="used" {return m.authorize(ctx,want,perform)}
+		return "Permission "+q.State+". The volume was not attached.",nil
+	}
 	if q.State != "approved" {
+		if want.Tool=="manager.read"{return "Permission "+q.State+". The file was not read.",nil}
 		return "Permission " + q.State + ". The message was not sent.", nil
 	}
-	return m.Send(ctx, actor, message)
+	return perform(m)
 }
 
 func (m messenger) cancelRequest() {

@@ -276,6 +276,7 @@ func (r Registry) prepare(c agent.Compose, expected *uint64) (Registry, error) {
 			continue
 		}
 		if a.Identity != p.Definition.Identity || a.Role != p.Definition.Role ||
+			!same(a.Volumes,p.Definition.Volumes)||!same(a.Agent.Volumes,p.Definition.Agent.Volumes)||
 			!same(a.Connection, p.Definition.Connection) || a.Agent.Driver != p.Definition.Agent.Driver ||
 			(p.From == "" && !same(r.AccessFor(p.Actor), p.Access)) ||
 			(p.From != "" && !same(r.AccessFor(p.Actor), before.AccessFor(p.Actor))) {

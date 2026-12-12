@@ -12,6 +12,7 @@ import (
 
 // Agentfile defines one reusable agent without a deployment or an Identity.
 type Agentfile struct {
+	Volumes []string `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 	Version     int                 `yaml:"version" json:"version"`
 	Driver      string              `yaml:"driver" json:"driver"`
 	Model       string              `yaml:"model,omitempty" json:"model,omitempty"`
@@ -31,6 +32,7 @@ type Network struct {
 }
 
 type Actor struct {
+	Volumes []string `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 	Limits     *Limits     `yaml:"limits,omitempty" json:"limits,omitempty"`
 	Identity   string      `yaml:"identity" json:"identity"`
 	Role       string      `yaml:"role" json:"role"`
@@ -194,6 +196,7 @@ func (c Compose) Validate() error {
 		if err := a.Agent.validate(); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}
+		if err:=a.ValidateVolumes(a.Volumes);err!=nil{return fmt.Errorf("actor %s: %w",name,err)}
 		if err := a.Connection.validate(a.Agent.Driver); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}

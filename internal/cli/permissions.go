@@ -13,6 +13,12 @@ type permissionFlags struct {
 	runScope, always bool
 }
 
+func targetLabel(q runtime.Permission)string{
+	if q.Tool=="manager.mount"{return q.Volume+":"+q.Mount+":ro for "+q.Target}
+	if q.Volume!=""{return q.Volume+":"+q.Target}
+	return q.Target
+}
+
 type permissionRow struct {
 	Project   string            `json:"project"`
 	ProjectID string            `json:"project_id"`
@@ -57,7 +63,7 @@ func (o options) permissions() error {
 		}
 		for _, row := range rows {
 			fmt.Printf("%s  %s  %s  %s → %s  %s  %s %s  process=%s\n", row.ID, row.Project, row.Tool,
-				row.Actor, row.Target, row.Reason, row.State, row.Scope, row.Process)
+				row.Actor, targetLabel(row.Permission), row.Reason, row.State, row.Scope, row.Process)
 		}
 		return nil
 	}
@@ -79,7 +85,7 @@ func (o options) permissions() error {
 				if o.json {
 					return output(row)
 				}
-				fmt.Printf("New private file in %s, only %s → %s\n%s\n%s\n", owner.Name, row.Actor, row.Target,
+				fmt.Printf("Private configuration in %s, only %s → %s\n%s\n%s\n", owner.Name, row.Actor, targetLabel(row.Permission),
 					row.Preview.File, row.Preview.Content)
 				fmt.Printf("To approve, run manager approve %s --always --confirm %s\n", row.ID, row.Preview.Confirm)
 				return nil
@@ -103,7 +109,7 @@ func (o options) permissions() error {
 
 func permissionEvents(q runtime.Permission) []event {
 	e := event{At: q.Created, Actor: q.Actor, ID: q.Process, Action: "permission_pending", RequestID: q.RequestID,
-		Permission: q.ID, Target: q.Target}
+		Permission: q.ID, Target: q.Target, Tool:q.Tool,Volume:q.Volume}
 	out := []event{e}
 	if q.Decided != nil && q.Scope != "" {
 		e.At, e.Action, e.Scope = *q.Decided, "permission_approved", q.Scope
