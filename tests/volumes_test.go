@@ -1,33 +1,37 @@
 package tests
 
 import (
- "context"
- "encoding/json"
- "fmt"
- "os"
- "os/exec"
- "path/filepath"
- "strings"
- "testing"
- "time"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
 
- "manager/runtime"
+	"manager/runtime"
 )
 
 // Verifies: F1.17.
-func TestVolume(t *testing.T){
- dir,err:=filepath.EvalSymlinks(t.TempDir())
- if err!=nil{t.Fatal(err)}
- exe:=filepath.Join(dir,"provider")
- if out,err:=exec.Command("go","build","-o",exe,"./testdata/permission").CombinedOutput();err!=nil{t.Fatal(err,string(out))}
- write(t,dir+"/README.md","secret review")
- for _,driver:=range []string{"codex","claude"}{
- t.Run(driver,func(t *testing.T){
-  s:=newSandbox(t)
-  doc:=strings.Replace(messageTeam,"actors:\n","actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n",1)
-  write(t,filepath.Join(s.dir,"Runner"),"version: 1\ndriver: "+driver+"\npermissions: [mcp.call]\nmcp: {manager: [read]}\nvolumes: [/workspace]\n")
-  messageSetup(s,doc)
-  host:=fmt.Sprintf(`version: 1
+func TestVolume(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "provider")
+	if out, err := exec.Command("go", "build", "-o", exe, "./testdata/permission").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	write(t, dir+"/README.md", "secret review")
+	for _, driver := range []string{"codex", "claude"} {
+		t.Run(driver, func(t *testing.T) {
+			s := newSandbox(t)
+			doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n", 1)
+			write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: "+driver+"\npermissions: [mcp.call]\nmcp: {manager: [read]}\nvolumes: [/workspace]\n")
+			messageSetup(s, doc)
+			host := fmt.Sprintf(`version: 1
 connections:
   work:
     actor: runner
@@ -41,94 +45,123 @@ connections:
     volumes:
       blue: {root: %q, files: [README.md]}
       green: {root: %q, files: [README.md]}
-`,driver,exe,dir,dir,dir)
-  path:=s.run("connection","path")
-  write(t,path,host)
-  ctx,cancel:=context.WithTimeout(t.Context(),40*time.Second)
-  defer cancel()
-  failed:=func(args ...string){t.Helper();if s.command(ctx,args...).Run()==nil{t.Fatal("expected failure",args)}}
-  const spec="blue:/workspace:ro"
-  for _,mount:=range []string{"blue:/workspace:rw","blue:/missing:ro","other:/workspace:ro",dir+":/workspace:ro"}{failed("mount","runner",mount,"--save")}
-  failed("mount","runner",spec)
-  start:=func(id,project,prompt string)func(string){
-    t.Helper()
-    cmd:=s.command(ctx,"run","runner","--json")
-    cmd.Stdin=strings.NewReader(fmt.Sprintf(`{"version":1,"request_id":%q,"project":%q,"input":{"prompt":"read file %s"}}`,id,project,prompt))
-    var out strings.Builder
-    cmd.Stdout=&out
-    if err:=cmd.Start();err!=nil{t.Fatal(err)}
-    return func(want string){
-      t.Helper()
-      err:=cmd.Wait()
-      var res runtime.TaskResponse
-      if json.Unmarshal([]byte(out.String()),&res)!=nil||res.RequestID!=id||(want==""&&err==nil)||(want!=""&&(err!=nil||string(res.Result)!=fmt.Sprintf("%q",want))){t.Fatalf("%s: %v %s",id,err,out.String())}
-    }
-  }
-  finish:=start("live","","attach live")
-  until:=time.Now().Add(5*time.Second)
-  for s.registry().Live("runner")==nil&&time.Now().Before(until){time.Sleep(15*time.Millisecond)}
-  contains(t,s.run("mount","runner",spec),"this run",spec)
-  q:=pending(t,s)
-  if q.Tool!="manager.read"||q.Volume!="blue"||q.Target!="/workspace/README.md"{t.Fatal(q)}
-  s.run("unmount","runner","/workspace")
-  failed("approve",q.ID)
-  finish("declined")
-  contains(t,s.run("mount","runner"),"No volumes")
-  finish=start("ask","blue","")
-  mount:=pending(t,s)
-  if mount.Tool!="manager.mount"||!strings.Contains(mount.Preview.Content,spec){t.Fatal(mount)}
-  failed("approve",mount.ID,"--always","--confirm","wrong")
-  s.run("approve",mount.ID,"--always","--confirm",mount.Preview.Confirm)
-  q=pending(t,s)
-  if q.Tool!="manager.read"{t.Fatal(q)}
-  s.run("deny",q.ID)
-  finish("declined")
-  contains(t,s.run("mount","runner"),"saved",spec)
-  start("wrong-project","red","")("")
-  finish=start("one","blue","")
-  q=pending(t,s)
-  write(t,path,strings.Replace(host,"[README.md]","[other.md]",1))
-  failed("approve",q.ID)
-  write(t,path,host)
-  s.run("approve",q.ID)
-  finish("received")
-  finish=start("remember","blue","")
-  q=pending(t,s)
-  s.run("approve",q.ID,"--always","--confirm",q.Preview.Confirm)
-  finish("received")
-  start("replay","blue","")("received")
-  finish=start("other-volume","green","")
-  mount=pending(t,s)
-  if mount.Volume!="green"||mount.Tool!="manager.mount"{t.Fatal("cross-project mount",mount)}
-  s.run("approve",mount.ID,"--always","--confirm",mount.Preview.Confirm)
-  q=pending(t,s)
-  if q.Tool!="manager.read"||q.Volume!="green"{t.Fatal("cross-project read",q)}
-  s.run("deny",q.ID)
-  finish("declined")
-  failed("unmount","runner","/workspace")
-  s.run("unmount","runner","green:/workspace:ro")
-  start("still-blue","blue","")("received")
-  s.run("unmount","runner","/workspace")
-  s.run("mount","runner",spec,"--save")
-  finish=start("after-revoke","blue","")
-  q=pending(t,s)
-  s.run("deny",q.ID)
-  finish("declined")
-  contains(t,s.run("logs","runner"),"manager.read","manager.mount","permission_revoked")
-  contains(t,s.run("stats","runner"),"manager.read=")
-  s.run("unmount","runner","/workspace")
-  write(t,filepath.Join(s.dir,"compose.yaml"),strings.Replace(doc,"agentfile: Runner","agentfile: Runner, volumes: [blue:/workspace:ro]",1))
-  contains(t,s.run("plan"),"volume:blue:/workspace:ro")
-  s.run("compose","apply")
-  contains(t,s.run("mount","runner"),"compose",spec)
-  finish=start("declared","blue","")
-  q=pending(t,s)
-  if q.Tool!="manager.read"{t.Fatal(q)}
-  s.run("approve",q.ID,"--run")
-  finish("received")
-  if strings.Contains(s.run("permissions","--all","--json"),dir){t.Fatal("host directory disclosed")}
-  if info,err:=os.Stat(filepath.Join(filepath.Dir(path),"mount-runner.compose.yaml"));err!=nil||info.Mode().Perm()!=0600{t.Fatal(err)}
-  s.checkPrivate()
- })
- }
+`, driver, exe, dir, dir, dir)
+			path := s.run("connection", "path")
+			write(t, path, host)
+			ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+			defer cancel()
+			failed := func(args ...string) {
+				t.Helper()
+				if s.command(ctx, args...).Run() == nil {
+					t.Fatal("expected failure", args)
+				}
+			}
+			const spec = "blue:/workspace:ro"
+			for _, mount := range []string{"blue:/workspace:rw", "blue:/missing:ro", "other:/workspace:ro", dir + ":/workspace:ro"} {
+				failed("mount", "runner", mount, "--save")
+			}
+			failed("mount", "runner", spec)
+			start := func(id, project, prompt string) func(string) {
+				t.Helper()
+				cmd := s.command(ctx, "run", "runner", "--json")
+				cmd.Stdin = strings.NewReader(fmt.Sprintf(`{"version":1,"request_id":%q,"project":%q,"input":{"prompt":"read file %s"}}`, id, project, prompt))
+				var out strings.Builder
+				cmd.Stdout = &out
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				return func(want string) {
+					t.Helper()
+					err := cmd.Wait()
+					var res runtime.TaskResponse
+					if json.Unmarshal([]byte(out.String()), &res) != nil || res.RequestID != id || (want == "" && err == nil) || (want != "" && (err != nil || string(res.Result) != fmt.Sprintf("%q", want))) {
+						t.Fatalf("%s: %v %s", id, err, out.String())
+					}
+				}
+			}
+			finish := start("live", "", "attach live")
+			until := time.Now().Add(5 * time.Second)
+			for s.registry().Live("runner") == nil && time.Now().Before(until) {
+				time.Sleep(15 * time.Millisecond)
+			}
+			contains(t, s.run("mount", "runner", spec), "this run", spec)
+			q := pending(t, s)
+			if q.Tool != "manager.read" || q.Volume != "blue" || q.Target != "/workspace/README.md" {
+				t.Fatal(q)
+			}
+			s.run("unmount", "runner", "/workspace")
+			failed("approve", q.ID)
+			finish("declined")
+			contains(t, s.run("mount", "runner"), "No volumes")
+			finish = start("ask", "blue", "")
+			mount := pending(t, s)
+			if mount.Tool != "manager.mount" || !strings.Contains(mount.Preview.Content, spec) {
+				t.Fatal(mount)
+			}
+			failed("approve", mount.ID, "--always", "--confirm", "wrong")
+			s.run("approve", mount.ID, "--always", "--confirm", mount.Preview.Confirm)
+			q = pending(t, s)
+			if q.Tool != "manager.read" {
+				t.Fatal(q)
+			}
+			s.run("deny", q.ID)
+			finish("declined")
+			contains(t, s.run("mount", "runner"), "saved", spec)
+			start("wrong-project", "red", "")("")
+			finish = start("one", "blue", "")
+			q = pending(t, s)
+			write(t, path, strings.Replace(host, "[README.md]", "[other.md]", 1))
+			failed("approve", q.ID)
+			write(t, path, host)
+			s.run("approve", q.ID)
+			finish("received")
+			finish = start("remember", "blue", "")
+			q = pending(t, s)
+			s.run("approve", q.ID, "--always", "--confirm", q.Preview.Confirm)
+			finish("received")
+			start("replay", "blue", "")("received")
+			finish = start("other-volume", "green", "")
+			mount = pending(t, s)
+			if mount.Volume != "green" || mount.Tool != "manager.mount" {
+				t.Fatal("cross-project mount", mount)
+			}
+			s.run("approve", mount.ID, "--always", "--confirm", mount.Preview.Confirm)
+			q = pending(t, s)
+			if q.Tool != "manager.read" || q.Volume != "green" {
+				t.Fatal("cross-project read", q)
+			}
+			s.run("deny", q.ID)
+			finish("declined")
+			failed("unmount", "runner", "/workspace")
+			s.run("unmount", "runner", "green:/workspace:ro")
+			start("still-blue", "blue", "")("received")
+			s.run("unmount", "runner", "/workspace")
+			s.run("mount", "runner", spec, "--save")
+			finish = start("after-revoke", "blue", "")
+			q = pending(t, s)
+			s.run("deny", q.ID)
+			finish("declined")
+			contains(t, s.run("logs", "runner"), "manager.read", "manager.mount", "permission_revoked")
+			contains(t, s.run("stats", "runner"), "manager.read=")
+			s.run("unmount", "runner", "/workspace")
+			write(t, filepath.Join(s.dir, "compose.yaml"), strings.Replace(doc, "agentfile: Runner", "agentfile: Runner, volumes: [blue:/workspace:ro]", 1))
+			contains(t, s.run("plan"), "volume:blue:/workspace:ro")
+			s.run("compose", "apply")
+			contains(t, s.run("mount", "runner"), "compose", spec)
+			finish = start("declared", "blue", "")
+			q = pending(t, s)
+			if q.Tool != "manager.read" {
+				t.Fatal(q)
+			}
+			s.run("approve", q.ID, "--run")
+			finish("received")
+			if strings.Contains(s.run("permissions", "--all", "--json"), dir) {
+				t.Fatal("host directory disclosed")
+			}
+			if info, err := os.Stat(filepath.Join(filepath.Dir(path), "mount-runner.compose.yaml")); err != nil || info.Mode().Perm() != 0600 {
+				t.Fatal(err)
+			}
+			s.checkPrivate()
+		})
+	}
 }

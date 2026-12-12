@@ -35,7 +35,7 @@ func (res *TaskResponse) bind(p Process) {
 }
 
 type taskRequest struct {
-	Project string `json:"project,omitempty"`
+	Project   string `json:"project,omitempty"`
 	session   *Session
 	Version   int             `json:"version"`
 	RequestID string          `json:"request_id"`
@@ -52,7 +52,7 @@ func readTask(src io.Reader) (taskRequest, bool) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || q.Version != 1 || !requestID.MatchString(q.RequestID) ||
-		q.Project!=""&&!volume.ValidName(q.Project)||len(q.Input) == 0 || q.Input[0] != '{' {
+		q.Project != "" && !volume.ValidName(q.Project) || len(q.Input) == 0 || q.Input[0] != '{' {
 		return q, false
 	}
 	return q, true
@@ -157,7 +157,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return nil
 		}
 		p := r.newProcess(name)
-		p.Project=q.Project
+		p.Project = q.Project
 		p.Slot = slot
 		var err error
 		lease, err = h.lease(p.leaseName())

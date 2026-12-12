@@ -75,8 +75,12 @@ func permissionTurn(parent context.Context, project project.Project, scanner *bu
 
 func promptPermission(p project.Project, scanner *bufio.Scanner, q runtime.Permission) error {
 	fmt.Fprintf(os.Stderr, "\nManager permission %s\n%s  %s → %s  %s (%s)\n", q.ID, p.Name, q.Actor, targetLabel(q), q.Tool, q.Reason)
-	if q.Tool=="manager.read"{fmt.Fprintln(os.Stderr,"The file contents will be sent to the model.")}
-	if q.Tool=="manager.mount"{fmt.Fprintln(os.Stderr,"Mount for this run or save the mount. Reading the file is a separate decision.")}
+	if q.Tool == "manager.read" {
+		fmt.Fprintln(os.Stderr, "The file contents will be sent to the model.")
+	}
+	if q.Tool == "manager.mount" {
+		fmt.Fprintln(os.Stderr, "Mount for this run or save the mount. Reading the file is a separate decision.")
+	}
 	if len(q.ID) < 6 {
 		return fmt.Errorf("invalid permission ID")
 	}

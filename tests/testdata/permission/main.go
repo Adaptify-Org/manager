@@ -28,8 +28,10 @@ func main() {
 		return
 	}
 	data, _ := io.ReadAll(os.Stdin)
-	tool:="request"
-	if strings.Contains(string(data),"read file"){tool="read"}
+	tool := "request"
+	if strings.Contains(string(data), "read file") {
+		tool = "read"
+	}
 	claude := args[0] == "-p"
 	var s server
 	var id string
@@ -41,7 +43,7 @@ func main() {
 		if !slices.Contains(args, "mcp__manager__"+tool) || slices.Contains(args, "mcp__manager__send") {
 			os.Exit(3)
 		}
-		fmt.Printf(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__manager__%s"}]}}`+"\n",tool)
+		fmt.Printf(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__manager__%s"}]}}`+"\n", tool)
 	} else {
 		for _, arg := range args {
 			if cfg, ok := strings.CutPrefix(arg, "mcp_servers.manager={command="); ok {
@@ -61,7 +63,7 @@ func main() {
 			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}`)
 			return
 		}
-		fmt.Printf(`{"type":"item.started","item":{"id":"a","type":"mcp_tool_call","server":"manager","tool":"%s"}}`+"\n",tool)
+		fmt.Printf(`{"type":"item.started","item":{"id":"a","type":"mcp_tool_call","server":"manager","tool":"%s"}}`+"\n", tool)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -70,13 +72,15 @@ func main() {
 	if err != nil {
 		os.Exit(4)
 	}
-	input:=map[string]string{"actor":"reviewer","reason":"review","message":"secret review"}
-	if tool=="read"{input=map[string]string{"path":"/workspace/README.md"}}
-	res,err:=cs.CallTool(ctx,&mcp.CallToolParams{Name:tool,Arguments:input})
-	if strings.Contains(string(data),"attach live"){
-		for res!=nil&&res.IsError&&ctx.Err()==nil{
-			time.Sleep(60*time.Millisecond)
-			res,err=cs.CallTool(ctx,&mcp.CallToolParams{Name:tool,Arguments:input})
+	input := map[string]string{"actor": "reviewer", "reason": "review", "message": "secret review"}
+	if tool == "read" {
+		input = map[string]string{"path": "/workspace/README.md"}
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: input})
+	if strings.Contains(string(data), "attach live") {
+		for res != nil && res.IsError && ctx.Err() == nil {
+			time.Sleep(60 * time.Millisecond)
+			res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: input})
 		}
 	}
 	cs.Close()
@@ -84,7 +88,8 @@ func main() {
 		os.Exit(5)
 	}
 	answer := res.Content[0].(*mcp.TextContent).Text
-	if tool=="read"&&(strings.Contains(answer,"denied")||strings.Contains(answer,"revoked")){answer="declined"
+	if tool == "read" && (strings.Contains(answer, "denied") || strings.Contains(answer, "revoked")) {
+		answer = "declined"
 	} else if strings.Contains(string(data), "deny this") && strings.Contains(answer, "denied") {
 		answer = "declined"
 	} else if answer == "secret review" {
@@ -96,7 +101,7 @@ func main() {
 		fmt.Println(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}`)
 		fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"result":%q}`+"\n", id, answer)
 	} else {
-		fmt.Printf(`{"type":"item.completed","item":{"id":"a","type":"mcp_tool_call","server":"manager","tool":"%s","status":"completed"}}`+"\n",tool)
+		fmt.Printf(`{"type":"item.completed","item":{"id":"a","type":"mcp_tool_call","server":"manager","tool":"%s","status":"completed"}}`+"\n", tool)
 		fmt.Printf(`{"type":"item.completed","item":{"type":"agent_message","text":%q}}`+"\n", answer)
 		fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":11,"output_tokens":4}}`)
 	}

@@ -186,7 +186,7 @@ func Run(args []string) error {
 		return err
 	}
 	switch o.action {
-	case "mount","unmount":
+	case "mount", "unmount":
 		return o.mount()
 	case "permissions", "approve", "deny", "revoke":
 		return o.permissions()

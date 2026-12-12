@@ -25,13 +25,15 @@ type Override struct {
 // under the original policy. Possessing the preview alone grants no access.
 func (q Permission) Preview() Override {
 	file := "permission-" + q.ID + ".compose.yaml"
-	grant:=q.Tool+":"+q.Target
-	if q.Tool=="manager.read"{grant=q.Tool+":"+q.Volume+":"+q.Target}
+	grant := q.Tool + ":" + q.Target
+	if q.Tool == "manager.read" {
+		grant = q.Tool + ":" + q.Volume + ":" + q.Target
+	}
 	content := fmt.Sprintf("version: 1\nactors:\n  %q:\n    permissions: [%q]\n", q.Actor, grant)
-	if q.Tool=="manager.mount"{
-		file="mount-"+q.Actor+".compose.yaml"
-		data,_:=mountConfig(q.Actor,q.Saved)
-		content=string(data)
+	if q.Tool == "manager.mount" {
+		file = "mount-" + q.Actor + ".compose.yaml"
+		data, _ := mountConfig(q.Actor, q.Saved)
+		content = string(data)
 	}
 	sum := sha256.Sum256([]byte(file + "\n" + q.Binding + "\n" + content))
 	return Override{file, content, fmt.Sprintf("%x", sum)}
@@ -94,22 +96,24 @@ func (h *Host) Decide(id, request, decision, confirm string) (Permission, error)
 				q.close("denied", now)
 			} else {
 				m := messenger{host: h, name: q.Actor, id: q.Process}
-				if m.resolve(r,q)==nil {
+				if m.resolve(r, q) == nil {
 					return stalePermission
 				}
-				if q.Tool=="manager.mount"{
-					if err:=m.approveMount(r,q,decision,confirm);err!=nil{return err}
-				}else{
-				switch decision {
-				case "once", "run":
-				case "always":
-					if err := h.createOverride(*q, confirm); err != nil {
+				if q.Tool == "manager.mount" {
+					if err := m.approveMount(r, q, decision, confirm); err != nil {
 						return err
 					}
-				default:
-					return errors.New("unknown permission decision")
-				}
-				q.State, q.Scope = "approved", decision
+				} else {
+					switch decision {
+					case "once", "run":
+					case "always":
+						if err := h.createOverride(*q, confirm); err != nil {
+							return err
+						}
+					default:
+						return errors.New("unknown permission decision")
+					}
+					q.State, q.Scope = "approved", decision
 				}
 			}
 			q.Decided = &now
