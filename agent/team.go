@@ -31,13 +31,13 @@ type Network struct {
 }
 
 type Actor struct {
-	Identity   string    `yaml:"identity" json:"identity"`
-	Role       string    `yaml:"role" json:"role"`
+	Identity   string      `yaml:"identity" json:"identity"`
+	Role       string      `yaml:"role" json:"role"`
 	Connection Connections `yaml:"connection,omitempty" json:"connection,omitempty"`
-	Agentfile  string    `yaml:"agentfile" json:"agentfile,omitempty"`
-	Driver     string    `yaml:"driver" json:"driver,omitempty"`
-	Networks   []string  `yaml:"networks" json:"networks,omitempty"`
-	Agent      Agentfile `yaml:"-" json:"agent"`
+	Agentfile  string      `yaml:"agentfile" json:"agentfile,omitempty"`
+	Driver     string      `yaml:"driver" json:"driver,omitempty"`
+	Networks   []string    `yaml:"networks" json:"networks,omitempty"`
+	Agent      Agentfile   `yaml:"-" json:"agent"`
 }
 
 // Team holds registrations only. Start is a request for this invocation.
