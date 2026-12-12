@@ -8,8 +8,10 @@ Public:
 - Manager.show
 Code:
 - cmd/manager/main.go
+- internal/cli/run.go
 Paths:
 - cmd/manager/
+- internal/cli/
 
 ## Known folder breaks
 

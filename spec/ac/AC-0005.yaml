@@ -1,9 +1,11 @@
 id: AC-0005
 story: teams
-born: draft
+born: 1
 title: Report idle and running Actors
 touches:
   - Manager.show
+tests:
+  - tests/project_test.go
 given:
   projects:
     work:

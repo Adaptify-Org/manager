@@ -1,9 +1,12 @@
 id: AC-0004
 story: teams
-born: draft
+born: 1
 title: Stop only this project and keep its registration
 touches:
   - Manager.run
+tests:
+  - tests/project_test.go
+  - tests/lifecycle_test.go
 given:
   projects:
     work:

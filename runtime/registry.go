@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"manager/agent"
+	"manager/internal/project"
 )
 
 // Host uses a worker executable that dispatches "__worker" to ServeWorker.
@@ -34,21 +35,10 @@ func Open(home, executable string) (*Host, error) {
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	if err := checkHome(dir); err != nil {
+	if err := project.CheckHome(dir); err != nil {
 		return nil, err
 	}
 	return &Host{home: dir, executable: executable}, nil
-}
-
-func checkHome(dir string) error {
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return fmt.Errorf("%s must be a private directory owned by the current user (mode 0700)", dir)
-	}
-	return nil
 }
 
 // Registry describes one committed revision and all recorded starts.

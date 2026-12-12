@@ -1,204 +1,24 @@
-// implements Manager.select, Manager.plan, Manager.run, Manager.show
-
-// Command manager registers teams and controls local workers.
-// Satisfies: F1.5, F2.1, F2.3, F2.4.
+// Command manager runs the CLI or serves a worker launched by the runtime.
 package main
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"flag"
 	"fmt"
 	"os"
-	"os/signal"
-	"strings"
-	"syscall"
 
-	"manager/agent"
+	"manager/internal/cli"
 	"manager/runtime"
 )
 
-const usage = `Manager registers Actors and runs their Processes.
-
-Everyday
-  manager up [-f FILE] [--foreground] [ACTOR ...]
-  manager down
-  manager ps [--json]
-  manager logs [-f] [ACTOR]
-  manager start|stop|restart ACTOR
-
-Preview and inspect
-  manager plan [-f FILE] [ACTOR ...]
-  manager config [-f FILE]
-  manager inspect|history ACTOR
-  manager list
-
-Definitions and tools
-  manager compose check|config|apply [FILE]
-  manager actor|role|identity|network|process [list | inspect NAME]
-  manager send ACTOR TEXT
-  manager skill ACTOR NAME
-  manager call ACTOR SERVICE.TOOL TEXT
-
-Use -p NAME to share a named project or --legacy for an older registry.
-Projects default to the directory of compose.yaml. Use -f FILE to change it.
-"manager compose up" is an alias for "manager up".
-Use --if-revision N on plan, apply or up for conditional changes.`
-
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			fmt.Println(usage)
-			return
-		}
+	args := os.Args[1:]
+	var err error
+	if len(args) == 2 && args[0] == "__worker" {
+		err = runtime.ServeWorker(args[1])
+	} else {
+		err = cli.Run(args)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-}
-
-func output(value any) error {
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(value)
-}
-
-func interrupt() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-}
-
-func (o options) compose() error {
-	c, err := agent.Load(o.file)
-	if err != nil {
-		return err
-	}
-	switch o.action {
-	case "check":
-		fmt.Printf("valid: %d roles, %d identities, %d actors, %d starts\n", len(c.Roles), len(c.Identities), len(c.Actors), len(c.Start))
-		return nil
-	case "config":
-		return output(c)
-	}
-	c.Start, err = c.Select(o.args)
-	if err != nil {
-		return err
-	}
-	p, err := o.project()
-	if err != nil {
-		return err
-	}
-	if o.action == "plan" {
-		r, err := runtime.Read(p.Dir)
-		if err != nil {
-			return err
-		}
-		plan, problem := r.Plan(c, o.expected)
-		if o.json {
-			err = output(struct {
-				Project string `json:"project"`
-				runtime.Preview
-			}{p.Name, plan})
-		} else {
-			printPlan(p.Name, plan)
-		}
-		return errors.Join(err, problem)
-	}
-	host, err := open(p)
-	if err != nil {
-		return err
-	}
-	if o.action == "apply" {
-		rev, err := host.Apply(c, o.expected)
-		if err != nil {
-			return err
-		}
-		return output(map[string]uint64{"revision": rev})
-	}
-	ctx, cancel := interrupt()
-	defer cancel()
-	processes, owned, err := host.UpTracking(c, o.expected)
-	if o.json {
-		err = errors.Join(err, output(processes))
-	} else {
-		for _, proc := range processes {
-			fmt.Println(proc.Actor, proc.ID, proc.Status)
-		}
-	}
-	if !o.foreground || len(owned) == 0 {
-		return err
-	}
-	if err == nil {
-		<-ctx.Done()
-	}
-	for _, proc := range owned {
-		err = errors.Join(err, host.StopProcess(proc.Actor, proc.ID))
-	}
-	return err
-}
-
-func run(args []string) error {
-	if len(args) == 2 && args[0] == "__worker" {
-		return runtime.ServeWorker(args[1])
-	}
-	o, err := parse(args)
-	if err != nil {
-		return err
-	}
-	switch o.action {
-	case "check", "config", "apply", "plan", "up":
-		return o.compose()
-	case "ps", "list", "inspect", "history", "logs", "actor", "role", "identity", "network", "process":
-		return o.show()
-	}
-	count, ok := map[string]int{"start": 1, "restart": 1, "stop": 1, "down": 0, "send": 2, "skill": 2, "call": 3}[o.action]
-	if !ok || len(o.args) < count || (len(o.args) > count && o.action != "send" && o.action != "call") {
-		return errors.New(usage)
-	}
-	p, err := o.project()
-	if err != nil {
-		return err
-	}
-	host, err := open(p)
-	if err != nil {
-		return err
-	}
-	if o.action == "down" {
-		stopped, err := host.Down()
-		if o.json {
-			return errors.Join(err, output(stopped))
-		}
-		fmt.Printf("Project %s  %d stopped, registrations preserved\n", p.Name, len(stopped))
-		return err
-	}
-	name := o.args[0]
-	var response string
-	switch o.action {
-	case "start", "restart":
-		launch := host.Start
-		if o.action == "restart" {
-			launch = host.Restart
-		}
-		proc, err := launch(name)
-		if err != nil {
-			return err
-		}
-		if o.json {
-			return output(proc)
-		}
-		fmt.Println(proc.Actor, proc.ID, proc.Status)
-		return nil
-	case "stop":
-		return host.Stop(name)
-	case "send":
-		response, err = host.Send(name, strings.Join(o.args[1:], " "))
-	case "skill":
-		response, err = host.Skill(name, o.args[1])
-	case "call":
-		response, err = host.Call(name, o.args[1], strings.Join(o.args[2:], " "))
-	}
-	if err != nil {
-		return err
-	}
-	fmt.Println(response)
-	return nil
 }

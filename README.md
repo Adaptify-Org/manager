@@ -19,7 +19,7 @@ test registration, execution and tool access without a model key. It echoes
 messages and can call a local MCP tool. It does not reason over instructions
 or perform a code review.
 
-[Try it](#try-it) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Docker](#docker) · [Plan](docs/PLAN.md)
+[Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Architecture](#architecture) · [Docker](#docker) · [Plan](docs/PLAN.md)
 
 ## Try it
 
@@ -31,7 +31,7 @@ go build -o bin/manager ./cmd/manager
 export PATH="$PWD/bin:$PATH"
 export MANAGER_HOME="$(mktemp -d /tmp/manager.XXXXXXXX)"
 cd examples/team
-manager compose check
+manager plan
 manager up
 manager ps
 ```
@@ -60,26 +60,64 @@ The tool returns `READY FOR REVIEW`. Try the same call as `alice-dev`.
 The developer lacks the grant and the network connection.
 
 Start Alice as a reviewer too. Restart her developer Process and check
-its history. Only the developer Process gets a replacement ID.
+its history. Only the developer Process gets a replacement ID. Bring the
+team down and check that all three Actors are still registered.
 
 ```sh
-manager up review.compose.yaml
-manager stop alice-dev
-manager start alice-dev
+manager up alice-review
+manager restart alice-dev
+manager logs alice-dev
 manager history alice-dev
-manager stop alice-dev
-manager stop alice-review
-manager stop bob-review
+manager down
+manager ps
 cd ../..
 ```
 
-Workers outlive the CLI. Keep the same `MANAGER_HOME` to manage
-them from another shell. New installations default to `~/.manager`.
-Use a short path to a private, user-owned directory for the Unix sockets.
+## Commands
 
-For existing installations, `MANAGER_HOME` takes precedence over
-`AGENT_RUNTIME_HOME`. With neither variable set, Manager reuses an existing
-`~/.agent-runtime` registry if `~/.manager` has none. It leaves the files in place.
+| Command | What happens |
+| --- | --- |
+| `manager plan [ACTOR ...]` | Preview registration changes, grants, revocations, starts, reused Processes and pending restarts. A blocked change explains why and exits nonzero. No files or workers change. |
+| `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
+| `manager ps` | Show each Actor's Identity, Role, status and Process ID, including idle Actors. Use `--json` for scripts. |
+| `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
+| `manager inspect ACTOR` | Compare the registered definition and access with the live Process snapshot. |
+| `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
+| `manager down` | Stop all Processes in this project. Keep registrations and history. |
+
+For example, `manager plan bob-review alice-review` previews two targeted
+starts. Run `manager up bob-review alice-review` to apply the same selection.
+Duplicate names count once. An unknown name rejects the entire request
+before registration. To guard against registration changes between commands,
+use `manager up --if-revision N` with the current revision from `plan`.
+
+Workers run in the background by default. With `manager up --foreground`,
+Ctrl+C stops only the Processes this invocation launched. If all requested
+Processes were already running, the command returns immediately.
+
+Use `manager list` for the full registry or `manager history ACTOR` for one
+Actor's runs. Each of `actor`, `identity`, `role`, `network` and `process`
+accepts `list` or `inspect NAME`. For example, `manager role inspect reviewer`
+shows the registered Role. Use a Process ID for `manager process inspect`.
+
+## Projects
+
+The directory containing the entry file identifies a project. Two folders
+named `team` have separate registries. Files in the same folder share one.
+From elsewhere, run `manager -f examples/team/compose.yaml ps` to select
+that directory, or use the same explicit name on every command, such as
+`manager -p reviews up` and `manager -p reviews down`. A named project
+has its own registry and works across directories.
+
+Keep the same `MANAGER_HOME` across shells. The default is `~/.manager`.
+Use a short path to a private directory you own (mode `0700`) for the Unix
+sockets.
+
+**Upgrading from an unscoped registry** — use `manager --legacy ps` and
+`manager --legacy down` to reach earlier workers. Existing state stays
+in place. Directory projects start independently. `MANAGER_HOME` takes
+precedence over `AGENT_RUNTIME_HOME`. With neither set, Manager uses an
+existing `~/.agent-runtime` registry if `~/.manager` has none.
 
 ## Compose a team
 
@@ -111,15 +149,18 @@ start: [alice-review]
 - **Combine** assignments and start lists without duplicates, in first-seen
   order. Reuse identical named definitions. Reject conflicting definitions,
   include cycles, unknown fields and invalid assignments before saving.
-- **Preview** with `manager compose config review.compose.yaml`.
-  Both `config` and `check` work without opening a registry.
+- **Resolve and inspect** with `manager config -f review.compose.yaml`.
+  Both `config` and `check` work without opening a registry. Use
+  `manager plan -f review.compose.yaml` to compare with the current project.
 - **Register** with `manager compose apply FILE`. Supplied records replace matching
   names, including the complete assignment list for each supplied Identity.
   Omitted records remain registered. Use `manager compose apply --if-revision 1 FILE`
   to reject an edit if the current revision has changed.
-- **Run** with `manager up FILE`. This also registers the team. The start
-  list adds running Processes. Removing an Actor from it leaves a running
-  Process alone. Use `manager stop ACTOR` explicitly.
+- **Run** with `manager up -f review.compose.yaml` or
+  `manager compose -f review.compose.yaml up`. Both start all three Actors.
+  The older positional `manager up review.compose.yaml` still works.
+  Removing an Actor from the start list leaves its Process running.
+  Use `manager stop ACTOR` explicitly.
 
 Manager uses its own Compose format. Run these commands from the team directory or supply a path to the file.
 
@@ -152,10 +193,10 @@ registrations and running Processes separate.
 ```mermaid
 C4Component
     Person(operator, "Operator")
-    Container(cli, "CLI", "Go", "Reads Agentfile and Compose files")
+    Container(cli, "CLI", "Go", "Resolves team files and selects a project")
     Container_Boundary(host, "Local runtime host") {
         Component(api, "Host API", "Go", "Applies definitions and handles lifecycle requests")
-        ComponentDb(store, "Registry", "Local JSON", "Team, revision and Process history")
+        ComponentDb(store, "Project registry", "Local JSON", "Team, revision and Process history")
         Component(supervisor, "Supervisor", "Go", "Reserves starts and checks worker ownership")
     }
     Container(worker, "Process", "Echo worker", "One running Actor with local skills and MCP tools")
@@ -166,13 +207,14 @@ C4Component
     Rel(supervisor, worker, "Starts and contacts", "Private Unix socket")
 ```
 
-The [CLI](cmd/manager/) calls two public Go packages. Applications decide
-who gets a task.
+The [executable](cmd/manager/) dispatches commands to the [CLI](internal/cli/).
+It [selects a project](internal/project/) and calls two public Go packages.
+Applications decide who gets a task.
 
 | Package | Responsibility |
 | --- | --- |
 | [`agent`](agent/) | `agent.Load` reads a Compose file, resolves the Agentfiles and validates the whole team. `Team.AccessFor` calculates the permissions each Actor can use. |
-| [`runtime`](runtime/) | `Host.Apply` registers a team. `Host.Up` also starts the selected Actors. The host owns the registry, worker lifecycle and recovery. |
+| [`runtime`](runtime/) | `Read` takes a read-only snapshot. `Registry.Plan` and `Host.Apply` share validation and registration rules. `Host.Up` also starts the selected Actors. The host owns worker lifecycle and recovery. |
 
 The [internal services package](internal/services/) owns the local tool
 catalog and MCP transport. The worker checks the Process's permissions
@@ -211,8 +253,18 @@ The disposable example keeps its registry inside the container.
 
 ## Development and license
 
-Run `go test -race ./...` and `go vet ./...`. The [walkthrough test](tests/lifecycle_test.go)
-builds the real CLI and launches workers with private Unix sockets.
+Run `make test` for `go vet` and the Go race suite. The [walkthrough](tests/lifecycle_test.go)
+and [project tests](tests/project_test.go) build the real CLI and launch
+workers with private Unix sockets in temporary registries.
+
+The [Edda specification](spec/system.md) links [CLI operations](spec/modules/cli/Manager.md)
+and [requirements](spec/sections/R3/) to the Go tests. Contributors with
+the optional Edda checkout and Node.js 22.22 can run
+`make verify EDDA_DIR=/path/to/edda` at the revision pinned in the
+[Makefile](Makefile). It writes `bin/requirements.json`. The acceptance
+examples are contracts checked through Go tests. Edda's separate model
+runner and benchmark have no adapter yet. Building, running and testing
+Manager with Go alone requires no Edda installation.
 
 The registry, runtime, CLI, Compose format, documentation and examples
 are open source under [Apache 2.0](LICENSE). See the

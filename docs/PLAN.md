@@ -19,6 +19,26 @@ Identities, three assignment pairs and three Actors. Reapplying it keeps
 the same two live Process IDs. [Review mode](../examples/team/review.compose.yaml) adds
 Alice's reviewer without changing who she represents.
 
+## Project commands
+
+[Edda iteration 1](../spec/iterations/0001.md) defines selection, preview,
+lifecycle control and inspection. The [requirements](../spec/sections/R3/)
+link to Go code through `Satisfies` and to tests through `Verifies`.
+
+| Requirement | Observable result | Checks |
+| --- | --- | --- |
+| F2.1 | Select defaults or explicit names in order, ignore duplicates and reject unknown targets before registration. File and project flags preserve message text. | [Selection model](../tests/selection_model_test.go), [options](../internal/cli/options_test.go), [CLI](../tests/project_test.go) |
+| F2.2 | Separate same-named folders, share an explicit project across folders and reach old workers with `--legacy`. Reject an empty selector or shared state directory. | [Projects](../tests/project_test.go), [home and flags](../internal/cli/options_test.go) |
+| F2.3 | Preview registrations, access and selected starts without creating files. Show pending restarts, blocked changes and released leases without writing recovery records. | [Preview](../tests/project_test.go), [recovery](../runtime/recovery_test.go) |
+| F2.4 | Replace one Process with the saved brief. Preserve other IDs and history. Repeated shutdown is safe. Foreground cleanup releases only workers that invocation started. | [Lifecycle](../tests/project_test.go), [ownership](../tests/lifecycle_test.go) |
+| F2.5 | Include live and idle Actors in the table and JSON. Resource lists and individual inspection agree. | [Status and inspection](../tests/project_test.go) |
+| F2.6 | Report a start, a stop and the replacement start once each. Actor filtering excludes other runs. Messages and tool arguments stay private. | [Lifecycle streams](../tests/project_test.go) |
+
+Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
+also checks the spec and builds a report from this run's Go test results.
+The [five acceptance examples](../spec/ac/) link to those tests. A future
+adapter can run the contracts against an independent model.
+
 ## Next milestones
 
 1. **CortexOS adapter.** Run one real review through the shared definitions.

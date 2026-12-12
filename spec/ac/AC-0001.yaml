@@ -1,9 +1,11 @@
 id: AC-0001
 story: teams
-born: draft
+born: 1
 title: Ordered unique selection
 touches:
   - Manager.select
+tests:
+  - tests/selection_model_test.go
 given: {}
 when: select("alice,bob", "bob", "alice,alice")
 then:

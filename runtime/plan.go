@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"manager/agent"
+	"manager/internal/project"
 )
 
 // Preview describes a proposed application, including changes to effective grants.
@@ -37,7 +38,9 @@ func Read(home string) (Registry, error) {
 	if home == "" {
 		return Registry{}, errors.New("empty project directory")
 	}
-	if err := checkHome(home); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := project.CheckHome(home); errors.Is(err, os.ErrNotExist) {
+		return Registry{Team: agent.NewTeam(), Processes: []Process{}}, nil
+	} else if err != nil {
 		return Registry{}, err
 	}
 	// Serialize lease probes with starts and stops. A brief shared lease

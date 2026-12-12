@@ -12,7 +12,8 @@ import (
 
 // A worker that owns a lease but has no socket may still be starting.
 // Only a released lease proves that it is safe to retire the reservation.
-// Verifies: F1.3.
+// Read-only previews must observe the exit without persisting recovery.
+// Verifies: F1.3, F2.3.
 func TestRecovery(t *testing.T) {
 	home, err := os.MkdirTemp("/tmp", "ar-")
 	if err != nil {
@@ -46,6 +47,19 @@ func TestRecovery(t *testing.T) {
 	}
 	if err := owner.Close(); err != nil {
 		t.Fatal(err)
+	}
+	path := filepath.Join(home, "registry.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := Read(home)
+	if err != nil || view.Live(name) != nil || view.Processes[0].Status != "exited" {
+		t.Fatalf("read-only view retained a dead worker: %+v %v", view, err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(before) != string(after) {
+		t.Fatalf("read-only view wrote recovery records: %v", err)
 	}
 	r, err = h.Snapshot()
 	if err != nil || r.Live(name) != nil || r.Processes[0].Status != "exited" || r.Processes[0].Ended == nil {

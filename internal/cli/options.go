@@ -1,8 +1,9 @@
-package main
+package cli
 
 import (
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,18 +24,28 @@ type options struct {
 	expected                         *uint64
 }
 
+func required(value *string) func(string) error {
+	return func(s string) error {
+		if s == "" {
+			return errors.New("empty value")
+		}
+		*value = s
+		return nil
+	}
+}
+
 func (o *options) flags(f *flag.FlagSet) {
-	f.Usage = func() {}
-	f.StringVar(&o.name, "project", o.name, "named project")
-	f.StringVar(&o.name, "p", o.name, "named project")
+	f.SetOutput(io.Discard) // main prints the returned error once.
+	f.Func("project", "named project", required(&o.name))
+	f.Func("p", "named project", required(&o.name))
 	f.BoolVar(&o.legacy, "legacy", o.legacy, "address the original unscoped registry")
 	f.BoolVar(&o.json, "json", o.json, "machine-readable output")
-	f.StringVar(&o.file, "file", o.file, "team file")
+	f.Func("file", "team file", required(&o.file))
 	if o.action == "logs" {
 		f.BoolVar(&o.follow, "f", false, "follow new lifecycle events")
 		f.BoolVar(&o.follow, "follow", false, "follow new lifecycle events")
 	} else {
-		f.StringVar(&o.file, "f", o.file, "team file")
+		f.Func("f", "team file", required(&o.file))
 	}
 	if o.action == "up" {
 		f.BoolVar(&o.foreground, "foreground", false, "stop newly launched workers on exit")
@@ -61,6 +72,19 @@ func parse(args []string) (options, error) {
 		}
 		args = f.Args()
 		if o.action != "" {
+			// A target is a name, so flags can follow it. Message and tool
+			// arguments are arbitrary text and must stay byte-for-byte intact.
+			if o.action != "send" && o.action != "call" {
+				var names []string
+				for len(args) > 0 {
+					names = append(names, args[0])
+					if err := f.Parse(args[1:]); err != nil {
+						return o, err
+					}
+					args = f.Args()
+				}
+				args = names
+			}
 			break
 		}
 		if len(args) == 0 || args[0] == "help" {
@@ -69,7 +93,7 @@ func parse(args []string) (options, error) {
 		o.action, args = args[0], args[1:]
 		if compose {
 			switch o.action {
-			case "up", "plan", "check", "config", "apply", "down":
+			case "up", "plan", "check", "config", "apply", "down", "ps", "logs", "restart", "start", "stop":
 			default:
 				return o, errors.New(usage)
 			}
@@ -84,15 +108,12 @@ func parse(args []string) (options, error) {
 	switch o.action {
 	case "up", "plan", "check", "config", "apply":
 		// Names cannot contain a dot. Keep FILE.yaml working for existing scripts.
-		if o.file == "" && len(args) > 0 && (strings.HasSuffix(args[0], ".yaml") || strings.HasSuffix(args[0], ".yml")) {
+		hasTargets := o.action == "up" || o.action == "plan"
+		if o.file == "" && len(args) > 0 && (!hasTargets || strings.HasSuffix(args[0], ".yaml") || strings.HasSuffix(args[0], ".yml")) {
 			o.file, args = args[0], args[1:]
 		}
-		if o.action != "up" && o.action != "plan" && len(args) != 0 {
+		if !hasTargets && len(args) != 0 {
 			return o, errors.New(usage)
-		}
-	case "logs":
-		if len(args) == 2 && (args[1] == "-f" || args[1] == "--follow") {
-			o.follow, args = true, args[:1]
 		}
 	}
 	if o.file == "" {

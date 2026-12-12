@@ -4,6 +4,8 @@
 !agent/
 !agent/*.go
 !internal/
+!internal/cli/
+!internal/cli/*.go
 !internal/project/
 !internal/project/*.go
 !internal/services/

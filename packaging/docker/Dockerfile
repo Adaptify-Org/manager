@@ -3,6 +3,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY agent/ agent/
+COPY internal/cli/ internal/cli/
 COPY internal/project/ internal/project/
 COPY internal/services/ internal/services/
 COPY runtime/ runtime/
