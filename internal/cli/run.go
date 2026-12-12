@@ -1,7 +1,7 @@
 // implements Manager.select, Manager.plan, Manager.run, Manager.show
 
 // Package cli interprets Manager commands and presents project state.
-// Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4.
+// Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7.
 package cli
 
 import (
@@ -28,11 +28,12 @@ Everyday
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
   manager down
-  manager ps [--json]
+  manager ps [-a] [-q | --json] [--filter FIELD=VALUE]
   manager logs [-f] [ACTOR]
   manager start|stop|restart ACTOR
 
 Preview and inspect
+  manager compose ps
   manager plan [-f FILE] [ACTOR ...]
   manager config [-f FILE]
   manager inspect|history ACTOR
@@ -49,6 +50,9 @@ Definitions and tools
   manager call ACTOR SERVICE.TOOL TEXT
   manager mcp ACTOR
 
+Plain ps shows running Processes across this Manager home. Use -a for idle
+Actors, -q for IDs, or --filter with project, actor, identity, role or status.
+Use compose ps, -f FILE, -p NAME or --legacy to see one team's full status.
 Use -p NAME to share a named project or --legacy for an older registry.
 Projects default to the directory of compose.yaml. Use -f FILE to change it.
 Use --if-revision N on plan, apply or up for conditional changes.`
@@ -151,7 +155,9 @@ func Run(args []string) error {
 		return o.task()
 	case "check", "config", "apply", "plan", "up":
 		return o.compose()
-	case "ps", "list", "inspect", "history", "logs", "actor", "role", "identity", "network", "process":
+	case "ps":
+		return o.ps()
+	case "list", "inspect", "history", "logs", "actor", "role", "identity", "network", "process":
 		return o.show()
 	}
 	count, ok := map[string]int{"start": 1, "restart": 1, "stop": 1, "down": 0, "send": 2, "skill": 2, "call": 3, "mcp": 1}[o.action]

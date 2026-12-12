@@ -16,6 +16,7 @@ import (
 // File references and project selection are independent of Actor names.
 // Satisfies: F2.1, F2.2.
 type options struct {
+	psOptions
 	action                           string
 	args                             []string
 	file                             string
@@ -41,6 +42,13 @@ func (o *options) flags(f *flag.FlagSet) {
 	f.BoolVar(&o.legacy, "legacy", o.legacy, "address the original unscoped registry")
 	f.BoolVar(&o.json, "json", o.json, "machine-readable output")
 	f.Func("file", "team file", required(&o.file))
+	if o.action == "ps" {
+		f.BoolVar(&o.all, "a", false, "include idle Actors")
+		f.BoolVar(&o.all, "all", false, "include idle Actors")
+		f.BoolVar(&o.quiet, "q", false, "only show Process IDs")
+		f.BoolVar(&o.quiet, "quiet", false, "only show Process IDs")
+		f.Func("filter", "select rows by field=value", o.addFilter)
+	}
 	if o.action == "logs" {
 		f.BoolVar(&o.follow, "f", false, "follow new lifecycle events")
 		f.BoolVar(&o.follow, "follow", false, "follow new lifecycle events")
@@ -118,6 +126,15 @@ func parse(args []string) (options, error) {
 			return o, errors.New(usage)
 		}
 	}
+	if o.action == "ps" {
+		if len(args) != 0 {
+			return o, errors.New(usage)
+		}
+		if o.json && o.quiet {
+			return o, errors.New("choose --json or --quiet")
+		}
+		o.global = !compose && !o.legacy && o.file == "" && o.name == ""
+	}
 	if o.file == "" {
 		o.file = "compose.yaml"
 	}
@@ -165,5 +182,9 @@ func open(p project.Project) (*runtime.Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	return runtime.Open(p.Dir, exe)
+	host, err := runtime.Open(p.Dir, exe)
+	if err == nil {
+		p.RememberName()
+	}
+	return host, err
 }

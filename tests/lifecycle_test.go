@@ -218,7 +218,7 @@ func TestLocalWalkthrough(t *testing.T) {
 		t.Fatal("lost worker or failure record")
 	}
 	must("up", "review.compose.yaml")
-	if got := must("ps"); !strings.Contains(got, "3 registered, 3 running, 0 idle") || !strings.Contains(got, bob) {
+	if got := must("ps", "-a"); !strings.Contains(got, "3 registered, 3 running, 0 idle") || !strings.Contains(got, bob) {
 		t.Fatalf("bad retry: %s", got)
 	}
 }

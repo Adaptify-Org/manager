@@ -57,7 +57,7 @@ func TestProjectRequiresPrivateHome(t *testing.T) {
 
 // Project and file flags work around the up verb and target list.
 // Follow uses its own short flag and text payloads cannot select a project.
-// Verifies: F2.1, F2.2, F2.6.
+// Verifies: F2.1, F2.2, F2.6, F2.7.
 func TestCommandOptions(t *testing.T) {
 	for _, args := range [][]string{
 		{"-p", "team", "-f", "alt.yml", "up", "alice"},
@@ -80,6 +80,14 @@ func TestCommandOptions(t *testing.T) {
 	for _, args := range [][]string{{"down", "-p", ""}, {"-f", "", "down"}, {"down", "--legacy", "-p", "other"}} {
 		if _, err := parse(args); err == nil {
 			t.Fatalf("accepted ambiguous project %v", args)
+		}
+	}
+	for _, args := range [][]string{
+		{"ps", "extra"}, {"ps", "-q", "--json"}, {"ps", "--filter", "role="},
+		{"ps", "--filter", "bad=field"}, {"ps", "--filter", "status=unknown"}, {"down", "-a"},
+	} {
+		if _, err := parse(args); err == nil {
+			t.Fatalf("accepted invalid flags %v", args)
 		}
 	}
 }

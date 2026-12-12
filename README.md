@@ -85,7 +85,8 @@ manager ps
 ```
 
 The sample registers three Actors and starts two Processes. Alice has
-two Roles, and only her developer Process starts by default.
+two Roles, and only her developer Process starts by default. Run
+`manager ps -a` to see all three Actors.
 
 | Actor | Identity | Role | After the first start |
 | --- | --- | --- | --- |
@@ -118,7 +119,7 @@ manager restart alice-dev
 manager logs alice-dev
 manager history alice-dev
 manager down
-manager ps
+manager ps -a
 cd ../..
 ```
 
@@ -131,7 +132,9 @@ cd ../..
 | `manager run ACTOR --json` | Run one task on an idle registered Actor. Read one request from stdin and write one response to stdout. |
 | `manager connection path` | Print the private path for this project's host configuration. |
 | `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
-| `manager ps` | Show each Actor's Identity, Role, status and Process ID, including idle Actors. Use `--json` for scripts. |
+| `manager ps` | Show running Processes across projects from any directory. |
+| `manager ps -a` | Include idle Actors and starting Processes. |
+| `manager compose ps` | Show the current project's team, including idle Actors. |
 | `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
 | `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager inspect ACTOR` | Compare the registered definition and access with the live Process snapshot. |
@@ -155,14 +158,42 @@ shows the registered Role. Use a Process ID for `manager process inspect`.
 
 ## Projects
 
-Plain `manager ps` shows the current directory's project, including idle
-Actors. Use `manager -p reviews ps` to see the named project `reviews`.
+`manager ps` lists running Processes in the current `MANAGER_HOME`.
+An on-demand Actor appears while it handles a request. Between requests
+it appears as idle in `manager ps -a`. Use `manager history ACTOR` for
+previous runs. Status reads the local registries without starting workers
+or contacting providers.
+
+| What you want to see | Command |
+| --- | --- |
+| Running Process IDs only | `manager ps -q` |
+| Every Actor with the reviewer Role | `manager ps -a --filter role=reviewer` |
+| Idle Actors in projects named `reviews` | `manager ps --filter project=reviews --filter status=idle` |
+| One named team with its registry revision | `manager -p reviews ps --json` |
+| The whole team in the current directory | `manager compose ps` |
+
+Filters match `project`, `actor`, `identity`, `role` or `status` exactly.
+Different fields must all match. Repeat a field to accept any of its
+values. An explicit status selects `running`, `starting` or `idle`.
+`--all` and `--quiet` are the long forms of `-a` and `-q`.
+
+For scripts, `manager ps --json` returns an `actors` array with `project`
+and `project_id` on every row. The table adds the ID to duplicate project
+names. Older registries show their ID until the next project write.
+Use `manager compose ps --json` for the previous single-project response.
+If a registry cannot be read, Manager reports the error on stderr, lists
+the readable projects and exits nonzero.
+
+### Selecting one project
+
 The directory containing the entry file identifies a project. Two folders
 named `team` have separate registries. Files in the same folder share one.
 From elsewhere, run `manager -f examples/team/compose.yaml ps` to select
 that directory, or use the same explicit name on every command, such as
 `manager -p reviews up` and `manager -p reviews down`. A named project
-has its own registry and works across directories.
+has its own registry and works across directories. A project selector
+limits `ps` to its team and includes idle Actors. Commands that change
+state, including `down`, always operate on one project.
 
 Keep the same `MANAGER_HOME` across shells. The default is `~/.manager`.
 Use a short path to a private directory you own (mode `0700`) for the Unix
@@ -460,15 +491,16 @@ registrations and running Processes separate.
 ```mermaid
 C4Component
     Person(operator, "Operator")
-    Container(cli, "CLI", "Go", "Resolves team files and selects a project")
+    Container(cli, "CLI", "Go", "Selects one project or lists activity across projects")
     Container_Boundary(host, "Local runtime host") {
         Component(api, "Host API", "Go", "Applies definitions and handles lifecycle requests")
-        ComponentDb(store, "Project registry", "Local JSON", "Team, revision and Process history")
+        ComponentDb(store, "Project registries", "Local JSON", "Team, revision and Process history per project")
         Component(supervisor, "Supervisor", "Go", "Reserves starts and checks worker ownership")
     }
     Container(worker, "Process", "Echo worker", "One running Actor with local skills and MCP tools")
     Rel(operator, cli, "Chooses a team or Actor")
     Rel(cli, api, "Applies or runs")
+    Rel(cli, store, "Reads status snapshots")
     Rel(api, store, "Validates and saves")
     Rel(api, supervisor, "Requests a start or stop")
     Rel(supervisor, worker, "Starts and contacts", "Private Unix socket")
