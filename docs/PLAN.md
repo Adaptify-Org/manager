@@ -80,7 +80,9 @@ Project names separate registries. They provide no OS isolation.
 | --- | --- | --- |
 | F1.7 | A request starts one Process and returns a result. A busy Actor refuses further work. Retries report status without launching again or replaying sensitive data. | [Task tests](../tests/task_test.go) |
 | F1.8 | A named connection binds one Actor, Identity, Role and driver to a host profile. Missing or mismatched profiles refuse the task. | [Connection tests](../tests/task_test.go) |
-| F1.9 | Codex runs one task from stdin. Manager checks the final reply and records the thread ID. Failed, incomplete or tool-using runs supply no result. | [Codex tests](../tests/codex_test.go) |
+| F1.9 | Codex runs one task from stdin. Manager checks the final reply and records the thread ID. Failed, incomplete or unauthorized tool calls prevent a result. | [Codex tests](../tests/codex_test.go) |
+| F1.10 | Try approved profiles in order on unavailable logins and confirmed quota refusals before work. Keep one Process and stop on ambiguous outcomes. | [Profile tests](../tests/connections_test.go) |
+| F1.11 | Expose reachable peers and one-hop messaging over MCP. Bind the caller to a live Process and check the network and tool grants on each call. | [MCP tests](../tests/messages_test.go) |
 
 ### First adapters
 

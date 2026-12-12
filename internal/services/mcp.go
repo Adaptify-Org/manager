@@ -18,10 +18,15 @@ var providers = map[string]map[string]func(string) string{
 }
 
 // HasService reports whether the host provides a named service.
-func HasService(name string) bool { return providers[name] != nil }
+func HasService(name string) bool { return name == "manager" || providers[name] != nil }
 
 // HasTool reports whether the provider implements the requested operation.
-func HasTool(service, tool string) bool { return providers[service][tool] != nil }
+func HasTool(service, tool string) bool {
+	if service == "manager" {
+		return tool == "send" || tool == "list"
+	}
+	return providers[service][tool] != nil
+}
 
 type textInput struct {
 	Text string `json:"text"`
@@ -33,12 +38,16 @@ func Call(service, tool, input string) (string, error) {
 	if fn == nil {
 		return "", errors.New("MCP provider unavailable")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
 	server := mcp.NewServer(&mcp.Implementation{Name: service, Version: "1.0.0"}, nil)
 	mcp.AddTool(server, &mcp.Tool{Name: tool}, func(_ context.Context, _ *mcp.CallToolRequest, in textInput) (*mcp.CallToolResult, any, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fn(in.Text)}}}, nil, nil
 	})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return call(ctx, server, tool, textInput{input})
+}
+
+func call(ctx context.Context, server *mcp.Server, tool string, input any) (string, error) {
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(ctx, st, nil)
 	if err != nil {
@@ -51,7 +60,7 @@ func Call(service, tool, input string) (string, error) {
 		return "", err
 	}
 	defer cs.Close()
-	result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: textInput{input}})
+	result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: input})
 	if err != nil {
 		return "", err
 	}

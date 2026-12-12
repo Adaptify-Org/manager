@@ -16,11 +16,11 @@ Actor stays registered.
 
 | Capability | Available today | Our vision |
 | --- | --- | --- |
-| Agent definitions | Reuse Agentfiles, select Codex or Claude and bind an Actor to a host connection. | Add more providers and share model policies. |
+| Agent definitions | Reuse Agentfiles, select Codex or Claude and order the profiles an Actor can use. | Add more providers and share model policies. |
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
-| Tools and access | Use permissions and logical networks to control access to the bundled MCP tool. | Deploy MCP servers alongside agents and manage their secrets. |
+| Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Memory and storage | Keep registrations and Process history across restarts. | Mount volumes for files. Store memory locally or in CortexOS and choose which Actors share it. |
-| Communication | Send a message to a running worker. | Let Actors message each other and respond to events. |
+| Communication | [Find teammates and exchange one question and reply over MCP](#how-actors-find-each-other). | Respond to events and deliver messages across hosts. |
 | Operations | Inspect status, permissions and lifecycle logs by project. | Trace tool calls, track usage and set cost limits. |
 
 **The current prototype runs locally on macOS and Linux.** The bundled echo
@@ -132,6 +132,7 @@ cd ../..
 | `manager connection path` | Print the private path for this project's host configuration. |
 | `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
 | `manager ps` | Show each Actor's Identity, Role, status and Process ID, including idle Actors. Use `--json` for scripts. |
+| `manager mcp ACTOR` | Connect an MCP client over stdio using a running echo Actor's messaging permissions. |
 | `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager inspect ACTOR` | Compare the registered definition and access with the live Process snapshot. |
 | `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
@@ -154,6 +155,8 @@ shows the registered Role. Use a Process ID for `manager process inspect`.
 
 ## Projects
 
+Plain `manager ps` shows the current directory's project, including idle
+Actors. Use `manager -p reviews ps` to see the named project `reviews`.
 The directory containing the entry file identifies a project. Two folders
 named `team` have separate registries. Files in the same folder share one.
 From elsewhere, run `manager -f examples/team/compose.yaml ps` to select
@@ -235,21 +238,54 @@ The operator can inspect all definitions with `manager list`. These
 permissions limit the worker's built-in operations. All local workers
 share the operator's OS account. Keep secrets out of the files.
 
-### How Actors would find each other
+### How Actors find each other
 
-Today `networks` lists reachable services, and `manager send` sends text
-to a running echo worker. Actor-to-Actor messages are planned.
+The [messaging example](examples/messages/) runs two echo workers on one
+network. Try it without credentials from the `examples/messages` directory.
 
-The proposed design reuses the team definition. Shared `networks` would
-make teammates visible, and `permissions` would limit who can use `send`.
-Manager would show each Actor the reachable names and their Role briefs.
-It would expose one MCP tool, `send(actor, message)`, with the description
-“Send a question or task to a listed Actor.” Manager would check access on
-every call. On large teams a `list` tool could find Actors by Role.
+```sh
+manager up
+manager call builder manager.list '{"role":"reviewer"}'
+manager call builder manager.send '{"actor":"reviewer","message":"Check this change."}'
+manager down
+```
 
-The builder's `brief` might say “Ask the planner about unclear requirements.
-Send the reviewer the test results when the work is ready.”
-The application still decides which reviews are required.
+An MCP client can run `manager mcp builder` while the builder is running.
+Manager gives it the reachable names, Roles and briefs. The builder's own
+`brief` can say “Ask the reviewer to check the change when the tests pass.”
+
+| Tool | What the Actor can do |
+| --- | --- |
+| `list(role)` | See available peers. Omit the Role to see all of them. Large directories use this tool on demand. |
+| `send(actor, message)` | Send up to 64 KiB to one teammate and wait for one reply. |
+
+Use `permissions: [mcp.call]` in both the Role and Agentfile. Request
+`mcp: {manager: [list, send]}` in the Agentfile. Attach both Actors to the
+same network with `services: [manager]`. Only Actors granted `send` can
+receive questions. A client with just `list` can discover peers.
+
+Manager checks the calling Process and its grants on each call. Restarting
+the caller ends the old session's authority. A running echo worker repeats
+the message. An idle Codex Actor starts one task with the question and
+sender's name. It has no tools for that reply. The caller receives the
+answer and Manager keeps the Process metadata. Treat replies as data.
+
+For Codex, use an Agentfile with `driver: codex`. Register the Actor with
+`compose apply` and leave it out of `start`. To allow unattended messaging,
+the host operator must also grant the network and tools in **each** private
+connection for that Actor. For the example network the two entries are
+
+```yaml
+networks: [team]
+mcp: {manager: [list, send]}
+```
+
+These settings authorize model usage and sharing the message with the
+recipient's configured profile. Only grant them to trusted teams. Codex
+receives the approved tools over stdio for that Process alone. Existing
+profiles have no messaging grants. Claude and supervised CortexOS tasks
+stay isolated. The separate `manager send ACTOR TEXT` command still sends
+operator text directly to a running echo worker.
 
 ## Logins and secrets
 
@@ -301,8 +337,35 @@ Use the provider's [sign-in flow](https://code.claude.com/docs/en/authentication
 for that profile. For example, set `CLAUDE_CONFIG_DIR` to the same directory
 when running `claude auth login`. Run `manager -p support connection check chat`
 to check the binding and [login status](https://code.claude.com/docs/en/cli-reference).
-Manager returns a status only. A missing login or mismatched binding
-refuses the task before a Process starts.
+Manager returns a status only. A mismatched binding or lack of a usable
+login refuses the task before a Process starts.
+
+### Choose a subscription and fallback
+
+Set `connection: work` to use only one profile. To try a second signed-in
+profile, declare the order in the Actor's existing `connection` field.
+
+```yaml
+actors:
+  chat:
+    identity: assistant
+    role: chat
+    driver: codex
+    connection: [work, backup]
+```
+
+Give `work` and `backup` separate entries in the private `connections.yaml`.
+Use an absolute `config_dir` for each signed-in profile. The driver, Actor,
+Identity and Role must match for **every** entry. Missing or unsafe bindings
+stop the request before it reaches any profile. Each new task starts at the
+first profile. Ordered lists work within Codex or within Claude.
+
+Manager skips unavailable logins and can advance after a recognized
+first-turn quota refusal with no work reported. A timeout, partial turn,
+unknown failure or invalid answer ends the task. Manager keeps the same
+request and Process across attempts. `manager history chat` shows the
+last selected connection. No automatic provider change or API key lookup
+occurs. Usage and billing follow the accounts you configure.
 
 ### Use Codex
 
@@ -317,8 +380,9 @@ the inline driver.
 Manager uses [Codex in non-interactive mode](https://developers.openai.com/codex/noninteractive/)
 in a fresh, read-only workspace. It passes the task on stdin, requests an
 ephemeral session, skips the profile's user configuration and disables
-shell, apps, plugins and web search. It rejects tool events and incomplete
-turns. A successful response includes the Codex thread ID as `backend_id`.
+shell, apps, plugins and web search. It rejects unapproved tool events and
+incomplete turns. A successful response includes the Codex thread ID as
+`backend_id`.
 
 Keep the host file outside the repository. Treat the executable and profile
 as trusted host configuration. Review definitions before registering them.

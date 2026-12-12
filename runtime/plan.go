@@ -164,7 +164,12 @@ func (r Registry) Plan(c agent.Compose, expected *uint64) (Preview, error) {
 		}
 		if live, ok := running[name]; ok {
 			a := next.Actors[name]
-			if !same(live.Definition, a) || live.Brief != next.Roles[a.Role].Brief || !same(live.Access, next.AccessFor(name)) {
+			// A reply task intentionally runs without its usual tool grants.
+			access := live.Access
+			if live.From != "" {
+				access = r.AccessFor(name)
+			}
+			if !same(live.Definition, a) || live.Brief != next.Roles[a.Role].Brief || !same(access, next.AccessFor(name)) {
 				result.add("restart needed", "actor", name, fmt.Sprintf("running revision %d", live.Revision))
 			}
 		}

@@ -17,10 +17,14 @@ import (
 
 const maxOutput = 2 << 20
 
-type limitedOutput struct{ buf bytes.Buffer }
+type limitedOutput struct {
+	buf      bytes.Buffer
+	overflow bool
+}
 
 func (b *limitedOutput) Write(p []byte) (int, error) {
 	if b.buf.Len()+len(p) > maxOutput {
+		b.overflow = true
 		return 0, errors.New("response_too_large")
 	}
 	return b.buf.Write(p)
@@ -46,6 +50,12 @@ func (c connection) command(ctx context.Context, files []*os.File, stdin io.Read
 	var out limitedOutput
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = stdin, &out, files
 	if err := cmd.Run(); err != nil {
+		// A provider can report an explicit refusal on stdout and exit 1.
+		// Never treat truncated output, a signal or a timeout as a refusal.
+		var exit *exec.ExitError
+		if ctx.Err() == nil && !out.overflow && errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return out.buf.Bytes(), errors.New("driver_failed")
+		}
 		return nil, errors.New("driver_failed")
 	}
 	return out.buf.Bytes(), nil
@@ -72,6 +82,9 @@ func (c connection) claude(ctx context.Context, lease *os.File, id, model, syste
 		args = append(args, "--model", model)
 	}
 	data, err := c.command(ctx, []*os.File{lease, r}, strings.NewReader(prompt), c.Executable, args...)
+	if claudeQuota(data) {
+		return nil, quotaRefused
+	}
 	if err != nil {
 		return nil, err
 	}

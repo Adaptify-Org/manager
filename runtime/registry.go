@@ -218,8 +218,9 @@ func (r Registry) prepare(c agent.Compose, expected *uint64) (Registry, error) {
 		}
 		a := r.Actors[p.Actor]
 		if a.Identity != p.Definition.Identity || a.Role != p.Definition.Role ||
-			a.Connection != p.Definition.Connection || a.Agent.Driver != p.Definition.Agent.Driver ||
-			!same(r.AccessFor(p.Actor), p.Access) {
+			!same(a.Connection, p.Definition.Connection) || a.Agent.Driver != p.Definition.Agent.Driver ||
+			(p.From == "" && !same(r.AccessFor(p.Actor), p.Access)) ||
+			(p.From != "" && !same(r.AccessFor(p.Actor), before.AccessFor(p.Actor))) {
 			conflicts = append(conflicts, fmt.Errorf("stop %s before changing its binding or access", p.Actor))
 		}
 	}

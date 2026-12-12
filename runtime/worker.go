@@ -1,15 +1,18 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"manager/agent"
+	"manager/internal/services"
 )
 
 // The private socket carries one bounded request per connection. Only the
@@ -72,6 +75,13 @@ func (h *Host) Skill(name, skill string) (string, error) {
 	return h.invoke(name, request{Op: "skill", Name: skill})
 }
 func (h *Host) Call(name, tool, text string) (string, error) {
+	if operation, ok := strings.CutPrefix(tool, "manager."); ok {
+		m, tools, err := h.messaging(name, "")
+		if err != nil {
+			return "", err
+		}
+		return services.CallManager(context.Background(), m, tools, operation, text)
+	}
 	return h.invoke(name, request{Op: "call", Name: tool, Text: text})
 }
 

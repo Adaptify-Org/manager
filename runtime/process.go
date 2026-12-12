@@ -34,6 +34,8 @@ type Process struct {
 	Failure    string       `json:"failure,omitempty"`
 	RequestID  string       `json:"request_id,omitempty"`
 	BackendID  string       `json:"backend_id,omitempty"`
+	Connection string       `json:"connection,omitempty"`
+	From       string       `json:"from,omitempty"`
 }
 
 func (p Process) active() bool { return p.Status == "running" || p.Status == "starting" }
