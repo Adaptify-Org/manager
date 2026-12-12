@@ -39,7 +39,7 @@ func (c connection) codex(ctx context.Context, lease *os.File, model, brief stri
 		params, _ := json.Marshal(m.Args)
 		tools, _ := json.Marshal(m.Tools)
 		settings := "mcp_servers.manager={command=" + string(command) + ",args=" + string(params) + ",required=true,enabled_tools=" + string(tools)
-		for _, tool := range []string{"list", "send"} {
+		for _, tool := range []string{"list", "send", "request"} {
 			if slices.Contains(m.Tools, tool) {
 				settings += ",tools." + tool + `.approval_mode="approve"`
 			}

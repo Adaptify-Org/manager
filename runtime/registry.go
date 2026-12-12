@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"manager/agent"
 	"manager/internal/project"
@@ -122,6 +123,9 @@ func (h *Host) read() (*Registry, error) {
 		default:
 			return nil, fmt.Errorf("invalid process status %q", p.Status)
 		}
+	}
+	for i := range r.Processes {
+		r.Processes[i].expirePermissions(time.Now().UTC())
 	}
 	return r, nil
 }

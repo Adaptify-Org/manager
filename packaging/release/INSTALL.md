@@ -41,6 +41,15 @@ team/alice-review` to see the agent's purpose and effective access.
 `manager rename team Reviews` changes the displayed project name.
 Existing application selectors keep their original keys.
 
+## Teammate approvals
+
+Choose `request` in place of `send` on the asking Actor's Manager MCP
+tools and private profile for operator-controlled messages. Keep the
+recipient on `send`. Review pending requests with `manager permissions`,
+then `manager approve ID` or `manager deny ID`. Use `--run` for the current
+Process. `--always` previews a private override before confirmation.
+Use `manager revoke ID` to disable a grant.
+
 ## Optional application tasks
 
 After running provider tasks, use `manager stats --since 24h` to rank

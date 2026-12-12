@@ -170,6 +170,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		if from != nil {
 			p.From, p.ParentID, p.Access = from.name, from.id, agent.Access{}
+			if from.permission != "" {
+				from.recordSend(r)
+			}
 		} else if tools := p.Access.MCP["manager"]; a.Agent.ModelTask() && len(tools) > 0 {
 			task.MCP = driver.MCP{Executable: h.executable, Args: []string{"__mcp", h.home, name, p.ID}, Tools: tools}
 		}

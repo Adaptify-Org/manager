@@ -36,6 +36,9 @@ Everyday
   manager stats [ACTOR] [--live] [--by FIELD] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
   manager trace REQUEST_OR_PROCESS_ID [--json]
   manager logs [-f] [ACTOR]
+  manager permissions [--all] [--request-id ID] [--json]
+  manager approve ID [--run | --always [--confirm HASH]]
+  manager deny|revoke ID
   manager start|stop|restart ACTOR
 
 Preview and inspect
@@ -181,6 +184,8 @@ func Run(args []string) error {
 		return err
 	}
 	switch o.action {
+	case "permissions", "approve", "deny", "revoke":
+		return o.permissions()
 	case "rename":
 		return o.rename()
 	case "inspect":

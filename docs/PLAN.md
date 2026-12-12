@@ -71,6 +71,7 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.15 | Inspect an agent by name or project, including its purpose, effective grants, profiles and activity. | [Inspection](../tests/operator_test.go) |
 | F2.16 | Separate measured tokens and prices from visible context estimates, including missing counters and MCP response sizes. | [Coverage](../internal/usage/context_test.go), [MCP](../tests/client_test.go) |
 | F2.17 | Watch active tasks, tool calls and completed usage with bounded JSON snapshots and existing filters. | [Live usage](../tests/live_test.go), [tool counts](../runtime/observations_test.go) |
+| F2.18 | Show pending requests, decide their scope and preview a private Actor-specific override. | [Decisions](../tests/permissions_test.go), [interactive protocol](../tests/approval_test.go) |
 
 Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
 also checks the spec and builds a report from this run's Go test results.
@@ -98,6 +99,7 @@ Project names separate registries. They provide no OS isolation.
 | F1.13 | Stream turns and reconnect to an in-memory conversation. Bind retained context to the original team and selected provider profile. | [Interactive clients](../tests/session_test.go) |
 | F1.14 | Apply daily token and estimated USD budgets, per-task deadlines and team concurrency at task admission. | [Task limits](../tests/limits_test.go), [daily accounting](../runtime/limits_test.go) |
 | F1.15 | Use one task slot per Actor by default. Allow bounded parallel work when configured. | [Parallel tasks](../tests/concurrency_test.go) |
+| F1.16 | Request a message to one teammate and check host policy and approval again at delivery. | [Host checks](../tests/approval_test.go), [expiry](../runtime/permissions_test.go) |
 
 ### First adapters
 

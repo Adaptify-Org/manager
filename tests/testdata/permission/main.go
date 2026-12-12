@@ -1,0 +1,94 @@
+// The protocol fixture launches the real Manager MCP server supplied on the
+// provider command line. It needs no credentials and never calls a model.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type server struct {
+	Command string
+	Args    []string
+}
+
+func main() {
+	args := os.Args[1:]
+	if args[0] == "login" || args[0] == "auth" {
+		fmt.Println(`{"loggedIn":true}`)
+		return
+	}
+	data, _ := io.ReadAll(os.Stdin)
+	claude := args[0] == "-p"
+	var s server
+	var id string
+	if claude {
+		var cfg struct{ MCPServers map[string]server }
+		json.Unmarshal([]byte(args[slices.Index(args, "--mcp-config")+1]), &cfg)
+		s = cfg.MCPServers["manager"]
+		id = args[slices.Index(args, "--session-id")+1]
+		if !slices.Contains(args, "mcp__manager__request") || slices.Contains(args, "mcp__manager__send") {
+			os.Exit(3)
+		}
+		fmt.Println(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__manager__request"}]}}`)
+	} else {
+		for _, arg := range args {
+			if cfg, ok := strings.CutPrefix(arg, "mcp_servers.manager={command="); ok {
+				cmd, tail, _ := strings.Cut(cfg, ",args=")
+				params, _, _ := strings.Cut(tail, ",required=")
+				json.Unmarshal([]byte(cmd), &s.Command)
+				json.Unmarshal([]byte(params), &s.Args)
+				if !strings.Contains(tail, "tools.request.approval_mode") || strings.Contains(tail, "tools.send.") {
+					os.Exit(3)
+				}
+			}
+		}
+		fmt.Println(`{"type":"thread.started","thread_id":"01234567-abcd-1234-dead-0123456789ab"}`)
+		fmt.Println(`{"type":"turn.started"}`)
+		if s.Command == "" && strings.Contains(string(data), "from Actor project-runner.") {
+			fmt.Println(`{"type":"item.completed","item":{"type":"agent_message","text":"secret review"}}`)
+			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}`)
+			return
+		}
+		fmt.Println(`{"type":"item.started","item":{"id":"a","type":"mcp_tool_call","server":"manager","tool":"request"}}`)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: exec.CommandContext(ctx, s.Command, s.Args...)}, nil)
+	if err != nil {
+		os.Exit(4)
+	}
+	peer := "reviewer"
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "request",
+		Arguments: map[string]string{"actor": peer, "reason": "review", "message": "secret review"}})
+	cs.Close()
+	if err != nil || res.IsError || len(res.Content) != 1 {
+		os.Exit(5)
+	}
+	answer := res.Content[0].(*mcp.TextContent).Text
+	if strings.Contains(string(data), "deny this") && strings.Contains(answer, "denied") {
+		answer = "declined"
+	} else if answer == "secret review" {
+		answer = "received"
+	} else {
+		os.Exit(6)
+	}
+	if claude {
+		fmt.Println(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}`)
+		fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"result":%q}`+"\n", id, answer)
+	} else {
+		fmt.Println(`{"type":"item.completed","item":{"id":"a","type":"mcp_tool_call","server":"manager","tool":"request","status":"completed"}}`)
+		fmt.Printf(`{"type":"item.completed","item":{"type":"agent_message","text":%q}}`+"\n", answer)
+		fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":11,"output_tokens":4}}`)
+	}
+}

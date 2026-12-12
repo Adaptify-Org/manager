@@ -18,6 +18,8 @@ import (
 // result concludes a turn. In text mode Manager generates the request ID.
 // Satisfies: F1.13.
 type sessionEvent struct {
+	Permission *runtime.Permission `json:"permission,omitempty"`
+
 	Type      string `json:"type"`
 	SessionID string `json:"session_id,omitempty"`
 	Text      string `json:"text,omitempty"`
@@ -139,6 +141,12 @@ func (o options) session() error {
 	scanner.Buffer(make([]byte, 4096), (1<<20)+1)
 	info, err := os.Stdin.Stat()
 	interactive := !o.json && err == nil && info.Mode()&os.ModeCharDevice != 0
+	watch := false
+	if registry, err := runtime.Read(p.Dir); err == nil {
+		for _, tool := range registry.AccessFor(name).MCP["manager"] {
+			watch = watch || tool == "request"
+		}
+	}
 	for {
 		if interactive {
 			fmt.Fprint(os.Stderr, name, "> ")
@@ -156,10 +164,16 @@ func (o options) session() error {
 				return err
 			}
 		}
-		if local != nil {
-			err = turn(ctx, local, line, write)
+		invoke := func(ctx context.Context, sink eventSink) error {
+			if local != nil {
+				return turn(ctx, local, line, sink)
+			}
+			return remote(ctx, p.Dir, id, name, "turn", line, sink)
+		}
+		if watch && (interactive || o.json) {
+			err = permissionTurn(ctx, p, scanner, interactive, invoke, write)
 		} else {
-			err = remote(ctx, p.Dir, id, name, "turn", line, write)
+			err = invoke(ctx, write)
 		}
 		if err != nil {
 			return err

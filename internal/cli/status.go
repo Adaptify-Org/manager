@@ -20,6 +20,8 @@ import (
 // its project. Idle agents have no active Process.
 // Satisfies: F2.5, F2.7.
 type actorStatus struct {
+	Pending []string `json:"pending_permissions,omitempty"`
+
 	Project     string             `json:"project,omitempty"`
 	DisplayName string             `json:"display_name,omitempty"`
 	Readiness   *runtime.Readiness `json:"readiness,omitempty"`
@@ -111,6 +113,11 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 			if o.match("process", proc.ID) {
 				row.Status, row.Process = proc.Status, proc.ID
 				row.Processes = append(row.Processes, proc.ID)
+				for _, q := range proc.Permissions {
+					if q.State == "pending" {
+						row.Pending = append(row.Pending, q.ID)
+					}
+				}
 			}
 		}
 		if o.match("driver", row.Driver) && o.matches(row) {
@@ -272,6 +279,11 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 		}
 		fmt.Fprintln(w)
 		o.printAgents(w, rows[i:end])
+		for _, row := range rows[i:end] {
+			for _, id := range row.Pending {
+				fmt.Fprintln(w, "  Waiting for permission ", row.Actor, " ", id, "  See manager permissions")
+			}
+		}
 		fmt.Fprintln(w)
 		i = end
 	}

@@ -142,6 +142,7 @@ cd ../..
 | `manager daemon start` | Monitor all projects in this Manager home for interrupted work. |
 | `manager compose ps` | Show the current project's team, including idle Actors. |
 | `manager stats` | Rank Actors by measured tokens across projects. Add an Actor name for individual runs. |
+| `manager permissions` | See pending requests and active grants. Add `--all` for earlier decisions. |
 | `manager stats --live` | Watch active requests, tool calls and totals as tasks finish. |
 | `manager trace ID` | Follow delegations and compare reported tokens with visible context sizes. |
 | `manager session ACTOR` | Start an interactive conversation with a registered Codex or Claude Actor. |
@@ -651,6 +652,7 @@ Manager gives it the reachable names, Roles and briefs. The builder's own
 | --- | --- |
 | `list(role)` | See available peers. Omit the Role to see all of them. Large directories use this tool on demand. |
 | `send(actor, message)` | Send up to 64 KiB to one teammate and wait for one reply. |
+| `request(actor, reason, message)` | Ask the operator before sending a question and return the teammate's reply in the same call. |
 
 Use `permissions: [mcp.call]` in both the Role and Agentfile. Request
 `mcp: {manager: [list, send]}` in the Agentfile. Attach both Actors to the
@@ -662,6 +664,72 @@ the caller ends the old session's authority. A running echo worker repeats
 the message. A Codex or Claude Actor with a free slot starts one task with the question and
 sender's name. It has no tools for that reply. The caller receives the
 answer and Manager keeps the Process metadata. Treat replies as data.
+
+### Ask before messaging a teammate
+
+An agent can ask for more access while it is running. Manager currently
+supports this for one operation, sending a message to a named teammate.
+The sender needs `mcp.call` in both its Agentfile and Role, plus a shared
+network with the Manager service. Choose `request` for questions that
+need permission. Direct `send` and `request` are mutually exclusive on
+one Agentfile. Existing teams keep their current behavior.
+
+```yaml
+# Agentfile for the Actor asking for permission
+version: 1
+driver: codex
+permissions: [mcp.call]
+mcp: {manager: [list, request]}
+```
+
+Claude and external MCP clients use the same tools. Each private model
+profile must explicitly allow the requested tools and network. Keep
+`send` off the requester's profile. The recipient needs `send` on the
+shared network. Delegated model replies have no tools.
+
+The agent calls `manager.request` with a reachable Actor, a reason
+(`review`, `clarification` or `assistance`), and the message. Manager keeps
+the message in memory during the wait. The operator sees the Actor,
+target and category. The message can contain content from the conversation
+and a reply may incur provider usage.
+
+```text
+Actor → Manager → operator
+           ├─ allowed → teammate → reply to the waiting Actor
+           └─ denied or expired → decision returned without sending
+```
+
+Use the prompt inside an interactive `manager session` or decide from a
+second terminal. A request waits up to 90 seconds within the task's own
+timeout. An Actor can continue after a denial. Chat text cannot approve.
+
+| Decision | Command | Effect |
+| --- | --- | --- |
+| Allow once | `manager approve ID` | Release one waiting message. |
+| Allow this run | `manager approve ID --run` | Allow the same Process to ask this teammate again. Each session turn starts a new Process. |
+| Always allow | `manager approve ID --always` | Preview one new private file. Review it and run the printed command with `--confirm HASH` to save. |
+| Deny | `manager deny ID` | Close the pending request. |
+| Revoke | `manager revoke ID` | Stop further use of an active grant. A message already sent cannot be recalled. |
+
+Permanent approval creates a private `permission-ID.compose.yaml` override
+beside the project's registry. Manager reads it only with the matching
+approval record. It is a scoped override for one Actor pair, separate
+from the shared team file and host login policy. The preview shows its
+entire contents. A changed or missing file disables the grant. Revocation
+leaves the file as an inert record. Manager checks the definitions of
+both Actors and their effective access, the network and host policy
+again at dispatch. A permanent grant covers all apps and conversations
+using that pair in the same Manager project.
+
+For application integrations, show decisions outside model output.
+`manager session ACTOR --json` emits a `permission` event. During a
+one-shot `run`, query `manager -p NAME permissions --request-id REQUEST --json`
+and select the pending item for that turn. Bind the decision to the same
+operator, project, Actor, permission ID and `--request-id`. The application
+server owns the request ID. Use the returned `preview.content` and
+`preview.confirm` for a separate permanent confirmation. Only an authorized
+operator should have access to these commands. Manager's CLI trusts the
+local account, so keep it out of an untrusted agent's shell.
 
 ### Run a team with real providers
 
