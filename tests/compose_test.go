@@ -40,18 +40,18 @@ func TestComposition(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "bundled"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(dir, "bundled", "examples/team/Agentfile"), "version: 1\ndriver: echo\n")
+	write(t, filepath.Join(dir, "bundled", "Agentfile"), "version: 1\ndriver: echo\n")
 	write(t, filepath.Join(dir, "bundled", "base.yaml"), `version: 1
 identities: {alice: {}}
 roles: {reader: {brief: Read}}
 assignments: {alice: [reader]}
-actors: {one: {identity: alice, role: reader, agentfile: examples/team/Agentfile}}
+actors: {one: {identity: alice, role: reader, agentfile: Agentfile}}
 start: [one]
 `)
 	path := filepath.Join(dir, "run.yaml")
 	write(t, path, "version: 1\ninclude: [bundled/base.yaml, bundled/base.yaml]\nstart: [one]\n")
 	result, err := agent.Load(path)
-	if err != nil || len(result.Start) != 1 || result.Actors["one"].Agentfile != "bundled/examples/team/Agentfile" {
+	if err != nil || len(result.Start) != 1 || result.Actors["one"].Agentfile != "bundled/Agentfile" {
 		t.Fatalf("relative definition: %+v %v", result, err)
 	}
 }
@@ -69,7 +69,7 @@ func TestBadInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(root, "base"), "version: 1\nroles: {r: {brief: One}}\n")
-	write(t, filepath.Join(root, "examples/team/Agentfile"), "version: 1\ndriver: echo\ncommand: arbitrary\n")
+	write(t, filepath.Join(root, "Agentfile"), "version: 1\ndriver: echo\ncommand: arbitrary\n")
 	for _, tc := range []struct{ name, body, fragment string }{
 		{"cycle", "include: [file]", "cycle"},
 		{"conflict", "include: [base]\nroles: {r: {brief: Two}}", "conflicting role"},
@@ -81,8 +81,8 @@ func TestBadInput(t *testing.T) {
 		{"assignment", "assignments: {bob: [reader]}", "unknown identity"},
 		{"start", "start: [missing]", "unknown actor"},
 		{"permissions", "roles: {r: {brief: Work, permissions: [shell]}}", "unsupported permission"},
-		{"driver", "actors: {dev: {driver: echo, agentfile: examples/team/Agentfile}}", "exactly one"},
-		{"untrusted", "actors: {dev: {agentfile: examples/team/Agentfile}}", "command"},
+		{"driver", "actors: {dev: {driver: echo, agentfile: Agentfile}}", "exactly one"},
+		{"untrusted", "actors: {dev: {agentfile: Agentfile}}", "command"},
 		{"provider", "networks: {tools: {services: [remote]}}", "unknown host service"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

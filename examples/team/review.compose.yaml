@@ -1,5 +1,5 @@
 version: 1
-include: [examples/team/team.compose.yaml]
+include: [team.compose.yaml]
 
 # Add Alice's review Process to the team's usual start list.
 start: [alice-review]

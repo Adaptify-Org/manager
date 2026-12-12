@@ -1,20 +1,20 @@
 version: 1
-include: [examples/team/catalog.compose.yaml]
+include: [catalog.compose.yaml]
 
 actors:
   alice-dev:
     identity: alice
     role: developer
-    agentfile: examples/team/Agentfile
+    agentfile: Agentfile
   alice-review:
     identity: alice
     role: reviewer
-    agentfile: examples/team/Agentfile
+    agentfile: Agentfile
     networks: [workbench]
   bob-review:
     identity: bob
     role: reviewer
-    agentfile: examples/team/Agentfile
+    agentfile: Agentfile
     networks: [workbench]
 
 start: [alice-dev, bob-review]

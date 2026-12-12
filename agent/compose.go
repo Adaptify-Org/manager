@@ -17,8 +17,8 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// examples/team/Agentfile defines one reusable agent without a deployment or an Identity.
-type examples/team/Agentfile struct {
+// Agentfile defines one reusable agent without a deployment or an Identity.
+type Agentfile struct {
 	Version     int                 `yaml:"version" json:"version"`
 	Driver      string              `yaml:"driver" json:"driver"`
 	Skills      map[string]string   `yaml:"skills" json:"skills,omitempty"`
@@ -38,10 +38,10 @@ type Network struct {
 type Actor struct {
 	Identity  string    `yaml:"identity" json:"identity"`
 	Role      string    `yaml:"role" json:"role"`
-	examples/team/Agentfile string    `yaml:"agentfile" json:"agentfile,omitempty"`
+	Agentfile string    `yaml:"agentfile" json:"agentfile,omitempty"`
 	Driver    string    `yaml:"driver" json:"driver,omitempty"`
 	Networks  []string  `yaml:"networks" json:"networks,omitempty"`
-	Agent     examples/team/Agentfile `yaml:"-" json:"agent"`
+	Agent     Agentfile `yaml:"-" json:"agent"`
 }
 
 // Team holds registrations only. Start is a request for this invocation.
@@ -137,7 +137,7 @@ func Load(path string) (Compose, error) {
 	defer root.Close()
 	result := Compose{Version: 1, Team: NewTeam()}
 	seen := map[string]bool{}
-	agents := map[string]examples/team/Agentfile{}
+	agents := map[string]Agentfile{}
 	var visit func(string) error
 	visit = func(file string) error {
 		if done, ok := seen[file]; ok {
@@ -190,7 +190,7 @@ func Load(path string) (Compose, error) {
 				}
 				a.Agentfile, a.Agent = p, def
 			} else {
-				a.Agent = examples/team/Agentfile{Version: 1, Driver: a.Driver}
+				a.Agent = Agentfile{Version: 1, Driver: a.Driver}
 			}
 			c.Actors[name] = a
 		}
@@ -226,9 +226,9 @@ func permissions(names []string) error {
 	return nil
 }
 
-func (a examples/team/Agentfile) validate() error {
+func (a Agentfile) validate() error {
 	if a.Version != 1 || a.Driver != "echo" {
-		return errors.New("expected examples/team/Agentfile version 1 and driver echo")
+		return errors.New("expected Agentfile version 1 and driver echo")
 	}
 	if err := permissions(a.Permissions); err != nil {
 		return err
@@ -311,7 +311,7 @@ func (c Compose) Validate() error {
 }
 
 // Access includes only capabilities available at launch. A network grants
-// visibility. Both the Role and the examples/team/Agentfile must also allow the operation.
+// visibility. Both the Role and the Agentfile must also allow the operation.
 // Satisfies: F1.4.
 type Access struct {
 	Skills map[string]string   `json:"skills,omitempty"`
