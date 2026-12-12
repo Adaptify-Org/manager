@@ -1,0 +1,16 @@
+version: 1
+
+roles:
+  chat:
+    brief: Answer the supplied question. Return the requested response format.
+identities:
+  assistant: {}
+assignments:
+  assistant: [chat]
+
+actors:
+  chat:
+    identity: assistant
+    role: chat
+    agentfile: Agentfile
+    connection: company-chat

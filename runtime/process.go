@@ -32,9 +32,21 @@ type Process struct {
 	Brief      string       `json:"brief"`
 	Access     agent.Access `json:"access"`
 	Failure    string       `json:"failure,omitempty"`
+	RequestID  string       `json:"request_id,omitempty"`
+	BackendID  string       `json:"backend_id,omitempty"`
 }
 
 func (p Process) active() bool { return p.Status == "running" || p.Status == "starting" }
+
+func (r Registry) newProcess(name string) Process {
+	a := r.Actors[name]
+	return Process{
+		ID: rand.Text(), Actor: name, Revision: r.Revision,
+		Started: time.Now().UTC(), Status: "starting",
+		Definition: a, Brief: r.Roles[a.Role].Brief, Access: r.AccessFor(name),
+	}
+}
+
 func (p *Process) finish(status string) {
 	now := time.Now().UTC()
 	p.Status, p.Ended = status, &now
@@ -138,7 +150,13 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 	if !ok {
 		return Process{}, fmt.Errorf("unknown actor %q", name)
 	}
+	if a.Agent.Driver != "echo" {
+		return Process{}, fmt.Errorf("use manager run for %s", name)
+	}
 	if p := r.Live(name); p != nil {
+		if p.RequestID != "" {
+			return *p, errors.New("actor is running a task")
+		}
 		if _, err := h.exchange(p.ID, request{Op: "ping"}); err != nil {
 			return *p, fmt.Errorf("worker holds its lease but is unreachable: %w", err)
 		}
@@ -151,11 +169,7 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 	if lease == nil {
 		return Process{}, errors.New("worker holds a lease, refusing duplicate start")
 	}
-	p := Process{
-		ID: rand.Text(), Actor: name, Revision: r.Revision,
-		Started: time.Now().UTC(), Status: "starting",
-		Definition: a, Brief: r.Roles[a.Role].Brief, Access: r.AccessFor(name),
-	}
+	p := r.newProcess(name)
 	if len(h.socket(p.ID)) >= 104 {
 		lease.Close()
 		return Process{}, errors.New("socket path too long, choose a shorter MANAGER_HOME")
@@ -219,6 +233,9 @@ func (h *Host) stop(r *Registry, name, id string) error {
 	p := r.Live(name)
 	if p == nil || (id != "" && p.ID != id) {
 		return nil
+	}
+	if p.RequestID != "" {
+		return fmt.Errorf("foreground task %s is active, interrupt its caller", p.ID)
 	}
 	if _, err := h.exchange(p.ID, request{Op: "stop"}); err != nil {
 		return err

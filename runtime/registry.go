@@ -78,7 +78,14 @@ func (h *Host) read() (*Registry, error) {
 		return nil, fmt.Errorf("invalid registry: %w", err)
 	}
 	active := make(map[string]bool)
+	requests := make(map[string]bool)
 	for _, p := range r.Processes {
+		if p.RequestID != "" {
+			if requests[p.RequestID] || !requestID.MatchString(p.RequestID) {
+				return nil, errors.New("invalid or duplicate task ID")
+			}
+			requests[p.RequestID] = true
+		}
 		if _, ok := r.Actors[p.Actor]; !ok || !idPattern.MatchString(p.ID) {
 			return nil, errors.New("invalid process record")
 		}
@@ -88,7 +95,7 @@ func (h *Host) read() (*Registry, error) {
 				return nil, fmt.Errorf("multiple reservations for %s", p.Actor)
 			}
 			active[p.Actor] = true
-		case "failed", "stopped", "exited":
+		case "failed", "stopped", "exited", "succeeded":
 		default:
 			return nil, fmt.Errorf("invalid process status %q", p.Status)
 		}
@@ -210,7 +217,9 @@ func (r Registry) prepare(c agent.Compose, expected *uint64) (Registry, error) {
 			continue
 		}
 		a := r.Actors[p.Actor]
-		if a.Identity != p.Definition.Identity || a.Role != p.Definition.Role || !same(r.AccessFor(p.Actor), p.Access) {
+		if a.Identity != p.Definition.Identity || a.Role != p.Definition.Role ||
+			a.Connection != p.Definition.Connection || a.Agent.Driver != p.Definition.Agent.Driver ||
+			!same(r.AccessFor(p.Actor), p.Access) {
 			conflicts = append(conflicts, fmt.Errorf("stop %s before changing its binding or access", p.Actor))
 		}
 	}

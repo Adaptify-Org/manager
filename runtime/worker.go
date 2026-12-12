@@ -59,7 +59,7 @@ func (h *Host) invoke(name string, q request) (string, error) {
 		return "", err
 	}
 	p := r.Live(name)
-	if p == nil {
+	if p == nil || p.RequestID != "" {
 		return "", fmt.Errorf("actor %q is not running", name)
 	}
 	return h.exchange(p.ID, q)

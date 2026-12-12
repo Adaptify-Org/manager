@@ -1,0 +1,12 @@
+# Copy to the path printed by manager connection path for this project.
+# Use mode 0600. Replace both placeholders with absolute paths on the host.
+# Sign in with Claude Code for this profile. Keep credentials out of this file.
+version: 1
+connections:
+  company-chat:
+    actor: chat
+    identity: assistant
+    role: chat
+    driver: claude
+    executable: /absolute/path/to/claude
+    config_dir: /absolute/path/to/claude-profile

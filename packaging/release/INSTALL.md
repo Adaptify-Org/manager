@@ -28,3 +28,17 @@ The local echo worker needs no model key. The sample registers three
 Actors and starts two Processes. Run `manager down` in the same project
 before removing the executable. Manager keeps registrations and history
 in its state directory, which defaults to `~/.manager`.
+
+## Optional application tasks
+
+The `examples/tasks` directory shows how to select a Claude profile.
+From that directory, register with `manager -p support compose apply`.
+Use `manager -p support connection path` to locate the private host file.
+Use `connections.example.yaml` as its template, set mode `0600` and
+replace the paths with your executable and signed-in configuration
+directory. Keep all credentials with the provider.
+
+Check with `manager -p support connection check chat`. When ready to
+send a real request and incur provider usage, run
+`manager -p support run chat --json < request.json`. Use a fresh
+request ID for a new task.

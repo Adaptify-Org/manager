@@ -14,6 +14,8 @@ import (
 type Agentfile struct {
 	Version     int                 `yaml:"version" json:"version"`
 	Driver      string              `yaml:"driver" json:"driver"`
+	Model       string              `yaml:"model,omitempty" json:"model,omitempty"`
+	Timeout     int                 `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
 	Skills      map[string]string   `yaml:"skills" json:"skills,omitempty"`
 	Permissions []string            `yaml:"permissions" json:"permissions,omitempty"`
 	MCP         map[string][]string `yaml:"mcp" json:"mcp,omitempty"`
@@ -29,12 +31,13 @@ type Network struct {
 }
 
 type Actor struct {
-	Identity  string    `yaml:"identity" json:"identity"`
-	Role      string    `yaml:"role" json:"role"`
-	Agentfile string    `yaml:"agentfile" json:"agentfile,omitempty"`
-	Driver    string    `yaml:"driver" json:"driver,omitempty"`
-	Networks  []string  `yaml:"networks" json:"networks,omitempty"`
-	Agent     Agentfile `yaml:"-" json:"agent"`
+	Identity   string    `yaml:"identity" json:"identity"`
+	Role       string    `yaml:"role" json:"role"`
+	Connection string    `yaml:"connection,omitempty" json:"connection,omitempty"`
+	Agentfile  string    `yaml:"agentfile" json:"agentfile,omitempty"`
+	Driver     string    `yaml:"driver" json:"driver,omitempty"`
+	Networks   []string  `yaml:"networks" json:"networks,omitempty"`
+	Agent      Agentfile `yaml:"-" json:"agent"`
 }
 
 // Team holds registrations only. Start is a request for this invocation.
@@ -58,6 +61,7 @@ func NewTeam() Team {
 }
 
 var namePattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
+var modelPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
 
 func checkNames[V any](kind string, names map[string]V) error {
 	for name := range names {
@@ -78,8 +82,17 @@ func permissions(names []string) error {
 }
 
 func (a Agentfile) validate() error {
-	if a.Version != 1 || a.Driver != "echo" {
-		return errors.New("expected Agentfile version 1 and driver echo")
+	if a.Version != 1 || (a.Driver != "echo" && a.Driver != "claude" && a.Driver != "cortexos") {
+		return errors.New("expected Agentfile version 1 and driver echo, claude or cortexos")
+	}
+	if a.Model != "" && (a.Driver != "claude" || !modelPattern.MatchString(a.Model)) {
+		return errors.New("expected a Claude model name")
+	}
+	if a.Timeout < 0 || a.Timeout > 600 || (a.Driver == "echo" && a.Timeout != 0) {
+		return errors.New("timeout_seconds must be between 1 and 600 for a task driver")
+	}
+	if a.Driver != "echo" && (len(a.Permissions)+len(a.Skills)+len(a.MCP) != 0) {
+		return errors.New("task drivers cannot grant Manager tools or skills")
 	}
 	if err := permissions(a.Permissions); err != nil {
 		return err
@@ -155,10 +168,22 @@ func (c Compose) Validate() error {
 		if err := a.Agent.validate(); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}
+		if a.Agent.Driver == "echo" {
+			if a.Connection != "" {
+				return fmt.Errorf("actor %s: echo cannot use a connection", name)
+			}
+		} else if !namePattern.MatchString(a.Connection) || len(a.Networks) != 0 {
+			return fmt.Errorf("actor %s: task drivers require a named connection and no Manager networks", name)
+		}
+		if a.Agent.Driver == "cortexos" && a.Role != "goldfish" {
+			return fmt.Errorf("actor %s: only the CortexOS goldfish review type is supported", name)
+		}
 	}
 	for _, name := range c.Start {
-		if _, ok := c.Actors[name]; !ok {
+		if a, ok := c.Actors[name]; !ok {
 			return fmt.Errorf("cannot start unknown actor %q", name)
+		} else if a.Agent.Driver != "echo" {
+			return fmt.Errorf("actor %s takes tasks with manager run, remove it from start", name)
 		}
 	}
 	return nil
