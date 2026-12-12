@@ -18,6 +18,7 @@ import (
 // Satisfies: F2.1, F2.2.
 type options struct {
 	viewOptions
+	permissionFlags
 	live                             bool
 	interval                         time.Duration
 	count                            int
@@ -52,6 +53,17 @@ func (o *options) flags(f *flag.FlagSet) {
 	f.BoolVar(&o.legacy, "legacy", o.legacy, "address the original unscoped registry")
 	f.BoolVar(&o.json, "json", o.json, "machine-readable output")
 	f.Func("file", "team file", required(&o.file))
+	if o.action == "permissions" || o.action == "approve" || o.action == "deny" || o.action == "revoke" {
+		f.Func("request-id", "limit to one application request", required(&o.request))
+		if o.action == "permissions" {
+			f.BoolVar(&o.all, "all", false, "show closed decisions too")
+		}
+		if o.action == "approve" {
+			f.BoolVar(&o.runScope, "run", false, "allow for this Process")
+			f.BoolVar(&o.always, "always", false, "preview a permanent grant")
+			f.Func("confirm", "confirm a reviewed file", required(&o.confirm))
+		}
+	}
 	if o.action == "session" {
 		f.BoolVar(&o.detach, "detach", false, "start a session in the background")
 		f.Func("resume", "attach to a live session", required(&o.resume))
@@ -226,7 +238,8 @@ func parse(args []string) (options, error) {
 	if o.action == "daemon" && (o.legacy || o.file != "" || o.name != "") {
 		return o, errors.New("daemon manages the entire Manager home")
 	}
-	if o.action == "ps" || o.action == "stats" || o.action == "trace" || o.action == "inspect" {
+	if o.action == "ps" || o.action == "stats" || o.action == "trace" || o.action == "inspect" ||
+		o.action == "permissions" || o.action == "approve" || o.action == "deny" || o.action == "revoke" {
 		o.global = !compose && !o.legacy && o.file == "" && o.name == ""
 	}
 	if o.file == "" {

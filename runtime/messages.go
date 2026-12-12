@@ -21,6 +21,8 @@ type messenger struct {
 	host *Host
 	name string
 	id   string
+
+	permission string
 }
 
 var unavailable = errors.New("Actor messaging unavailable")
@@ -96,7 +98,7 @@ func (m messenger) List(role string) ([]services.Peer, error) {
 
 func (m messenger) allowed(r *Registry, actor string) bool {
 	p := m.sender(r)
-	if p == nil || !slices.Contains(p.Access.MCP["manager"], "send") {
+	if p == nil || !m.canSend(r, p, actor) {
 		return false
 	}
 	_, ok := m.peer(r, p, actor)
@@ -112,6 +114,19 @@ func (m messenger) Send(ctx context.Context, actor, message string) (string, err
 		return "", unavailable
 	}
 	if target := r.Live(actor); target != nil && target.RequestID == "" {
+		if m.permission != "" {
+			err = m.host.locked(func(r *Registry) error {
+				current := r.Live(actor)
+				if current == nil || current.ID != target.ID || !m.allowed(r, actor) || ctx.Err() != nil {
+					return unavailable
+				}
+				m.recordSend(r)
+				return m.host.save(r)
+			})
+			if err != nil {
+				return "", unavailable
+			}
+		}
 		answer, err := m.host.exchange(target.ID, request{Op: "send", Text: message})
 		if err != nil {
 			return "", unavailable
@@ -141,7 +156,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 	if p == nil || (id == "" && p.RequestID != "") {
 		return messenger{}, nil, unavailable
 	}
-	m := messenger{h, name, p.ID}
+	m := messenger{host: h, name: name, id: p.ID}
 	if m.sender(&r) == nil {
 		return messenger{}, nil, unavailable
 	}

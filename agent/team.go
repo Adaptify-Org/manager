@@ -119,6 +119,9 @@ func (a Agentfile) validate() error {
 			return fmt.Errorf("empty skill %q", name)
 		}
 	}
+	if tools := a.MCP["manager"]; slices.Contains(tools, "request") && slices.Contains(tools, "send") {
+		return errors.New("choose manager.request for approval or manager.send for direct access")
+	}
 	for service, tools := range a.MCP {
 		if !services.HasService(service) || len(tools) == 0 {
 			return fmt.Errorf("unknown or empty service %q", service)

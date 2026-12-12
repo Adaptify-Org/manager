@@ -23,6 +23,8 @@ var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
 // of ownership or as the target of a stop request.
 // Satisfies: F1.3, F2.4.
 type Process struct {
+	Permissions []Permission `json:"permissions,omitempty"`
+
 	ID         string        `json:"id"`
 	Actor      string        `json:"actor"`
 	Slot       int           `json:"slot,omitempty"`
@@ -57,6 +59,7 @@ func (r Registry) newProcess(name string) Process {
 func (p *Process) finish(status string) {
 	now := time.Now().UTC()
 	p.Status, p.Ended = status, &now
+	p.expirePermissions(now)
 }
 
 // Slot zero keeps the original lease name. Actor names cannot contain dots.

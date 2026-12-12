@@ -43,7 +43,7 @@ func (h *Host) attach(ctx context.Context, name string) error {
 	}
 	var mu sync.Mutex
 	calls := map[string]int{}
-	m := messenger{h, name, p.ID}
+	m := messenger{host: h, name: name, id: p.ID}
 	err = services.Serve(ctx, m, p.Access.MCP["manager"], func(o services.Observation) {
 		if o.Tool != "" {
 			mu.Lock()
