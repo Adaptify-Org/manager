@@ -42,3 +42,16 @@ Check with `manager -p support connection check chat`. When ready to
 send a real request and incur provider usage, run
 `manager -p support run chat --json < request.json`. Use a fresh
 request ID for a new task.
+
+## Real model teams
+
+From `examples/providers`, run `manager -p providers compose apply`.
+Use `manager -p providers connection path` to locate the private file.
+Adapt `connections.example.yaml` for your Codex and Claude Code logins,
+then protect the file with mode `0600`. The sample grants both providers
+permission to exchange questions, which can incur usage charges.
+
+Run `manager -p providers ps` to see the registered team. Codex and
+Claude start on demand with `manager -p providers run ACTOR --json`.
+An external client can start `manager -p providers mcp guest` as its
+stdio server for the duration of a session.

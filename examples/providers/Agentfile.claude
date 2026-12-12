@@ -1,0 +1,5 @@
+version: 1
+driver: claude
+model: haiku
+permissions: [mcp.call]
+mcp: {manager: [list, send]}

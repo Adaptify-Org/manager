@@ -83,6 +83,7 @@ Project names separate registries. They provide no OS isolation.
 | F1.9 | Codex runs one task from stdin. Manager checks the final reply and records the thread ID. Failed, incomplete or unauthorized tool calls prevent a result. | [Codex tests](../tests/codex_test.go) |
 | F1.10 | Try approved profiles in order on unavailable logins and confirmed quota refusals before work. Keep one Process and stop on ambiguous outcomes. | [Profile tests](../tests/connections_test.go) |
 | F1.11 | Expose reachable peers and one-hop messaging over MCP. Bind the caller to a live Process and check the network and tool grants on each call. | [MCP tests](../tests/messages_test.go) |
+| F1.12 | Route questions between Codex and Claude with separate logins. Allow other clients to attach over stdio for the lifetime of their session. | [Claude transcript checks](../internal/driver/claude_test.go), [external client checks](../tests/client_test.go), [live team](../examples/providers/) |
 
 ### First adapters
 

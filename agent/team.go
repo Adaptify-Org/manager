@@ -81,23 +81,26 @@ func permissions(names []string) error {
 	return nil
 }
 
+// ModelTask reports whether Manager can start this Actor to answer a question.
+func (a Agentfile) ModelTask() bool { return a.Driver == "claude" || a.Driver == "codex" }
+
 func (a Agentfile) validate() error {
-	if a.Version != 1 || !slices.Contains([]string{"echo", "claude", "codex", "cortexos"}, a.Driver) {
-		return errors.New("expected Agentfile version 1 and driver echo, claude, codex or cortexos")
+	if a.Version != 1 || !slices.Contains([]string{"echo", "claude", "codex", "cortexos", "mcp"}, a.Driver) {
+		return errors.New("expected Agentfile version 1 and driver echo, claude, codex, cortexos or mcp")
 	}
-	if a.Model != "" && ((a.Driver != "claude" && a.Driver != "codex") || !modelPattern.MatchString(a.Model)) {
+	if a.Model != "" && (!a.ModelTask() || !modelPattern.MatchString(a.Model)) {
 		return errors.New("expected a Claude or Codex model name")
 	}
-	if a.Timeout < 0 || a.Timeout > 600 || (a.Driver == "echo" && a.Timeout != 0) {
+	if a.Timeout < 0 || a.Timeout > 600 || ((a.Driver == "echo" || a.Driver == "mcp") && a.Timeout != 0) {
 		return errors.New("timeout_seconds must be between 1 and 600 for a task driver")
 	}
-	if a.Driver == "codex" {
+	if a.ModelTask() || a.Driver == "mcp" {
 		if len(a.Skills) != 0 || slices.Contains(a.Permissions, "skills.read") {
-			return errors.New("Codex tasks only support Manager messaging")
+			return errors.New("model clients only support Manager messaging")
 		}
 		for service := range a.MCP {
 			if service != "manager" {
-				return errors.New("Codex tasks only support Manager messaging")
+				return errors.New("model clients only support Manager messaging")
 			}
 		}
 	} else if a.Driver != "echo" && (len(a.Permissions)+len(a.Skills)+len(a.MCP) != 0) {
@@ -180,7 +183,7 @@ func (c Compose) Validate() error {
 		if err := a.Connection.validate(a.Agent.Driver); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}
-		if a.Agent.Driver != "echo" && a.Agent.Driver != "codex" && len(a.Networks) != 0 {
+		if a.Agent.Driver == "cortexos" && len(a.Networks) != 0 {
 			return fmt.Errorf("actor %s: this driver cannot use Manager networks", name)
 		}
 		if a.Agent.Driver == "cortexos" && a.Role != "goldfish" {
@@ -190,6 +193,8 @@ func (c Compose) Validate() error {
 	for _, name := range c.Start {
 		if a, ok := c.Actors[name]; !ok {
 			return fmt.Errorf("cannot start unknown actor %q", name)
+		} else if a.Agent.Driver == "mcp" {
+			return fmt.Errorf("use manager mcp %s from the client, remove it from start", name)
 		} else if a.Agent.Driver != "echo" {
 			return fmt.Errorf("actor %s takes tasks with manager run, remove it from start", name)
 		}

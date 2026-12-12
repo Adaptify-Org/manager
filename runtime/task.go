@@ -150,7 +150,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		p := r.newProcess(name)
 		if from != nil {
 			p.From, p.Access = from.name, agent.Access{}
-		} else if tools := p.Access.MCP["manager"]; a.Agent.Driver == "codex" && len(tools) > 0 {
+		} else if tools := p.Access.MCP["manager"]; a.Agent.ModelTask() && len(tools) > 0 {
 			task.MCP = driver.MCP{Executable: h.executable, Args: []string{"__mcp", h.home, name, p.ID}, Tools: tools}
 		}
 		p.Connection = task.Connection

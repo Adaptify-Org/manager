@@ -48,9 +48,9 @@ func (c *Connections) UnmarshalJSON(b []byte) error {
 }
 
 func (c Connections) validate(driver string) error {
-	if driver == "echo" {
+	if driver == "echo" || driver == "mcp" {
 		if len(c) != 0 {
-			return errors.New("echo cannot use a connection")
+			return errors.New(driver + " cannot use a connection")
 		}
 		return nil
 	}

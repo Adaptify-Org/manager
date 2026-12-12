@@ -1,6 +1,6 @@
 // Package runtime provides a single-machine registry and Process supervisor
 // for macOS and Linux. Each command reopens the same private state directory.
-// Satisfies: F1.2.
+// Satisfies: F1.2, F1.12.
 package runtime
 
 import (

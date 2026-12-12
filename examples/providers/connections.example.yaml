@@ -1,0 +1,24 @@
+# Copy to the private path from manager -p providers connection path.
+# Set mode 0600. These grants allow sending messages to real model providers.
+version: 1
+connections:
+  codex-profile:
+    actor: codex
+    identity: openai
+    role: contributor
+    driver: codex
+    executable: /absolute/path/to/codex
+    config_dir: /absolute/path/to/codex-home
+    networks: [team]
+    mcp: {manager: [list, send]}
+  claude-profile:
+    actor: claude
+    identity: anthropic
+    role: contributor
+    driver: claude
+    executable: /absolute/path/to/claude
+    config_dir: /absolute/path/to/claude-home
+    # Optional on macOS, with a pre-existing generic password service.
+    # keychain: my-anthropic-key
+    networks: [team]
+    mcp: {manager: [list, send]}

@@ -1,0 +1,18 @@
+version: 1
+
+roles:
+  contributor:
+    brief: Answer directly. When asked to consult a teammate, use list then send once and return the teammate's answer.
+    permissions: [mcp.call]
+identities: {openai: {}, anthropic: {}, external: {}}
+assignments:
+  openai: [contributor]
+  anthropic: [contributor]
+  external: [contributor]
+networks:
+  team:
+    services: [manager]
+actors:
+  codex: {identity: openai, role: contributor, agentfile: Agentfile.codex, connection: codex-profile, networks: [team]}
+  claude: {identity: anthropic, role: contributor, agentfile: Agentfile.claude, connection: claude-profile, networks: [team]}
+  guest: {identity: external, role: contributor, agentfile: Agentfile.mcp, networks: [team]}

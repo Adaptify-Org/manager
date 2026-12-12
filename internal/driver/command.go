@@ -46,6 +46,9 @@ func (c connection) command(ctx context.Context, files []*os.File, stdin io.Read
 		cmd.Env = append(cmd.Env, "CODEX_HOME="+c.ConfigDir)
 	} else if c.ConfigDir != "" {
 		cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+c.ConfigDir)
+		if c.Driver == "claude" {
+			cmd.Env = append(cmd.Env, "ENABLE_TOOL_SEARCH=false")
+		}
 	}
 	var out limitedOutput
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = stdin, &out, files
@@ -61,10 +64,8 @@ func (c connection) command(ctx context.Context, files []*os.File, stdin io.Read
 	return out.buf.Bytes(), nil
 }
 
-// The CLI reads the prompt on stdin and the system instructions on a
-// separate inherited pipe. Only fixed options, a model and a generated
-// session ID appear in argv. No user text is passed to the shell.
-func (c connection) claude(ctx context.Context, lease *os.File, id, model, system, prompt string, schema *jsonschema.Resolved) (json.RawMessage, error) {
+// The CLI reads the prompt and system instructions on separate pipes.
+func (c connection) claude(ctx context.Context, lease *os.File, id, model, system, prompt string, schema *jsonschema.Resolved, m MCP) (json.RawMessage, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return nil, errors.New("driver_failed")
@@ -74,14 +75,18 @@ func (c connection) claude(ctx context.Context, lease *os.File, id, model, syste
 		defer w.Close()
 		_, _ = io.WriteString(w, system)
 	}()
-	args := []string{"-p", "--max-turns", "1", "--tools", "", "--disable-slash-commands",
-		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "",
-		"--no-session-persistence", "--session-id", id, "--output-format", "json",
-		"--system-prompt-file", "/dev/fd/4"}
+	args := append(c.claudeAuth(), m.claudeArgs(id)...)
 	if model != "" {
 		args = append(args, "--model", model)
 	}
 	data, err := c.command(ctx, []*os.File{lease, r}, strings.NewReader(prompt), c.Executable, args...)
+	if len(m.Tools) > 0 {
+		result, failure := claudeStream(data, id, m.Tools, schema)
+		if err != nil && failure != quotaRefused {
+			return nil, err
+		}
+		return result, failure
+	}
 	if claudeQuota(data) {
 		return nil, quotaRefused
 	}
@@ -89,10 +94,11 @@ func (c connection) claude(ctx context.Context, lease *os.File, id, model, syste
 		return nil, err
 	}
 	var reply struct {
-		Error  bool   `json:"is_error"`
-		Result string `json:"result"`
+		Error   bool   `json:"is_error"`
+		Result  string `json:"result"`
+		Session string `json:"session_id"`
 	}
-	if json.Unmarshal(data, &reply) != nil || reply.Error || strings.TrimSpace(reply.Result) == "" {
+	if json.Unmarshal(data, &reply) != nil || reply.Error || strings.TrimSpace(reply.Result) == "" || (reply.Session != "" && reply.Session != id) {
 		return nil, errors.New("invalid_response")
 	}
 	return checkedResult(reply.Result, schema)
