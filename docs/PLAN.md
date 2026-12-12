@@ -80,6 +80,7 @@ Project names separate registries. They provide no OS isolation.
 | --- | --- | --- |
 | F1.7 | A request starts one Process and returns a result. A busy Actor refuses further work. Retries report status without launching again or replaying sensitive data. | [Task tests](../tests/task_test.go) |
 | F1.8 | A named connection binds one Actor, Identity, Role and driver to a host profile. Missing or mismatched profiles refuse the task. | [Connection tests](../tests/task_test.go) |
+| F1.9 | Codex runs one task from stdin. Manager checks the final reply and records the thread ID. Failed, incomplete or tool-using runs supply no result. | [Codex tests](../tests/codex_test.go) |
 
 ### First adapters
 
@@ -88,9 +89,11 @@ Project names separate registries. They provide no OS isolation.
 | Structured chat | Mask names before passing `{system, prompt, schema}` as `input`. Validate the answer, restore names and authorize actions in the application. | Run one turn with no tools, MCP servers or saved session. Reject malformed results and timeouts. Check that a unique test string stays out of logs and history. |
 | CortexOS review | Map a reviewer to an approved CortexOS type. CortexOS creates each run's account and workspace, enforces tool and time limits and supervises the worker. | Submit two reviews through the same Actor. Match each Process to a distinct CortexOS run and read its own answer. A completion status alone is insufficient. |
 
-The CLI tests use a stand-in Claude executable and a disposable CortexOS
-operator socket. An authorized live run for each adapter remains open.
-Keep existing application runners available during rollout.
+Automated tests use stand-ins for both model CLIs and a disposable CortexOS
+operator socket. The Codex driver has also completed synthetic chat, CSV
+and text-only review tasks. A text-only review cannot approve work inside
+CortexOS. Live checks of the supervised CortexOS path and Claude Code
+driver remain open.
 
 ### CortexOS connection
 

@@ -159,6 +159,7 @@ func (h *Host) RunTask(ctx context.Context, name string, src io.Reader) TaskResp
 		if p == nil || p.ID != res.ProcessID {
 			return errors.New("lost reservation")
 		}
+		p.BackendID = task.BackendID
 		if runErr != nil {
 			p.Failure = runErr.Error()
 			p.finish("failed")

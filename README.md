@@ -16,7 +16,7 @@ Actor stays registered.
 
 | Capability | Available today | Our vision |
 | --- | --- | --- |
-| Agent definitions | Reuse Agentfiles, select a Claude model and bind an Actor to a host connection. | Add more providers and share model policies. |
+| Agent definitions | Reuse Agentfiles, select Codex or Claude and bind an Actor to a host connection. | Add more providers and share model policies. |
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to the bundled MCP tool. | Deploy MCP servers alongside agents and manage their secrets. |
 | Memory and storage | Keep registrations and Process history across restarts. | Mount volumes for files. Store memory locally or in CortexOS and choose which Actors share it. |
@@ -26,8 +26,8 @@ Actor stays registered.
 **The current prototype runs locally on macOS and Linux.** The bundled echo
 worker repeats messages, returns skill instructions and calls a local MCP
 tool. You can try it without a model key. Applications can also run one
-task through a configured Claude Code profile or request a CortexOS
-review. Both adapters have been tested with local stand-ins.
+task through a signed-in Codex or Claude Code profile. The CortexOS
+driver delegates a supervised review to a separate CortexOS installation.
 
 [Install](#install) · [Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Logins](#logins-and-secrets) · [Architecture](#architecture) · [Applications](#running-a-task-from-an-application) · [Docker](#docker) · [Plan](docs/PLAN.md)
 
@@ -130,7 +130,7 @@ cd ../..
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
 | `manager run ACTOR --json` | Run one task on an idle registered Actor. Read one request from stdin and write one response to stdout. |
 | `manager connection path` | Print the private path for this project's host configuration. |
-| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Claude also checks its login. |
+| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
 | `manager ps` | Show each Actor's Identity, Role, status and Process ID, including idle Actors. Use `--json` for scripts. |
 | `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager inspect ACTOR` | Compare the registered definition and access with the live Process snapshot. |
@@ -235,6 +235,22 @@ The operator can inspect all definitions with `manager list`. These
 permissions limit the worker's built-in operations. All local workers
 share the operator's OS account. Keep secrets out of the files.
 
+### How Actors would find each other
+
+Today `networks` lists reachable services, and `manager send` sends text
+to a running echo worker. Actor-to-Actor messages are planned.
+
+The proposed design reuses the team definition. Shared `networks` would
+make teammates visible, and `permissions` would limit who can use `send`.
+Manager would show each Actor the reachable names and their Role briefs.
+It would expose one MCP tool, `send(actor, message)`, with the description
+“Send a question or task to a listed Actor.” Manager would check access on
+every call. On large teams a `list` tool could find Actors by Role.
+
+The builder's `brief` might say “Ask the planner about unclear requirements.
+Send the reviewer the test results when the work is ready.”
+The application still decides which reviews are required.
+
 ## Logins and secrets
 
 Declare **which connection an Actor needs** in `compose.yaml`. Configure
@@ -287,6 +303,22 @@ when running `claude auth login`. Run `manager -p support connection check chat`
 to check the binding and [login status](https://code.claude.com/docs/en/cli-reference).
 Manager returns a status only. A missing login or mismatched binding
 refuses the task before a Process starts.
+
+### Use Codex
+
+Use the same fields for Codex. For a single Actor, replace the `agentfile`
+line in `compose.yaml` with `driver: codex`. Keep `connection: company-chat`.
+In the private file use `driver: codex`, the absolute path to the Codex CLI
+as `executable`, and its signed-in Codex home as `config_dir`. Register
+again and run the same `connection check` command. To select a model or
+set `timeout_seconds`, use an Agentfile with `driver: codex` instead of
+the inline driver.
+
+Manager uses [Codex in non-interactive mode](https://developers.openai.com/codex/noninteractive/)
+in a fresh, read-only workspace. It passes the task on stdin, requests an
+ephemeral session, skips the profile's user configuration and disables
+shell, apps, plugins and web search. It rejects tool events and incomplete
+turns. A successful response includes the Codex thread ID as `backend_id`.
 
 Keep the host file outside the repository. Treat the executable and profile
 as trusted host configuration. Review definitions before registering them.
@@ -364,7 +396,7 @@ C4Container
 ```
 
 `manager up` starts resident echo workers. Use `compose apply` to register
-Actors without starting workers. Leave Claude and CortexOS Actors out of
+Actors without starting workers. Leave Codex, Claude and CortexOS Actors out of
 `start`. Only `run` submits their tasks.
 
 To try the interface offline from `examples/team`, use a fresh project.
@@ -376,16 +408,15 @@ echo '{"version":1,"request_id":"review-1","input":{"text":"hello"}}' |
 manager -p demo history bob-review
 ```
 
-For a real Claude request, complete the [login setup](#logins-and-secrets).
+For a real model request, complete the [login setup](#logins-and-secrets).
 From `examples/tasks`, `manager -p support run chat --json < request.json`
 submits the [sample request](examples/tasks/request.json) to the provider.
 This can incur usage charges. Applications should pipe requests directly.
 
 - **Input** is one JSON object up to 1 MiB. Use `version: 1`, a unique
   non-sensitive `request_id` and an `input` object. Echo returns that object.
-  Claude accepts `prompt`, optional `system` and an optional inline JSON
-  `schema`. The driver runs one turn with tools, MCP and saved sessions off.
-  It validates the result locally when given a schema.
+  Codex and Claude accept `prompt`, optional `system` and an optional inline
+  JSON `schema`. Manager validates the result locally when given a schema.
 - **Output** contains `request_id`, `process_id`, `status` and either `result`
   or a safe `error` code. Model runs also include `backend_id`. Accept
   a result only on exit zero with matching IDs and status `succeeded`.

@@ -64,6 +64,12 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		return nil, err
 	}
 	switch c.Driver {
+	case "codex":
+		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
+			result, id, err := c.codex(ctx, lease, a.Agent.Model, brief, input, schema)
+			t.BackendID = id
+			return result, err
+		}
 	case "claude":
 		var id [16]byte
 		rand.Read(id[:])

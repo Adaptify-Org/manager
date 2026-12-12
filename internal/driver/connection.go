@@ -1,5 +1,6 @@
-// Package driver resolves host-approved connections for application tasks.
-// Satisfies: F1.8.
+// Package driver resolves host-approved connections and runs application tasks.
+// A Codex task uses a fresh session and returns only a checked answer.
+// Satisfies: F1.8, F1.9.
 package driver
 
 import (
@@ -79,13 +80,19 @@ func connect(ctx context.Context, home, name string, a agent.Actor) (connection,
 		return connection{}, err
 	}
 	switch c.Driver {
-	case "claude":
+	case "claude", "codex":
 		info, err := os.Stat(c.ConfigDir)
 		if !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
 			return connection{}, errors.New("connection_invalid")
 		}
 		check, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
+		if c.Driver == "codex" {
+			if _, err := c.command(check, nil, nil, c.Executable, "login", "status"); err != nil {
+				return connection{}, errors.New("login_required")
+			}
+			return c, nil
+		}
 		out, err := c.command(check, nil, nil, c.Executable, "auth", "status", "--json")
 		var state struct {
 			LoggedIn bool `json:"loggedIn"`

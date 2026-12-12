@@ -82,11 +82,11 @@ func permissions(names []string) error {
 }
 
 func (a Agentfile) validate() error {
-	if a.Version != 1 || (a.Driver != "echo" && a.Driver != "claude" && a.Driver != "cortexos") {
-		return errors.New("expected Agentfile version 1 and driver echo, claude or cortexos")
+	if a.Version != 1 || !slices.Contains([]string{"echo", "claude", "codex", "cortexos"}, a.Driver) {
+		return errors.New("expected Agentfile version 1 and driver echo, claude, codex or cortexos")
 	}
-	if a.Model != "" && (a.Driver != "claude" || !modelPattern.MatchString(a.Model)) {
-		return errors.New("expected a Claude model name")
+	if a.Model != "" && ((a.Driver != "claude" && a.Driver != "codex") || !modelPattern.MatchString(a.Model)) {
+		return errors.New("expected a Claude or Codex model name")
 	}
 	if a.Timeout < 0 || a.Timeout > 600 || (a.Driver == "echo" && a.Timeout != 0) {
 		return errors.New("timeout_seconds must be between 1 and 600 for a task driver")
