@@ -29,6 +29,8 @@ cp examples/team/Agentfile examples/team/compose.yaml examples/team/catalog.comp
 cp examples/tasks/Agentfile examples/tasks/compose.yaml examples/tasks/request.json \
     examples/tasks/connections.example.yaml "$base/examples/tasks/"
 cp examples/messages/Agentfile examples/messages/compose.yaml "$base/examples/messages/"
+mkdir -p "$base/examples/volumes"
+cp examples/volumes/Agentfile examples/volumes/compose.yaml examples/volumes/connections.example.yaml "$base/examples/volumes/"
 cp examples/providers/Agentfile.codex examples/providers/Agentfile.claude examples/providers/Agentfile.mcp \
     examples/providers/compose.yaml examples/providers/connections.example.yaml "$base/examples/providers/"
 
