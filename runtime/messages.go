@@ -39,6 +39,27 @@ func (m messenger) sender(r *Registry) *Process {
 	return p
 }
 
+// A model may need send only to receive questions. Without another
+// registered recipient on a shared network there is no outbound tool.
+// Keep the incoming grant on the Actor and omit the server on direct turns.
+// Satisfies: F1.11.
+func (r Registry) modelTools(p *Process) []string {
+	tools := p.Access.MCP["manager"]
+	if len(tools) != 1 || tools[0] != "send" {
+		return tools
+	}
+	for name, actor := range r.Actors {
+		if name == p.Actor || actor.Agent.Driver != "echo" && !actor.Agent.ModelTask() {
+			continue
+		}
+		peer := r.AccessFor(name)
+		if shared(p.Access, peer) && slices.Contains(peer.MCP["manager"], "send") {
+			return tools
+		}
+	}
+	return nil
+}
+
 func (m messenger) peer(r *Registry, p *Process, name string) (services.Peer, bool) {
 	a, ok := r.Actors[name]
 	if !ok || name == m.name {
