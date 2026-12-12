@@ -4,17 +4,16 @@
 package runtime
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"syscall"
 
 	"manager/agent"
+	"manager/internal/project"
 )
 
 // Host uses a worker executable that dispatches "__worker" to ServeWorker.
@@ -36,12 +35,8 @@ func Open(home, executable string) (*Host, error) {
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	info, err := os.Lstat(dir)
-	if err != nil {
+	if err := project.CheckHome(dir); err != nil {
 		return nil, err
-	}
-	if !info.IsDir() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return nil, fmt.Errorf("%s must be a private directory owned by the current user (mode 0700)", dir)
 	}
 	return &Host{home: dir, executable: executable}, nil
 }
@@ -53,6 +48,7 @@ type Registry struct {
 	Processes []Process `json:"processes"`
 }
 
+// Live locates the active reservation of a registered Actor, if any.
 func (r Registry) Live(name string) *Process {
 	for i := len(r.Processes) - 1; i >= 0; i-- {
 		p := &r.Processes[i]
@@ -170,15 +166,30 @@ func (h *Host) Apply(c agent.Compose, expected *uint64) (uint64, error) {
 }
 
 func (h *Host) apply(r *Registry, c agent.Compose, expected *uint64) error {
+	next, err := r.prepare(c, expected)
+	if err != nil || next.Revision == r.Revision {
+		return err
+	}
+	if err := h.save(&next); err != nil {
+		return err
+	}
+	*r = next
+	return nil
+}
+
+// Use the very same validation and merge for previews and committed writes.
+func (r Registry) prepare(c agent.Compose, expected *uint64) (Registry, error) {
 	if expected != nil && *expected != r.Revision {
-		return fmt.Errorf("stale revision %d, current revision is %d", *expected, r.Revision)
+		return r, fmt.Errorf("stale revision %d, current revision is %d", *expected, r.Revision)
 	}
 	if err := c.Validate(); err != nil {
-		return err
+		return r, err
 	}
-	before, err := json.Marshal(r.Team)
-	if err != nil {
-		return err
+	before := r.Team
+	r.Team = agent.Team{
+		Roles: maps.Clone(r.Roles), Identities: maps.Clone(r.Identities),
+		Networks: maps.Clone(r.Networks), Assignments: maps.Clone(r.Assignments),
+		Actors: maps.Clone(r.Actors),
 	}
 	maps.Copy(r.Roles, c.Roles)
 	maps.Copy(r.Identities, c.Identities)
@@ -187,21 +198,21 @@ func (h *Host) apply(r *Registry, c agent.Compose, expected *uint64) error {
 	maps.Copy(r.Actors, c.Actors)
 	// Revalidate preserved Actors against the resulting assignments.
 	if err := (agent.Compose{Version: 1, Team: r.Team}).Validate(); err != nil {
-		return err
+		return r, err
 	}
-	after, err := json.Marshal(r.Team)
-	if err != nil || bytes.Equal(before, after) {
-		return err
+	if same(before, r.Team) {
+		return r, nil
 	}
+	r.Revision++
+	var conflicts []error
 	for _, p := range r.Processes {
 		if !p.active() {
 			continue
 		}
 		a := r.Actors[p.Actor]
-		if a.Identity != p.Definition.Identity || a.Role != p.Definition.Role || !reflect.DeepEqual(r.AccessFor(p.Actor), p.Access) {
-			return fmt.Errorf("stop %s before changing its binding or access", p.Actor)
+		if a.Identity != p.Definition.Identity || a.Role != p.Definition.Role || !same(r.AccessFor(p.Actor), p.Access) {
+			conflicts = append(conflicts, fmt.Errorf("stop %s before changing its binding or access", p.Actor))
 		}
 	}
-	r.Revision++
-	return h.save(r)
+	return r, errors.Join(conflicts...)
 }

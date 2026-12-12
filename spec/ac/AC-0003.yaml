@@ -1,0 +1,15 @@
+id: AC-0003
+story: teams
+born: 1
+title: Preview leaves the registry unchanged
+touches:
+  - Manager.plan
+tests:
+  - tests/project_test.go
+  - runtime/recovery_test.go
+given:
+  projects: {}
+when: plan("work", "sample", "bob")
+then:
+  result: Ok(register alice, register bob, start bob)
+  changes: none

@@ -1,5 +1,6 @@
 # Legacy Docker builds send the context before reading the Dockerfile.
 .git
+.edda
 bin
 .agent-runtime
 .manager

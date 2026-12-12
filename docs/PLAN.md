@@ -12,12 +12,32 @@ same definitions with its own supervisor.
 | F1.2 | Save registrations across invocations. Reject invalid or stale edits. Preserve omitted records and existing history. | [Registry tests](../tests/lifecycle_test.go), [damaged state](../runtime/recovery_test.go) |
 | F1.3 | Start at most one Process per Actor. Preserve snapshots and retry failed launches. Keep a reservation until the worker releases its lock. | [Concurrent starts and restart](../tests/lifecycle_test.go), [recovery](../runtime/recovery_test.go) |
 | F1.4 | Restrict skill reads and local MCP calls to capabilities granted by the host, Agentfile, Role and applicable network. | [Grant checks](../tests/compose_test.go), [worker calls](../tests/lifecycle_test.go) |
-| F1.5 | Run the [walkthrough](../README.md#try-it) offline. `manager up` and `manager compose up` read the same `compose.yaml` and reuse the same Processes. | [CLI integration](../tests/lifecycle_test.go), [home selection](../cmd/manager/main_test.go) |
+| F1.5 | Run the [walkthrough](../README.md#try-it) offline. `manager up` and `manager compose up` read the same `compose.yaml` and reuse the same Processes. | [CLI integration](../tests/lifecycle_test.go), [home selection](../internal/cli/options_test.go) |
 
 The [example team](../examples/team/compose.yaml) registers three Roles, three
 Identities, three assignment pairs and three Actors. Reapplying it keeps
 the same two live Process IDs. [Review mode](../examples/team/review.compose.yaml) adds
 Alice's reviewer without changing who she represents.
+
+## Project commands
+
+[Edda iteration 1](../spec/iterations/0001.md) defines selection, preview,
+lifecycle control and inspection. The [requirements](../spec/sections/R3/)
+link to Go code through `Satisfies` and to tests through `Verifies`.
+
+| Requirement | Observable result | Checks |
+| --- | --- | --- |
+| F2.1 | Select defaults or explicit names in order, ignore duplicates and reject unknown targets before registration. File and project flags preserve message text. | [Selection model](../tests/selection_model_test.go), [options](../internal/cli/options_test.go), [CLI](../tests/project_test.go) |
+| F2.2 | Separate same-named folders, share an explicit project across folders and reach old workers with `--legacy`. Reject an empty selector or shared state directory. | [Projects](../tests/project_test.go), [home and flags](../internal/cli/options_test.go) |
+| F2.3 | Preview registrations, access and selected starts without creating files. Show pending restarts, blocked changes and released leases without writing recovery records. | [Preview](../tests/project_test.go), [recovery](../runtime/recovery_test.go) |
+| F2.4 | Replace one Process with the saved brief. Preserve other IDs and history. Repeated shutdown is safe. Foreground cleanup releases only workers that invocation started. | [Lifecycle](../tests/project_test.go), [ownership](../tests/lifecycle_test.go) |
+| F2.5 | Include live and idle Actors in the table and JSON. Resource lists and individual inspection agree. | [Status and inspection](../tests/project_test.go) |
+| F2.6 | Report a start, a stop and the replacement start once each. Actor filtering excludes other runs. Messages and tool arguments stay private. | [Lifecycle streams](../tests/project_test.go) |
+
+Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
+also checks the spec and builds a report from this run's Go test results.
+The [five acceptance examples](../spec/ac/) link to those tests. A future
+adapter can run the contracts against an independent model.
 
 ## Next milestones
 

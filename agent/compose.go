@@ -1,5 +1,5 @@
 // Package agent defines Actors and resolves Compose files into validated teams.
-// Satisfies: F1.1.
+// Satisfies: F1.1, F2.1.
 package agent
 
 import (
@@ -21,6 +21,26 @@ type Compose struct {
 	Include []string `yaml:"include" json:"-"`
 	Team    `yaml:",inline"`
 	Start   []string `yaml:"start" json:"start"`
+}
+
+// Select resolves explicit Actor names or the default starts without
+// changing the team. An unknown name invalidates the entire request.
+func (c Compose) Select(requested []string) ([]string, error) {
+	if len(requested) == 0 {
+		requested = c.Start
+	}
+	seen := make(map[string]bool, len(requested))
+	var selected []string
+	for _, name := range requested {
+		if _, ok := c.Actors[name]; !ok {
+			return nil, fmt.Errorf("unknown actor %q", name)
+		}
+		if !seen[name] {
+			selected = append(selected, name)
+			seen[name] = true
+		}
+	}
+	return selected, nil
 }
 
 func readYAML(root *os.Root, path string, out any) error {

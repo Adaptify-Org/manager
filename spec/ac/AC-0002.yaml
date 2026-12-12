@@ -1,0 +1,14 @@
+id: AC-0002
+story: teams
+born: 1
+title: Reject unknown targets
+touches:
+  - Manager.select
+tests:
+  - tests/selection_model_test.go
+  - tests/project_test.go
+given: {}
+when: select("alice,bob", "bob", "alice,missing")
+then:
+  result: Err(unknown)
+  changes: none

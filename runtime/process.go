@@ -20,7 +20,7 @@ var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
 // Process captures one start, including its original brief and effective access.
 // The worker owns an inherited lock until exit. A PID is never used as proof
 // of ownership or as the target of a stop request.
-// Satisfies: F1.3.
+// Satisfies: F1.3, F2.4.
 type Process struct {
 	ID         string       `json:"id"`
 	Actor      string       `json:"actor"`
@@ -92,25 +92,37 @@ func (h *Host) recover(r *Registry) error {
 // Up applies one revision, then tries each requested start under the same
 // registry lock. A failed launch leaves other workers and registrations intact.
 func (h *Host) Up(c agent.Compose, expected *uint64) ([]Process, error) {
-	var started []Process
+	live, _, err := h.UpTracking(c, expected)
+	return live, err
+}
+
+// UpTracking also reports exactly which workers this call launched. The
+// caller can stop those workers on exit without touching reused Processes.
+func (h *Host) UpTracking(c agent.Compose, expected *uint64) ([]Process, []Process, error) {
+	var started, owned []Process
 	err := h.locked(func(r *Registry) error {
 		if err := h.apply(r, c, expected); err != nil {
 			return err
 		}
 		var problems []error
 		for _, name := range c.Start {
+			existing := r.Live(name) != nil
 			p, err := h.start(r, name)
 			if err != nil {
 				problems = append(problems, fmt.Errorf("%s: %w", name, err))
 				continue
 			}
 			started = append(started, p)
+			if !existing {
+				owned = append(owned, p)
+			}
 		}
 		return errors.Join(problems...)
 	})
-	return started, err
+	return started, owned, err
 }
 
+// Start runs a registered Actor using its saved definition.
 func (h *Host) Start(name string) (Process, error) {
 	var p Process
 	err := h.locked(func(r *Registry) error {
@@ -197,30 +209,68 @@ func (h *Host) Stop(name string) error {
 
 // StopProcess leaves any newer replacement running when an ID is supplied.
 func (h *Host) StopProcess(name, id string) error {
-	return h.locked(func(r *Registry) error {
-		if _, ok := r.Actors[name]; !ok {
-			return fmt.Errorf("unknown actor %q", name)
-		}
-		p := r.Live(name)
-		if p == nil || (id != "" && p.ID != id) {
-			return nil
-		}
-		if _, err := h.exchange(p.ID, request{Op: "stop"}); err != nil {
+	return h.locked(func(r *Registry) error { return h.stop(r, name, id) })
+}
+
+func (h *Host) stop(r *Registry, name, id string) error {
+	if _, ok := r.Actors[name]; !ok {
+		return fmt.Errorf("unknown actor %q", name)
+	}
+	p := r.Live(name)
+	if p == nil || (id != "" && p.ID != id) {
+		return nil
+	}
+	if _, err := h.exchange(p.ID, request{Op: "stop"}); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		f, err := h.lease(name)
+		if err != nil {
 			return err
 		}
-		deadline := time.Now().Add(4 * time.Second)
-		for time.Now().Before(deadline) {
-			f, err := h.lease(name)
-			if err != nil {
-				return err
-			}
-			if f != nil {
-				f.Close()
-				p.finish("stopped")
-				return h.save(r)
-			}
-			time.Sleep(10 * time.Millisecond)
+		if f != nil {
+			f.Close()
+			p.finish("stopped")
+			return h.save(r)
 		}
-		return errors.New("stop not confirmed, reservation retained")
+		time.Sleep(10 * time.Millisecond)
+	}
+	return errors.New("stop not confirmed, reservation retained")
+}
+
+// Restart stops the current Process and launches the registered definition
+// under one lock so another caller cannot slip in between both operations.
+func (h *Host) Restart(name string) (Process, error) {
+	var p Process
+	err := h.locked(func(r *Registry) error {
+		if err := h.stop(r, name, ""); err != nil {
+			return err
+		}
+		var err error
+		p, err = h.start(r, name)
+		return err
 	})
+	return p, err
+}
+
+// Down stops this project's live workers and retains registrations and history.
+func (h *Host) Down() ([]string, error) {
+	var stopped []string
+	err := h.locked(func(r *Registry) error {
+		var problems []error
+		for i := range r.Processes {
+			p := &r.Processes[i]
+			if !p.active() {
+				continue
+			}
+			if err := h.stop(r, p.Actor, p.ID); err != nil {
+				problems = append(problems, fmt.Errorf("%s: %w", p.Actor, err))
+				continue
+			}
+			stopped = append(stopped, p.Actor)
+		}
+		return errors.Join(problems...)
+	})
+	return stopped, err
 }
