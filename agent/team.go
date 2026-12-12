@@ -1,0 +1,165 @@
+package agent
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"agent-runtime/internal/services"
+)
+
+// Agentfile defines one reusable agent without a deployment or an Identity.
+type Agentfile struct {
+	Version     int                 `yaml:"version" json:"version"`
+	Driver      string              `yaml:"driver" json:"driver"`
+	Skills      map[string]string   `yaml:"skills" json:"skills,omitempty"`
+	Permissions []string            `yaml:"permissions" json:"permissions,omitempty"`
+	MCP         map[string][]string `yaml:"mcp" json:"mcp,omitempty"`
+}
+
+type Role struct {
+	Brief       string   `yaml:"brief" json:"brief"`
+	Permissions []string `yaml:"permissions" json:"permissions,omitempty"`
+}
+
+type Network struct {
+	Services []string `yaml:"services" json:"services"`
+}
+
+type Actor struct {
+	Identity  string    `yaml:"identity" json:"identity"`
+	Role      string    `yaml:"role" json:"role"`
+	Agentfile string    `yaml:"agentfile" json:"agentfile,omitempty"`
+	Driver    string    `yaml:"driver" json:"driver,omitempty"`
+	Networks  []string  `yaml:"networks" json:"networks,omitempty"`
+	Agent     Agentfile `yaml:"-" json:"agent"`
+}
+
+// Team holds registrations only. Start is a request for this invocation.
+type Team struct {
+	Roles       map[string]Role     `yaml:"roles" json:"roles"`
+	Identities  map[string]struct{} `yaml:"identities" json:"identities"`
+	Assignments map[string][]string `yaml:"assignments" json:"assignments"`
+	Networks    map[string]Network  `yaml:"networks" json:"networks"`
+	Actors      map[string]Actor    `yaml:"actors" json:"actors"`
+}
+
+// NewTeam allocates an empty registry of definitions.
+func NewTeam() Team {
+	return Team{
+		Roles:       make(map[string]Role),
+		Identities:  make(map[string]struct{}),
+		Assignments: make(map[string][]string),
+		Networks:    make(map[string]Network),
+		Actors:      make(map[string]Actor),
+	}
+}
+
+var namePattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
+
+func checkNames[V any](kind string, names map[string]V) error {
+	for name := range names {
+		if !namePattern.MatchString(name) {
+			return fmt.Errorf("invalid %s name %q", kind, name)
+		}
+	}
+	return nil
+}
+
+func permissions(names []string) error {
+	for _, p := range names {
+		if p != "skills.read" && p != "mcp.call" {
+			return fmt.Errorf("unsupported permission %q", p)
+		}
+	}
+	return nil
+}
+
+func (a Agentfile) validate() error {
+	if a.Version != 1 || a.Driver != "echo" {
+		return errors.New("expected Agentfile version 1 and driver echo")
+	}
+	if err := permissions(a.Permissions); err != nil {
+		return err
+	}
+	if err := checkNames("skill", a.Skills); err != nil {
+		return err
+	}
+	for name, body := range a.Skills {
+		if strings.TrimSpace(body) == "" {
+			return fmt.Errorf("empty skill %q", name)
+		}
+	}
+	for service, tools := range a.MCP {
+		if !services.HasService(service) || len(tools) == 0 {
+			return fmt.Errorf("unknown or empty service %q", service)
+		}
+		for _, tool := range tools {
+			if !services.HasTool(service, tool) {
+				return fmt.Errorf("unknown tool %s.%s", service, tool)
+			}
+		}
+	}
+	return nil
+}
+
+// Validate checks a complete team including assignments and dormant Actors.
+func (c Compose) Validate() error {
+	if c.Version != 1 {
+		return errors.New("expected Compose version 1")
+	}
+	for _, err := range []error{
+		checkNames("role", c.Roles), checkNames("identity", c.Identities),
+		checkNames("network", c.Networks), checkNames("actor", c.Actors),
+	} {
+		if err != nil {
+			return err
+		}
+	}
+	for name, role := range c.Roles {
+		if strings.TrimSpace(role.Brief) == "" {
+			return fmt.Errorf("role %q needs a brief", name)
+		}
+		if err := permissions(role.Permissions); err != nil {
+			return fmt.Errorf("role %s: %w", name, err)
+		}
+	}
+	for id, roles := range c.Assignments {
+		if _, ok := c.Identities[id]; !ok {
+			return fmt.Errorf("unknown identity %q", id)
+		}
+		for _, role := range roles {
+			if _, ok := c.Roles[role]; !ok {
+				return fmt.Errorf("unknown role %q for %s", role, id)
+			}
+		}
+	}
+	for name, network := range c.Networks {
+		for _, svc := range network.Services {
+			if !services.HasService(svc) {
+				return fmt.Errorf("network %s: unknown host service %q", name, svc)
+			}
+		}
+	}
+	for name, a := range c.Actors {
+		if !slices.Contains(c.Assignments[a.Identity], a.Role) {
+			return fmt.Errorf("actor %s: %s is not assigned role %s", name, a.Identity, a.Role)
+		}
+		for _, network := range a.Networks {
+			if _, ok := c.Networks[network]; !ok {
+				return fmt.Errorf("actor %s: unknown network %q", name, network)
+			}
+		}
+		if err := a.Agent.validate(); err != nil {
+			return fmt.Errorf("actor %s: %w", name, err)
+		}
+	}
+	for _, name := range c.Start {
+		if _, ok := c.Actors[name]; !ok {
+			return fmt.Errorf("cannot start unknown actor %q", name)
+		}
+	}
+	return nil
+}

@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	agent "agent-runtime"
+	"agent-runtime/agent"
 )
 
 var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")

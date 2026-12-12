@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	agent "agent-runtime"
+	"agent-runtime/agent"
 )
 
 // The private socket carries one bounded request per connection. Only the

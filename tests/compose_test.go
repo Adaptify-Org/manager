@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	agent "agent-runtime"
+	"agent-runtime/agent"
 )
 
 func load(t *testing.T, name string) agent.Compose {
@@ -26,16 +26,31 @@ func write(t *testing.T, path, body string) {
 	}
 }
 
-// The team and review examples reuse one definition and differ only in starts.
+// The sample team and its review entry point work outside the repository.
 // Verifies: F1.1.
 func TestComposition(t *testing.T) {
-	c := load(t, "review.compose.yaml")
+	copyDir := t.TempDir()
+	if err := os.CopyFS(copyDir, os.DirFS("../examples/team")); err != nil {
+		t.Fatal(err)
+	}
+	c, err := agent.Load(filepath.Join(copyDir, "review.compose.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(c.Actors) != 3 || len(c.Identities) != 3 || len(c.Roles) != 3 || !slices.Equal(c.Start, []string{"alice-dev", "bob-review", "alice-review"}) {
 		t.Fatalf("incorrect team: %+v", c)
 	}
 	if len(c.Assignments["charlie"]) != 0 || !slices.Equal(c.Assignments["alice"], []string{"developer", "reviewer"}) {
 		t.Fatal("incorrect assignments")
 	}
+	if c.Actors["bob-review"].Agentfile != "Agentfile" || c.AccessFor("bob-review").Skills["review"] == "" {
+		t.Fatal("the copied team lost its local Agentfile or review skill")
+	}
+}
+
+// Resolve nested includes relative to the declaring file exactly once.
+// Verifies: F1.1.
+func TestRelativeIncludes(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "bundled"), 0700); err != nil {
 		t.Fatal(err)
@@ -102,7 +117,7 @@ func TestPermissions(t *testing.T) {
 	const name = "bob-review"
 	for _, remove := range []string{"role", "request", "network", "service", "tool"} {
 		t.Run(remove, func(t *testing.T) {
-			c := load(t, "team.compose.yaml")
+			c := load(t, "examples/team/team.compose.yaml")
 			a := c.Actors[name]
 			switch remove {
 			case "role":

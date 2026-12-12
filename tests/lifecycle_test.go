@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	agent "agent-runtime"
+	"agent-runtime/agent"
 	"agent-runtime/runtime"
 )
 
@@ -33,7 +33,7 @@ func TestRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := load(t, "team.compose.yaml")
+	c := load(t, "examples/team/team.compose.yaml")
 	for i := 0; i < 2; i++ {
 		if rev, err := h.Apply(c, nil); rev != 1 || err != nil {
 			t.Fatalf("revision %d: %v", rev, err)
@@ -110,7 +110,7 @@ func TestLocalWalkthrough(t *testing.T) {
 		}
 		return out
 	}
-	const file = "../team.compose.yaml"
+	const file = "../examples/team/team.compose.yaml"
 	must("compose", "apply", file)
 	if r := snapshot(t, h); len(r.Processes) != 0 || len(r.Actors) != 3 {
 		t.Fatal("apply must register only")
@@ -155,12 +155,12 @@ func TestLocalWalkthrough(t *testing.T) {
 			t.Fatalf("missing denial for %s: %s", args, out)
 		}
 	}
-	changed := load(t, "team.compose.yaml")
+	changed := load(t, "examples/team/team.compose.yaml")
 	changed.Roles["reviewer"] = agent.Role{Brief: "Revoke tool access"}
 	if _, err := h.Apply(changed, nil); err == nil {
 		t.Fatal("live worker lost its grants without a stop")
 	}
-	changed = load(t, "team.compose.yaml")
+	changed = load(t, "examples/team/team.compose.yaml")
 	changed.Roles["developer"] = agent.Role{Brief: "New developer brief"}
 	if _, err := h.Apply(changed, nil); err != nil {
 		t.Fatal(err)
@@ -186,14 +186,14 @@ func TestLocalWalkthrough(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := broken.Up(load(t, "review.compose.yaml"), nil); err == nil {
+	if _, err := broken.Up(load(t, "examples/team/review.compose.yaml"), nil); err == nil {
 		t.Fatal("expected launch failure")
 	}
 	r = snapshot(t, h)
 	if r.Live("bob-review").ID != bob || r.Processes[len(r.Processes)-1].Status != "failed" {
 		t.Fatal("lost worker or failure record")
 	}
-	must("compose", "up", "../review.compose.yaml")
+	must("compose", "up", "../examples/team/review.compose.yaml")
 	if got := must("ps"); len(strings.Split(got, "\n")) != 3 || !strings.Contains(got, fmt.Sprintf("bob-review %s running", bob)) {
 		t.Fatalf("bad retry: %s", got)
 	}

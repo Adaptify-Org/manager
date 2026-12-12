@@ -15,7 +15,7 @@ import (
 	"strings"
 	"syscall"
 
-	agent "agent-runtime"
+	"agent-runtime/agent"
 	"agent-runtime/runtime"
 )
 

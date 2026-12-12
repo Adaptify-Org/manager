@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	agent "agent-runtime"
+	"agent-runtime/agent"
 )
 
 // A worker that owns a lease but has no socket may still be starting.
@@ -23,7 +23,7 @@ func TestRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := agent.Load("../team.compose.yaml")
+	c, err := agent.Load("../examples/team/team.compose.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRefuseDamagedState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := agent.Load("../team.compose.yaml")
+	c, err := agent.Load("../examples/team/team.compose.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

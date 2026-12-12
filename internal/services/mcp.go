@@ -1,4 +1,5 @@
-package agent
+// Package services owns the local tool catalog and in-memory MCP transport.
+package services
 
 import (
 	"context"
@@ -16,17 +17,18 @@ var providers = map[string]map[string]func(string) string{
 	"text": {"uppercase": strings.ToUpper},
 }
 
+// HasService reports whether the host provides a named service.
+func HasService(name string) bool { return providers[name] != nil }
+
+// HasTool reports whether the provider implements the requested operation.
+func HasTool(service, tool string) bool { return providers[service][tool] != nil }
+
 type textInput struct {
 	Text string `json:"text"`
 }
 
-// CallTool connects the running Actor to a local MCP service. The server
-// receives only the tool selected from this Process's effective grants.
-func (a Access) CallTool(name, input string) (string, error) {
-	service, tool, ok := strings.Cut(name, ".")
-	if !ok || !contains(a.MCP[service], tool) {
-		return "", errors.New("MCP tool unavailable to this Process")
-	}
+// Call exposes only the selected tool to a short-lived, in-memory MCP session.
+func Call(service, tool, input string) (string, error) {
 	fn := providers[service][tool]
 	if fn == nil {
 		return "", errors.New("MCP provider unavailable")
