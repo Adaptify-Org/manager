@@ -3,8 +3,11 @@ package runtime
 import (
 	"context"
 	"crypto/rand"
+	"maps"
 	"os"
+	"sync"
 
+	"manager/internal/driver"
 	"manager/internal/services"
 )
 
@@ -37,12 +40,21 @@ func (h *Host) attach(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	err = services.Serve(ctx, messenger{h, name, p.ID}, p.Access.MCP["manager"])
+	var mu sync.Mutex
+	calls := map[string]int{}
+	err = services.Serve(ctx, messenger{h, name, p.ID}, p.Access.MCP["manager"], func(tool string) {
+		mu.Lock()
+		calls[tool]++
+		mu.Unlock()
+	})
 	saveErr := h.locked(func(r *Registry) error {
 		current := r.Live(name)
 		if current == nil || current.ID != p.ID {
 			return unavailable
 		}
+		mu.Lock()
+		current.Usage = &driver.Usage{Tools: maps.Clone(calls)}
+		mu.Unlock()
 		if err == nil || ctx.Err() != nil {
 			current.finish("stopped")
 		} else {

@@ -18,7 +18,7 @@ var projectID = regexp.MustCompile("^p-[0-9a-f]{16}$")
 // RememberName caches just the display name when opening a writable project.
 // A missing label is harmless. It never selects a registry or gates a stop.
 func (p Project) RememberName() {
-	if p.ID == "" {
+	if !projectID.MatchString(p.ID) {
 		return // original unscoped home
 	}
 	f, err := os.OpenFile(filepath.Join(p.Dir, "project.name"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

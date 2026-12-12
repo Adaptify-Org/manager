@@ -65,7 +65,7 @@ func (c connection) command(ctx context.Context, files []*os.File, stdin io.Read
 }
 
 // The CLI reads the prompt and system instructions on separate pipes.
-func (c connection) claude(ctx context.Context, lease *os.File, id, model, system, prompt string, schema *jsonschema.Resolved, m MCP) (json.RawMessage, error) {
+func (c connection) claude(ctx context.Context, lease *os.File, id, model, system, prompt string, schema *jsonschema.Resolved, m MCP, usage *Usage) (json.RawMessage, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return nil, errors.New("driver_failed")
@@ -81,7 +81,7 @@ func (c connection) claude(ctx context.Context, lease *os.File, id, model, syste
 	}
 	data, err := c.command(ctx, []*os.File{lease, r}, strings.NewReader(prompt), c.Executable, args...)
 	if len(m.Tools) > 0 {
-		result, failure := claudeStream(data, id, m.Tools, schema)
+		result, failure := claudeStream(data, id, m.Tools, schema, usage)
 		if err != nil && failure != quotaRefused {
 			return nil, err
 		}
@@ -90,15 +90,21 @@ func (c connection) claude(ctx context.Context, lease *os.File, id, model, syste
 	if claudeQuota(data) {
 		return nil, quotaRefused
 	}
+	var reply struct {
+		Error   bool            `json:"is_error"`
+		Result  string          `json:"result"`
+		Session string          `json:"session_id"`
+		Usage   json.RawMessage `json:"usage"`
+		Cost    json.RawMessage `json:"total_cost_usd"`
+	}
+	valid := json.Unmarshal(data, &reply) == nil && (reply.Session == "" || reply.Session == id)
+	if valid {
+		usage.report("claude", reply.Usage, reply.Cost)
+	}
 	if err != nil {
 		return nil, err
 	}
-	var reply struct {
-		Error   bool   `json:"is_error"`
-		Result  string `json:"result"`
-		Session string `json:"session_id"`
-	}
-	if json.Unmarshal(data, &reply) != nil || reply.Error || strings.TrimSpace(reply.Result) == "" || (reply.Session != "" && reply.Session != id) {
+	if !valid || reply.Error || strings.TrimSpace(reply.Result) == "" {
 		return nil, errors.New("invalid_response")
 	}
 	return checkedResult(reply.Result, schema)

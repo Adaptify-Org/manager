@@ -15,10 +15,10 @@ import (
 	"manager/agent"
 )
 
-// Task is a validated, single-use driver invocation. Only the selected
-// connection name and backend identifier belong in the run history.
+// Task is a validated, single-use driver invocation.
 type Task struct {
 	MCP        MCP
+	Usage      *Usage
 	BackendID  string
 	Connection string
 	profiles   []connection
@@ -71,10 +71,11 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	}
 	t.profiles = profiles
 	t.Connection = profiles[0].Name
+	t.Usage = &Usage{PromptBytes: len(q.Prompt), SystemBytes: len(q.System), SchemaBytes: len(q.Schema), RoleBytes: len(brief)}
 	switch a.Agent.Driver {
 	case "codex":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			result, id, err := t.profiles[0].codex(ctx, lease, a.Agent.Model, brief, input, schema, t.MCP)
+			result, id, err := t.profiles[0].codex(ctx, lease, a.Agent.Model, brief, input, schema, t.MCP, t.Usage)
 			t.BackendID = id
 			return result, err
 		}
@@ -85,7 +86,7 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			system += "\nReturn only JSON matching this schema:\n" + string(q.Schema)
 		}
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			return t.profiles[0].claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt, schema, t.MCP)
+			return t.profiles[0].claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt, schema, t.MCP, t.Usage)
 		}
 	case "cortexos":
 		t.BackendID = "mgr-" + strings.ToLower(rand.Text()[:18])
@@ -108,6 +109,9 @@ func sessionID() string {
 func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, t.timeout)
 	defer cancel()
+	if t.Usage != nil {
+		t.Usage.Attempts++
+	}
 	out, err := t.run(ctx, lease)
 	for err == quotaRefused && ctx.Err() == nil && len(t.profiles) > 1 {
 		next, unavailable := ready(ctx, t.profiles[1:])
@@ -118,6 +122,7 @@ func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error)
 		if next[0].Driver == "claude" {
 			t.BackendID = sessionID()
 		}
+		t.Usage.Attempts++
 		out, err = t.run(ctx, lease)
 	}
 	switch ctx.Err() {

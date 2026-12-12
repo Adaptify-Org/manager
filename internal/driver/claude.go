@@ -47,7 +47,7 @@ func (m MCP) claudeArgs(id string) []string {
 
 // Check the session and correlate every tool use with its result. Do not
 // retry a quota refusal after any assistant output or tool activity.
-func claudeStream(data []byte, id string, tools []string, schema *jsonschema.Resolved) (json.RawMessage, error) {
+func claudeStream(data []byte, id string, tools []string, schema *jsonschema.Resolved, usage *Usage) (json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	invalid := errors.New("invalid_response")
 	pending := map[string]bool{}
@@ -60,11 +60,13 @@ func claudeStream(data []byte, id string, tools []string, schema *jsonschema.Res
 			break
 		}
 		var event struct {
-			Type    string `json:"type"`
-			Subtype string `json:"subtype"`
-			Session string `json:"session_id"`
-			Error   bool   `json:"is_error"`
-			Result  string `json:"result"`
+			Type    string          `json:"type"`
+			Subtype string          `json:"subtype"`
+			Session string          `json:"session_id"`
+			Error   bool            `json:"is_error"`
+			Result  string          `json:"result"`
+			Usage   json.RawMessage `json:"usage"`
+			Cost    json.RawMessage `json:"total_cost_usd"`
 			Message struct {
 				Content []struct {
 					Type   string `json:"type"`
@@ -93,6 +95,7 @@ func claudeStream(data []byte, id string, tools []string, schema *jsonschema.Res
 						return nil, invalid
 					}
 					pending[block.ID] = true
+					usage.call(tool)
 				case "tool_result":
 					if event.Type != "user" || !pending[block.CallID] {
 						return nil, invalid
@@ -113,7 +116,10 @@ func claudeStream(data []byte, id string, tools []string, schema *jsonschema.Res
 			finished = true
 			if !used && claudeQuota(raw) {
 				quota = true
-			} else if event.Error || event.Subtype != "success" || strings.TrimSpace(event.Result) == "" {
+				continue
+			}
+			usage.report("claude", event.Usage, event.Cost)
+			if event.Error || event.Subtype != "success" || strings.TrimSpace(event.Result) == "" {
 				return nil, errors.New("driver_failed")
 			}
 			answer = event.Result

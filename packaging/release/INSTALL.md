@@ -35,6 +35,10 @@ in its state directory, which defaults to `~/.manager`.
 
 ## Optional application tasks
 
+After running provider tasks, use `manager stats --since 24h` to rank
+Actors by measured tokens. Run `manager stats ACTOR` for request context,
+tool counts and reported cost estimates. A dash means unavailable.
+
 The `examples/tasks` directory shows how to select a Claude profile.
 From that directory, register with `manager -p support compose apply`.
 Use `manager -p support connection path` to locate the private host file.

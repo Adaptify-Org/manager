@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"manager/internal/project"
 	"manager/runtime"
@@ -16,7 +17,9 @@ import (
 // File references and project selection are independent of Actor names.
 // Satisfies: F2.1, F2.2.
 type options struct {
-	psOptions
+	viewOptions
+	since                            time.Duration
+	details                          bool
 	action                           string
 	args                             []string
 	file                             string
@@ -42,12 +45,18 @@ func (o *options) flags(f *flag.FlagSet) {
 	f.BoolVar(&o.legacy, "legacy", o.legacy, "address the original unscoped registry")
 	f.BoolVar(&o.json, "json", o.json, "machine-readable output")
 	f.Func("file", "team file", required(&o.file))
+	if o.action == "ps" || o.action == "stats" {
+		f.Func("filter", "select rows by field=value", o.addFilter)
+	}
+	if o.action == "stats" {
+		f.DurationVar(&o.since, "since", 0, "include runs started within this duration")
+		f.BoolVar(&o.details, "details", false, "show individual runs")
+	}
 	if o.action == "ps" {
 		f.BoolVar(&o.all, "a", false, "include idle Actors")
 		f.BoolVar(&o.all, "all", false, "include idle Actors")
 		f.BoolVar(&o.quiet, "q", false, "only show Process IDs")
 		f.BoolVar(&o.quiet, "quiet", false, "only show Process IDs")
-		f.Func("filter", "select rows by field=value", o.addFilter)
 	}
 	if o.action == "logs" {
 		f.BoolVar(&o.follow, "f", false, "follow new lifecycle events")
@@ -126,6 +135,12 @@ func parse(args []string) (options, error) {
 			return o, errors.New(usage)
 		}
 	}
+	if o.action == "stats" {
+		if len(args) > 1 || o.since < 0 {
+			return o, errors.New("use manager stats [ACTOR] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]")
+		}
+		o.details = o.details || len(args) == 1
+	}
 	if o.action == "ps" {
 		if len(args) != 0 {
 			return o, errors.New(usage)
@@ -133,6 +148,8 @@ func parse(args []string) (options, error) {
 		if o.json && o.quiet {
 			return o, errors.New("choose --json or --quiet")
 		}
+	}
+	if o.action == "ps" || o.action == "stats" {
 		o.global = !compose && !o.legacy && o.file == "" && o.name == ""
 	}
 	if o.file == "" {
@@ -172,7 +189,7 @@ func (o options) project() (project.Project, error) {
 		return project.Project{}, err
 	}
 	if o.legacy {
-		return project.Project{Name: "legacy", Dir: home}, nil
+		return project.Project{ID: "legacy", Name: "legacy", Dir: home}, nil
 	}
 	return project.Resolve(home, o.file, o.name)
 }

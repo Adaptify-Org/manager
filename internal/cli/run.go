@@ -1,7 +1,7 @@
 // implements Manager.select, Manager.plan, Manager.run, Manager.show
 
 // Package cli interprets Manager commands and presents project state.
-// Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7.
+// Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7, F2.8.
 package cli
 
 import (
@@ -29,6 +29,7 @@ Everyday
   manager run ACTOR --json
   manager down
   manager ps [-a] [-q | --json] [--filter FIELD=VALUE]
+  manager stats [ACTOR] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
   manager logs [-f] [ACTOR]
   manager start|stop|restart ACTOR
 
@@ -50,11 +51,19 @@ Definitions and tools
   manager call ACTOR SERVICE.TOOL TEXT
   manager mcp ACTOR
 
-Plain ps shows running Processes across this Manager home. Use -a for idle
-Actors, -q for IDs, or --filter with project, actor, identity, role or status.
-Use compose ps, -f FILE, -p NAME or --legacy to see one team's full status.
-Use -p NAME to share a named project or --legacy for an older registry.
-Projects default to the directory of compose.yaml. Use -f FILE to change it.
+Across this Manager home
+  ps shows running Processes. Use -a for idle Actors or -q for IDs.
+  stats ranks Actors by reported tokens. Name an Actor for individual runs.
+  Both accept --filter with project, project_id, actor, identity, role,
+  process or status. For stats also use driver, model, connection, from,
+  parent_id or request_id.
+
+One project
+  compose ps shows the current team, including idle Actors.
+  Use -f FILE for its directory, -p NAME for a shared named project or
+  --legacy for the original registry. These also limit ps and stats.
+  Other commands default to the directory of compose.yaml.
+
 Use --if-revision N on plan, apply or up for conditional changes.`
 
 func output(value any) error {
@@ -157,6 +166,8 @@ func Run(args []string) error {
 		return o.compose()
 	case "ps":
 		return o.ps()
+	case "stats":
+		return o.stats()
 	case "list", "inspect", "history", "logs", "actor", "role", "identity", "network", "process":
 		return o.show()
 	}

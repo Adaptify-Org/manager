@@ -1,0 +1,86 @@
+package tests
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"manager/internal/usage"
+)
+
+// The two teams share their Actor name. Codex reports inclusive cache
+// reads and Claude reports separate cache tokens. Neither application
+// content nor an unreported price belongs in the usage report.
+// Verifies: F2.8.
+func TestAgentUsage(t *testing.T) {
+	a := newSandbox(t)
+	dir, path, host := claudeSetup(t, a, 30)
+	write(t, path, host)
+	write(t, filepath.Join(dir, "ready"), "")
+	script(t, dir, "claude", strings.Replace(fakeClaude, `{"result":`,
+		`{"usage":{"input_tokens":10,"cache_read_input_tokens":80,"cache_creation_input_tokens":5,"output_tokens":5},"total_cost_usd":0.012,"result":`, 1))
+	a.task("chat", chatRequest("summary", "secret-prompt"), true)
+	a.task("chat", chatRequest("invalid", "bad"), false)
+
+	b := a
+	b.dir = filepath.Join(filepath.Dir(a.home), "two", "team")
+	b.copyTeam()
+	path = b.register("chat", "codex")
+	exe := script(t, dir, "codex", strings.Replace(fakeCodex, `{"type":"turn.completed"}`,
+		`{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":40,"reasoning_output_tokens":30,"extra":"secret"}}`, 1))
+	write(t, path, fmt.Sprintf(`version: 1
+connections:
+  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+`, exe, dir))
+	big := b.task("chat", chatRequest("review-1", "valid"), true)
+	b.task("chat", chatRequest("review-1", "valid"), false)
+	invalid := b.task("chat", chatRequest("review-2", "bad"), false)
+
+	observer := a
+	observer.dir = filepath.Dir(a.home)
+	raw := observer.run("stats", "--since", "24h", "--details", "--json")
+	if strings.Contains(raw, "secret") || strings.Contains(raw, "Registered instructions") {
+		t.Fatal("payload exposed in usage")
+	}
+	var report usage.Report
+	if err := json.Unmarshal([]byte(raw), &report); err != nil {
+		t.Fatal(err)
+	}
+	s := report.Totals
+	if len(report.Actors) != 2 || len(report.Runs) != 4 || s.Runs != 4 || s.Failed != 2 ||
+		s.TokenRuns != 3 || s.CostRuns != 1 || s.CostUSD == nil || *s.CostUSD != 0.012 ||
+		*s.Tokens != 2180 || *s.Input != 2095 || *s.Output != 85 || *s.CacheRead != 1880 ||
+		*s.CacheWrite != 5 || *s.Reasoning != 60 || *s.Average != 726 || *s.Peak != 1040 {
+		t.Fatal(raw)
+	}
+	first, second := report.Actors[0], report.Actors[1]
+	if first.ProjectID == second.ProjectID || *first.Tokens != 2080 || *second.Tokens != 100 ||
+		first.CostUSD != nil || second.TokenRuns != 1 || first.PeakProcess != big.ProcessID {
+		t.Fatal(raw)
+	}
+	run := report.Runs[0]
+	if run.Process != invalid.ProcessID || run.Failure != "invalid_result" || run.Driver != "codex" ||
+		run.RequestID != "review-2" || run.Connection != "approved" || run.DurationMS == nil ||
+		run.Usage.PromptBytes != 3 || run.Usage.SystemBytes != len("secret-policy") ||
+		run.Usage.SchemaBytes == 0 || run.Usage.RoleBytes != len("Registered instructions.") {
+		t.Fatal(raw)
+	}
+	contains(t, observer.run("stats"), "team@p-", "3/4", "2180", "0.012", "1/4 runs")
+	contains(t, observer.run("stats", "chat"), "model=sonnet", "prompt=13", "cache_read=900", "driver=codex", "reasoning=30")
+	only := b.run("-f", "compose.yaml", "stats", "chat")
+	if !strings.Contains(only, "2080") || strings.Contains(only, "sonnet") {
+		t.Fatal(only)
+	}
+	contains(t, b.run("stats", "--since", "1ns"), "No agent tasks")
+	contains(t, b.run("-p", "none", "stats"), "No agent tasks")
+	contains(t, observer.run("stats", "--filter", "identity=app", "--filter", "model=sonnet", "--filter", "connection=approved"), "1/2", "0.012")
+	contains(t, observer.run("stats", "--filter", "driver=codex", "--filter", "status=failed", "--details"), "1/1", "1040", invalid.ProcessID)
+	contains(t, observer.run("stats", "--filter", "process="+big.ProcessID, "--details"), "request=review-1")
+	contains(t, observer.run("stats", "--filter", "role=unknown"), "No agent tasks")
+	if b.command(t.Context(), "stats", "--since", "-1h").Run() == nil {
+		t.Fatal("accepted a negative duration")
+	}
+	a.checkPrivate()
+}

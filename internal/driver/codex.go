@@ -24,7 +24,7 @@ type MCP struct {
 // Codex works in a new empty directory. Keep both the application policy
 // and its task off the command line. The selected profile supplies login.
 // Satisfies: F1.9.
-func (c connection) codex(ctx context.Context, lease *os.File, model, brief string, input json.RawMessage, schema *jsonschema.Resolved, m MCP) (json.RawMessage, string, error) {
+func (c connection) codex(ctx context.Context, lease *os.File, model, brief string, input json.RawMessage, schema *jsonschema.Resolved, m MCP, usage *Usage) (json.RawMessage, string, error) {
 	args := []string{"-a", "never", "exec", "--ephemeral", "--json", "--skip-git-repo-check",
 		"--ignore-user-config", "--sandbox", "read-only", "-c", `web_search="disabled"`,
 		"--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
@@ -57,14 +57,14 @@ func (c connection) codex(ctx context.Context, lease *os.File, model, brief stri
 	if err != nil {
 		return nil, "", err
 	}
-	return codexResult(data, schema, m.Tools)
+	return codexResult(data, schema, m.Tools, usage)
 }
 
 var threadID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // The event stream can contain intermediate messages and diagnostics.
 // Only a completed turn can supply an answer or a provider identifier.
-func codexResult(data []byte, schema *jsonschema.Resolved, tools []string) (json.RawMessage, string, error) {
+func codexResult(data []byte, schema *jsonschema.Resolved, tools []string, usage *Usage) (json.RawMessage, string, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	var id, text string
 	pending := map[string]string{}
@@ -72,8 +72,10 @@ func codexResult(data []byte, schema *jsonschema.Resolved, tools []string) (json
 	invalid := errors.New("invalid_response")
 	for {
 		var event struct {
-			Type     string `json:"type"`
-			ThreadID string `json:"thread_id"`
+			Type     string          `json:"type"`
+			ThreadID string          `json:"thread_id"`
+			Usage    json.RawMessage `json:"usage"`
+			Cost     json.RawMessage `json:"total_cost_usd"`
 			Item     struct {
 				ID      string `json:"id"`
 				Type    string `json:"type"`
@@ -125,11 +127,15 @@ func codexResult(data []byte, schema *jsonschema.Resolved, tools []string) (json
 						return nil, id, invalid
 					}
 					pending[item.ID] = item.Tool
+					usage.call(item.Tool)
 				case "item.updated":
 					if pending[item.ID] != item.Tool {
 						return nil, id, invalid
 					}
 				case "item.completed":
+					if pending[item.ID] == "" {
+						usage.call(item.Tool)
+					}
 					if item.Status != "completed" {
 						return nil, id, errors.New("tool_failed")
 					}
@@ -147,6 +153,7 @@ func codexResult(data []byte, schema *jsonschema.Resolved, tools []string) (json
 				return nil, id, errors.New("unexpected_tool")
 			}
 		case "turn.completed":
+			usage.report("codex", event.Usage, event.Cost)
 			completed = true
 		case "error", "turn.failed":
 			return nil, id, errors.New("driver_failed")

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"manager/agent"
+	"manager/internal/driver"
 )
 
 var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
@@ -22,20 +23,22 @@ var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
 // of ownership or as the target of a stop request.
 // Satisfies: F1.3, F2.4.
 type Process struct {
-	ID         string       `json:"id"`
-	Actor      string       `json:"actor"`
-	Revision   uint64       `json:"revision"`
-	Status     string       `json:"status"`
-	Started    time.Time    `json:"started"`
-	Ended      *time.Time   `json:"ended,omitempty"`
-	Definition agent.Actor  `json:"definition"`
-	Brief      string       `json:"brief"`
-	Access     agent.Access `json:"access"`
-	Failure    string       `json:"failure,omitempty"`
-	RequestID  string       `json:"request_id,omitempty"`
-	BackendID  string       `json:"backend_id,omitempty"`
-	Connection string       `json:"connection,omitempty"`
-	From       string       `json:"from,omitempty"`
+	ID         string        `json:"id"`
+	Actor      string        `json:"actor"`
+	Revision   uint64        `json:"revision"`
+	Status     string        `json:"status"`
+	Started    time.Time     `json:"started"`
+	Ended      *time.Time    `json:"ended,omitempty"`
+	Definition agent.Actor   `json:"definition"`
+	Brief      string        `json:"brief"`
+	Access     agent.Access  `json:"access"`
+	Failure    string        `json:"failure,omitempty"`
+	RequestID  string        `json:"request_id,omitempty"`
+	BackendID  string        `json:"backend_id,omitempty"`
+	Connection string        `json:"connection,omitempty"`
+	From       string        `json:"from,omitempty"`
+	ParentID   string        `json:"parent_id,omitempty"`
+	Usage      *driver.Usage `json:"usage,omitempty"`
 }
 
 func (p Process) active() bool { return p.Status == "running" || p.Status == "starting" }

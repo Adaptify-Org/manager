@@ -11,7 +11,7 @@ import (
 
 // External clients get one live Process and their permitted tools. A client
 // never becomes an echo target. Disconnecting releases the Actor.
-// Verifies: F1.12.
+// Verifies: F1.12, F2.8.
 func TestExternalClient(t *testing.T) {
 	s := newSandbox(t)
 	write(t, filepath.Join(s.dir, "Guest"), strings.Replace(messageAgent, "echo", "mcp", 1))
@@ -43,6 +43,9 @@ func TestExternalClient(t *testing.T) {
 		if err != nil || len(tools.Tools) != 2 {
 			t.Fatal(tools, err)
 		}
+		if _, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list", Arguments: map[string]string{}}); err != nil {
+			t.Fatal(err)
+		}
 		if err := cs.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -51,5 +54,6 @@ func TestExternalClient(t *testing.T) {
 		}
 	}
 	contains(t, s.run("history", "guest"), "stopped")
+	contains(t, s.run("stats", "guest"), "manager.list=2", "0/2 runs")
 	s.checkPrivate()
 }
