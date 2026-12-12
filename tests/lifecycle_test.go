@@ -74,8 +74,8 @@ func TestRegistry(t *testing.T) {
 // must outlive their launcher and keep their original capabilities until stop.
 // Verifies: F1.2, F1.3, F1.4, F1.5.
 func TestLocalWalkthrough(t *testing.T) {
-	exe := filepath.Join(t.TempDir(), "runtime")
-	if out, err := exec.Command("go", "build", "-o", exe, "../cmd/runtime").CombinedOutput(); err != nil {
+	exe := filepath.Join(t.TempDir(), "manager")
+	if out, err := exec.Command("go", "build", "-o", exe, "../cmd/manager").CombinedOutput(); err != nil {
 		t.Fatalf("build: %s %v", out, err)
 	}
 	// macOS limits socket paths to 104 bytes. The standard test temp path can
@@ -98,7 +98,8 @@ func TestLocalWalkthrough(t *testing.T) {
 	})
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command(exe, args...)
-		cmd.Env = []string{"AGENT_RUNTIME_HOME=" + home}
+		cmd.Dir = "../examples/team"
+		cmd.Env = []string{"MANAGER_HOME=" + home}
 		out, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
@@ -110,18 +111,25 @@ func TestLocalWalkthrough(t *testing.T) {
 		}
 		return out
 	}
-	const file = "../examples/team/compose.yaml"
-	must("compose", "apply", file)
+	must("compose", "check")
+	must("compose", "apply")
 	if r := snapshot(t, h); len(r.Processes) != 0 || len(r.Actors) != 3 {
 		t.Fatal("apply must register only")
 	}
 	var wg sync.WaitGroup
-	var starts [5]string
-	for i := range starts {
+	commands := [][]string{
+		{"up"},
+		{"compose", "up"},
+		{"up", "compose.yaml"},
+		{"compose", "up", "compose.yaml"},
+		{"up", "--if-revision", "1"},
+	}
+	starts := make([]string, len(commands))
+	for i, args := range commands {
 		wg.Go(func() {
-			out, err := run("compose", "up", file)
+			out, err := run(args...)
 			if err != nil {
-				t.Errorf("up: %s (%v)", out, err)
+				t.Errorf("%v: %s (%v)", args, out, err)
 			}
 			starts[i] = out
 		})
@@ -130,6 +138,11 @@ func TestLocalWalkthrough(t *testing.T) {
 	for _, s := range starts {
 		if s != starts[0] {
 			t.Fatalf("different starts: %q", starts)
+		}
+	}
+	for _, args := range [][]string{{"up", "--if-revision", "0"}, {"compose", "up", "--if-revision", "0"}} {
+		if out, err := run(args...); err == nil || !strings.Contains(out, "stale revision") {
+			t.Fatalf("expected stale revision for %v, got %s (%v)", args, out, err)
 		}
 	}
 	r := snapshot(t, h)
@@ -193,7 +206,7 @@ func TestLocalWalkthrough(t *testing.T) {
 	if r.Live("bob-review").ID != bob || r.Processes[len(r.Processes)-1].Status != "failed" {
 		t.Fatal("lost worker or failure record")
 	}
-	must("compose", "up", "../examples/team/review.compose.yaml")
+	must("up", "review.compose.yaml")
 	if got := must("ps"); len(strings.Split(got, "\n")) != 3 || !strings.Contains(got, fmt.Sprintf("bob-review %s running", bob)) {
 		t.Fatalf("bad retry: %s", got)
 	}

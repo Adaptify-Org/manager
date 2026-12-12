@@ -1,14 +1,18 @@
-# Agent Runtime
+# Manager
 
 **Register agents and run them from declarative files. No orchestration code required.**
 
-The **registry** remembers who your agents are and which roles they can fill.
+Manager’s **registry** remembers who your agents are and which roles they can fill.
 The **runtime** starts and stops their processes. Stop every process and
 your team is still registered.
 
 Write an [Agentfile](examples/team/Agentfile) once to describe what an agent can do.
 Use [Compose](examples/team/compose.yaml) to give it an Identity and a Role, connect
 it to services, and choose which agents to start.
+
+From the team directory, run `manager up`. The longer form,
+`manager compose up`, does exactly the same thing. Both read
+`compose.yaml` in the current directory unless you supply a file.
 
 **Local prototype for macOS and Linux.** The bundled echo worker lets you
 test registration, execution and tool access without a model key. It echoes
@@ -23,11 +27,13 @@ Build with Go 1.25 or newer. The first build downloads public dependencies.
 Use a fresh registry for this walkthrough.
 
 ```sh
-go build -o bin/runtime ./cmd/runtime
-export AGENT_RUNTIME_HOME="$(mktemp -d /tmp/agent-runtime.XXXXXXXX)"
-bin/runtime compose check examples/team/compose.yaml
-bin/runtime compose up examples/team/compose.yaml
-bin/runtime ps
+go build -o bin/manager ./cmd/manager
+export PATH="$PWD/bin:$PATH"
+export MANAGER_HOME="$(mktemp -d /tmp/manager.XXXXXXXX)"
+cd examples/team
+manager compose check
+manager up
+manager ps
 ```
 
 An **Actor** is a registered agent. A **Process** is one execution of that
@@ -39,15 +45,15 @@ Actor. The sample registers three Actors and starts two Processes.
 | `alice-review` | Alice | Reviewer | Registered and idle |
 | `bob-review` | Bob | Reviewer | Running |
 
-Run the same file again. The two Process IDs stay the same. Then ask Bob
+Run the longer form. The two Process IDs stay the same. Then ask Bob
 for his review instructions and call a tool through his worker.
 
 ```sh
-bin/runtime compose up examples/team/compose.yaml
-bin/runtime inspect alice-review
-bin/runtime send alice-dev "hello"
-bin/runtime skill bob-review review
-bin/runtime call bob-review text.uppercase "ready for review"
+manager compose up
+manager inspect alice-review
+manager send alice-dev "hello"
+manager skill bob-review review
+manager call bob-review text.uppercase "ready for review"
 ```
 
 The tool returns `READY FOR REVIEW`. Try the same call as `alice-dev`.
@@ -57,18 +63,23 @@ Start Alice as a reviewer too. Restart her developer Process and check
 its history. Only the developer Process gets a replacement ID.
 
 ```sh
-bin/runtime compose up examples/team/review.compose.yaml
-bin/runtime stop alice-dev
-bin/runtime start alice-dev
-bin/runtime history alice-dev
-bin/runtime stop alice-dev
-bin/runtime stop alice-review
-bin/runtime stop bob-review
+manager up review.compose.yaml
+manager stop alice-dev
+manager start alice-dev
+manager history alice-dev
+manager stop alice-dev
+manager stop alice-review
+manager stop bob-review
+cd ../..
 ```
 
-Workers outlive the CLI. Keep the same `AGENT_RUNTIME_HOME` to manage
-them from another shell. The default is `~/.agent-runtime`. Use a short
-path to a private, user-owned directory for the Unix sockets.
+Workers outlive the CLI. Keep the same `MANAGER_HOME` to manage
+them from another shell. New installations default to `~/.manager`.
+Use a short path to a private, user-owned directory for the Unix sockets.
+
+For existing installations, `MANAGER_HOME` takes precedence over
+`AGENT_RUNTIME_HOME`. With neither variable set, Manager reuses an existing
+`~/.agent-runtime` registry if `~/.manager` has none. It leaves the files in place.
 
 ## Compose a team
 
@@ -80,7 +91,7 @@ the team can run from a different location.
 | --- | --- |
 | [Agentfile](examples/team/Agentfile) | Which driver runs the agent, which instruction sets it carries and which permissions and MCP tools it requests |
 | [catalog.compose.yaml](examples/team/catalog.compose.yaml) | Which Identities, Roles, assignments and logical networks exist |
-| [team.compose.yaml](examples/team/compose.yaml) | How to bind Actors to the catalog and Agentfile, and which Actors to start |
+| [compose.yaml](examples/team/compose.yaml) | How to bind Actors to the catalog and Agentfile, and which Actors to start |
 | [review.compose.yaml](examples/team/review.compose.yaml) | How to reuse the whole team and start one additional Actor |
 
 Alice holds two Roles. Alice and Bob share the Reviewer Role. Charlie
@@ -91,7 +102,7 @@ The entire review file is three lines.
 
 ```yaml
 version: 1
-include: [team.compose.yaml]
+include: [compose.yaml]
 start: [alice-review]
 ```
 
@@ -100,17 +111,17 @@ start: [alice-review]
 - **Combine** assignments and start lists without duplicates, in first-seen
   order. Reuse identical named definitions. Reject conflicting definitions,
   include cycles, unknown fields and invalid assignments before saving.
-- **Preview** with `bin/runtime compose config examples/team/review.compose.yaml`.
+- **Preview** with `manager compose config review.compose.yaml`.
   Both `config` and `check` work without opening a registry.
-- **Register** with `compose apply FILE`. Supplied records replace matching
+- **Register** with `manager compose apply FILE`. Supplied records replace matching
   names, including the complete assignment list for each supplied Identity.
-  Omitted records remain registered. Use `compose apply --if-revision 1 FILE`
+  Omitted records remain registered. Use `manager compose apply --if-revision 1 FILE`
   to reject an edit if the current revision has changed.
-- **Run** with `compose up FILE`. This also registers the team. The start
+- **Run** with `manager up FILE`. This also registers the team. The start
   list adds running Processes. Removing an Actor from it leaves a running
-  Process alone. Use `stop` explicitly.
+  Process alone. Use `manager stop ACTOR` explicitly.
 
-This is a Compose-inspired format. The Agent Runtime CLI reads it.
+Manager uses its own Compose format. Run these commands from the team directory or supply a path to the file.
 
 ### Skills, permissions and MCP
 
@@ -129,7 +140,7 @@ using an in-memory connection. There are no remote servers, network
 listeners or shell commands in the format. A skill is instruction text.
 The echo worker returns that text on request.
 
-The operator can inspect all definitions with `bin/runtime list`. These
+The operator can inspect all definitions with `manager list`. These
 permissions limit the worker's built-in operations. All local workers
 share the operator's OS account. Keep secrets out of the files.
 
@@ -183,19 +194,19 @@ capacity measurements are on the [roadmap](docs/PLAN.md).
 
 ## Docker
 
-The [Dockerfile](packaging/docker/Dockerfile) packages the runtime and
+The [Dockerfile](packaging/docker/Dockerfile) packages Manager and
 example team. The Agentfile describes the agent inside that team.
 
 ```sh
-docker build -f packaging/docker/Dockerfile -t agent-runtime:local .
-docker run --rm --network none -d --name agent-demo agent-runtime:local
-docker exec agent-demo /runtime ps
-docker exec agent-demo /runtime call bob-review text.uppercase hello
-docker stop agent-demo
+docker build -f packaging/docker/Dockerfile -t manager:local .
+docker run --rm --network none -d --name manager-demo manager:local
+docker exec manager-demo /manager ps
+docker exec manager-demo /manager call bob-review text.uppercase hello
+docker stop manager-demo
 ```
 
 The image runs as a non-root user. Its default command uses
-`compose up --foreground` to keep the runtime attached until shutdown.
+`manager up --foreground` to keep the runtime attached until shutdown.
 The disposable example keeps its registry inside the container.
 
 ## Development and license

@@ -6,18 +6,18 @@ COPY agent/ agent/
 COPY internal/services/ internal/services/
 COPY runtime/ runtime/
 COPY cmd/ cmd/
-RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/runtime ./cmd/runtime \
+RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/manager ./cmd/manager \
     && mkdir -p -m 0700 /data/state \
     && chown 65532:65532 /data/state
 
 FROM scratch
-COPY --from=build /out/runtime /runtime
+COPY --from=build /out/manager /manager
 COPY --from=build /data /data
 COPY LICENSE packaging/THIRD_PARTY_NOTICES /licenses/
 COPY examples/team/Agentfile examples/team/catalog.compose.yaml \
     examples/team/compose.yaml examples/team/review.compose.yaml /team/
 WORKDIR /team
-ENV AGENT_RUNTIME_HOME=/data/state
+ENV MANAGER_HOME=/data/state
 USER 65532:65532
-ENTRYPOINT ["/runtime"]
-CMD ["compose", "up", "--foreground", "team.compose.yaml"]
+ENTRYPOINT ["/manager"]
+CMD ["up", "--foreground"]

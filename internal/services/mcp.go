@@ -45,7 +45,7 @@ func Call(service, tool, input string) (string, error) {
 		return "", err
 	}
 	defer ss.Close()
-	client := mcp.NewClient(&mcp.Implementation{Name: "agent-runtime", Version: "0.1.0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "manager", Version: "0.1.0"}, nil)
 	cs, err := client.Connect(ctx, ct, nil)
 	if err != nil {
 		return "", err

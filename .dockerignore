@@ -2,6 +2,7 @@
 .git
 bin
 .agent-runtime
+.manager
 **/.env*
 **/*.sock
 tests
