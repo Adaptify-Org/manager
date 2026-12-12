@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"agent-runtime/agent"
+	"manager/agent"
 )
 
 // A worker that owns a lease but has no socket may still be starting.

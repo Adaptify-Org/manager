@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"agent-runtime/agent"
+	"manager/agent"
 )
 
 func load(t *testing.T, name string) agent.Compose {

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"agent-runtime/internal/services"
+	"manager/internal/services"
 )
 
 // Access includes only capabilities available at launch. A network grants

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"agent-runtime/agent"
-	"agent-runtime/runtime"
+	"manager/agent"
+	"manager/runtime"
 )
 
 func snapshot(t *testing.T, h *runtime.Host) runtime.Registry {

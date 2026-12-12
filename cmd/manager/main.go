@@ -15,8 +15,8 @@ import (
 	"strings"
 	"syscall"
 
-	"agent-runtime/agent"
-	"agent-runtime/runtime"
+	"manager/agent"
+	"manager/runtime"
 )
 
 const usage = `runtime compose check|config FILE
