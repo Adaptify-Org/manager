@@ -140,6 +140,7 @@ connections:
 	if p.From != "builder" || p.ParentID != s.registry().Live("builder").ID || len(p.Access.MCP) != 0 || p.Status != "succeeded" {
 		t.Fatal(p)
 	}
+	contains(t, s.run("logs", "reviewer"), "from=builder", "parent="+p.ParentID)
 	contains(t, s.run("trace", p.RequestID), "builder", "└── reviewer", "1 delegated", p.ParentID)
 	contains(t, s.run("stats", "--by", "workflow"), "builder", "WORKFLOW")
 	run := func(id, code string) {

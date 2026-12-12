@@ -7,7 +7,7 @@ import (
 
 // Optional measurements cannot turn a valid answer into a failure. A
 // measured zero differs from missing or inconsistent telemetry.
-// Verifies: F2.8.
+// Verifies: F2.8, F2.16.
 func TestUsageCounters(t *testing.T) {
 	for _, raw := range []string{
 		`{}`,
@@ -19,7 +19,7 @@ func TestUsageCounters(t *testing.T) {
 	} {
 		var u Usage
 		u.report("codex", json.RawMessage(raw), json.RawMessage("-1"))
-		if u.Tokens != nil || u.CostUSD != nil {
+		if u.Tokens != nil || u.CostUSD != nil || !u.InvalidCounters {
 			t.Fatal(raw)
 		}
 	}

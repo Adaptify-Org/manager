@@ -11,7 +11,7 @@ import (
 
 // External clients get one live Process and their permitted tools. A client
 // never becomes an echo target. Disconnecting releases the Actor.
-// Verifies: F1.12, F2.8.
+// Verifies: F1.12, F2.8, F2.16, F2.17.
 func TestExternalClient(t *testing.T) {
 	s := newSandbox(t)
 	write(t, filepath.Join(s.dir, "Guest"), strings.Replace(messageAgent, "echo", "mcp", 1))
@@ -44,8 +44,23 @@ func TestExternalClient(t *testing.T) {
 		if err != nil || len(tools.Tools) != 2 {
 			t.Fatal(tools, err)
 		}
-		if _, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list", Arguments: map[string]string{}}); err != nil {
+		result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list", Arguments: map[string]string{}})
+		if err != nil {
 			t.Fatal(err)
+		}
+		active := s.registry().Live("guest")
+		u := active.Usage
+		if u == nil || u.Tools["manager.list"] != 1 || u.MCP == nil ||
+			u.MCP.DefinitionsBytes == nil || *u.MCP.DefinitionsBytes < 50 || u.MCP.InstructionsBytes == nil ||
+			*u.MCP.InstructionsBytes != len(cs.InitializeResult().Instructions) ||
+			u.MCP.Results != 1 || u.MCP.ResultBytes != len(result.Content[0].(*mcp.TextContent).Text) {
+			t.Fatalf("wrong MCP measurements in registry %s", s.run("stats", "guest", "--json"))
+		}
+		contains(t, s.run("stats", "--live", "--count", "1"), "1 running", "guest", "manager.list=1", "unavailable")
+		trace := s.run("trace", active.ID)
+		contains(t, trace, "mcp_definitions", "mcp_instructions", "tool_results", "successful_results=1")
+		if strings.Contains(trace, "Check the result.") {
+			t.Fatal("leaked teammate directory")
 		}
 		if err := cs.Close(); err != nil {
 			t.Fatal(err)
@@ -55,6 +70,9 @@ func TestExternalClient(t *testing.T) {
 		}
 	}
 	contains(t, s.run("history", "guest"), "stopped")
+	if log := s.run("logs", "guest", "--json"); strings.Count(log, `"event":"tool_calls"`) != 2 || strings.Contains(log, "reviewer") {
+		t.Fatal(log)
+	}
 	contains(t, s.run("stats", "guest"), "manager.list=2", "0/2 runs")
 	s.checkPrivate()
 }

@@ -142,10 +142,11 @@ cd ../..
 | `manager daemon start` | Monitor all projects in this Manager home for interrupted work. |
 | `manager compose ps` | Show the current project's team, including idle Actors. |
 | `manager stats` | Rank Actors by measured tokens across projects. Add an Actor name for individual runs. |
-| `manager trace ID` | Follow a request or Process through its recorded delegations and total the measured usage. |
+| `manager stats --live` | Watch active requests, tool calls and totals as tasks finish. |
+| `manager trace ID` | Follow delegations and compare reported tokens with visible context sizes. |
 | `manager session ACTOR` | Start an interactive conversation with a registered Codex or Claude Actor. |
 | `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
-| `manager logs -f [ACTOR]` | Follow starts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
+| `manager logs -f [ACTOR]` | Follow starts, delegations, tool counts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager inspect [PROJECT/]ACTOR` | Show the agent's purpose, effective tools, profiles and activity. Add `--check` to verify local readiness. |
 | `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
 | `manager down` | Stop resident workers in this project. Keep registrations and history. Interrupt foreground tasks at their caller. |
@@ -185,7 +186,7 @@ reported tokens. Only those runs contribute to the average.
 | Which runs did `builder` delegate? | `manager stats --filter from=builder --details` |
 | What did one project use? | `manager -p reviews stats --json` |
 
-Omit `--since` for all recorded history. Use `--since today` from midnight
+For a single snapshot, omit `--since` for all recorded history. Use `--since today` from midnight
 UTC. Durations such as `30m` or `168h`
 select runs by start time. `--details` lists runs largest first. Naming an
 Actor turns on details automatically. Filter by `project`, `project_id`,
@@ -199,6 +200,32 @@ the Actor that started a chain of tasks. Grouping by request keeps each
 chain separate. The model column uses the configured model and shows
 `(default)` when the provider chose it. In JSON, grouped rows use `group`
 in the `actors` array. Ordinary Actor rows keep their `actor` field.
+
+### Watch active work
+
+Run `manager stats --live` to see who is working, for how long and under
+which connection. The default view includes active tasks and tasks that
+finish while you watch. Even a short task between refreshes contributes
+once to the next total. Use Ctrl-C to stop watching. Agents keep running.
+
+```sh
+manager stats --live
+manager stats --live --by workflow --since today
+manager stats --live --details --interval 2s --count 10 --json
+```
+
+An explicit `--since` selects by start time as in a single snapshot.
+The default refresh is one second, with a minimum interval of 100 ms.
+Each line of live JSON is a complete snapshot. Read the latest totals
+directly. Adding successive snapshots would count the same tasks again.
+Live JSON includes active runs. Add `--details` for completed runs too.
+
+A running model task shows `pending` until its provider reports totals.
+An external MCP client owns its own model usage. Manager can observe
+its calls without seeing its tokens. In one project, `manager logs -f`
+shows the sender and parent when a delegated task starts. A `tool_calls`
+entry gives the cumulative count per Process and tool at observation
+or completion. It cannot reconstruct exact invocation times.
 
 ### Trace one request
 
@@ -239,15 +266,29 @@ records without putting sensitive information into an ID.
   [Codex turn reports](https://developers.openai.com/codex/noninteractive/)
   and [Claude result reports](https://code.claude.com/docs/en/agent-sdk/cost-tracking)
   before summing. A failed result can still consume tokens.
-- **Context sizes** show bytes in the application prompt, system field,
-  schema and Role brief. These help identify large inputs. Provider
-  instructions, tools and conversation history can also consume tokens.
-  `history` measures bytes of conversation replayed to the provider.
-  A repeated session prompt matches a retained earlier prompt exactly.
-  Manager keeps message bodies and tool arguments out of its registry.
+- **Visible context** in `trace` lists the largest components first.
+  `prompt`, `system`, `role` and `schema` measure the request fields and
+  Role brief. `history` measures serialized conversation replay. A repeated
+  session prompt matches an earlier retained prompt exactly. `framing`
+  includes Manager's instructions, separators and encoding overhead.
+  `answer_bytes` measures the successful answer returned to the caller.
+- **Rough token sizes** use one token per four bytes, rounded up per
+  component. Language and encoding can change this ratio substantially.
+  Only provider counters enter totals and budgets. Provider instructions,
+  additional tool context and replay may be invisible. Manager does not
+  inject local worker skills into Codex or Claude. Missing components
+  on older records cannot be reconstructed.
+- **MCP sizes** cover the latest teammate instructions, the latest tool
+  definitions as JSON and the combined text of observed successful results.
+  The client decides what to pass to the model. Manager records sizes and
+  counts without saving task bodies, tool arguments or answers.
 - **Tools** count observed Manager MCP calls by name in Codex and Claude
   events or an attached MCP client. Discovery during startup is excluded.
   Tool counts do not measure tokens per tool.
+- **Coverage** shows how many runs reported each measurement. In detailed
+  JSON, `token_status` distinguishes `reported` (including zero), `pending`,
+  `no_record`, `missing`, `invalid` and `unavailable`. When cache reads are
+  reported, `input_excluding_cache_reads` includes cache writes.
 - **Estimated USD** sums reported `total_cost_usd` values. A dash means
   unavailable. This is a partial estimate when only some runs report cost.
   Manager has no visibility into subscription balances or actual invoices.
@@ -576,6 +617,15 @@ service through the [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
 using an in-memory connection. There are no remote servers, network
 listeners or shell commands in the format. A skill is instruction text.
 The echo worker returns that text on request.
+
+To change access, check `manager inspect ACTOR` and edit the relevant
+Agentfile, Role or network. A shared definition can affect several Actors.
+Use `manager plan` to preview the changes. Manager rejects a change to
+effective access while that Actor is running. Wait for the task to finish
+or stop a resident worker, then use `manager compose apply`. For model
+Actors each selected host profile must also allow the network and tools.
+Start a new session after a registry revision changes. A Process cannot
+grant itself more access.
 
 The operator can inspect all definitions with `manager list`. These
 permissions limit the worker's built-in operations. All local workers

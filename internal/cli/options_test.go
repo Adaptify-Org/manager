@@ -6,6 +6,20 @@ import (
 	"testing"
 )
 
+// A sampling option must never turn a one-shot command into a watch.
+// Verifies: F2.17.
+func TestSamplingFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"stats", "--interval", "1s"}, {"stats", "--count", "2"},
+		{"stats", "--live", "--count", "0"}, {"stats", "--live", "--interval", "99ms"},
+		{"stats", "--live", "--interval", "bad"}, {"ps", "--live"},
+	} {
+		if _, err := parse(args); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
 // Prefer the selected Manager home. Keep an existing Agent Runtime
 // registry reachable until the operator explicitly switches directories.
 // Verifies: F1.5.

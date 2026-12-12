@@ -163,6 +163,8 @@ func (h *Host) ServeMCP(ctx context.Context, name, id string) error {
 	if err != nil {
 		return err
 	}
-	// Provider tasks count calls from their own validated event stream.
-	return services.Serve(ctx, m, tools, nil)
+	if id == "" {
+		return services.Serve(ctx, m, tools, nil)
+	}
+	return services.Serve(ctx, m, tools, m.observe)
 }

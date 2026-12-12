@@ -13,7 +13,7 @@ import (
 // The two teams share their Actor name. Codex reports inclusive cache
 // reads and Claude reports separate cache tokens. Neither application
 // content nor an unreported price belongs in the usage report.
-// Verifies: F2.8.
+// Verifies: F2.8, F2.16.
 func TestAgentUsage(t *testing.T) {
 	a := newSandbox(t)
 	dir, path, host := claudeSetup(t, a, 30)
@@ -55,6 +55,19 @@ connections:
 		*s.CacheWrite != 5 || *s.Reasoning != 60 || *s.Average != 726 || *s.Peak != 1040 {
 		t.Fatal(raw)
 	}
+	if s.CacheReadRuns != 3 || s.CacheWriteRuns != 1 || s.ReasoningRuns != 2 || s.NoRecord != 0 || s.Invalid != 0 {
+		t.Fatal("wrong coverage", s)
+	}
+	for _, run := range report.Runs {
+		if run.Usage.FramingBytes == nil || *run.Usage.FramingBytes <= 0 || len(run.Context) != 6 {
+			t.Fatal("request components", run)
+		}
+		if run.Driver == "claude" && run.Tokens != nil {
+			if *run.NonCached != 15 || *run.Tokens != 100 || run.Usage.AnswerBytes == nil {
+				t.Fatal("cache writes are part of non-read input", run)
+			}
+		}
+	}
 	first, second := report.Actors[0], report.Actors[1]
 	if first.ProjectID == second.ProjectID || *first.Tokens != 2080 || *second.Tokens != 100 ||
 		first.CostUSD != nil || second.TokenRuns != 1 || first.PeakProcess != big.ProcessID {
@@ -86,6 +99,6 @@ connections:
 	if out, err := observer.command(t.Context(), "trace", "summary").CombinedOutput(); err == nil || !strings.Contains(string(out), "multiple projects") {
 		t.Fatal("ambiguous request", string(out), err)
 	}
-	contains(t, b.run("-f", "compose.yaml", "trace", "summary"), "1040 tokens", "cached=900")
+	contains(t, b.run("-f", "compose.yaml", "trace", "summary"), "1040 tokens", "cached=900", "input excluding cache reads=100", "framing", "~tokens", "duration=")
 	a.checkPrivate()
 }

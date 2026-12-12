@@ -1,0 +1,63 @@
+package usage
+
+import (
+	"testing"
+	"time"
+
+	"manager/agent"
+	"manager/internal/driver"
+	"manager/internal/project"
+	"manager/runtime"
+)
+
+// Visible bytes can dwarf provider totals or be much smaller. Older records
+// do not acquire a made-up price, cache hit count, token total or framing.
+// Verifies: F2.16.
+func TestContextCoverage(t *testing.T) {
+	price := 0.02
+	hit := int64(0)
+	reg := runtime.Registry{}
+	for id, u := range map[string]*driver.Usage{
+		"old":     nil,
+		"bad":     {PromptBytes: 40, InvalidCounters: true, CostUSD: &price},
+		"absent":  {RoleBytes: 120},
+		"zero":    {PromptBytes: 6, Tokens: &driver.Tokens{CacheRead: &hit}},
+		"partial": {PromptBytes: 5, HistoryBytes: 800, Tokens: &driver.Tokens{Input: 2, Output: 1}},
+	} {
+		reg.Processes = append(reg.Processes, runtime.Process{ID: id, Actor: "chat", RequestID: id, Status: "succeeded",
+			Definition: agent.Actor{Agent: agent.Agentfile{Driver: "codex"}}, Usage: u})
+	}
+	var report Report
+	report.Include(project.Project{}, reg, time.Time{}, true, func(runtime.Process) bool { return true })
+	report.Rank()
+	s := report.Totals
+	if s.Runs != 5 || s.TokenRuns != 2 || *s.Tokens != 3 || s.CacheReadRuns != 1 || *s.CacheRead != 0 ||
+		s.Reasoning != nil || s.Invalid != 1 || s.NoRecord != 1 || s.CostRuns != 1 || *s.CostUSD != price {
+		t.Fatal(s)
+	}
+	for _, r := range report.Runs {
+		switch r.Process {
+		case "old":
+			if r.TokenStatus != "no_record" || r.Context != nil {
+				t.Fatal(r)
+			}
+		case "bad":
+			if r.TokenStatus != "invalid" || r.Tokens != nil {
+				t.Fatal(r)
+			}
+		case "absent":
+			if r.TokenStatus != "missing" || r.Tokens != nil {
+				t.Fatal(r)
+			}
+		case "zero":
+			if r.TokenStatus != "reported" || *r.Tokens != 0 || *r.NonCached != 0 {
+				t.Fatal(r)
+			}
+		case "partial":
+			if r.NonCached != nil || len(r.Context) != 5 || r.Context[0] != (Component{"history", 800, 200}) ||
+				r.Context[1] != (Component{"prompt", 5, 2}) {
+				t.Fatal(r)
+			}
+		}
+	}
+}

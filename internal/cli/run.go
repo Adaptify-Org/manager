@@ -33,7 +33,7 @@ Everyday
   manager rename PROJECT_NAME_OR_ID DISPLAY_NAME
   manager archive|restore PROJECT_NAME_OR_ID
   manager daemon [start|status|stop] [--json]
-  manager stats [ACTOR] [--by FIELD] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
+  manager stats [ACTOR] [--live] [--by FIELD] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
   manager trace REQUEST_OR_PROCESS_ID [--json]
   manager logs [-f] [ACTOR]
   manager start|stop|restart ACTOR
@@ -66,7 +66,9 @@ Across this Manager home
   stats ranks Actors by reported tokens. Name an Actor for individual runs.
   Use --by actor, workflow, request, connection, model, identity, role or session.
   Use --since today for the UTC budget day or --since 24h for a rolling day.
-  trace shows a request and its delegated tasks, including tool counts.
+  stats --live watches active tasks and completions until Ctrl-C. Set --since
+  for a history window, --interval 1s for refresh or --count N to stop.
+  trace shows a request, delegated tasks, reported tokens and context sizes.
   ps and stats accept --filter with project, project_id, actor, identity, role,
   driver, process or status. For stats also use model, connection, from,
   parent_id, request_id or session.

@@ -97,6 +97,7 @@ func (c connection) claude(ctx context.Context, lease *os.File, id, model, syste
 	if model != "" {
 		args = append(args, "--model", model)
 	}
+	usage.frame(len(system) + len(prompt))
 	data, err := c.command(ctx, []*os.File{lease, r}, strings.NewReader(prompt), c.Executable, args...)
 	if len(m.Tools) > 0 || interactive {
 		var result json.RawMessage
