@@ -19,60 +19,60 @@ var requestID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 // status and safe failure codes are retained after completion.
 // Satisfies: F1.7.
 type TaskResponse struct {
-	RequestID string `json:"request_id,omitempty"`
-	ProcessID string `json:"process_id,omitempty"`
-	BackendID string `json:"backend_id,omitempty"`
-	Status string `json:"status"`
-	Result json.RawMessage `json:"result,omitempty"`
-	Error string `json:"error,omitempty"`
+	RequestID string          `json:"request_id,omitempty"`
+	ProcessID string          `json:"process_id,omitempty"`
+	BackendID string          `json:"backend_id,omitempty"`
+	Status    string          `json:"status"`
+	Result    json.RawMessage `json:"result,omitempty"`
+	Error     string          `json:"error,omitempty"`
 }
 
 func (res *TaskResponse) bind(p Process) {
-	res.ProcessID,res.BackendID,res.Status = p.ID,p.BackendID,p.Status
+	res.ProcessID, res.BackendID, res.Status = p.ID, p.BackendID, p.Status
 }
 
 type taskRequest struct {
-	Version int `json:"version"`
-	RequestID string `json:"request_id"`
-	Input json.RawMessage `json:"input"`
+	Version   int             `json:"version"`
+	RequestID string          `json:"request_id"`
+	Input     json.RawMessage `json:"input"`
 }
 
 func readTask(src io.Reader) (taskRequest, bool) {
-	const limit = 1<<20
-	data,err := io.ReadAll(io.LimitReader(src,limit+1))
+	const limit = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(src, limit+1))
 	var q taskRequest
-	if err != nil || len(data)>limit || !utf8.Valid(data) {
-		return q,false
+	if err != nil || len(data) > limit || !utf8.Valid(data) {
+		return q, false
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
-	if d.Decode(&q)!=nil || d.Decode(new(any))!=io.EOF || q.Version!=1 || !requestID.MatchString(q.RequestID) ||
-		len(q.Input)==0 || q.Input[0]!='{' {
-		return q,false
+	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || q.Version != 1 || !requestID.MatchString(q.RequestID) ||
+		len(q.Input) == 0 || q.Input[0] != '{' {
+		return q, false
 	}
-	return q,true
+	return q, true
 }
 
 // CheckConnection checks the host binding of a registered Actor without
 // creating a Process or sending a task to the model.
 func (h *Host) CheckConnection(ctx context.Context, name string) error {
-	r,err := Read(h.home)
+	r, err := Read(h.home)
 	if err != nil {
 		return errors.New("registry_unavailable")
 	}
-	a,ok := r.Actors[name]
+	a, ok := r.Actors[name]
 	if !ok {
 		return errors.New("unknown_actor")
 	}
-	return driver.Check(ctx,h.home,name,a)
+	return driver.Check(ctx, h.home, name, a)
 }
 
 func (res *TaskResponse) admit(r *Registry, name string) bool {
-	for _,p := range r.Processes {
+	for _, p := range r.Processes {
 		if p.RequestID != res.RequestID {
 			continue
 		}
-		if p.Actor!=name {
+		if p.Actor != name {
 			res.Error = "request_conflict"
 		} else {
 			res.bind(p)
@@ -80,12 +80,12 @@ func (res *TaskResponse) admit(r *Registry, name string) bool {
 		}
 		return false
 	}
-	if _,ok:=r.Actors[name]; !ok {
+	if _, ok := r.Actors[name]; !ok {
 		res.Error = "unknown_actor"
-	} else if r.Live(name)!=nil {
+	} else if r.Live(name) != nil {
 		res.Error = "actor_busy"
 	}
-	return res.Error==""
+	return res.Error == ""
 }
 
 // RunTask accepts one versioned request. The driver preflight and execution
@@ -93,87 +93,87 @@ func (res *TaskResponse) admit(r *Registry, name string) bool {
 // under the lock before granting a lease to exactly one caller.
 // Satisfies: F1.7, F1.8.
 func (h *Host) RunTask(ctx context.Context, name string, src io.Reader) TaskResponse {
-	q,valid := readTask(src)
+	q, valid := readTask(src)
 	if !valid {
-		return TaskResponse{Status:"refused",Error:"invalid_request"}
+		return TaskResponse{Status: "refused", Error: "invalid_request"}
 	}
-	res := TaskResponse{RequestID:q.RequestID,Status:"refused"}
-	before,err := h.Snapshot()
+	res := TaskResponse{RequestID: q.RequestID, Status: "refused"}
+	before, err := h.Snapshot()
 	if err != nil {
 		res.Error = "registry_unavailable"
 		return res
 	}
-	if !res.admit(&before,name) {
+	if !res.admit(&before, name) {
 		return res
 	}
 	a := before.Actors[name]
-	task,err := driver.Prepare(ctx,h.home,name,a,before.Roles[a.Role].Brief,q.Input)
+	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input)
 	if err != nil {
-		res.Error=err.Error()
+		res.Error = err.Error()
 		return res
 	}
 	var lease *os.File
 	err = h.locked(func(r *Registry) error {
-		if !res.admit(r,name) {
+		if !res.admit(r, name) {
 			return nil
 		}
-		if ctx.Err()!=nil {
+		if ctx.Err() != nil {
 			res.Error = "interrupted"
 			return nil
 		}
-		if r.Revision!=before.Revision {
+		if r.Revision != before.Revision {
 			res.Error = "revision_changed"
 			return nil
 		}
 		var err error
-		lease,err=h.lease(name)
-		if err!=nil {
+		lease, err = h.lease(name)
+		if err != nil {
 			return err
 		}
-		if lease==nil {
+		if lease == nil {
 			res.Error = "actor_busy"
 			return nil
 		}
-		p:=r.newProcess(name)
-		p.RequestID,p.BackendID,p.Status = q.RequestID,task.BackendID,"running"
-		r.Processes = append(r.Processes,p)
-		if err:=h.save(r); err!=nil {
+		p := r.newProcess(name)
+		p.RequestID, p.BackendID, p.Status = q.RequestID, task.BackendID, "running"
+		r.Processes = append(r.Processes, p)
+		if err := h.save(r); err != nil {
 			return err
 		}
 		res.bind(p)
 		return nil
 	})
-	if lease!=nil {
+	if lease != nil {
 		defer lease.Close()
 	}
-	if err!=nil {
-		res.Error="registry_unavailable"
+	if err != nil {
+		res.Error = "registry_unavailable"
 		return res
 	}
-	if res.Error!="" {
+	if res.Error != "" {
 		return res
 	}
-	result,runErr := task.Run(ctx,lease)
-	err=h.locked(func(r *Registry) error {
-		p:=r.Live(name)
-		if p==nil || p.ID!=res.ProcessID {
+	result, runErr := task.Run(ctx, lease)
+	err = h.locked(func(r *Registry) error {
+		p := r.Live(name)
+		if p == nil || p.ID != res.ProcessID {
 			return errors.New("lost reservation")
 		}
-		if runErr!=nil {
-			p.Failure=runErr.Error()
+		if runErr != nil {
+			p.Failure = runErr.Error()
 			p.finish("failed")
 		} else {
 			p.finish("succeeded")
 		}
-		if err:=h.save(r); err!=nil {
+		if err := h.save(r); err != nil {
 			return err
 		}
 		res.bind(*p)
-		res.Error,res.Result = p.Failure,result
+		res.Error, res.Result = p.Failure, result
 		return nil
 	})
-	if err!=nil {
-		res.Status,res.Error="unknown","registry_unavailable"
+	if err != nil {
+		res.Status, res.Error = "unknown", "registry_unavailable"
 	}
 	return res
 }

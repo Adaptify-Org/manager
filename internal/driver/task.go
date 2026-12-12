@@ -19,24 +19,24 @@ import (
 // connection are transient. Only BackendID belongs in the run history.
 type Task struct {
 	BackendID string
-	timeout time.Duration
-	run func(context.Context, *os.File) (json.RawMessage, error)
+	timeout   time.Duration
+	run       func(context.Context, *os.File) (json.RawMessage, error)
 }
 
 // Prepare checks the request and host policy before reserving a Process.
 // The caller never gets to supply a backend name or grant additional tools.
 func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage) (*Task, error) {
-	t := &Task{timeout: time.Duration(a.Agent.Timeout)*time.Second}
+	t := &Task{timeout: time.Duration(a.Agent.Timeout) * time.Second}
 	if t.timeout == 0 {
-		t.timeout = 120*time.Second
+		t.timeout = 120 * time.Second
 	}
 	if a.Agent.Driver == "echo" {
 		t.run = func(context.Context, *os.File) (json.RawMessage, error) { return input, nil }
 		return t, nil
 	}
 	var q struct {
-		Prompt string `json:"prompt"`
-		System string `json:"system"`
+		Prompt string          `json:"prompt"`
+		System string          `json:"system"`
 		Schema json.RawMessage `json:"schema"`
 	}
 	if !decode(input, &q) || strings.TrimSpace(q.Prompt) == "" {
@@ -49,8 +49,8 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	if q.Schema != nil {
 		var s jsonschema.Schema
 		var raw any
-		if q.Schema[0] != '{' || len(q.Schema)>65536 || json.Unmarshal(q.Schema, &raw)!=nil ||
-			!inlineSchema(raw,0) || json.Unmarshal(q.Schema, &s) != nil {
+		if q.Schema[0] != '{' || len(q.Schema) > 65536 || json.Unmarshal(q.Schema, &raw) != nil ||
+			!inlineSchema(raw, 0) || json.Unmarshal(q.Schema, &s) != nil {
 			return nil, errors.New("invalid_schema")
 		}
 		var err error
@@ -68,17 +68,17 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		var id [16]byte
 		rand.Read(id[:])
 		id[6], id[8] = id[6]&15|64, id[8]&63|128
-		t.BackendID = fmt.Sprintf("%x-%x-%x-%x-%x", id[:4],id[4:6],id[6:8],id[8:10],id[10:])
-		system := brief+"\n\n"+q.System
+		t.BackendID = fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+		system := brief + "\n\n" + q.System
 		if schema != nil {
-			system += "\nReturn only JSON matching this schema:\n"+string(q.Schema)
+			system += "\nReturn only JSON matching this schema:\n" + string(q.Schema)
 		}
-		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage,error) {
+		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
 			return c.claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt, schema)
 		}
 	case "cortexos":
-		t.BackendID = "mgr-"+strings.ToLower(rand.Text()[:18])
-		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage,error) {
+		t.BackendID = "mgr-" + strings.ToLower(rand.Text()[:18])
+		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
 			return c.review(ctx, lease, t.BackendID, q.Prompt)
 		}
 	}
@@ -88,7 +88,7 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 // Run only returns safe error codes. Stderr, payloads and provider errors
 // must never be copied into a Process record.
 func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(ctx,t.timeout)
+	ctx, cancel := context.WithTimeout(ctx, t.timeout)
 	defer cancel()
 	out, err := t.run(ctx, lease)
 	switch ctx.Err() {
@@ -102,16 +102,22 @@ func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error)
 
 // An application supplies a small inline result shape. Never resolve a
 // remote reference or evaluate an unbounded recursive schema.
-func inlineSchema(value any,depth int) bool {
-	if depth>32 { return false }
-	switch v:=value.(type) {
+func inlineSchema(value any, depth int) bool {
+	if depth > 32 {
+		return false
+	}
+	switch v := value.(type) {
 	case map[string]any:
 		for key, child := range v {
-			if key=="$ref" || key=="$dynamicRef" || !inlineSchema(child,depth+1) { return false }
+			if key == "$ref" || key == "$dynamicRef" || !inlineSchema(child, depth+1) {
+				return false
+			}
 		}
 	case []any:
-		for _, child:=range v {
-			if !inlineSchema(child,depth+1) { return false }
+		for _, child := range v {
+			if !inlineSchema(child, depth+1) {
+				return false
+			}
 		}
 	}
 	return true

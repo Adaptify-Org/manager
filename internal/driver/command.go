@@ -19,7 +19,7 @@ const maxOutput = 2 << 20
 
 type limitedOutput struct{ buf bytes.Buffer }
 
-func (b *limitedOutput) Write(p []byte) (int,error) {
+func (b *limitedOutput) Write(p []byte) (int, error) {
 	if b.buf.Len()+len(p) > maxOutput {
 		return 0, errors.New("response_too_large")
 	}
@@ -28,7 +28,7 @@ func (b *limitedOutput) Write(p []byte) (int,error) {
 
 // Run a host-selected executable directly, with an empty working directory.
 // In particular, do not forward API keys or socket addresses from the caller.
-func (c connection) command(ctx context.Context, files []*os.File, stdin io.Reader, path string, args ...string) ([]byte,error) {
+func (c connection) command(ctx context.Context, files []*os.File, stdin io.Reader, path string, args ...string) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "manager-task-")
 	if err != nil {
 		return nil, errors.New("workspace_failed")
@@ -37,7 +37,7 @@ func (c connection) command(ctx context.Context, files []*os.File, stdin io.Read
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
-	cmd.Env = []string{"PATH="+filepath.Dir(path)+":/usr/bin:/bin", "HOME="+os.Getenv("HOME"), "TMPDIR="+dir}
+	cmd.Env = []string{"PATH=" + filepath.Dir(path) + ":/usr/bin:/bin", "HOME=" + os.Getenv("HOME"), "TMPDIR=" + dir}
 	if c.ConfigDir != "" {
 		cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+c.ConfigDir)
 	}
@@ -52,7 +52,7 @@ func (c connection) command(ctx context.Context, files []*os.File, stdin io.Read
 // The CLI reads the prompt on stdin and the system instructions on a
 // separate inherited pipe. Only fixed options, a model and a generated
 // session ID appear in argv. No user text is passed to the shell.
-func (c connection) claude(ctx context.Context, lease *os.File, id, model, system, prompt string, schema *jsonschema.Resolved) (json.RawMessage,error) {
+func (c connection) claude(ctx context.Context, lease *os.File, id, model, system, prompt string, schema *jsonschema.Resolved) (json.RawMessage, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return nil, errors.New("driver_failed")
@@ -69,15 +69,15 @@ func (c connection) claude(ctx context.Context, lease *os.File, id, model, syste
 	if model != "" {
 		args = append(args, "--model", model)
 	}
-	data, err := c.command(ctx, []*os.File{lease,r}, strings.NewReader(prompt), c.Executable, args...)
+	data, err := c.command(ctx, []*os.File{lease, r}, strings.NewReader(prompt), c.Executable, args...)
 	if err != nil {
 		return nil, err
 	}
 	var reply struct {
-		Error bool `json:"is_error"`
+		Error  bool   `json:"is_error"`
 		Result string `json:"result"`
 	}
-	if json.Unmarshal(data,&reply) != nil || reply.Error || strings.TrimSpace(reply.Result) == "" {
+	if json.Unmarshal(data, &reply) != nil || reply.Error || strings.TrimSpace(reply.Result) == "" {
 		return nil, errors.New("invalid_response")
 	}
 	if schema == nil {

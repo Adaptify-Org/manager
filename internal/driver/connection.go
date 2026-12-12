@@ -87,7 +87,9 @@ func connect(ctx context.Context, home, name string, a agent.Actor) (connection,
 		check, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		out, err := c.command(check, nil, nil, c.Executable, "auth", "status", "--json")
-		var state struct{ LoggedIn bool `json:"loggedIn"` }
+		var state struct {
+			LoggedIn bool `json:"loggedIn"`
+		}
 		if err != nil || json.Unmarshal(out, &state) != nil || !state.LoggedIn {
 			return connection{}, errors.New("login_required")
 		}
