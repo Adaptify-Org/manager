@@ -71,6 +71,10 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	t.profiles = profiles
 	t.Connection = profiles[0].Name
 	t.Usage = &Usage{PromptBytes: len(q.Prompt), SystemBytes: len(q.System), SchemaBytes: len(q.Schema), RoleBytes: len(brief)}
+	if a.Agent.Driver == "cortexos" {
+		// Reviews forward only the user prompt to the remote service.
+		t.Usage.RoleBytes = 0
+	}
 	if stream != nil {
 		if err := t.converse(stream, &q.Prompt, q.Schema == nil); err != nil {
 			return nil, err
@@ -142,6 +146,14 @@ func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error)
 		return nil, errors.New("interrupted")
 	case context.DeadlineExceeded:
 		return nil, errors.New("timeout")
+	}
+	if err == nil && t.Usage != nil {
+		size := len(out)
+		var text string
+		if json.Unmarshal(out, &text) == nil {
+			size = len(text)
+		}
+		t.Usage.AnswerBytes = &size
 	}
 	return out, err
 }

@@ -17,25 +17,51 @@ import (
 
 // Stats is a snapshot of provider tasks, independent of where the command
 // runs. Use a project selector to restrict the report to a single team.
-// Satisfies: F2.8.
+// Satisfies: F2.8, F2.17.
 func (o options) stats() error {
+	if o.live {
+		return o.watchStats()
+	}
+	report, problems := o.collectStats(time.Now().UTC(), time.Time{})
+	if !o.global && problems != nil {
+		return problems
+	}
+	if o.json {
+		return errors.Join(problems, output(report))
+	}
+	return errors.Join(problems, printStats(report))
+}
+
+func (o options) collectStats(now, watch time.Time) (stats.Report, error) {
 	var since time.Time
 	if o.today {
-		since = time.Now().UTC().Truncate(24 * time.Hour)
+		since = now.Truncate(24 * time.Hour)
 	} else if o.since > 0 {
-		since = time.Now().Add(-o.since)
+		since = now.Add(-o.since)
 	}
 	var actor string
 	if len(o.args) > 0 {
 		actor = o.args[0]
 	}
 	report := stats.Report{By: o.by, Actors: []stats.Actor{}}
+	if o.live {
+		report.SampledAt = &now
+		if since.IsZero() {
+			report.Window = &watch
+		}
+	}
 	problems := o.snapshots(func(p project.Project, r runtime.Registry) {
 		key := p.Name
 		if !o.json {
 			p.Name = p.Display()
 		}
 		report.Include(p, r, since, o.details, func(proc runtime.Process) bool {
+			if report.Window != nil && proc.Status != "running" && proc.Status != "starting" {
+				// Exited timestamps reflect discovery of a stale lease.
+				if proc.Ended == nil || proc.Ended.Before(watch) || (proc.Status == "exited" && proc.Started.Before(watch)) {
+					return false
+				}
+			}
 			a := proc.Definition
 			row := actorStatus{Project: key, DisplayName: p.Display(), ProjectID: p.ID, Actor: proc.Actor, Identity: a.Identity, Role: a.Role, Status: proc.Status, Process: proc.ID}
 			return (actor == "" || actor == proc.Actor) && o.matches(row) && o.match("driver", a.Agent.Driver) &&
@@ -43,14 +69,8 @@ func (o options) stats() error {
 				o.match("parent_id", proc.ParentID) && o.match("request_id", proc.RequestID) && o.match("session", proc.SessionID)
 		})
 	})
-	if !o.global && problems != nil {
-		return problems
-	}
 	report.Rank()
-	if o.json {
-		return errors.Join(problems, output(report))
-	}
-	return errors.Join(problems, printStats(report))
+	return report, problems
 }
 
 func number(n *int64) string {
@@ -75,6 +95,13 @@ func tools(counts map[string]int) string {
 	return strings.Join(parts, " ")
 }
 
+func callCount(s stats.Summary) string {
+	if s.ToolRuns == 0 {
+		return "-"
+	}
+	return fmt.Sprint(s.Calls)
+}
+
 func printStats(r stats.Report) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	if len(r.Actors) == 0 {
@@ -91,10 +118,7 @@ func printStats(r stats.Report) error {
 	}
 	fmt.Fprintf(w, "PROJECT\t%s\tRUNS\tDELEGATED\tFAILED\tMEASURED\tTOKENS\tAVG\tMAX\tINPUT\tCACHED\tOUTPUT\tTOOLS\tEST USD\n", column)
 	printRow := func(project, actor string, s stats.Summary) {
-		calls := "-"
-		if s.ToolRuns > 0 {
-			calls = fmt.Sprint(s.Calls)
-		}
+		calls := callCount(s)
 		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d/%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			project, actor, s.Runs, s.Delegated, s.Failed, s.TokenRuns, s.Runs, number(s.Tokens), number(s.Average),
 			number(s.Peak), number(s.Input), number(s.CacheRead), number(s.Output), calls, cost(s.CostUSD))
@@ -113,6 +137,8 @@ func printStats(r stats.Report) error {
 		fmt.Fprintln(w, "Tool calls", tools(r.Totals.Tools))
 	}
 	s := r.Totals
+	fmt.Fprintf(w, "Coverage  cache reads=%d/%d  tools=%d/%d  running=%d  no usage record=%d  invalid counters=%d\n",
+		s.CacheReadRuns, s.Runs, s.ToolRuns, s.Runs, s.Running, s.NoRecord, s.Invalid)
 	if s.PromptBytes+s.HistoryBytes > 0 {
 		fmt.Fprintf(w, "Recorded bytes  prompt=%d system=%d schema=%d role=%d history=%d  repeated session prompts=%d\n",
 			s.PromptBytes, s.SystemBytes, s.SchemaBytes, s.RoleBytes, s.HistoryBytes, s.Repeated)
@@ -123,7 +149,12 @@ func printStats(r stats.Report) error {
 	if len(r.Runs) == 0 {
 		fmt.Fprintln(w, "Use manager stats ACTOR for individual runs, largest first.")
 	}
-	for _, run := range r.Runs {
+	printRuns(w, r.Runs, names)
+	return w.Flush()
+}
+
+func printRuns(w *tabwriter.Writer, runs []stats.Run, names projectNames) {
+	for _, run := range runs {
 		fmt.Fprintf(w, "\n%s  %s/%s  %s  %s tokens  %s\n", run.Started.Format(time.RFC3339),
 			names.label(run.Project, run.ProjectID), run.Actor, run.Status, number(run.Tokens), run.Process)
 		fmt.Fprintf(w, "  identity=%s role=%s revision=%d driver=%s", run.Identity, run.Role, run.Revision, run.Driver)
@@ -147,22 +178,6 @@ func printStats(r stats.Report) error {
 			fmt.Fprint(w, " error=", run.Failure)
 		}
 		fmt.Fprintln(w)
-		if u := run.Usage; u != nil {
-			if run.Driver == "mcp" {
-				fmt.Fprintln(w, "  MCP calls", tools(u.Tools))
-				continue
-			}
-			fmt.Fprintf(w, "  bytes  prompt=%d system=%d schema=%d role=%d history=%d\n", u.PromptBytes, u.SystemBytes, u.SchemaBytes, u.RoleBytes, u.HistoryBytes)
-			if t := u.Tokens; t != nil {
-				fmt.Fprintf(w, "  tokens input=%d cache_read=%s cache_write=%s output=%d reasoning=%s\n",
-					t.Input, number(t.CacheRead), number(t.CacheWrite), t.Output, number(t.Reasoning))
-			}
-			fmt.Fprintf(w, "  estimated_usd=%s attempts=%d", cost(u.CostUSD), u.Attempts)
-			if len(u.Tools) > 0 {
-				fmt.Fprint(w, " ", tools(u.Tools))
-			}
-			fmt.Fprintln(w)
-		}
+		printAccounting(w, run, "  ", false)
 	}
-	return w.Flush()
 }

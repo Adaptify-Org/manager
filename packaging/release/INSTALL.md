@@ -49,6 +49,10 @@ tool counts and reported cost estimates. A dash means unavailable.
 Use `manager stats --by request` to include delegated work, then
 `manager trace ID` to see a request tree. `manager stats --since today`
 uses the same midnight UTC boundary as optional daily task budgets.
+Run `manager stats --live` to watch active tasks and completions. Ctrl-C
+stops the display. For five JSON snapshots use `manager stats --live
+--count 5 --json`. Provider totals arrive at completion. The rough context
+sizes in `trace` never count toward a budget.
 
 The `examples/tasks` directory shows how to select a Claude profile.
 From that directory, register with `manager -p support compose apply`.

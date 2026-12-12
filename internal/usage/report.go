@@ -1,6 +1,6 @@
 // Package usage ranks model tasks by measured consumption. It reads the
 // launch snapshot so later edits to a team cannot change attribution.
-// Satisfies: F2.8, F2.9, F2.10.
+// Satisfies: F2.8, F2.9, F2.10, F2.16, F2.17.
 package usage
 
 import (
@@ -13,8 +13,11 @@ import (
 	"manager/runtime"
 )
 
-// Report contains one summary per project and Actor. Run details are opt-in.
+// Report groups usage per project. Live snapshots always include active runs.
 type Report struct {
+	SampledAt *time.Time `json:"sampled_at,omitempty"`
+	Window    *time.Time `json:"watch_started,omitempty"`
+
 	By     string  `json:"by,omitempty"`
 	Totals Summary `json:"totals"`
 	Actors []Actor `json:"actors"`
@@ -33,6 +36,13 @@ type Actor struct {
 // Summary includes coverage so a partial sum cannot be mistaken for a bill.
 // Token averages use only runs for which the provider returned counts.
 type Summary struct {
+	Running        int `json:"running"`
+	NoRecord       int `json:"no_usage_record"`
+	Invalid        int `json:"invalid_counters"`
+	CacheReadRuns  int `json:"cache_read_runs"`
+	CacheWriteRuns int `json:"cache_write_runs"`
+	ReasoningRuns  int `json:"reasoning_runs"`
+
 	Runs         int   `json:"runs"`
 	Failed       int   `json:"failed"`
 	Delegated    int   `json:"delegated"`
@@ -62,6 +72,11 @@ type Summary struct {
 
 // Run exposes task context without returning Role text or request payloads.
 type Run struct {
+	TokenStatus string      `json:"token_status"`
+	NonCached   *int64      `json:"input_excluding_cache_reads,omitempty"`
+	Context     []Component `json:"context,omitempty"`
+	ElapsedMS   *int64      `json:"elapsed_ms,omitempty"`
+
 	Project    string        `json:"project"`
 	ProjectID  string        `json:"project_id"`
 	Actor      string        `json:"actor"`
@@ -95,6 +110,9 @@ func add[T int64 | float64](sum **T, n *T) {
 
 func (s *Summary) count(p runtime.Process, total *int64) {
 	s.Runs++
+	if p.Status == "running" || p.Status == "starting" {
+		s.Running++
+	}
 	if p.From != "" {
 		s.Delegated++
 	}
@@ -103,7 +121,11 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 	}
 	u := p.Usage
 	if u == nil {
+		s.NoRecord++
 		return
+	}
+	if u.InvalidCounters {
+		s.Invalid++
 	}
 	s.PromptBytes += int64(u.PromptBytes)
 	s.SystemBytes += int64(u.SystemBytes)
@@ -129,6 +151,15 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 	}
 	if t := u.Tokens; t != nil {
 		s.TokenRuns++
+		if t.CacheRead != nil {
+			s.CacheReadRuns++
+		}
+		if t.CacheWrite != nil {
+			s.CacheWriteRuns++
+		}
+		if t.Reasoning != nil {
+			s.ReasoningRuns++
+		}
 		add(&s.Tokens, total)
 		add(&s.Input, &t.Input)
 		add(&s.Output, &t.Output)
@@ -151,10 +182,7 @@ func describe(project project.Project, p runtime.Process) Run {
 		Started: p.Started, Status: p.Status, Failure: p.Failure, Driver: a.Agent.Driver, Model: a.Agent.Model,
 		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage,
 	}
-	if p.Usage != nil && p.Usage.Tokens != nil {
-		n := p.Usage.Tokens.Input + p.Usage.Tokens.Output
-		run.Tokens = &n
-	}
+	run.account()
 	if p.Ended != nil && p.Status != "exited" {
 		ms := p.Ended.Sub(p.Started).Milliseconds()
 		run.DurationMS = &ms
@@ -186,11 +214,11 @@ func (r *Report) Include(project project.Project, reg runtime.Registry, since ti
 			}
 			r.Actors = append(r.Actors, group)
 		}
-		run := describe(project, p)
-		r.Actors[index].count(p, run.Tokens)
-		r.Totals.count(p, run.Tokens)
-		if details {
-			r.Runs = append(r.Runs, run)
+		total := p.Usage.Total()
+		r.Actors[index].count(p, total)
+		r.Totals.count(p, total)
+		if details || (r.SampledAt != nil && (p.Status == "running" || p.Status == "starting")) {
+			r.Runs = append(r.Runs, describe(project, p))
 		}
 	}
 }

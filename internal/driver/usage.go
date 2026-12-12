@@ -4,8 +4,13 @@ import "encoding/json"
 
 // Usage contains measurements only. The original task, prompts, model output,
 // tool arguments and provider event stream must stay out of Process history.
-// Satisfies: F2.8.
+// Satisfies: F2.8, F2.16.
 type Usage struct {
+	FramingBytes    *int      `json:"framing_bytes,omitempty"`
+	AnswerBytes     *int      `json:"answer_bytes,omitempty"`
+	MCP             *MCPUsage `json:"mcp,omitempty"`
+	InvalidCounters bool      `json:"invalid_counters,omitempty"`
+
 	HistoryBytes int  `json:"history_bytes,omitempty"`
 	Repeated     bool `json:"repeated_prompt,omitempty"`
 
@@ -19,6 +24,24 @@ type Usage struct {
 	CostUSD     *float64       `json:"estimated_cost_usd,omitempty"`
 }
 
+// MCPUsage measures what Manager served. A client decides which of those
+// bytes to put in the model context. Discovery and results are separate.
+type MCPUsage struct {
+	InstructionsBytes *int `json:"instructions_bytes,omitempty"`
+	DefinitionsBytes  *int `json:"definitions_bytes,omitempty"`
+	ResultBytes       int  `json:"result_bytes"`
+	Results           int  `json:"results"`
+}
+
+// Count the policy, separators and serialization overhead once per request.
+// Retries replace this view. The attempts counter tracks repeated dispatches.
+func (u *Usage) frame(size int) {
+	n := size - u.PromptBytes - u.SystemBytes - u.SchemaBytes - u.RoleBytes - u.HistoryBytes
+	if n >= 0 {
+		u.FramingBytes = &n
+	}
+}
+
 // Tokens normalizes input to include cache hits and writes. Reasoning is
 // part of output. Missing fields are unknown, even when others are present.
 type Tokens struct {
@@ -27,6 +50,16 @@ type Tokens struct {
 	CacheRead  *int64 `json:"cache_read,omitempty"`
 	CacheWrite *int64 `json:"cache_write,omitempty"`
 	Reasoning  *int64 `json:"reasoning,omitempty"`
+}
+
+// Total returns only measured tokens. Input includes cache activity and
+// output includes reasoning. A nil total means the measurement is missing.
+func (u *Usage) Total() *int64 {
+	if u == nil || u.Tokens == nil {
+		return nil
+	}
+	n := u.Tokens.Input + u.Tokens.Output
+	return &n
 }
 
 func (u *Usage) call(tool string) {
@@ -46,6 +79,10 @@ func (u *Usage) report(provider string, usage, cost json.RawMessage) {
 	if json.Unmarshal(cost, &usd) == nil && usd != nil && *usd >= 0 && *usd < 1e9 {
 		u.CostUSD = usd
 	}
+	if len(usage) == 0 || string(usage) == "null" {
+		return
+	}
+	u.InvalidCounters = true
 	var v struct {
 		Input     *int64 `json:"input_tokens"`
 		Output    *int64 `json:"output_tokens"`
@@ -77,5 +114,6 @@ func (u *Usage) report(provider string, usage, cost json.RawMessage) {
 	if (t.CacheRead != nil && *t.CacheRead > t.Input) || (t.Reasoning != nil && *t.Reasoning > t.Output) {
 		return
 	}
+	u.InvalidCounters = false
 	u.Tokens = &t
 }

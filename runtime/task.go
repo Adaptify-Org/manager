@@ -202,6 +202,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return errors.New("lost reservation")
 		}
 		p.BackendID, p.Connection = task.BackendID, task.Connection
+		mergeObservations(task.Usage, p.Usage)
 		p.Usage = task.Usage
 		if runErr != nil {
 			p.Failure = runErr.Error()

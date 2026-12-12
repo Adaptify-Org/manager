@@ -30,6 +30,7 @@ func (h *Host) attach(ctx context.Context, name string) error {
 		if err != nil || lease == nil {
 			return unavailable
 		}
+		p.Usage = &driver.Usage{Tools: make(map[string]int)}
 		p.Status, p.RequestID = "running", "client-"+rand.Text()
 		r.Processes = append(r.Processes, p)
 		return h.save(r)
@@ -42,10 +43,14 @@ func (h *Host) attach(ctx context.Context, name string) error {
 	}
 	var mu sync.Mutex
 	calls := map[string]int{}
-	err = services.Serve(ctx, messenger{h, name, p.ID}, p.Access.MCP["manager"], func(tool string) {
-		mu.Lock()
-		calls[tool]++
-		mu.Unlock()
+	m := messenger{h, name, p.ID}
+	err = services.Serve(ctx, m, p.Access.MCP["manager"], func(o services.Observation) {
+		if o.Tool != "" {
+			mu.Lock()
+			calls[o.Tool]++
+			mu.Unlock()
+		}
+		m.observe(o)
 	})
 	saveErr := h.locked(func(r *Registry) error {
 		current := r.Live(name)
@@ -53,7 +58,7 @@ func (h *Host) attach(ctx context.Context, name string) error {
 			return unavailable
 		}
 		mu.Lock()
-		current.Usage = &driver.Usage{Tools: maps.Clone(calls)}
+		current.Usage.Tools = maps.Clone(calls)
 		mu.Unlock()
 		if err == nil || ctx.Err() != nil {
 			current.finish("stopped")

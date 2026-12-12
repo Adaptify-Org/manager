@@ -80,12 +80,61 @@ func managerServer(m Messenger, tools []string, observe func(string)) (*mcp.Serv
 	return server, nil
 }
 
-// Serve runs tools over stdio. The optional observer receives only static
-// tool names, excluding the initial directory lookup and MCP discovery.
-func Serve(ctx context.Context, m Messenger, tools []string, observe func(string)) error {
-	server, err := managerServer(m, tools, observe)
+// Observation contains one static tool name or the size of one response.
+// No MCP arguments, peer directory, schema or result text leaves this layer.
+// Satisfies: F2.16, F2.17.
+type Observation struct {
+	Tool         string
+	Instructions *int
+	Definitions  *int
+	Result       *int
+}
+
+// Measure the SDK's generated schemas and the text actually served to the
+// client. Discovery never counts as a call and errors have no result size.
+func measure(observe func(Observation)) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			result, err := next(ctx, method, req)
+			if err == nil {
+				switch v := result.(type) {
+				case *mcp.DiscoverResult:
+					n := len(v.Instructions)
+					observe(Observation{Instructions: &n})
+				case *mcp.InitializeResult:
+					n := len(v.Instructions)
+					observe(Observation{Instructions: &n})
+				case *mcp.ListToolsResult:
+					if data, err := json.Marshal(v.Tools); err == nil {
+						n := len(data)
+						observe(Observation{Definitions: &n})
+					}
+				case *mcp.CallToolResult:
+					if !v.IsError && len(v.Content) == 1 {
+						if text, ok := v.Content[0].(*mcp.TextContent); ok {
+							n := len(text.Text)
+							observe(Observation{Result: &n})
+						}
+					}
+				}
+			}
+			return result, err
+		}
+	}
+}
+
+// Serve runs tools over stdio. Observe calls before waiting for a teammate.
+func Serve(ctx context.Context, m Messenger, tools []string, observe func(Observation)) error {
+	var called func(string)
+	if observe != nil {
+		called = func(tool string) { observe(Observation{Tool: tool}) }
+	}
+	server, err := managerServer(m, tools, called)
 	if err != nil {
 		return err
+	}
+	if observe != nil {
+		server.AddReceivingMiddleware(measure(observe))
 	}
 	return server.Run(ctx, &mcp.StdioTransport{})
 }

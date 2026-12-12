@@ -47,9 +47,15 @@ func (o options) trace() error {
 		fmt.Println("Incomplete trace. A parent link is missing or inconsistent.")
 	}
 	printNode(trace.Root, "", "")
+	fmt.Println("\n~ uses 4 bytes per token for scale. Provider-added context and replay may be invisible.")
+	fmt.Println("Only reported tokens count toward totals. Cache reads are in input and reasoning is in output.")
 	s := trace.Totals
-	_, err = fmt.Fprintf(os.Stdout, "\n%d runs, %d delegated, %s tokens (%d/%d measured), estimated USD %s (%d/%d reported)\n",
-		s.Runs, s.Delegated, number(s.Tokens), s.TokenRuns, s.Runs, cost(s.CostUSD), s.CostRuns, s.Runs)
+	unit := "runs"
+	if s.Runs == 1 {
+		unit = "run"
+	}
+	_, err = fmt.Fprintf(os.Stdout, "\n%d %s, %d delegated, %s tokens (%d/%d measured), estimated USD %s (%d/%d reported)\n",
+		s.Runs, unit, s.Delegated, number(s.Tokens), s.TokenRuns, s.Runs, cost(s.CostUSD), s.CostRuns, s.Runs)
 	return err
 }
 
@@ -60,30 +66,21 @@ func printNode(n *stats.Node, indent, branch string) {
 	} else if branch != "" {
 		indent += "    "
 	}
-	fmt.Printf("%s    %s", indent, n.Driver)
+	fmt.Printf("%s    %s identity=%s role=%s", indent, n.Driver, n.Identity, n.Role)
 	if n.Model != "" {
 		fmt.Print(" model=", n.Model)
 	}
 	if n.Connection != "" {
 		fmt.Print(" connection=", n.Connection)
 	}
+	if n.DurationMS != nil {
+		fmt.Print(" duration=", *n.DurationMS, "ms")
+	}
 	if n.Failure != "" {
 		fmt.Print(" error=", n.Failure)
 	}
 	fmt.Println()
-	if u := n.Usage; u != nil {
-		if t := u.Tokens; t != nil {
-			fmt.Printf("%s    input=%d cached=%s output=%d reasoning=%s estimated_usd=%s\n", indent,
-				t.Input, number(t.CacheRead), t.Output, number(t.Reasoning), cost(u.CostUSD))
-		}
-		if n.Driver != "mcp" {
-			fmt.Printf("%s    bytes  prompt=%d system=%d schema=%d role=%d history=%d\n", indent,
-				u.PromptBytes, u.SystemBytes, u.SchemaBytes, u.RoleBytes, u.HistoryBytes)
-		}
-		if len(u.Tools) > 0 {
-			fmt.Printf("%s    %s\n", indent, tools(u.Tools))
-		}
-	}
+	printAccounting(os.Stdout, n.Run, indent+"    ", true)
 	for i, child := range n.Children {
 		prefix := "├── "
 		if i == len(n.Children)-1 {

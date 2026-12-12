@@ -93,12 +93,19 @@ func (o options) show() error {
 
 // A log entry comes from recorded lifecycle metadata. Messages, skills,
 // credentials and tool arguments are never logged.
-// Satisfies: F2.6.
+// Satisfies: F2.6, F2.17.
 type event struct {
 	At     time.Time `json:"at"`
 	Actor  string    `json:"actor"`
 	ID     string    `json:"process"`
 	Action string    `json:"event"`
+
+	RequestID string `json:"request_id,omitempty"`
+	From      string `json:"from,omitempty"`
+	ParentID  string `json:"parent_id,omitempty"`
+	Tool      string `json:"tool,omitempty"`
+	Count     int    `json:"count,omitempty"`
+	Tokens    *int64 `json:"tokens,omitempty"`
 }
 
 func (o options) logs(home string) error {
@@ -108,6 +115,7 @@ func (o options) logs(home string) error {
 	ctx, cancel := interrupt()
 	defer cancel()
 	seen := map[string]bool{}
+	counts := map[string]int{}
 	enc := json.NewEncoder(os.Stdout)
 	for {
 		r, err := runtime.Read(home)
@@ -124,12 +132,34 @@ func (o options) logs(home string) error {
 			if len(o.args) == 1 && p.Actor != o.args[0] {
 				continue
 			}
+			if seen[p.ID+"/end"] {
+				continue
+			}
+			e := event{At: p.Started, Actor: p.Actor, ID: p.ID, Action: "start", RequestID: p.RequestID}
 			if !seen[p.ID] {
-				events = append(events, event{p.Started, p.Actor, p.ID, "start"})
+				e.From, e.ParentID = p.From, p.ParentID
+				events = append(events, e)
 				seen[p.ID] = true
 			}
-			if p.Ended != nil && !seen[p.ID+"/end"] {
-				events = append(events, event{*p.Ended, p.Actor, p.ID, p.Status})
+			// A count is observed at the poll or at completion. Exact
+			// invocation timestamps are not stored in Process history.
+			if u := p.Usage; u != nil {
+				for _, tool := range []string{"manager.list", "manager.send"} {
+					key := p.ID + "/" + tool
+					if n := u.Tools[tool]; n > counts[key] {
+						call := event{At: time.Now().UTC(), Actor: p.Actor, ID: p.ID, Action: "tool_calls", RequestID: p.RequestID, Tool: tool, Count: n}
+						if p.Ended != nil {
+							call.At = *p.Ended
+						}
+						events = append(events, call)
+						counts[key] = n
+					}
+				}
+			}
+			if p.Ended != nil {
+				e.At, e.Action, e.From, e.ParentID = *p.Ended, p.Status, "", ""
+				e.Tokens = p.Usage.Total()
+				events = append(events, e)
 				seen[p.ID+"/end"] = true
 			}
 		}
@@ -138,7 +168,17 @@ func (o options) logs(home string) error {
 			if o.json {
 				err = enc.Encode(e)
 			} else {
-				_, err = fmt.Println(e.At.Format(time.RFC3339Nano), e.Actor, e.ID, e.Action)
+				line := fmt.Sprint(e.At.Format(time.RFC3339Nano), " ", e.Actor, " ", e.ID, " ", e.Action)
+				if e.From != "" {
+					line += " from=" + e.From + " parent=" + e.ParentID
+				}
+				if e.Tool != "" {
+					line += fmt.Sprintf(" %s=%d", e.Tool, e.Count)
+				}
+				if e.Tokens != nil {
+					line += " tokens=" + number(e.Tokens)
+				}
+				_, err = fmt.Println(line)
 			}
 			if err != nil {
 				return err

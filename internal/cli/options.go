@@ -18,6 +18,9 @@ import (
 // Satisfies: F2.1, F2.2.
 type options struct {
 	viewOptions
+	live                             bool
+	interval                         time.Duration
+	count                            int
 	detach                           bool
 	resume, closeID                  string
 	by                               string
@@ -61,6 +64,23 @@ func (o *options) flags(f *flag.FlagSet) {
 		f.Func("filter", "select rows by field=value", o.addFilter)
 	}
 	if o.action == "stats" {
+		f.BoolVar(&o.live, "live", false, "watch current tasks and completions")
+		f.Func("interval", "time between samples", func(value string) error {
+			d, err := time.ParseDuration(value)
+			if err != nil || d < 100*time.Millisecond {
+				return errors.New("use a sampling interval of at least 100ms")
+			}
+			o.interval = d
+			return nil
+		})
+		f.Func("count", "stop after N samples", func(value string) error {
+			n, err := strconv.Atoi(value)
+			if err != nil || n <= 0 {
+				return errors.New("use a positive sample count")
+			}
+			o.count = n
+			return nil
+		})
 		f.Func("by", "group task usage", required(&o.by))
 		f.Func("since", "duration or today (midnight UTC)", func(value string) error {
 			o.today = value == "today"
@@ -168,6 +188,12 @@ func parse(args []string) (options, error) {
 		}
 	}
 	if o.action == "stats" {
+		if !o.live && (o.count != 0 || o.interval != 0) {
+			return o, errors.New("--interval and --count require stats --live")
+		}
+		if o.interval == 0 {
+			o.interval = time.Second
+		}
 		switch o.by {
 		case "", "actor", "workflow", "request", "connection", "model", "identity", "role", "session":
 		default:
