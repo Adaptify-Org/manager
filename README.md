@@ -825,8 +825,9 @@ the ID later returns `session_changed`. Start another session to switch.
 The ID grants no volume access. Keep it under application control and
 authorize the caller before selecting a runner's files.
 
-On model Actors, `inspect --json` reports `supports_runner_instances` and
-`runner_capacity`. Sending a workspace ID creates a runner on demand.
+Set `runner_instances: true` on a model Actor to require a workspace
+ID and create a runner on demand. Check `inspect --json` for
+`supports_runner_instances: true` and `runner_capacity`.
 The result and Process history identify it by `runner_id`. This is the
 lowercase SHA-256 digest of the compact JSON string array
 `["manager-runner-v1",actor,identity,role,project,workspace_id]` using
@@ -839,7 +840,8 @@ set `limits: {concurrency: 2}` on their Actor. The default is one. Team
 limits still apply. Completion frees capacity while the registration and
 any persistent workspace remain available. Scoped runners ask separately
 for lasting read, inspection and message permissions. Existing shared
-approvals stay with unscoped work. No new registration or login is needed.
+approvals stay with the original configuration. Without this setting
+the workspace ID continues to isolate saved files alone.
 
 ### Mount storage on an agent
 
