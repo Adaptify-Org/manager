@@ -718,11 +718,17 @@ Remove a shared mount through Compose. Local settings cannot replace it.
 
 For applications, pass the trusted project name as the optional top-level
 `project` field of a task request. Manager selects the volume matching that
-name. A session cannot change projects. If the mount point is empty,
-`manager.read` on an eligible path first offers a `manager.mount` decision.
+name. Set `project: docs` alongside `root` in the private `docs` volume to
+require that project on every request. A session cannot change projects.
+If the mount point is empty, `manager.workspace` or `manager.read` on an
+eligible path first offers a `manager.mount` decision.
 Approve it for the Process, or preview and confirm the private mount file
-with `--always`. The agent cannot choose a host directory. Different projects
-can save their own volumes at the same path. Disambiguate with
+with `--always`. The agent cannot choose a host directory.
+
+Different projects can save their own volumes at the same path. Save
+the second mount during a turn for that project using the mount preview
+and confirmation. An idle `manager mount --save` has no project selection
+and rejects a second volume at the same target. To remove just one, use
 `manager unmount reader docs:/workspace:ro`.
 
 **Saving a mount grants no file reads.** A separate `manager.read` decision
