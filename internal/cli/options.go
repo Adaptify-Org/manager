@@ -17,7 +17,8 @@ import (
 // File references and project selection are independent of Actor names.
 // Satisfies: F2.1, F2.2.
 type options struct {
-	save bool
+	save    bool
+	process string
 	viewOptions
 	permissionFlags
 	live                             bool
@@ -54,6 +55,12 @@ func (o *options) flags(f *flag.FlagSet) {
 	f.BoolVar(&o.legacy, "legacy", o.legacy, "address the original unscoped registry")
 	f.BoolVar(&o.json, "json", o.json, "machine-readable output")
 	f.Func("file", "team file", required(&o.file))
+	if o.action == "events" || o.action == "stop" {
+		f.Func("request-id", "select an exact task request", required(&o.request))
+	}
+	if o.action == "events" {
+		f.Func("process", "follow one Process through completion", required(&o.process))
+	}
 	if o.action == "mount" {
 		f.BoolVar(&o.save, "save", false, "keep this named mount in the private project config")
 	}
@@ -242,7 +249,8 @@ func parse(args []string) (options, error) {
 	if o.action == "daemon" && (o.legacy || o.file != "" || o.name != "") {
 		return o, errors.New("daemon manages the entire Manager home")
 	}
-	if o.action == "ps" || o.action == "stats" || o.action == "trace" || o.action == "inspect" ||
+	if o.action == "events" || o.action == "stop" && len(args) == 1 && runtime.ValidProcessID(args[0]) ||
+		o.action == "ps" || o.action == "stats" || o.action == "trace" || o.action == "inspect" ||
 		o.action == "permissions" || o.action == "approve" || o.action == "deny" || o.action == "revoke" {
 		o.global = !compose && !o.legacy && o.file == "" && o.name == ""
 	}

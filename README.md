@@ -22,6 +22,7 @@ Stop a team with `manager down` and every Actor stays registered.
 | Agent shells | Give a Codex or Claude Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh, [resume saved work](#resume-work-across-sessions) or [separate runners](#separate-runners-of-the-same-actor). | Manage saved workspaces across hosts. |
 | Memory and storage | Keep handoff notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
 | Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
+| Application control | [Run, inspect and stop a task](#local-application-api) from a trusted MCP client. [Follow Process events](#follow-a-process) without reading prompts. | Support remote application clients. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
 | Sessions | [Talk to Codex or Claude](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
 
@@ -132,6 +133,7 @@ cd ../..
 | `manager plan [ACTOR ...]` | Preview registration changes, grants, revocations, starts, reused Processes and pending restarts. A blocked change explains why and exits nonzero. No files or workers change. |
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
 | `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
+| `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Codex or Claude Actor. |
 | `manager connection path` | Print the private path for this project's host configuration. |
 | `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
 | `manager ps` | Group agents by project and show recent activity, including idle agents. |
@@ -151,9 +153,11 @@ cd ../..
 | `manager session ACTOR` | Start an interactive conversation with a registered Codex or Claude Actor. |
 | `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
 | `manager logs -f [ACTOR]` | Follow starts, delegations, tool counts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
+| `manager events [--json]` | Follow active and new Processes. Select one with `--process ID` or `--request-id ID` to exit when it finishes. |
+| `manager stop PROCESS_ID [--request-id ID]` | Stop one resident worker or active Codex or Claude task. Check the returned status for the actual outcome. |
 | `manager inspect [PROJECT/]ACTOR` | Show the agent's purpose, effective tools, profiles and activity. Add `--check` to verify local readiness. |
 | `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
-| `manager down` | Stop resident workers in this project. Keep registrations and history. Interrupt foreground tasks at their caller. |
+| `manager down` | Stop resident workers in this project. Keep registrations and history. Stop individual tasks separately. |
 
 For example, `manager plan bob-review alice-review` previews two targeted
 starts. Run `manager up bob-review alice-review` to apply the same selection.
@@ -1253,11 +1257,11 @@ C4Container
         ContainerDb(profiles, "Host connections", "Private YAML", "Approved profile and executable paths")
     }
     System_Ext(driver, "Execution backend", "Runs one task under the approved restrictions")
-    Rel(app, cli, "Requests a task for one Actor", "JSON on stdin")
+    Rel(app, cli, "Runs, inspects or stops a task", "JSON or MCP over stdio")
     Rel(cli, registry, "Reads grants and records status")
     Rel(cli, profiles, "Matches the Actor and connection")
     Rel(cli, driver, "Starts a fresh run and collects its answer")
-    Rel(cli, app, "Returns the Process ID, status and result", "JSON on stdout")
+    Rel(cli, app, "Reports lifecycle events and returns the result to the caller", "JSON or MCP over stdio")
 ```
 
 `manager up` starts resident echo workers. Use `compose apply` to register
@@ -1293,13 +1297,93 @@ This can incur usage charges. Applications should pipe requests directly.
   The caller keeps its result. Manager retains the launch definition and
   identifiers, timing, outcome and usage measurements. It discards the
   task input and answer.
-- **Cancellation** of a foreground task happens at the caller. A timeout
-  or interrupt ends Manager's wait. CortexOS can still be supervising its
-  run. Use the backend ID to reconcile the outcome before trying again.
+- **Cancellation** can come from the caller or an [exact Process stop](#follow-a-process).
+  For the remote `cortexos` review driver, interrupting the caller ends
+  Manager's wait. CortexOS may still be supervising the review. Check
+  its backend ID before trying again.
 
 Applications own masking, conversation memory, approval and any actions derived from
 the result. The [integration plan](docs/PLAN.md#application-integration)
 covers the review adapter and what remains to verify with real accounts.
+
+### Local application API
+
+A trusted application such as CortexOS can launch Manager once for a
+registered Codex or Claude Actor. The application owns the conversation,
+chooses the Actor and decides which messages belong in the next turn.
+Manager owns the Process, enforces the registered limits and reports usage.
+
+```sh
+manager -p cortexos-codex inspect project-runner --json
+manager -p cortexos-codex api project-runner
+```
+
+Check for `supports_process_api: true` in the first command's output.
+Launch the second command as an MCP **stdio** server from the trusted
+application backend. It opens no network port and needs no daemon.
+Keep the project and Actor arguments under application control. The caller
+can spend that Actor's quota and stop its tasks. Keep this connection
+private. Use `manager mcp ACTOR` for agents that need teammate tools.
+
+The [client test](tests/api_test.go) uses the Go MCP SDK. After the MCP
+handshake, call the following tools with JSON arguments.
+
+| Tool | Example arguments | Result |
+| --- | --- | --- |
+| `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, system instructions and schema rules apply. |
+| `inspect` | `{"request_id":"review-1"}` | Actor, Process ID, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
+| `stop` | `{"request_id":"review-1","process_id":"<exact ID>"}` | The Process's terminal status. Both IDs must match a live task on this Actor. |
+
+Pass a unique MCP progress token on `run` to receive
+`notifications/progress`. Decode each `message` as one event in the
+format below. The first `start` identifies the Process. A refused task has
+no start. For provider text previews use [session streaming](#stream-turns-from-an-application).
+
+Check the MCP error flag, then read `structuredContent`. Accept an answer
+only for the matching request with `status: succeeded`, a result and no
+`error`. A duplicate can report the original success without an answer.
+After a disconnect, inspect the original request before deciding how to
+proceed. Each connection is bound to the starting registration revision.
+If `run` returns `revision_changed`, check the registration again and
+reconnect. Use `manager trace` for history across revisions.
+
+### Follow a Process
+
+Like `manager ps`, plain `manager events` follows activity across this
+Manager home. `manager stop PROCESS_ID` also looks across projects.
+Use `-p NAME`, `-f FILE` or `--legacy` to select one registry. Application
+request IDs can repeat across projects, so use an explicit project in
+applications. Ambiguous selections fail. `stop ACTOR` and `logs` keep
+their single-project behavior.
+
+```sh
+manager -p cortexos-codex events --request-id review-1 --json
+manager -p cortexos-codex stop "$process_id" --request-id review-1 --json
+```
+
+Run the second command only to cancel a task, using the `process` value
+from its start event. This is the `process_id` in task responses.
+Following a request can begin before submission. It waits for admission,
+so close the observer if submission fails. A Process ID must already exist.
+Both selectors replay the selected Process and exit on its terminal event.
+Interrupting an observer leaves the task running.
+
+The CLI adds `project` and `project_id` and writes one JSON object per
+line with `--json`. Each event includes `at`, `actor`,
+`process`, `event` and the task's `request_id` when present. Permission
+changes identify the decision by `permission_id`. Use `manager permissions`
+for details. A `tool_calls` count is cumulative per tool and Process.
+Manager samples local history, so several calls can appear together.
+Terminal events include reported `tokens` and `estimated_cost_usd` when
+available. Missing values are unknown. Events omit message text, file
+paths, tool inputs and results.
+
+Stopping a model task asks its owner to cancel the local driver. A confirmed
+cancellation records `stopped` with `error: interrupted` on the original
+request. If completion wins, respect the actual outcome. For
+`stop_unconfirmed`, inspect the original Process. Stopping cannot undo
+completed tool calls or charges. External MCP clients control their own
+connection lifetime.
 
 ## Docker
 

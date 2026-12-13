@@ -14,7 +14,7 @@ import (
 
 // The provider initiates the request. The session reports the real Process
 // and permission IDs, and the original model turn continues after a decision.
-// Verifies: F1.16, F2.18.
+// Verifies: F1.16, F2.18, S1.3.1, S2.6.1.
 func TestAgentApproval(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "provider")
@@ -83,6 +83,28 @@ connections:
 				t.Fatal(events, err)
 			}
 			contains(t, s.run("stats", "runner"), "manager.request=2")
+			// A stopped turn cannot leave a usable permission behind.
+			waiting := s.command(ctx, "session", "runner", "--json")
+			waiting.Stdin = strings.NewReader(`{"version":1,"request_id":"waiting","input":{"prompt":"check"}}`)
+			var reply strings.Builder
+			waiting.Stdout = &reply
+			if err := waiting.Start(); err != nil {
+				t.Fatal(err)
+			}
+			q := pending(t, s)
+			line, disconnect := s.watch("events", "--request-id", "waiting", "--json")
+			contains(t, line(), q.Process, "start")
+			contains(t, line(), q.ID, "permission_pending")
+			disconnect()
+			contains(t, s.run("stop", q.Process, "--request-id", "waiting"), "stopped")
+			if err := waiting.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			contains(t, reply.String(), "stopped", "interrupted")
+			if s.command(ctx, "approve", q.ID).Run() == nil {
+				t.Fatal("approved a cancelled task")
+			}
+			contains(t, s.run("events", "--process", q.Process, "--json"), q.ID, "permission_expired", "stopped")
 			s.checkPrivate()
 		})
 	}

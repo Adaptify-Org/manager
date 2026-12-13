@@ -14,7 +14,7 @@ import (
 	"manager/runtime"
 )
 
-// Verifies: F1.17, F1.18, S1.20.1.
+// Verifies: F1.17, F1.18, S1.20.1, S2.6.1.
 func TestVolume(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -111,6 +111,11 @@ connections:
 			}
 			s.run("approve", q.ID)
 			finish("received")
+			feed := s.run("events", "--request-id", "temporary", "--json")
+			contains(t, feed, "permission_pending", "permission_approved", "manager.read", "tool_calls", "succeeded")
+			if strings.Contains(feed, "/workspace") || strings.Contains(feed, "blue") || strings.Contains(feed, "secret") {
+				t.Fatal("private permission data in application events")
+			}
 			contains(t, s.run("mount", "runner"), "No volumes")
 			finish = start("ask", "blue", "")
 			mount := pending(t, s)

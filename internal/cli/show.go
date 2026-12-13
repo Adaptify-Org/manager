@@ -47,9 +47,6 @@ func (o options) show() error {
 	if err != nil {
 		return err
 	}
-	if o.action == "logs" {
-		return o.logs(p.Dir)
-	}
 	r, err := runtime.Read(p.Dir)
 	if err != nil {
 		return err
@@ -93,8 +90,11 @@ func (o options) show() error {
 
 // A log entry comes from recorded lifecycle metadata. Messages, skills,
 // credentials and tool arguments are never logged.
-// Satisfies: F2.6, F2.17.
+// Satisfies: F2.6, F2.17, S2.6.1.
 type event struct {
+	Project   string `json:"project,omitempty"`
+	ProjectID string `json:"project_id,omitempty"`
+
 	At     time.Time `json:"at"`
 	Actor  string    `json:"actor"`
 	ID     string    `json:"process"`
@@ -105,89 +105,55 @@ type event struct {
 	Target     string `json:"target,omitempty"`
 	Scope      string `json:"scope,omitempty"`
 
-	RequestID string `json:"request_id,omitempty"`
-	From      string `json:"from,omitempty"`
-	ParentID  string `json:"parent_id,omitempty"`
-	Tool      string `json:"tool,omitempty"`
-	Count     int    `json:"count,omitempty"`
-	Tokens    *int64 `json:"tokens,omitempty"`
+	CostUSD   *float64 `json:"estimated_cost_usd,omitempty"`
+	Failure   string   `json:"error,omitempty"`
+	RequestID string   `json:"request_id,omitempty"`
+	From      string   `json:"from,omitempty"`
+	ParentID  string   `json:"parent_id,omitempty"`
+	Tool      string   `json:"tool,omitempty"`
+	Count     int      `json:"count,omitempty"`
+	Tokens    *int64   `json:"tokens,omitempty"`
 }
 
-func (o options) logs(home string) error {
-	if len(o.args) > 1 {
+func (o options) logs() error {
+	live := o.action == "events"
+	if o.request != "" && !runtime.ValidRequestID(o.request) {
+		return errors.New("invalid request ID")
+	}
+	if live && (len(o.args) != 0 || o.process != "" && o.request != "") || len(o.args) > 1 {
 		return errors.New(usage)
 	}
 	ctx, cancel := interrupt()
 	defer cancel()
-	seen := map[string]bool{}
-	counts := map[string]int{}
+	feeds := map[string]*eventFeed{}
+	since := time.Now()
 	enc := json.NewEncoder(os.Stdout)
 	for {
-		r, err := runtime.Read(home)
+		events, finished, err := o.collectEvents(feeds, since)
 		if err != nil {
 			return err
-		}
-		if len(o.args) == 1 {
-			if _, ok := r.Actors[o.args[0]]; !ok {
-				return fmt.Errorf("unknown actor %q", o.args[0])
-			}
-		}
-		var events []event
-		for _, p := range r.Processes {
-			if len(o.args) == 1 && p.Actor != o.args[0] {
-				continue
-			}
-			if seen[p.ID+"/end"] {
-				continue
-			}
-			e := event{At: p.Started, Actor: p.Actor, ID: p.ID, Action: "start", RequestID: p.RequestID}
-			if !seen[p.ID] {
-				e.From, e.ParentID = p.From, p.ParentID
-				events = append(events, e)
-				seen[p.ID] = true
-			}
-			for _, q := range p.Permissions {
-				for _, update := range permissionEvents(q) {
-					key := q.ID + "/" + update.Action
-					if !seen[key] {
-						events = append(events, update)
-						seen[key] = true
-					}
-				}
-			}
-			// A count is observed at the poll or at completion. Exact
-			// invocation timestamps are not stored in Process history.
-			if u := p.Usage; u != nil {
-				for _, tool := range []string{"manager.list", "manager.send", "manager.request", "manager.read", "manager.workspace"} {
-					key := p.ID + "/" + tool
-					if n := u.Tools[tool]; n > counts[key] {
-						call := event{At: time.Now().UTC(), Actor: p.Actor, ID: p.ID, Action: "tool_calls", RequestID: p.RequestID, Tool: tool, Count: n}
-						if p.Ended != nil {
-							call.At = *p.Ended
-						}
-						events = append(events, call)
-						counts[key] = n
-					}
-				}
-			}
-			if p.Ended != nil {
-				e.At, e.Action, e.From, e.ParentID = *p.Ended, p.Status, "", ""
-				e.Tokens = p.Usage.Total()
-				events = append(events, e)
-				seen[p.ID+"/end"] = true
-			}
 		}
 		slices.SortStableFunc(events, func(a, b event) int { return a.At.Compare(b.At) })
 		for _, e := range events {
 			if o.json {
 				err = enc.Encode(e)
 			} else {
-				line := fmt.Sprint(e.At.Format(time.RFC3339Nano), " ", e.Actor, " ", e.ID, " ", e.Action)
+				name := e.Actor
+				if e.Project != "" {
+					name = e.Project + "/" + name
+				}
+				line := fmt.Sprint(e.At.Format(time.RFC3339Nano), " ", name, " ", e.ID, " ", e.Action)
+				if live && e.RequestID != "" {
+					line += " request=" + e.RequestID
+				}
 				if e.From != "" {
 					line += " from=" + e.From + " parent=" + e.ParentID
 				}
 				if e.Permission != "" {
-					line += " " + e.Permission + " " + e.Tool + " to=" + e.Target
+					line += " " + e.Permission + " " + e.Tool
+					if e.Target != "" {
+						line += " to=" + e.Target
+					}
 					if e.Volume != "" {
 						line += " volume=" + e.Volume
 					}
@@ -201,13 +167,19 @@ func (o options) logs(home string) error {
 				if e.Tokens != nil {
 					line += " tokens=" + number(e.Tokens)
 				}
+				if live && e.CostUSD != nil {
+					line += " estimated_usd=" + cost(e.CostUSD)
+				}
+				if live && e.Failure != "" {
+					line += " error=" + e.Failure
+				}
 				_, err = fmt.Println(line)
 			}
 			if err != nil {
 				return err
 			}
 		}
-		if !o.follow {
+		if finished || !live && !o.follow {
 			return nil
 		}
 		select {

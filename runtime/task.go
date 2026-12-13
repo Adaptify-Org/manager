@@ -21,6 +21,9 @@ import (
 var requestID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var workspacePattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
+// ValidRequestID reports whether the task protocol accepts this identifier.
+func ValidRequestID(id string) bool { return requestID.MatchString(id) }
+
 // Only absence selects the shared workspace. Explicit null, an empty
 // string or a duplicate key must never silently select another runner.
 type workspaceID string
@@ -54,6 +57,8 @@ type taskRequest struct {
 	Project     string      `json:"project,omitempty"`
 	WorkspaceID workspaceID `json:"workspace_id,omitempty"`
 	session     *Session
+	started     func(string)
+	expected    *uint64
 	Version     int             `json:"version"`
 	RequestID   string          `json:"request_id"`
 	Input       json.RawMessage `json:"input"`
@@ -120,10 +125,17 @@ func (res *TaskResponse) admit(r *Registry, name string) (int, bool) {
 // under the lock before granting a lease to exactly one caller.
 // Satisfies: F1.7, F1.8.
 func (h *Host) RunTask(ctx context.Context, name string, src io.Reader) TaskResponse {
+	return h.RunTaskObserved(ctx, name, src, nil, nil)
+}
+
+// RunTaskObserved optionally pins a registration revision and reports the
+// committed Process ID before dispatch. Refusals have no callback.
+func (h *Host) RunTaskObserved(ctx context.Context, name string, src io.Reader, expected *uint64, started func(string)) TaskResponse {
 	q, valid := readTask(src)
 	if !valid {
 		return TaskResponse{Status: "refused", Error: "invalid_request"}
 	}
+	q.started, q.expected = started, expected
 	return h.runTask(ctx, name, q, nil)
 }
 
@@ -132,6 +144,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	before, err := h.Snapshot()
 	if err != nil {
 		res.Error = "registry_unavailable"
+		return res
+	}
+	if q.expected != nil && *q.expected != before.Revision {
+		res.Error = "revision_changed"
 		return res
 	}
 	if _, ok := res.admit(&before, name); !ok {
@@ -174,6 +190,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return nil
 		}
 		p := r.newProcess(name)
+		p.Stoppable = a.Agent.ModelTask()
 		p.Project = q.Project
 		if q.WorkspaceID != "" {
 			// Only the derived scope crosses into the MCP process. Volume
@@ -221,6 +238,14 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if res.Error != "" {
 		return res
 	}
+	if a.Agent.ModelTask() {
+		var release func()
+		ctx, release = h.watchStop(ctx, res.ProcessID)
+		defer release()
+	}
+	if q.started != nil {
+		q.started(res.ProcessID)
+	}
 	if stream != nil {
 		stream.Emit("started", res.ProcessID)
 	}
@@ -233,7 +258,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		p.BackendID, p.Connection = task.BackendID, task.Connection
 		mergeObservations(task.Usage, p.Usage)
 		p.Usage = task.Usage
-		if runErr != nil {
+		if runErr != nil && context.Cause(ctx) == errStopped && runErr.Error() == "interrupted" {
+			p.Failure = "interrupted"
+			p.finish("stopped")
+		} else if runErr != nil {
 			p.Failure = runErr.Error()
 			p.finish("failed")
 		} else {

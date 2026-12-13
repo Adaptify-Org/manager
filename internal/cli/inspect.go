@@ -128,6 +128,7 @@ func (o options) inspect() error {
 			"actor": a, "brief": brief, "access": access, "project_limits": r.Limits,
 			"revision": r.Revision, "process": r.Live(name), "processes": active, "activity": row,
 			"supports_workspace_id": true,
+			"supports_process_api":  a.Agent.ModelTask(),
 		}
 		if workspace != "" {
 			report["shell_workspace"] = workspace

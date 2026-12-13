@@ -27,6 +27,7 @@ const usage = `Manager registers Actors and runs their Processes.
 Everyday
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
+  manager api ACTOR
   manager session ACTOR [--detach | --resume ID | --close ID] [--json]
   manager down
   manager ps [-a] [--check] [--details] [-q | --json] [--filter FIELD=VALUE]
@@ -36,12 +37,14 @@ Everyday
   manager stats [ACTOR] [--live] [--by FIELD] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]
   manager trace REQUEST_OR_PROCESS_ID [--json]
   manager logs [-f] [ACTOR]
+  manager events [--process ID | --request-id ID] [--json]
   manager mount ACTOR [VOLUME:/target:ro [--save]] [--json]
   manager unmount ACTOR /target
   manager permissions [--all] [--request-id ID] [--json]
   manager approve ID [--run | --always [--confirm HASH]]
   manager deny|revoke ID
   manager start|stop|restart ACTOR
+  manager stop PROCESS_ID [--request-id ID] [--json]
 
 Preview and inspect
   manager compose ps
@@ -74,14 +77,17 @@ Across this Manager home
   stats --live watches active tasks and completions until Ctrl-C. Set --since
   for a history window, --interval 1s for refresh or --count N to stop.
   trace shows a request, delegated tasks, reported tokens and context sizes.
+  events follows active and new Processes. Select one to replay it and exit at completion.
+  stop PROCESS_ID targets an exact Process. stop ACTOR stays local to one project.
   ps and stats accept --filter with project, project_id, actor, identity, role,
   driver, process or status. For stats also use model, connection, from,
   parent_id, request_id or session.
 
 One project
+  api ACTOR serves a trusted application over MCP stdio for one Actor.
   compose ps shows the current team, including idle Actors.
   Use -f FILE for its directory, -p NAME for a shared named project or
-  --legacy for the original registry. These also limit ps, stats and trace.
+  --legacy for the original registry. These also limit ps, stats, trace, events and stop.
   Other commands default to the directory of compose.yaml.
 
 Use --if-revision N on plan, apply or up for conditional changes.`
@@ -186,6 +192,8 @@ func Run(args []string) error {
 		return err
 	}
 	switch o.action {
+	case "api":
+		return o.api()
 	case "mount", "unmount":
 		return o.mount()
 	case "permissions", "approve", "deny", "revoke":
@@ -210,12 +218,17 @@ func Run(args []string) error {
 		return o.stats()
 	case "trace":
 		return o.trace()
-	case "list", "history", "logs", "actor", "role", "identity", "network", "process":
+	case "events", "logs":
+		return o.logs()
+	case "list", "history", "actor", "role", "identity", "network", "process":
 		return o.show()
 	}
 	count, ok := map[string]int{"start": 1, "restart": 1, "stop": 1, "down": 0, "send": 2, "skill": 2, "call": 3, "mcp": 1}[o.action]
 	if !ok || len(o.args) < count || (len(o.args) > count && o.action != "send" && o.action != "call") {
 		return errors.New(usage)
+	}
+	if o.action == "stop" && (runtime.ValidProcessID(o.args[0]) || o.request != "") {
+		return o.stopID(o.args[0])
 	}
 	p, err := o.project()
 	if err != nil {

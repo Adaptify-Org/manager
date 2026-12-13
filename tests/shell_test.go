@@ -13,7 +13,7 @@ import (
 
 // Verify both provider adapters, the actual MCP transport, and per-Process
 // disposal with a real local image. No external provider login is needed.
-// Verifies: F1.19, F1.20, S1.20.1.
+// Verifies: F1.19, F1.20, S1.20.1, S2.6.1.
 func TestShellProvider(t *testing.T) {
 	docker, socket, image := os.Getenv("MANAGER_TEST_DOCKER"), os.Getenv("MANAGER_TEST_SOCKET"), os.Getenv("MANAGER_TEST_IMAGE")
 	if docker == "" && socket == "" && image == "" {
@@ -126,6 +126,9 @@ connections:
 				}
 			}
 			report := s.run("list") + s.run("trace", "runner-2", "--json") + s.run("logs", "builder", "--json") + s.run("inspect", "builder", "--json")
+			feed := s.run("events", "--request-id", "runner-2", "--json")
+			contains(t, feed, `"event":"tool_calls"`, `"tool":"manager.shell"`, `"count":2`)
+			report += feed
 			for _, private := range []string{"private-shell-result", "private-handoff", "cat MEMORY.md", socket, image, red, blue, "workspace_scope"} {
 				if strings.Contains(report, private) {
 					t.Fatal("private workspace data leaked into metadata")

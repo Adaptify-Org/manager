@@ -91,6 +91,8 @@ Project names separate registries. They provide no OS isolation.
 | Requirement | Observable result | Checks |
 | --- | --- | --- |
 | F1.7 | A request starts one Process and returns a result. An Actor refuses further work when it reaches its limit. Retries report status without launching again or replaying sensitive data. | [Task tests](../tests/task_test.go) |
+| S1.7.1 | A trusted backend uses the [stdio application API](../README.md#local-application-api) to run, inspect and stop work on one Actor. | [MCP client](../tests/api_test.go) |
+| S1.3.1, S2.6.1 | An operator follows Process events and can stop one task without interrupting siblings or a replacement. | [Lifecycle tests](../tests/events_test.go) |
 | F1.8 | A named connection binds one Actor, Identity, Role and driver to a host profile. Missing or mismatched profiles refuse the task. | [Connection tests](../tests/task_test.go) |
 | F1.9 | Codex runs one task from stdin. Manager checks the final reply and records the thread ID. Failed, incomplete or unauthorized tool calls prevent a result. | [Codex tests](../tests/codex_test.go) |
 | F1.10 | Try approved profiles in order on unavailable logins and confirmed quota refusals before work. Keep one Process and stop on ambiguous outcomes. | [Profile tests](../tests/connections_test.go) |

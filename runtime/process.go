@@ -18,12 +18,16 @@ import (
 
 var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
 
+// ValidProcessID reports whether the value is a full Manager Process ID.
+func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
+
 // Process captures one start, including its original brief and effective access.
 // The worker owns an inherited lock until exit. A PID is never used as proof
 // of ownership or as the target of a stop request.
 // The active Process carries a runner's workspace digest only until exit.
-// Satisfies: F1.3, F2.4, S1.20.1.
+// Satisfies: F1.3, F2.4, S1.20.1, S1.3.1.
 type Process struct {
+	Stoppable      bool         `json:"stoppable,omitempty"`
 	Project        string       `json:"project,omitempty"`
 	WorkspaceScope string       `json:"workspace_scope,omitempty"`
 	Volumes        []string     `json:"volumes,omitempty"`
@@ -61,6 +65,7 @@ func (r Registry) newProcess(name string) Process {
 }
 
 func (p *Process) finish(status string) {
+	p.Stoppable = false
 	p.Volumes = nil
 	p.WorkspaceScope = ""
 	now := time.Now().UTC()
@@ -112,6 +117,7 @@ func (h *Host) recover(r *Registry) error {
 			lease.Close()
 			p.finish("exited")
 			_ = os.Remove(h.socket(p.ID))
+			_ = os.Remove(h.stopPath(p.ID))
 			changed = true
 		} else if p.Status == "starting" {
 			if _, err := h.exchange(p.ID, request{Op: "ping"}); err == nil {
