@@ -64,7 +64,7 @@ func (m messenger) file(r *Registry, path string, inspect bool) *fileAccess {
 			return nil
 		}
 		data, _ := json.Marshal([]any{m.name, p.Definition, p.Access, p.Brief, p.Project, source, target, v})
-		return &fileAccess{p, v.Storage, source, target, relative, fmt.Sprintf("%x", sha256.Sum256(data)), mounts, attached}
+		return &fileAccess{p, v.Storage, source, target, relative, p.bindRunner(fmt.Sprintf("%x", sha256.Sum256(data))), mounts, attached}
 	}
 	return nil
 }
@@ -77,7 +77,7 @@ func (m messenger) resolve(r *Registry, q *Permission) *Process {
 	switch q.Tool {
 	case "manager.send":
 		p = m.mayRequest(r, q.Target)
-		binding = r.binding(m.name, q.Target)
+		binding = p.bindRunner(r.binding(m.name, q.Target))
 	case "manager.read", "manager.workspace", "manager.mount":
 		inspect := q.Tool == "manager.workspace" || q.Tool == "manager.mount" && q.Reason == "inspect"
 		file := m.file(r, q.Target, inspect)
@@ -103,10 +103,11 @@ func (m messenger) resolve(r *Registry, q *Permission) *Process {
 	default:
 		return nil
 	}
-	if p == nil || q.ID != "" && (q.Actor != m.name || q.Binding != binding) {
+	if p == nil || q.ID != "" && (q.Actor != m.name || q.Binding != binding || q.RunnerID != p.RunnerID) {
 		return nil
 	}
 	q.Binding = binding
+	q.RunnerID = p.RunnerID
 	return p
 }
 

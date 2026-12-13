@@ -32,6 +32,8 @@ type Network struct {
 }
 
 type Actor struct {
+	RunnerInstances bool `yaml:"runner_instances,omitempty" json:"runner_instances,omitempty"`
+
 	Volumes    []string    `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 	Limits     *Limits     `yaml:"limits,omitempty" json:"limits,omitempty"`
 	Identity   string      `yaml:"identity" json:"identity"`
@@ -182,6 +184,9 @@ func (c Compose) Validate() error {
 		}
 	}
 	for name, a := range c.Actors {
+		if a.RunnerInstances && !a.Agent.ModelTask() {
+			return fmt.Errorf("actor %s: runner_instances requires a model driver", name)
+		}
 		if err := a.Limits.validate(); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}

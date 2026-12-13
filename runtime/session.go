@@ -14,14 +14,15 @@ import (
 // The first valid request fixes the runner, even if its provider call fails.
 // Satisfies: F1.13, S1.20.1.
 type Session struct {
-	host     *Host
-	name     string
-	id       string
-	revision uint64
-	mu       sync.Mutex
-	stream   driver.Stream
-	project  *string
-	runner   *workspaceID
+	host      *Host
+	name      string
+	id        string
+	revision  uint64
+	mu        sync.Mutex
+	stream    driver.Stream
+	project   *string
+	runner    *workspaceID
+	instances bool
 }
 
 // Session opens an independent conversation on a registered model Actor.
@@ -34,7 +35,7 @@ func (h *Host) Session(name, id string) (*Session, error) {
 	if !ok || !a.Agent.ModelTask() || !idPattern.MatchString(id) {
 		return nil, errors.New("session requires a registered Codex or Claude Actor and a valid session ID")
 	}
-	return &Session{host: h, name: name, id: id, revision: r.Revision}, nil
+	return &Session{host: h, name: name, id: id, revision: r.Revision, instances: a.RunnerInstances}, nil
 }
 
 // Turn accepts the same request as RunTask. Preview events are for display.
@@ -47,8 +48,15 @@ func (s *Session) Turn(ctx context.Context, src io.Reader, emit func(string, str
 		return TaskResponse{Status: "refused", Error: "invalid_request"}
 	}
 	if s.runner == nil {
+		if s.instances && q.WorkspaceID == "" {
+			return TaskResponse{Status: "refused", Error: "workspace_required", RequestID: q.RequestID}
+		}
 		id := q.WorkspaceID
 		s.runner = &id
+		if s.instances {
+			project := q.Project
+			s.project = &project
+		}
 	}
 	if *s.runner != q.WorkspaceID || s.project != nil && *s.project != q.Project {
 		return TaskResponse{Status: "refused", Error: "session_changed", RequestID: q.RequestID}

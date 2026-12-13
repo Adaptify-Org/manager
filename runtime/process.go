@@ -25,8 +25,9 @@ func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
 // The worker owns an inherited lock until exit. A PID is never used as proof
 // of ownership or as the target of a stop request.
 // The active Process carries a runner's workspace digest only until exit.
-// Satisfies: F1.3, F2.4, S1.20.1, S1.3.1.
+// Satisfies: F1.3, F2.4, S1.20.1, S1.20.2, S1.3.1.
 type Process struct {
+	RunnerID       string       `json:"runner_id,omitempty"`
 	Stoppable      bool         `json:"stoppable,omitempty"`
 	Project        string       `json:"project,omitempty"`
 	WorkspaceScope string       `json:"workspace_scope,omitempty"`

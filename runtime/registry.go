@@ -99,6 +99,7 @@ func (h *Host) read() (*Registry, error) {
 		return nil, fmt.Errorf("invalid registry: %w", err)
 	}
 	active := make(map[string]bool)
+	runners := make(map[string]bool)
 	requests := make(map[string]bool)
 	for _, p := range r.Processes {
 		if p.RequestID != "" {
@@ -112,6 +113,12 @@ func (h *Host) read() (*Registry, error) {
 		}
 		switch p.Status {
 		case "starting", "running":
+			if p.RunnerID != "" {
+				if runners[p.RunnerID] || !workspacePattern.MatchString(p.RunnerID) || p.RequestID == "" {
+					return nil, errors.New("invalid or duplicate runner")
+				}
+				runners[p.RunnerID] = true
+			}
 			if p.Slot < 0 || p.Slot >= r.Actors[p.Actor].Capacity() || (p.Slot > 0 && p.RequestID == "") {
 				return nil, fmt.Errorf("invalid slot for %s", p.Actor)
 			}

@@ -41,6 +41,7 @@ func (id *workspaceID) UnmarshalJSON(data []byte) error {
 // status and safe failure codes are retained after completion.
 // Satisfies: F1.7.
 type TaskResponse struct {
+	RunnerID  string          `json:"runner_id,omitempty"`
 	RequestID string          `json:"request_id,omitempty"`
 	ProcessID string          `json:"process_id,omitempty"`
 	BackendID string          `json:"backend_id,omitempty"`
@@ -50,6 +51,7 @@ type TaskResponse struct {
 }
 
 func (res *TaskResponse) bind(p Process) {
+	res.RunnerID = p.RunnerID
 	res.ProcessID, res.BackendID, res.Status = p.ID, p.BackendID, p.Status
 }
 
@@ -94,12 +96,23 @@ func (h *Host) CheckConnection(ctx context.Context, name string) error {
 	return driver.Check(ctx, h.home, name, a)
 }
 
-func (res *TaskResponse) admit(r *Registry, name string) (int, bool) {
+// A runner is a logical address within the current registry. Keep the
+// workspace key out of history and the provider input.
+func (q taskRequest) runnerID(name string, a agent.Actor) string {
+	if !a.RunnerInstances || q.WorkspaceID == "" {
+		return ""
+	}
+	data, _ := json.Marshal([]string{"manager-runner-v1", name, a.Identity, a.Role, q.Project, string(q.WorkspaceID)})
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func (res *TaskResponse) admit(r *Registry, name, runner string) (int, bool) {
 	for _, p := range r.Processes {
 		if p.RequestID != res.RequestID {
 			continue
 		}
-		if p.Actor != name {
+		if p.Actor != name || p.RunnerID != runner {
 			res.Error = "request_conflict"
 		} else {
 			res.bind(p)
@@ -110,6 +123,14 @@ func (res *TaskResponse) admit(r *Registry, name string) (int, bool) {
 	if _, ok := r.Actors[name]; !ok {
 		res.Error = "unknown_actor"
 		return 0, false
+	}
+	if runner != "" {
+		for _, p := range r.Processes {
+			if p.active() && p.RunnerID == runner {
+				res.Error = "runner_busy"
+				return 0, false
+			}
+		}
 	}
 	slot, available := r.nextSlot(name)
 	if !available {
@@ -150,7 +171,12 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.Error = "revision_changed"
 		return res
 	}
-	if _, ok := res.admit(&before, name); !ok {
+	runner := q.runnerID(name, before.Actors[name])
+	if before.Actors[name].RunnerInstances && runner == "" {
+		res.Error = "workspace_required"
+		return res
+	}
+	if _, ok := res.admit(&before, name, runner); !ok {
 		return res
 	}
 	if from != nil && !from.allowed(&before, name) {
@@ -173,7 +199,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	}
 	var lease *os.File
 	err = h.locked(func(r *Registry) error {
-		slot, ok := res.admit(r, name)
+		slot, ok := res.admit(r, name, runner)
 		if !ok {
 			return nil
 		}
@@ -190,6 +216,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return nil
 		}
 		p := r.newProcess(name)
+		p.RunnerID = runner
 		p.Stoppable = a.Agent.ModelTask()
 		p.Project = q.Project
 		if q.WorkspaceID != "" {

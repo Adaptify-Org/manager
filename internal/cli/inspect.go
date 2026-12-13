@@ -130,6 +130,14 @@ func (o options) inspect() error {
 			"supports_workspace_id": true,
 			"supports_process_api":  a.Agent.ModelTask(),
 		}
+		if a.RunnerInstances {
+			capacity := a.Capacity()
+			if r.Limits != nil && r.Limits.Concurrency != nil {
+				capacity = min(capacity, *r.Limits.Concurrency)
+			}
+			report["supports_runner_instances"] = true
+			report["runner_capacity"] = capacity
+		}
 		if workspace != "" {
 			report["shell_workspace"] = workspace
 		}

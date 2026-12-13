@@ -16,6 +16,7 @@ import (
 // waiting MCP call. Only the operator can decide a pending request.
 // Satisfies: F1.16, F2.18.
 type Permission struct {
+	RunnerID  string     `json:"runner_id,omitempty"`
 	Mount     string     `json:"mount,omitempty"`
 	Saved     []string   `json:"saved_volumes,omitempty"`
 	Volume    string     `json:"volume,omitempty"`
@@ -48,6 +49,15 @@ func (p *Process) expirePermissions(now time.Time) {
 			q.close("expired", now)
 		}
 	}
+}
+
+// Scope remembered approvals even when two runners use the same policy.
+// Unscoped requests retain their original binding.
+func (p *Process) bindRunner(binding string) string {
+	if p == nil || p.RunnerID == "" {
+		return binding
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.RunnerID)))
 }
 
 // Bind both ends to their actual definitions and effective networks.
@@ -110,13 +120,16 @@ func (m messenger) canSend(r *Registry, p *Process, target string) bool {
 	q := r.permission(m.permission)
 	if q == nil || q.State != "approved" || q.Actor != m.name || q.Tool != "manager.send" ||
 		q.Target != target || !slices.Contains(p.Access.MCP["manager"], "request") ||
-		q.Binding != r.binding(m.name, target) {
+		q.Binding != p.bindRunner(r.binding(m.name, target)) {
 		return false
 	}
 	return m.inScope(q, p)
 }
 
 func (m messenger) inScope(q *Permission, p *Process) bool {
+	if q.RunnerID != p.RunnerID {
+		return false
+	}
 	switch q.Scope {
 	case "once", "run":
 		return q.Process == p.ID
