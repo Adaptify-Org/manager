@@ -19,6 +19,7 @@ Stop a team with `manager down` and every Actor stays registered.
 | Agent definitions | Reuse Agentfiles, select Codex or Claude and order the profiles an Actor can use. | Add more providers and share model policies. |
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
+| Agent shells | Give a Codex or Claude Actor an [offline Docker workspace](#give-an-agent-a-shell) for one tool session. | Keep selected work between sessions with explicit approval. |
 | Memory and storage | [Mount read-only volumes](#mount-storage-on-an-agent) on a running agent. Browse files, search for text and inspect Git changes with approval. Keep registrations and Process history across restarts. | Store memory locally or in CortexOS and choose which Actors share it. |
 | Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
@@ -673,6 +674,73 @@ the caller ends the old session's authority. A running echo worker repeats
 the message. A Codex or Claude Actor with a free slot starts one task with the question and
 sender's name. It has no tools for that reply. The caller receives the
 answer and Manager keeps the Process metadata. Treat replies as data.
+
+### Give an agent a shell
+
+The [shell example](examples/shell/) lets an Actor run commands and keep
+scratch files between tool calls. The provider CLI and login stay on the
+host. Only the commands passed to `manager.shell` run inside Docker.
+
+```mermaid
+C4Container
+    Container(provider, "Codex or Claude", "Provider CLI", "Requests a command")
+    Container(tools, "Manager", "MCP server", "Checks the Actor and private connection on each call")
+    Container(engine, "Docker Engine", "Local Unix socket", "Starts a disposable container")
+    Container(scratch, "Agent workspace", "Linux", "Image tools and temporary files under /work")
+    Rel(provider, tools, "Calls manager.shell", "stdio")
+    Rel(tools, engine, "Supplies a pinned image and fixed limits", "Docker CLI")
+    Rel(engine, scratch, "Runs the command", "/bin/sh")
+```
+
+1. Choose a trusted, locally installed Linux image containing `/bin/sh`
+   and the tools the Actor needs. Check for secrets in the image itself.
+   Manager rejects images declaring Docker volumes and never pulls an image.
+2. From `examples/shell`, run `manager -p scratch compose apply`. The
+   [Agentfile](examples/shell/Agentfile) requests `mcp: {manager: [shell]}`.
+   Both the Role and Agentfile need `mcp.call`. The Actor's network must
+   include the Manager service. For Claude, change the driver in the
+   Agentfile and private connection to `claude`.
+3. Use the [private connection template](examples/shell/connections.example.yaml)
+   at the path printed by `manager -p scratch connection path` with mode
+   `0600`. Set the provider executable and profile. Under `shell`, supply
+   the absolute Docker CLI path, the local socket path without `unix://`,
+   and the full `sha256:` image ID. All fallback profiles must agree.
+   **This is a standing grant to run commands in the container.** Only
+   enable it for Actors you trust with that image.
+
+For example, find the ID of an existing local image and check the socket
+before submitting a task.
+
+```sh
+docker image inspect --format '{{.Id}}' golang:1.26-alpine
+docker context inspect --format '{{.Endpoints.docker.Host}}'
+manager -p scratch connection check builder
+echo '{"version":1,"request_id":"scratch-1","input":{"prompt":"Use manager.shell to run pwd and id -u. Report both values."}}' |
+  manager -p scratch run builder --json
+manager -p scratch trace scratch-1
+```
+
+The first command starts the container. Each call gets a new shell in
+`/work`. Files persist until this MCP connection closes. A later turn
+starts fresh, even in a resumed conversation. Use the image for installed
+tools. The container has no external network, host directory, Docker
+socket or provider credentials supplied by Manager. [Virtual file
+access](#mount-storage-on-an-agent) still needs its own grants.
+
+Manager uses [Docker run](https://docs.docker.com/reference/cli/docker/container/run/)
+with a read-only root, user 65534, all capabilities dropped, one CPU,
+256 MiB of memory and 64 processes. Temporary storage is 64 MiB in
+`/work` and 32 MiB in `/tmp`. Each command has 20 seconds including
+startup and a 16 KiB limit each on input and combined output. Timeout
+or output overflow closes the workspace. A nonzero script exit returns
+the status and output to the agent. A failed launch never falls back
+to the host terminal.
+
+Treat output as data. It goes to the model and can appear in the answer.
+Manager records tool counts and result sizes without saving command text
+or output. The real container tests run when `MANAGER_TEST_DOCKER`,
+`MANAGER_TEST_SOCKET` and `MANAGER_TEST_IMAGE` specify the same three
+private settings for `make test`.
 
 ### Mount storage on an agent
 

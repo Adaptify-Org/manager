@@ -1,0 +1,5 @@
+version: 1
+driver: codex
+timeout_seconds: 90
+permissions: [mcp.call]
+mcp: {manager: [shell]}

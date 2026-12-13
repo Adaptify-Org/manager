@@ -21,12 +21,14 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"manager/agent"
+	"manager/internal/shell"
 	"manager/internal/volume"
 )
 
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
 type connection struct {
+	Shell        *shell.Config             `yaml:"shell" json:",omitempty"`
 	Volumes      map[string]volume.Storage `yaml:"volumes"`
 	Name         string                    `yaml:"-"`
 	Networks     []string                  `yaml:"networks"`
@@ -82,6 +84,10 @@ func load(home, name string, a agent.Actor) ([]connection, error) {
 		}
 		if err := c.validate(); err != nil {
 			return nil, err
+		}
+		if slices.Contains(a.Agent.MCP["manager"], "shell") && len(a.Networks) > 0 &&
+			(c.Shell == nil || len(profiles) > 0 && *c.Shell != *profiles[0].Shell) {
+			return nil, errors.New("connection_denied")
 		}
 		c.Name = key
 		profiles = append(profiles, c)
@@ -140,6 +146,9 @@ func connect(ctx context.Context, home, name string, a agent.Actor) ([]connectio
 var serviceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 func (c connection) validate() error {
+	if c.Shell != nil && (c.Driver != "codex" && c.Driver != "claude" || !c.Shell.Valid()) {
+		return errors.New("connection_invalid")
+	}
 	for name, storage := range c.Volumes {
 		if !volume.ValidName(name) || !storage.Valid() || storage.Project != "" && storage.Project != name {
 			return errors.New("connection_invalid")
@@ -164,6 +173,18 @@ func (c connection) validate() error {
 		return errors.New("connection_invalid")
 	}
 	return nil
+}
+
+// Shell requires the same private engine and image on every fallback.
+// Reload the binding for every command, including an existing session.
+// Satisfies: F1.19.
+func Shell(home, name string, a agent.Actor) (shell.Config, bool) {
+	profiles, err := load(home, name, a)
+	if err != nil || len(profiles) == 0 || !a.Agent.ModelTask() ||
+		len(a.Networks) == 0 || !slices.Contains(a.Agent.MCP["manager"], "shell") {
+		return shell.Config{}, false
+	}
+	return *profiles[0].Shell, true
 }
 
 // BoundStorage pins a file decision to the configured provider profiles

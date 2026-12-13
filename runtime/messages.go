@@ -12,6 +12,7 @@ import (
 	"manager/agent"
 	"manager/internal/driver"
 	"manager/internal/services"
+	"manager/internal/shell"
 )
 
 // Each MCP session belongs to exactly one Process. Resolve the current
@@ -23,6 +24,7 @@ type messenger struct {
 	id   string
 
 	permission string
+	scratch    *shell.Session
 }
 
 var unavailable = errors.New("Actor messaging unavailable")
@@ -184,6 +186,28 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 	return m, p.Access.MCP["manager"], nil
 }
 
+// Shell is available only to an active, directly invoked model Process.
+// Recheck grants before each command, even in an existing workspace.
+// Satisfies: F1.19.
+func (m messenger) Shell(ctx context.Context, command string) (string, error) {
+	if m.scratch == nil {
+		return "", unavailable
+	}
+	r, err := m.host.Snapshot()
+	if err != nil {
+		return "", unavailable
+	}
+	p := m.sender(&r)
+	if p == nil || p.RequestID == "" || !slices.Contains(p.Access.MCP["manager"], "shell") {
+		return "", unavailable
+	}
+	config, ok := driver.Shell(m.host.home, m.name, p.Definition)
+	if !ok {
+		return "", unavailable
+	}
+	return m.scratch.Run(ctx, config, command)
+}
+
 // ServeMCP gives one local client the tools of the selected Actor.
 func (h *Host) ServeMCP(ctx context.Context, name, id string) error {
 	if id == "" {
@@ -201,6 +225,10 @@ func (h *Host) ServeMCP(ctx context.Context, name, id string) error {
 	}
 	if id == "" {
 		return services.Serve(ctx, m, tools, nil)
+	}
+	if slices.Contains(tools, "shell") {
+		m.scratch = &shell.Session{}
+		defer m.scratch.Close()
 	}
 	return services.Serve(ctx, m, tools, m.observe)
 }

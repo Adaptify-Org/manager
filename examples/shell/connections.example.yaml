@@ -1,0 +1,16 @@
+# Store privately at the path printed by manager connection path, mode 0600.
+version: 1
+connections:
+  builder:
+    actor: builder
+    identity: team
+    role: builder
+    driver: codex
+    executable: /absolute/path/to/codex
+    config_dir: /absolute/path/to/codex-home
+    networks: [local]
+    mcp: {manager: [shell]}
+    shell:
+      executable: /absolute/path/to/docker
+      socket: /absolute/path/to/docker.sock
+      image: "sha256:replace-with-the-full-local-image-id"

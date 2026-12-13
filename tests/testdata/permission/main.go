@@ -29,7 +29,9 @@ func main() {
 	}
 	data, _ := io.ReadAll(os.Stdin)
 	tool := "request"
-	if strings.Contains(string(data), "inspect workspace") {
+	if strings.Contains(string(data), "run scratch check") {
+		tool = "shell"
+	} else if strings.Contains(string(data), "inspect workspace") {
 		tool = "workspace"
 	} else if strings.Contains(string(data), "read file") {
 		tool = "read"
@@ -80,7 +82,15 @@ func main() {
 		os.Exit(4)
 	}
 	input := map[string]string{"actor": "reviewer", "reason": "review", "message": "secret review"}
-	if tool == "read" {
+	if tool == "shell" {
+		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{
+			"command": "test ! -e note && printf private-shell-result >note",
+		}})
+		if err != nil || first.IsError || first.Content[0].(*mcp.TextContent).Text != "exit=0\n" {
+			os.Exit(7)
+		}
+		input = map[string]string{"command": "cat note"}
+	} else if tool == "read" {
 		input = map[string]string{"path": "/workspace/README.md"}
 	} else if tool == "workspace" {
 		input = map[string]string{"path": "/workspace", "action": "search", "query": "secret review"}
@@ -97,7 +107,9 @@ func main() {
 		os.Exit(5)
 	}
 	answer := res.Content[0].(*mcp.TextContent).Text
-	if tool == "workspace" && strings.Contains(answer, `"path":"/workspace/README.md","line":1`) && !strings.Contains(answer, "secret") {
+	if tool == "shell" && answer == "exit=0\nprivate-shell-result" {
+		answer = "isolated"
+	} else if tool == "workspace" && strings.Contains(answer, `"path":"/workspace/README.md","line":1`) && !strings.Contains(answer, "secret") {
 		answer = "received"
 	} else if (tool == "read" || tool == "workspace") && (strings.Contains(answer, "denied") || strings.Contains(answer, "revoked")) {
 		answer = "declined"

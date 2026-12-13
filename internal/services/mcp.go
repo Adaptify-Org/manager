@@ -23,7 +23,7 @@ func HasService(name string) bool { return name == "manager" || providers[name] 
 // HasTool reports whether the provider implements the requested operation.
 func HasTool(service, tool string) bool {
 	if service == "manager" {
-		return tool == "send" || tool == "list" || tool == "request" || tool == "read" || tool == "workspace"
+		return tool == "send" || tool == "list" || tool == "request" || tool == "read" || tool == "workspace" || tool == "shell"
 	}
 	return providers[service][tool] != nil
 }
