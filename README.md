@@ -825,6 +825,22 @@ the ID later returns `session_changed`. Start another session to switch.
 The ID grants no volume access. Keep it under application control and
 authorize the caller before selecting a runner's files.
 
+On model Actors, `inspect --json` reports `supports_runner_instances` and
+`runner_capacity`. Sending a workspace ID creates a runner on demand.
+The result and Process history identify it by `runner_id`. This is the
+lowercase SHA-256 digest of the compact JSON string array
+`["manager-runner-v1",actor,identity,role,project,workspace_id]` using
+Go JSON encoding. The ID is local to the registry. A delegated question
+gets a separate recipient identity derived from its sender's runner.
+
+Two requests for the same runner cannot overlap. The second returns
+`runner_busy` before dispatch. To allow two different runners in parallel
+set `limits: {concurrency: 2}` on their Actor. The default is one. Team
+limits still apply. Completion frees capacity while the registration and
+any persistent workspace remain available. Scoped runners ask separately
+for lasting read, inspection and message permissions. Existing shared
+approvals stay with unscoped work. No new registration or login is needed.
+
 ### Mount storage on an agent
 
 An agent sees a virtual path. Manager keeps the real folder on the host
