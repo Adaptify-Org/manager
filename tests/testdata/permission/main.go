@@ -83,8 +83,21 @@ func main() {
 	}
 	input := map[string]string{"actor": "reviewer", "reason": "review", "message": "secret review"}
 	if tool == "shell" {
+		persist := strings.Contains(string(data), "saved workspace")
+		list, err := cs.ListTools(ctx, nil)
+		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "shell" ||
+			strings.Contains(list.Tools[0].Description, "MEMORY.md") != persist {
+			os.Exit(8)
+		}
+		command := "test ! -e note && test ! -e MEMORY.md && printf private-shell-result >note"
+		if persist {
+			command += " && printf private-handoff >MEMORY.md"
+			if strings.Contains(string(data), "resume saved workspace") {
+				command = `test "$(cat MEMORY.md)" = private-handoff && test -f note`
+			}
+		}
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{
-			"command": "test ! -e note && printf private-shell-result >note",
+			"command": command,
 		}})
 		if err != nil || first.IsError || first.Content[0].(*mcp.TextContent).Text != "exit=0\n" {
 			os.Exit(7)

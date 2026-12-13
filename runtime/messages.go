@@ -25,6 +25,7 @@ type messenger struct {
 
 	permission string
 	scratch    *shell.Session
+	binding    shell.Config
 }
 
 var unavailable = errors.New("Actor messaging unavailable")
@@ -183,8 +184,19 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 	if m.sender(&r) == nil {
 		return messenger{}, nil, unavailable
 	}
+	if slices.Contains(p.Access.MCP["manager"], "shell") {
+		config, ok := driver.Shell(h.home, name, p.Project, p.Definition)
+		if !ok {
+			return messenger{}, nil, unavailable
+		}
+		m.binding = config
+	}
 	return m, p.Access.MCP["manager"], nil
 }
+
+// PersistentShell tells the tool client how long files survive. Neither
+// the host storage location nor the contents are part of tool discovery.
+func (m messenger) PersistentShell() bool { return m.binding.Persist }
 
 // Shell is available only to an active, directly invoked model Process.
 // Recheck grants before each command, even in an existing workspace.
@@ -201,8 +213,8 @@ func (m messenger) Shell(ctx context.Context, command string) (string, error) {
 	if p == nil || p.RequestID == "" || !slices.Contains(p.Access.MCP["manager"], "shell") {
 		return "", unavailable
 	}
-	config, ok := driver.Shell(m.host.home, m.name, p.Definition)
-	if !ok {
+	config, ok := driver.Shell(m.host.home, m.name, p.Project, p.Definition)
+	if !ok || config != m.binding {
 		return "", unavailable
 	}
 	return m.scratch.Run(ctx, config, command)

@@ -14,3 +14,4 @@ connections:
       executable: /absolute/path/to/docker
       socket: /absolute/path/to/docker.sock
       image: "sha256:replace-with-the-full-local-image-id"
+      persist: false # Set true to save /work, including MEMORY.md, between sessions.

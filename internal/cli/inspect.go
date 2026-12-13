@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"manager/agent"
+	"manager/internal/driver"
 	"manager/internal/project"
 	"manager/runtime"
 )
@@ -100,6 +101,18 @@ func (o options) inspect() error {
 	}
 	view := viewOptions{filters: map[string][]string{"actor": {name}}}
 	row := view.rows(p, r, sessions, archived)[0]
+	workspace := ""
+	if slices.Contains(access.MCP["manager"], "shell") {
+		config, ok := driver.Shell(p.Dir, name, "", a)
+		switch {
+		case !ok:
+			workspace = "unavailable"
+		case config.Persist:
+			workspace = "persistent"
+		default:
+			workspace = "temporary"
+		}
+	}
 	if o.check {
 		ctx, cancel := interrupt()
 		defer cancel()
@@ -115,6 +128,9 @@ func (o options) inspect() error {
 			"actor": a, "brief": brief, "access": access, "project_limits": r.Limits,
 			"revision": r.Revision, "process": r.Live(name), "processes": active, "activity": row,
 		}
+		if workspace != "" {
+			report["shell_workspace"] = workspace
+		}
 		if last != nil {
 			report["last_process_id"], report["last_connection"] = last.ID, last.Connection
 		}
@@ -123,7 +139,7 @@ func (o options) inspect() error {
 		}
 		return output(report)
 	}
-	return printInspection(p, r, row, access, last)
+	return printInspection(p, r, row, access, last, workspace)
 }
 
 func checkText(check runtime.Readiness) string {
@@ -141,7 +157,7 @@ func checkText(check runtime.Readiness) string {
 	}
 }
 
-func printInspection(p project.Project, r runtime.Registry, row actorStatus, access agent.Access, last *runtime.Process) error {
+func printInspection(p project.Project, r runtime.Registry, row actorStatus, access agent.Access, last *runtime.Process, workspace string) error {
 	a := r.Actors[row.Actor]
 	title := p.Display() + "/" + row.Actor
 	if row.Archived {
@@ -217,6 +233,9 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 	}
 	slices.Sort(tools)
 	list("MCP tools", tools)
+	if workspace != "" {
+		field("Shell workspace", workspace)
+	}
 	field("Runs", row.Runs)
 	if last != nil {
 		desc := last.Started.Local().Format("2006-01-02 15:04 MST") + "  " + last.Status

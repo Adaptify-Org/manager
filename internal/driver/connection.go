@@ -177,14 +177,24 @@ func (c connection) validate() error {
 
 // Shell requires the same private engine and image on every fallback.
 // Reload the binding for every command, including an existing session.
-// Satisfies: F1.19.
-func Shell(home, name string, a agent.Actor) (shell.Config, bool) {
+// Satisfies: F1.19, F1.20.
+func Shell(home, name, project string, a agent.Actor) (shell.Config, bool) {
 	profiles, err := load(home, name, a)
 	if err != nil || len(profiles) == 0 || !a.Agent.ModelTask() ||
 		len(a.Networks) == 0 || !slices.Contains(a.Agent.MCP["manager"], "shell") {
 		return shell.Config{}, false
 	}
-	return *profiles[0].Shell, true
+	config := *profiles[0].Shell
+	if config.Persist {
+		// The validated profiles include Actor, Identity, Role, image and
+		// login paths. A different fallback set cannot inherit old notes.
+		data, err := json.Marshal([]any{"work-v1", project, a.Agent.Model, profiles})
+		if err != nil {
+			return shell.Config{}, false
+		}
+		config = config.Bind(home, sha256.Sum256(data))
+	}
+	return config, true
 }
 
 // BoundStorage pins a file decision to the configured provider profiles

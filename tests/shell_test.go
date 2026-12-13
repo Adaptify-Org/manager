@@ -13,7 +13,7 @@ import (
 
 // Verify both provider adapters, the actual MCP transport, and per-Process
 // disposal with a real local image. No external provider login is needed.
-// Verifies: F1.19.
+// Verifies: F1.19, F1.20.
 func TestShellProvider(t *testing.T) {
 	docker, socket, image := os.Getenv("MANAGER_TEST_DOCKER"), os.Getenv("MANAGER_TEST_SOCKET"), os.Getenv("MANAGER_TEST_IMAGE")
 	if docker == "" && socket == "" && image == "" {
@@ -77,7 +77,12 @@ connections:
 			if s.command(t.Context(), "connection", "check", "builder").Run() == nil {
 				t.Fatal("accepted conflicting fallback images")
 			}
+			write(t, path, binding+strings.Replace(backup, "shell: {", "shell: {persist: true, ", 1))
+			if s.command(t.Context(), "connection", "check", "builder").Run() == nil {
+				t.Fatal("accepted conflicting fallback persistence")
+			}
 			write(t, path, binding+backup)
+			contains(t, s.run("inspect", "builder", "--json=false"), "Shell workspace", "temporary")
 			for _, id := range []string{"one", "two"} {
 				out := s.task("builder", fmt.Sprintf(`{"version":1,"request_id":"%s","input":{"prompt":"run scratch check"}}`, id), true)
 				if string(out.Result) != `"isolated"` {
@@ -91,6 +96,31 @@ connections:
 					t.Fatal("private shell data leaked into history")
 				}
 			}
+			persistent := strings.ReplaceAll(binding+backup, "shell: {", "shell: {persist: true, ")
+			write(t, path, persistent)
+			contains(t, s.run("inspect", "builder", "--json"), `"shell_workspace": "persistent"`)
+			for i, tc := range []struct{ project, action string }{
+				{"alpha", "new saved workspace"},
+				{"beta", "new saved workspace"},
+				{"", "new saved workspace"},
+				{"alpha", "resume saved workspace"},
+				{"beta", "resume saved workspace"},
+			} {
+				body := fmt.Sprintf(`{"version":1,"request_id":"saved-%d","project":%q,"input":{"prompt":"run scratch check %s"}}`, i, tc.project, tc.action)
+				if got := s.task("builder", body, true); string(got.Result) != `"isolated"` {
+					t.Fatal(got)
+				}
+			}
+			report := s.run("list") + s.run("trace", "saved-3", "--json") + s.run("logs", "builder", "--json") + s.run("inspect", "builder", "--json")
+			for _, private := range []string{"private-shell-result", "private-handoff", "cat MEMORY.md", socket, image} {
+				if strings.Contains(report, private) {
+					t.Fatal("private workspace data leaked into metadata")
+				}
+			}
+			write(t, path, binding+backup)
+			s.task("builder", `{"version":1,"request_id":"temporary","project":"alpha","input":{"prompt":"run scratch check"}}`, true)
+			write(t, path, persistent)
+			s.task("builder", `{"version":1,"request_id":"restored","project":"alpha","input":{"prompt":"run scratch check resume saved workspace"}}`, true)
 		})
 	}
 }

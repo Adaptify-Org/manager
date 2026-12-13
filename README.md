@@ -19,8 +19,8 @@ Stop a team with `manager down` and every Actor stays registered.
 | Agent definitions | Reuse Agentfiles, select Codex or Claude and order the profiles an Actor can use. | Add more providers and share model policies. |
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
-| Agent shells | Give a Codex or Claude Actor an [offline Docker workspace](#give-an-agent-a-shell) for one tool session. | Keep selected work between sessions with explicit approval. |
-| Memory and storage | [Mount read-only volumes](#mount-storage-on-an-agent) on a running agent. Browse files, search for text and inspect Git changes with approval. Keep registrations and Process history across restarts. | Store memory locally or in CortexOS and choose which Actors share it. |
+| Agent shells | Give a Codex or Claude Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh or [resume saved work](#resume-work-across-sessions). | Give independent runners of the same Actor their own workspaces. |
+| Memory and storage | Keep handoff notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
 | Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
 | Sessions | [Talk to Codex or Claude](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
@@ -686,10 +686,12 @@ C4Container
     Container(provider, "Codex or Claude", "Provider CLI", "Requests a command")
     Container(tools, "Manager", "MCP server", "Checks the Actor and private connection on each call")
     Container(engine, "Docker Engine", "Local Unix socket", "Starts a disposable container")
-    Container(scratch, "Agent workspace", "Linux", "Image tools and temporary files under /work")
+    Container(scratch, "Agent workspace", "Linux", "Image tools and writable files under /work")
+    ContainerDb(saved, "Optional saved workspace", "Private local storage", "Files under /work including handoff notes")
     Rel(provider, tools, "Calls manager.shell", "stdio")
     Rel(tools, engine, "Supplies a pinned image and fixed limits", "Docker CLI")
     Rel(engine, scratch, "Runs the command", "/bin/sh")
+    Rel(tools, saved, "Restores and saves /work when enabled")
 ```
 
 1. Choose a trusted, locally installed Linux image containing `/bin/sh`
@@ -721,8 +723,8 @@ manager -p scratch trace scratch-1
 ```
 
 The first command starts the container. Each call gets a new shell in
-`/work`. Files persist until this MCP connection closes. A later turn
-starts fresh, even in a resumed conversation. Use the image for installed
+`/work`. By default, files last until this MCP connection closes. A later
+turn starts fresh, even in a resumed conversation. Use the image for installed
 tools. The container has no external network, host directory, Docker
 socket or provider credentials supplied by Manager. [Virtual file
 access](#mount-storage-on-an-agent) still needs its own grants.
@@ -741,6 +743,49 @@ Manager records tool counts and result sizes without saving command text
 or output. The real container tests run when `MANAGER_TEST_DOCKER`,
 `MANAGER_TEST_SOCKET` and `MANAGER_TEST_IMAGE` specify the same three
 private settings for `make test`.
+
+### Resume work across sessions
+
+Set `persist: true` under `connections.builder.shell` in the
+[private connection file](examples/shell/connections.example.yaml) for
+each fallback profile. The image needs `/bin/tar`. Leave the Agentfile
+and Compose file unchanged. Check the **Shell workspace** line with
+`manager -p scratch inspect builder` or read `shell_workspace` in JSON.
+
+Try a handoff with two separate tasks in the same project.
+
+```sh
+echo '{"version":1,"request_id":"save-1","project":"demo","input":{"prompt":"Use manager.shell to write 42 to answer.txt and record the next step in MEMORY.md. The next step is to double the number."}}' |
+  manager -p scratch run builder --json
+echo '{"version":1,"request_id":"resume-1","project":"demo","input":{"prompt":"Use manager.shell to read MEMORY.md and answer.txt. Verify the note asks for doubling, then report twice the saved number."}}' |
+  manager -p scratch run builder --json
+```
+
+Manager restores the last saved `/work` in a fresh container. After each
+command that exits with status zero, it saves the entire directory. A failed
+command can leave changes that a later successful command saves. A failed
+save keeps the previous checkpoint. A damaged checkpoint stops the session.
+The 64 MiB limit still applies. Files in `/tmp` disappear with the container.
+
+**Who shares the files?** Manager separates work by registry, Actor,
+Identity, Role, configured model, private connection profiles and the
+application's `project` field. Omitting `project` selects a separate
+workspace. The application must supply a trusted project name. Only one
+session can use the same saved workspace at a time. Two runners using the
+same Actor and project share files across runs, even if they work on
+different plans or branches. Leave persistence off if they need isolation.
+
+**What does the agent remember?** `MEMORY.md` is an ordinary file. The
+shell tool tells the agent to check it for untrusted handoff notes when
+resuming. Manager never automatically adds those notes to prompts, saves
+chat history in the checkpoint or syncs it to CortexOS. When the agent
+reads a file, command output goes to the model.
+
+Manager keeps a private, unencrypted snapshot under `workspaces/` beside
+`connections.yaml`. The container never mounts that directory. Keep secrets
+and one-time disclosures out of `/work`, including copies from approved
+volumes. Setting `persist: false` stops saving and restoring files. The
+previous snapshot remains available if you enable the same profile again.
 
 ### Mount storage on an agent
 
@@ -1216,7 +1261,7 @@ This can incur usage charges. Applications should pipe requests directly.
   or interrupt ends Manager's wait. CortexOS can still be supervising its
   run. Use the backend ID to reconcile the outcome before trying again.
 
-Applications own masking, memory, approval and any actions derived from
+Applications own masking, conversation memory, approval and any actions derived from
 the result. The [integration plan](docs/PLAN.md#application-integration)
 covers the review adapter and what remains to verify with real accounts.
 

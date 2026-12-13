@@ -1,6 +1,7 @@
 // Package shell runs Actor commands in a disposable local Docker container.
-// Only the operator's private connection selects the client, socket and image.
-// Satisfies: F1.19.
+// Only the operator's private connection selects the client, socket, image
+// and whether to save /work for the Actor's next session.
+// Satisfies: F1.19, F1.20.
 package shell
 
 import (
@@ -26,6 +27,8 @@ type Config struct {
 	Executable string `yaml:"executable"`
 	Socket     string `yaml:"socket"`
 	Image      string `yaml:"image"`
+	Persist    bool   `yaml:"persist,omitempty" json:",omitempty"`
+	store      string
 }
 
 var imageID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -49,6 +52,7 @@ func (c Config) Valid() bool {
 // Commands use separate shells but share the same in-memory working tree.
 type Session struct {
 	mu     sync.Mutex
+	lock   *os.File
 	config Config
 	name   string
 	owner  *exec.Cmd
@@ -68,6 +72,11 @@ func (s *Session) docker(ctx context.Context, args ...string) *exec.Cmd {
 
 func (s *Session) start(ctx context.Context, config Config) error {
 	s.config = config
+	if config.Persist {
+		if err := s.acquire(); err != nil {
+			return err
+		}
+	}
 	s.name = "manager-" + strings.ToLower(rand.Text())
 	// An image's VOLUME instructions would add Docker-managed mounts.
 	check := s.docker(ctx, "image", "inspect", "--format", `{{.Id}} {{if index .Config "Volumes"}}volumes{{else}}ok{{end}} {{.Os}}`, config.Image)
@@ -100,6 +109,9 @@ func (s *Session) start(ctx context.Context, config Config) error {
 	if _, err := io.ReadFull(stdout, ready[:]); err != nil || string(ready[:]) != "ready\n" {
 		return unavailable
 	}
+	if config.Persist && s.restore(ctx) != nil {
+		return restoreFailed
+	}
 	return nil
 }
 
@@ -115,6 +127,9 @@ func (s *Session) close() {
 		return
 	}
 	s.closed = true
+	if s.lock != nil {
+		defer s.lock.Close()
+	}
 	if s.input != nil {
 		s.input.Close()
 	}
@@ -163,6 +178,10 @@ func (s *Session) Run(ctx context.Context, config Config, script string) (string
 	if ctx.Err() != nil || out.marker || err != nil && !errors.As(err, &exit) {
 		s.close()
 		return "", errors.New("isolated shell stopped or command limit exceeded")
+	}
+	if config.Persist && err == nil && s.save(ctx) != nil {
+		s.close()
+		return "", saveFailed
 	}
 	return fmt.Sprintf("exit=%d\n%s", cmd.ProcessState.ExitCode(), strings.ToValidUTF8(out.buf.String(), "?")), nil
 }
