@@ -6,14 +6,19 @@ import (
 	"time"
 )
 
-// Component measures visible bytes once. RoughTokens is a size comparison
+// ContextSize measures visible bytes once. RoughTokens is a size comparison
 // only. Model-specific tokenization, replay and hidden provider instructions
-// are outside Manager's view. Never use estimates in totals or limits.
+// are outside Manager's view. Only measured tokens count toward budgets.
 // Satisfies: F2.16.
+type ContextSize struct {
+	Bytes       int `json:"bytes"`
+	RoughTokens int `json:"rough_tokens"`
+}
+
+// Component identifies the source of a recorded size without the payload.
 type Component struct {
-	Part        string `json:"part"`
-	Bytes       int    `json:"bytes"`
-	RoughTokens int    `json:"rough_tokens"`
+	Part string `json:"part"`
+	ContextSize
 }
 
 func (r *Run) account() {
@@ -46,7 +51,13 @@ func (r *Run) account() {
 		return
 	}
 	part := func(name string, n int) {
-		r.Context = append(r.Context, Component{Part: name, Bytes: n, RoughTokens: (n + 3) / 4})
+		size := ContextSize{Bytes: n, RoughTokens: (n + 3) / 4}
+		r.Context = append(r.Context, Component{Part: name, ContextSize: size})
+		if r.ContextTotal == nil {
+			r.ContextTotal = &ContextSize{}
+		}
+		r.ContextTotal.Bytes += size.Bytes
+		r.ContextTotal.RoughTokens += size.RoughTokens
 	}
 	if r.Driver != "mcp" {
 		part("prompt", u.PromptBytes)

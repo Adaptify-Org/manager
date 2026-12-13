@@ -38,7 +38,7 @@ func TestContextCoverage(t *testing.T) {
 	for _, r := range report.Runs {
 		switch r.Process {
 		case "old":
-			if r.TokenStatus != "no_record" || r.Context != nil {
+			if r.TokenStatus != "no_record" || r.Context != nil || r.ContextTotal != nil {
 				t.Fatal(r)
 			}
 		case "bad":
@@ -54,10 +54,27 @@ func TestContextCoverage(t *testing.T) {
 				t.Fatal(r)
 			}
 		case "partial":
-			if r.NonCached != nil || len(r.Context) != 5 || r.Context[0] != (Component{"history", 800, 200}) ||
-				r.Context[1] != (Component{"prompt", 5, 2}) {
+			if r.NonCached != nil || len(r.Context) != 5 || r.Context[0] != (Component{"history", ContextSize{800, 200}}) ||
+				r.Context[1] != (Component{"prompt", ContextSize{5, 2}}) || r.ContextTotal == nil || *r.ContextTotal != (ContextSize{805, 202}) {
 				t.Fatal(r)
 			}
 		}
+	}
+}
+
+// Each visible component contributes once, including all served results.
+// Attempts and provider cache reads do not multiply the size estimate.
+// Verifies: F2.16.
+func TestContextTotal(t *testing.T) {
+	frame, definitions, cache := 3, 5, int64(900)
+	run := Run{Driver: "codex", Usage: &driver.Usage{
+		Attempts: 2, PromptBytes: 1, FramingBytes: &frame,
+		MCP:    &driver.MCPUsage{DefinitionsBytes: &definitions, Results: 2, ResultBytes: 9},
+		Tokens: &driver.Tokens{Input: 1000, Output: 40, CacheRead: &cache},
+	}}
+	run.account()
+	if run.ContextTotal == nil || *run.ContextTotal != (ContextSize{18, 7}) ||
+		*run.Tokens != 1040 || *run.NonCached != 100 {
+		t.Fatal(run)
 	}
 }

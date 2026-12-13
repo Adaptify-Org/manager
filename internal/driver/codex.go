@@ -23,13 +23,16 @@ type MCP struct {
 
 // Codex works in a new empty directory. Keep both the application policy
 // and its task off the command line. The selected profile supplies login.
+// Omit the CLI's default personality and clock tool. The Role supplies
+// the style and Manager controls the deadline.
 // Satisfies: F1.9.
 func (c connection) codex(ctx context.Context, lease *os.File, model, brief string, input json.RawMessage, schema *jsonschema.Resolved, m MCP, usage *Usage) (json.RawMessage, string, error) {
 	args := []string{"-a", "never", "exec", "--ephemeral", "--json", "--skip-git-repo-check",
 		"--ignore-user-config", "--sandbox", "read-only", "-c", `web_search="disabled"`,
 		"--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
 		"--disable", "plugins", "--disable", "browser_use", "--disable", "computer_use",
-		"--disable", "view_image", "--disable", "multi_agent"}
+		"--disable", "view_image", "--disable", "multi_agent",
+		"-c", `personality="none"`, "-c", "features.sleep_tool=false"}
 	if model != "" {
 		args = append(args, "--model", model)
 	}

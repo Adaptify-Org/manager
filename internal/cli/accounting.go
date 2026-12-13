@@ -85,7 +85,13 @@ func printAccounting(w io.Writer, run stats.Run, indent string, trace bool) {
 			fmt.Fprintf(w, "%s  %-21s %8d %10d\n", indent, c.Part, c.Bytes, c.RoughTokens)
 		}
 	}
+	if total := run.ContextTotal; total != nil {
+		fmt.Fprintf(w, "%s  %-21s %8d %10d\n", indent, "Visible total (once)", total.Bytes, total.RoughTokens)
+	}
 	if u.MCP != nil {
 		fmt.Fprintln(w, indent+"MCP sizes describe responses served to the client.")
+		if u.MCP.Results > 0 && run.Driver != "mcp" {
+			fmt.Fprintln(w, indent+"After a tool returns, the model may process earlier input again.")
+		}
 	}
 }

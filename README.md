@@ -274,11 +274,18 @@ records without putting sensitive information into an ID.
   Role brief. `history` measures serialized conversation replay. A repeated
   session prompt matches an earlier retained prompt exactly. `framing`
   includes Manager's instructions, separators and encoding overhead.
-  `answer_bytes` measures the successful answer returned to the caller.
+  **Visible total (once)** adds each recorded component once. In
+  `trace --json` and detailed stats, `context_total` gives the summed
+  `bytes` and `rough_tokens` for that run. It is absent when there are
+  no measurements of visible context. `answer_bytes` measures the
+  successful answer separately.
 - **Rough token sizes** use one token per four bytes, rounded up per
   component. Language and encoding can change this ratio substantially.
   Only provider counters enter totals and budgets. Provider instructions,
-  additional tool context and replay may be invisible. Manager does not
+  additional tool context and replay may be invisible. After a tool
+  returns, a model can process earlier context again in the same turn.
+  Subtracting the visible estimate from the provider's input count cannot
+  tell you how many tokens each step used. Manager does not
   inject local worker skills into Codex or Claude. Missing components
   on older records cannot be reconstructed.
 - **MCP sizes** cover the latest teammate instructions, the latest tool
@@ -1009,8 +1016,13 @@ the inline driver.
 Manager uses [Codex in non-interactive mode](https://developers.openai.com/codex/noninteractive/)
 in a fresh, read-only workspace. It passes the task on stdin, requests an
 ephemeral session, skips the profile's user configuration and disables
-shell, apps, plugins and web search. It rejects unapproved tool events and
-incomplete turns. A successful response includes the Codex thread ID as
+shell, apps, plugins and web search. To reduce repeated context, Manager
+asks Codex to omit its built-in [personality](https://learn.chatgpt.com/docs/config-file/config-reference)
+and sleep tool for each invocation. Codex marks the personality setting
+as deprecated, so the reduction can vary by CLI version. The Role still
+supplies the Actor's instructions. Manager leaves the signed-in profile
+unchanged and rejects unapproved tool events and incomplete turns.
+A successful response includes the Codex thread ID as
 `backend_id`.
 
 Keep the host file outside the repository. Treat the executable and profile

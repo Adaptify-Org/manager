@@ -99,6 +99,7 @@ connections:
 	if out, err := observer.command(t.Context(), "trace", "summary").CombinedOutput(); err == nil || !strings.Contains(string(out), "multiple projects") {
 		t.Fatal("ambiguous request", string(out), err)
 	}
-	contains(t, b.run("-f", "compose.yaml", "trace", "summary"), "1040 tokens", "cached=900", "input excluding cache reads=100", "framing", "~tokens", "duration=")
+	contains(t, b.run("-f", "compose.yaml", "trace", "summary"), "1040 tokens", "cached=900", "input excluding cache reads=100", "framing", "~tokens", "duration=", "Visible total (once)")
+	contains(t, b.run("-f", "compose.yaml", "trace", "summary", "--json"), `"context_total"`, `"rough_tokens"`)
 	a.checkPrivate()
 }

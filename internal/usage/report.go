@@ -72,10 +72,11 @@ type Summary struct {
 
 // Run exposes task context without returning Role text or request payloads.
 type Run struct {
-	TokenStatus string      `json:"token_status"`
-	NonCached   *int64      `json:"input_excluding_cache_reads,omitempty"`
-	Context     []Component `json:"context,omitempty"`
-	ElapsedMS   *int64      `json:"elapsed_ms,omitempty"`
+	TokenStatus  string       `json:"token_status"`
+	NonCached    *int64       `json:"input_excluding_cache_reads,omitempty"`
+	Context      []Component  `json:"context,omitempty"`
+	ContextTotal *ContextSize `json:"context_total,omitempty"`
+	ElapsedMS    *int64       `json:"elapsed_ms,omitempty"`
 
 	Project    string        `json:"project"`
 	ProjectID  string        `json:"project_id"`

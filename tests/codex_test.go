@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-// The profile is host-owned. A tool event, failed or unfinished turn,
+// The registered Role supplies the style for the host-owned profile.
+// A tool event, failed or unfinished turn,
 // invalid thread ID or malformed answer cannot become an application result.
 // Verifies: F1.9.
 func TestCodexTasks(t *testing.T) {
@@ -59,6 +60,7 @@ if test "$*" = "login status"; then test -f "$CODEX_HOME/ready"; exit; fi
 test ! -f compose.yaml
 case "$*" in *secret*) exit 7;; esac
 case "$*" in *"-a never exec --ephemeral --json"*"--ignore-user-config --sandbox read-only"*"--disable shell_tool"*"--disable apps"*"--disable plugins"*) ;; *) exit 8;; esac
+case "$*" in *'-c personality="none"'*'-c features.sleep_tool=false'*) ;; *) exit 10;; esac
 request=$(cat)
 case "$request" in *"Registered instructions."*"secret-policy"*"schema"*) ;; *) exit 9;; esac
 id=01234567-abcd-1234-dead-0123456789ab
