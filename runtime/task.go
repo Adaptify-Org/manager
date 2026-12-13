@@ -3,6 +3,8 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +19,20 @@ import (
 )
 
 var requestID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+var workspacePattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+// Only absence selects the shared workspace. Explicit null, an empty
+// string or a duplicate key must never silently select another runner.
+type workspaceID string
+
+func (id *workspaceID) UnmarshalJSON(data []byte) error {
+	var value string
+	if *id != "" || json.Unmarshal(data, &value) != nil || !workspacePattern.MatchString(value) {
+		return errors.New("invalid workspace_id")
+	}
+	*id = workspaceID(value)
+	return nil
+}
 
 // TaskResponse is returned to the calling application. Only identifiers,
 // status and safe failure codes are retained after completion.
@@ -35,11 +51,12 @@ func (res *TaskResponse) bind(p Process) {
 }
 
 type taskRequest struct {
-	Project   string `json:"project,omitempty"`
-	session   *Session
-	Version   int             `json:"version"`
-	RequestID string          `json:"request_id"`
-	Input     json.RawMessage `json:"input"`
+	Project     string      `json:"project,omitempty"`
+	WorkspaceID workspaceID `json:"workspace_id,omitempty"`
+	session     *Session
+	Version     int             `json:"version"`
+	RequestID   string          `json:"request_id"`
+	Input       json.RawMessage `json:"input"`
 }
 
 func readTask(src io.Reader) (taskRequest, bool) {
@@ -158,6 +175,12 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		p := r.newProcess(name)
 		p.Project = q.Project
+		if q.WorkspaceID != "" {
+			// Only the derived scope crosses into the MCP process. Volume
+			// grants continue to use Project alone.
+			scope := sha256.Sum256([]byte(q.WorkspaceID))
+			p.WorkspaceScope = hex.EncodeToString(scope[:])
+		}
 		p.Slot = slot
 		var err error
 		lease, err = h.lease(p.leaseName())

@@ -103,7 +103,7 @@ func (o options) inspect() error {
 	row := view.rows(p, r, sessions, archived)[0]
 	workspace := ""
 	if slices.Contains(access.MCP["manager"], "shell") {
-		config, ok := driver.Shell(p.Dir, name, "", a)
+		config, ok := driver.Shell(p.Dir, name, "", "", a)
 		switch {
 		case !ok:
 			workspace = "unavailable"
@@ -127,6 +127,7 @@ func (o options) inspect() error {
 			"project": p.Name, "project_id": p.ID, "display_name": p.Display(), "name": name,
 			"actor": a, "brief": brief, "access": access, "project_limits": r.Limits,
 			"revision": r.Revision, "process": r.Live(name), "processes": active, "activity": row,
+			"supports_workspace_id": true,
 		}
 		if workspace != "" {
 			report["shell_workspace"] = workspace

@@ -21,11 +21,13 @@ var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
 // Process captures one start, including its original brief and effective access.
 // The worker owns an inherited lock until exit. A PID is never used as proof
 // of ownership or as the target of a stop request.
-// Satisfies: F1.3, F2.4.
+// The active Process carries a runner's workspace digest only until exit.
+// Satisfies: F1.3, F2.4, S1.20.1.
 type Process struct {
-	Project     string       `json:"project,omitempty"`
-	Volumes     []string     `json:"volumes,omitempty"`
-	Permissions []Permission `json:"permissions,omitempty"`
+	Project        string       `json:"project,omitempty"`
+	WorkspaceScope string       `json:"workspace_scope,omitempty"`
+	Volumes        []string     `json:"volumes,omitempty"`
+	Permissions    []Permission `json:"permissions,omitempty"`
 
 	ID         string        `json:"id"`
 	Actor      string        `json:"actor"`
@@ -60,6 +62,7 @@ func (r Registry) newProcess(name string) Process {
 
 func (p *Process) finish(status string) {
 	p.Volumes = nil
+	p.WorkspaceScope = ""
 	now := time.Now().UTC()
 	p.Status, p.Ended = status, &now
 	p.expirePermissions(now)

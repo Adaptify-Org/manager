@@ -185,7 +185,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		return messenger{}, nil, unavailable
 	}
 	if slices.Contains(p.Access.MCP["manager"], "shell") {
-		config, ok := driver.Shell(h.home, name, p.Project, p.Definition)
+		config, ok := driver.Shell(h.home, name, p.Project, p.WorkspaceScope, p.Definition)
 		if !ok {
 			return messenger{}, nil, unavailable
 		}
@@ -213,7 +213,7 @@ func (m messenger) Shell(ctx context.Context, command string) (string, error) {
 	if p == nil || p.RequestID == "" || !slices.Contains(p.Access.MCP["manager"], "shell") {
 		return "", unavailable
 	}
-	config, ok := driver.Shell(m.host.home, m.name, p.Project, p.Definition)
+	config, ok := driver.Shell(m.host.home, m.name, p.Project, p.WorkspaceScope, p.Definition)
 	if !ok || config != m.binding {
 		return "", unavailable
 	}

@@ -19,7 +19,7 @@ Stop a team with `manager down` and every Actor stays registered.
 | Agent definitions | Reuse Agentfiles, select Codex or Claude and order the profiles an Actor can use. | Add more providers and share model policies. |
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
-| Agent shells | Give a Codex or Claude Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh or [resume saved work](#resume-work-across-sessions). | Give independent runners of the same Actor their own workspaces. |
+| Agent shells | Give a Codex or Claude Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh, [resume saved work](#resume-work-across-sessions) or [separate runners](#separate-runners-of-the-same-actor). | Manage saved workspaces across hosts. |
 | Memory and storage | Keep handoff notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
 | Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
@@ -347,6 +347,8 @@ Keep `manager session ACTOR --json` open or add `--resume ID`. Write one
 [task request](#running-a-task-from-an-application) per line with a fresh
 request ID. Read one JSON event per line. Wait for `result` before sending
 the next turn. Ordinary `manager run ACTOR --json` stays single-response.
+If you [select a workspace](#separate-runners-of-the-same-actor), send the
+same `workspace_id` on every turn, including after reconnecting.
 
 | Event | Meaning |
 | --- | --- |
@@ -771,9 +773,9 @@ The 64 MiB limit still applies. Files in `/tmp` disappear with the container.
 Identity, Role, configured model, private connection profiles and the
 application's `project` field. Omitting `project` selects a separate
 workspace. The application must supply a trusted project name. Only one
-session can use the same saved workspace at a time. Two runners using the
-same Actor and project share files across runs, even if they work on
-different plans or branches. Leave persistence off if they need isolation.
+session can use the same saved workspace at a time. Runners using the
+same Actor and project share files by default. Give them separate
+[workspace IDs](#separate-runners-of-the-same-actor) to isolate their files.
 
 **What does the agent remember?** `MEMORY.md` is an ordinary file. The
 shell tool tells the agent to check it for untrusted handoff notes when
@@ -786,6 +788,38 @@ Manager keeps a private, unencrypted snapshot under `workspaces/` beside
 and one-time disclosures out of `/work`, including copies from approved
 volumes. Setting `persist: false` stops saving and restoring files. The
 previous snapshot remains available if you enable the same profile again.
+
+### Separate runners of the same Actor
+
+For example, CortexOS can run two plans through one `plan-runner` Actor.
+The application selects the project for volume access and assigns each
+plan a stable `workspace_id` for saved files. A new task gets a fresh
+`request_id` and reuses the plan's `workspace_id`.
+
+1. Check `manager inspect ACTOR --json` for `supports_workspace_id: true`.
+   This reports API support. Only `shell_workspace: persistent` enables
+   saving. If isolation is required, never retry without the ID.
+2. Derive a stable ID from the trusted runner identity, for example the
+   SHA-256 digest of a unique plan or branch key. Encode it as exactly 64
+   lowercase hexadecimal characters. Put it beside `project` in the
+   [request](#running-a-task-from-an-application) for `run` or `session`.
+
+```json
+{
+  "version": 1,
+  "request_id": "plan-42-turn-3",
+  "project": "demo",
+  "workspace_id": "8bc4037414b45c5dd673db443ef5eaafb3c7b52012932ff7cf6faf39c89ba696",
+  "input": {"prompt": "Check MEMORY.md for the next step."}
+}
+```
+
+Omit the field for the original shared workspace. Explicit empty, null,
+malformed or duplicate IDs return `invalid_request`. The first valid turn
+fixes the session's choice, including omission. Adding, removing or changing
+the ID later returns `session_changed`. Start another session to switch.
+The ID grants no volume access. Keep it under application control and
+authorize the caller before selecting a runner's files.
 
 ### Mount storage on an agent
 
@@ -1248,6 +1282,8 @@ This can incur usage charges. Applications should pipe requests directly.
   non-sensitive `request_id` and an `input` object. Echo returns that object.
   Codex and Claude accept `prompt`, optional `system` and an optional inline
   JSON `schema`. Manager validates the result locally when given a schema.
+  Applications can include an optional top-level
+  [`workspace_id`](#separate-runners-of-the-same-actor) to isolate saved files.
 - **Output** contains `request_id`, `process_id`, `status` and either `result`
   or a safe `error` code. Model runs also include `backend_id`. Accept
   a result only on exit zero with matching IDs and status `succeeded`.

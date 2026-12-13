@@ -177,8 +177,8 @@ func (c connection) validate() error {
 
 // Shell requires the same private engine and image on every fallback.
 // Reload the binding for every command, including an existing session.
-// Satisfies: F1.19, F1.20.
-func Shell(home, name, project string, a agent.Actor) (shell.Config, bool) {
+// Satisfies: F1.19, F1.20, S1.20.1.
+func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Config, bool) {
 	profiles, err := load(home, name, a)
 	if err != nil || len(profiles) == 0 || !a.Agent.ModelTask() ||
 		len(a.Networks) == 0 || !slices.Contains(a.Agent.MCP["manager"], "shell") {
@@ -188,7 +188,12 @@ func Shell(home, name, project string, a agent.Actor) (shell.Config, bool) {
 	if config.Persist {
 		// The validated profiles include Actor, Identity, Role, image and
 		// login paths. A different fallback set cannot inherit old notes.
-		data, err := json.Marshal([]any{"work-v1", project, a.Agent.Model, profiles})
+		key := []any{"work-v1", project, a.Agent.Model, profiles}
+		// Leave the key for existing callers byte-for-byte unchanged.
+		if workspaceScope != "" {
+			key = append(key, workspaceScope)
+		}
+		data, err := json.Marshal(key)
 		if err != nil {
 			return shell.Config{}, false
 		}

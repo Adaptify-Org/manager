@@ -49,9 +49,13 @@ func TestWorkspaceScope(t *testing.T) {
 			Identity: profile.Identity, Role: profile.Role, Connection: agent.Connections{alias}, Networks: profile.Networks,
 			Agent: agent.Agentfile{Driver: profile.Driver, Model: model, MCP: profile.MCP},
 		}
-		config, ok := Shell(registry, profile.Actor, project, a)
+		config, ok := Shell(registry, profile.Actor, project, "", a)
 		if !ok || !config.Persist {
 			t.Fatal("missing persistent workspace binding")
+		}
+		runner, ok := Shell(registry, profile.Actor, project, strings.Repeat("a", 64), a)
+		if !ok || runner == config {
+			t.Fatal("runner inherited the shared workspace")
 		}
 		return config
 	}

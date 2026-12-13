@@ -13,7 +13,7 @@ import (
 
 // Verify both provider adapters, the actual MCP transport, and per-Process
 // disposal with a real local image. No external provider login is needed.
-// Verifies: F1.19, F1.20.
+// Verifies: F1.19, F1.20, S1.20.1.
 func TestShellProvider(t *testing.T) {
 	docker, socket, image := os.Getenv("MANAGER_TEST_DOCKER"), os.Getenv("MANAGER_TEST_SOCKET"), os.Getenv("MANAGER_TEST_IMAGE")
 	if docker == "" && socket == "" && image == "" {
@@ -98,7 +98,7 @@ connections:
 			}
 			persistent := strings.ReplaceAll(binding+backup, "shell: {", "shell: {persist: true, ")
 			write(t, path, persistent)
-			contains(t, s.run("inspect", "builder", "--json"), `"shell_workspace": "persistent"`)
+			contains(t, s.run("inspect", "builder", "--json"), `"shell_workspace": "persistent"`, `"supports_workspace_id": true`)
 			for i, tc := range []struct{ project, action string }{
 				{"alpha", "new saved workspace"},
 				{"beta", "new saved workspace"},
@@ -111,8 +111,22 @@ connections:
 					t.Fatal(got)
 				}
 			}
-			report := s.run("list") + s.run("trace", "saved-3", "--json") + s.run("logs", "builder", "--json") + s.run("inspect", "builder", "--json")
-			for _, private := range []string{"private-shell-result", "private-handoff", "cat MEMORY.md", socket, image} {
+			// Two runners and the unscoped caller share one Actor and project.
+			// Save via run, then resume each from a new interactive session.
+			red, blue := strings.Repeat("a", 64), strings.Repeat("b", 64)
+			for i, tc := range []struct{ id, runner, action string }{
+				{red, "red", "new"}, {blue, "blue", "new"},
+				{red, "red", "resume"}, {blue, "blue", "resume"},
+			} {
+				body := fmt.Sprintf(`{"version":1,"request_id":"runner-%d","project":"alpha","workspace_id":%q,"input":{"prompt":"run scratch check %s saved workspace runner %s"}}`, i, tc.id, tc.action, tc.runner)
+				if tc.action == "new" {
+					s.task("builder", body, true)
+				} else {
+					contains(t, s.input(body, "session", "builder", "--json"), `"result":"isolated"`)
+				}
+			}
+			report := s.run("list") + s.run("trace", "runner-2", "--json") + s.run("logs", "builder", "--json") + s.run("inspect", "builder", "--json")
+			for _, private := range []string{"private-shell-result", "private-handoff", "cat MEMORY.md", socket, image, red, blue, "workspace_scope"} {
 				if strings.Contains(report, private) {
 					t.Fatal("private workspace data leaked into metadata")
 				}

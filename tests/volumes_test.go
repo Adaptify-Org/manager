@@ -14,7 +14,7 @@ import (
 	"manager/runtime"
 )
 
-// Verifies: F1.17, F1.18.
+// Verifies: F1.17, F1.18, S1.20.1.
 func TestVolume(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -136,6 +136,11 @@ connections:
 			s.run("approve", q.ID, "--always", "--confirm", q.Preview.Confirm)
 			finish("received")
 			start("inspect-again", "blue", inspect)("received")
+			// A runner's ID neither grants another project's volume nor
+			// invalidates an existing approval in its authorized project.
+			request := fmt.Sprintf(`{"version":1,"request_id":"scoped","project":"blue","workspace_id":%q,"input":{"prompt":"inspect workspace"}}`, strings.Repeat("a", 64))
+			s.task("runner", request, true)
+			s.task("runner", strings.NewReplacer("scoped", "elsewhere", "blue", "red").Replace(request), false)
 			write(t, path, strings.Replace(host, "blue: {root:", "blue: {project: blue, root:", 1))
 			start("no-project", "", inspect)("")
 			start("unscoped-read", "", "")("")

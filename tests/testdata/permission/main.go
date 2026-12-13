@@ -91,9 +91,15 @@ func main() {
 		}
 		command := "test ! -e note && test ! -e MEMORY.md && printf private-shell-result >note"
 		if persist {
-			command += " && printf private-handoff >MEMORY.md"
+			note := "private-handoff"
+			for _, runner := range []string{"red", "blue"} {
+				if strings.Contains(string(data), "runner "+runner) {
+					note += "-" + runner
+				}
+			}
+			command += " && printf " + note + " >MEMORY.md"
 			if strings.Contains(string(data), "resume saved workspace") {
-				command = `test "$(cat MEMORY.md)" = private-handoff && test -f note`
+				command = `test "$(cat MEMORY.md)" = ` + note + " && test -f note"
 			}
 		}
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{

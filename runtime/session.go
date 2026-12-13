@@ -11,7 +11,8 @@ import (
 
 // Session retains bounded conversation context while the client is alive.
 // Every turn goes through normal admission, leases, MCP checks and accounting.
-// Satisfies: F1.13.
+// The first valid request fixes the runner, even if its provider call fails.
+// Satisfies: F1.13, S1.20.1.
 type Session struct {
 	host     *Host
 	name     string
@@ -20,6 +21,7 @@ type Session struct {
 	mu       sync.Mutex
 	stream   driver.Stream
 	project  *string
+	runner   *workspaceID
 }
 
 // Session opens an independent conversation on a registered model Actor.
@@ -44,7 +46,11 @@ func (s *Session) Turn(ctx context.Context, src io.Reader, emit func(string, str
 	if !valid {
 		return TaskResponse{Status: "refused", Error: "invalid_request"}
 	}
-	if s.project != nil && *s.project != q.Project {
+	if s.runner == nil {
+		id := q.WorkspaceID
+		s.runner = &id
+	}
+	if *s.runner != q.WorkspaceID || s.project != nil && *s.project != q.Project {
 		return TaskResponse{Status: "refused", Error: "session_changed", RequestID: q.RequestID}
 	}
 	if emit == nil {
