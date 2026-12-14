@@ -91,6 +91,9 @@ func (q taskRequest) source(r Registry, target string) *Process {
 
 func (p Process) shellBinding(home string) (shell.Config, bool) {
 	config, ok := driver.Shell(home, p.Actor, p.Project, p.WorkspaceScope, p.Definition)
+	if config.TerminalKey != p.TerminalBinding {
+		return shell.Config{}, false
+	}
 	if p.Handoff == nil {
 		return config, ok
 	}

@@ -27,6 +27,7 @@ const usage = `Manager registers Actors and runs their Processes.
 Everyday
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
+  manager shell ACTOR PROJECT
   manager api ACTOR
   manager board ACTOR PROJECT WORKSPACE_ID [--json]
   manager session ACTOR [--detach | --resume ID | --close ID] [--json]
@@ -209,6 +210,8 @@ func Run(args []string) error {
 		return o.api()
 	case "board":
 		return o.board()
+	case "shell":
+		return o.shell()
 	case "mount", "unmount":
 		return o.mount()
 	case "permissions", "approve", "deny", "revoke":

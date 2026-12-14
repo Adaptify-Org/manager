@@ -27,22 +27,23 @@ import (
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
 type connection struct {
-	Engines      map[string]engineGrant    `yaml:"engines,omitempty" json:",omitempty"`
-	Development  map[string]shell.Checkout `yaml:"development" json:",omitempty"`
-	Shell        *shell.Config             `yaml:"shell" json:",omitempty"`
-	Volumes      map[string]volume.Storage `yaml:"volumes"`
-	Name         string                    `yaml:"-"`
-	Networks     []string                  `yaml:"networks"`
-	MCP          map[string][]string       `yaml:"mcp"`
-	Driver       string                    `yaml:"driver"`
-	Actor        string                    `yaml:"actor"`
-	Identity     string                    `yaml:"identity"`
-	Role         string                    `yaml:"role"`
-	Executable   string                    `yaml:"executable"`
-	ConfigDir    string                    `yaml:"config_dir"`
-	Model        string                    `yaml:"model"`
-	Socket       string                    `yaml:"socket"`
-	AnswerReader string                    `yaml:"answer_reader"`
+	Terminals    map[string]terminalProfile `yaml:"terminals,omitempty" json:",omitempty"`
+	Engines      map[string]engineGrant     `yaml:"engines,omitempty" json:",omitempty"`
+	Development  map[string]shell.Checkout  `yaml:"development" json:",omitempty"`
+	Shell        *shell.Config              `yaml:"shell" json:",omitempty"`
+	Volumes      map[string]volume.Storage  `yaml:"volumes"`
+	Name         string                     `yaml:"-"`
+	Networks     []string                   `yaml:"networks"`
+	MCP          map[string][]string        `yaml:"mcp"`
+	Driver       string                     `yaml:"driver"`
+	Actor        string                     `yaml:"actor"`
+	Identity     string                     `yaml:"identity"`
+	Role         string                     `yaml:"role"`
+	Executable   string                     `yaml:"executable"`
+	ConfigDir    string                     `yaml:"config_dir"`
+	Model        string                     `yaml:"model"`
+	Socket       string                     `yaml:"socket"`
+	AnswerReader string                     `yaml:"answer_reader"`
 }
 
 func load(home, name string, a agent.Actor) (connection, error) {
@@ -162,6 +163,12 @@ func (c connection) ready(ctx context.Context) error {
 }
 
 func (c connection) validate() error {
+	for project, terminal := range c.Terminals {
+		_, duplicate := c.Development[project]
+		if duplicate || !volume.ValidName(project) || !terminal.Valid() || c.Shell == nil || !slices.Contains(c.MCP["manager"], "shell") {
+			return errors.New("connection_invalid")
+		}
+	}
 	if len(c.Engines) > 0 && (c.Driver != "docker-agent" || !c.validEngines()) {
 		return errors.New("connection_invalid")
 	}
@@ -218,6 +225,16 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		return shell.Config{}, false
 	}
 	config := *profile.Shell
+	if terminal, ok := profile.Terminals[project]; ok {
+		if terminalScope(terminal) != workspaceScope {
+			return shell.Config{}, false
+		}
+		config.Terminal = terminal.Terminal
+		config.TerminalKey = profile.binding()
+		if config.TerminalKey == "" {
+			return shell.Config{}, false
+		}
+	}
 	if workspaceScope != "" && project != "" {
 		config.Checkout = profile.Development[project]
 	}
@@ -225,7 +242,12 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		// Explicit model grants share exactly the original Actor workspace.
 		// Keep them in the admission and tool binding, outside the storage key.
 		profile.Engines = nil
+		// Adding a terminal to one project must not orphan other workspaces.
+		profile.Terminals = nil
 		key := []any{"work-v1", project, a.Agent.Model, profile}
+		if config.Terminal.Workspace != "" {
+			key = append(key, config.Terminal)
+		}
 		// Leave the key for existing callers byte-for-byte unchanged.
 		if workspaceScope != "" {
 			key = append(key, workspaceScope)

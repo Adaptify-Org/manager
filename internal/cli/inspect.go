@@ -161,6 +161,9 @@ func (o options) inspect() error {
 		}
 		if workspace != "" {
 			report["shell_workspace"] = workspace
+			if grants := driver.Terminals(p.Dir, name, a, access); len(grants) > 0 {
+				report["terminals"] = grants
+			}
 			if names := driver.DevelopmentProjects(p.Dir, name, a); len(names) != 0 && workspace == "persistent" {
 				report["development_projects"] = names
 				if a.RunnerInstances {
@@ -223,6 +226,15 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		driverLabel += " / " + a.Agent.Model
 	}
 	field("Driver", driverLabel)
+	terminals := driver.Terminals(p.Dir, row.Actor, a, access)
+	for _, name := range slices.Sorted(maps.Keys(terminals)) {
+		grant := terminals[name]
+		memory := grant.Memory
+		if memory == "" {
+			memory = "256m"
+		}
+		field("Terminal", fmt.Sprintf("%s (live=%t, network=%t, memory=%s)", name, grant.Live, grant.Network, memory))
+	}
 	if engines := driver.Engines(p.Dir, row.Actor, a); len(engines) > 0 {
 		field("Engines", strings.Join(engines, ", ")+" (default first)")
 	}

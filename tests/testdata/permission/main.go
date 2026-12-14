@@ -30,7 +30,7 @@ func main() {
 	data, _ := io.ReadAll(os.Stdin)
 	tool := "request"
 	handoff := strings.Contains(string(data), "handoff fixture")
-	if strings.Contains(string(data), "run scratch check") || handoff {
+	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff {
 		tool = "shell"
 	} else if strings.Contains(string(data), "inspect workspace") {
 		tool = "workspace"
@@ -78,6 +78,58 @@ func main() {
 		os.Exit(4)
 	}
 	input := map[string]string{"actor": "reviewer", "reason": "review", "message": "secret review"}
+	if tool == "shell" && strings.Contains(string(data), "attach sdk") {
+		call := func(in map[string]string) string {
+			got, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: in})
+			if err != nil || got.IsError || len(got.Content) != 1 {
+				os.Exit(10)
+			}
+			return got.Content[0].(*mcp.TextContent).Text
+		}
+		ordinary := map[string]string{"command": `test "$PWD" = /repo && test ! -e /mnt/sdk && echo primary >from-runner`}
+		if call(ordinary) != "exit=0\n" {
+			os.Exit(11)
+		}
+		list, err := cs.ListTools(ctx, nil)
+		described := false
+		if err == nil {
+			for _, entry := range list.Tools {
+				if entry.Name == "shell" && strings.Contains(entry.Description, "sdk:") {
+					described = true
+				}
+			}
+		}
+		if !described {
+			os.Exit(12)
+		}
+		cmd := `set -e
+test "$(ls /sys/class/net)" = lo
+test "$(cat from-runner)" = primary
+test "$(cat /mnt/sdk/version)" = fixture
+if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
+`
+		mode := "ro"
+		if strings.Contains(string(data), "attach sdk rw") {
+			mode = "rw"
+			cmd += "echo edited >/mnt/sdk/edit\n"
+		} else {
+			cmd += "if touch /mnt/sdk/edit 2>/dev/null; then exit 1; fi\n"
+		}
+		result := call(map[string]string{"mount": "sdk:" + mode, "command": cmd + "echo verified >compared"})
+		if call(ordinary) != "exit=0\n" {
+			os.Exit(13)
+		}
+		cs.Close()
+		fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
+		if strings.Contains(result, "denied") {
+			finish("declined")
+		} else if result == "exit=0\n" {
+			finish("received")
+		} else {
+			os.Exit(14)
+		}
+		return
+	}
 	if tool == "shell" {
 		persist := strings.Contains(string(data), "saved workspace")
 		list, err := cs.ListTools(ctx, nil)
@@ -85,7 +137,7 @@ func main() {
 			!handoff && strings.Contains(list.Tools[0].Description, "MEMORY.md") != persist {
 			os.Exit(8)
 		}
-		command := "test ! -e note && test ! -e MEMORY.md && printf private-shell-result >note"
+		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
 		if persist {
 			note := "private-handoff"
 			for _, runner := range []string{"red", "blue"} {
@@ -93,9 +145,9 @@ func main() {
 					note += "-" + runner
 				}
 			}
-			command += " && printf " + note + " >MEMORY.md"
+			command += " && printf " + note + " >$HOME/MEMORY.md"
 			if strings.Contains(string(data), "resume saved workspace") {
-				command = `test "$(cat MEMORY.md)" = ` + note + " && test -f note"
+				command = `test "$(cat $HOME/MEMORY.md)" = ` + note + " && test -f note"
 			}
 		}
 		if handoff {

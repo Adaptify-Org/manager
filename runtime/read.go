@@ -75,6 +75,8 @@ func (m messenger) resolve(r *Registry, q *Permission) *Process {
 	var p *Process
 	var binding string
 	switch q.Tool {
+	case "manager.shell":
+		p, binding = m.resolveTerminal(r, q)
 	case "manager.send":
 		p = m.mayRequest(r, q.Target)
 		binding = p.bindRunner(r.binding(m.name, q.Target))

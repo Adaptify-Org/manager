@@ -24,13 +24,15 @@ import (
 // Config belongs to a private connection. Never take Docker arguments,
 // environment variables or host paths from the model or the team.
 type Config struct {
-	Checkout   Checkout `yaml:"-" json:"-"`
-	Executable string   `yaml:"executable"`
-	Socket     string   `yaml:"socket"`
-	Image      string   `yaml:"image"`
-	Persist    bool     `yaml:"persist,omitempty" json:",omitempty"`
-	store      string
-	review     bool
+	TerminalKey string   `yaml:"-" json:"-"`
+	Terminal    Terminal `yaml:"-" json:"-"`
+	Checkout    Checkout `yaml:"-" json:"-"`
+	Executable  string   `yaml:"executable"`
+	Socket      string   `yaml:"socket"`
+	Image       string   `yaml:"image"`
+	Persist     bool     `yaml:"persist,omitempty" json:",omitempty"`
+	store       string
+	review      bool
 }
 
 var imageID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -38,6 +40,9 @@ var unavailable = errors.New("isolated shell unavailable")
 
 // Valid requires a local Unix socket and an immutable image ID.
 func (c Config) Valid() bool {
+	if c.Terminal != (Terminal{}) && (!c.Terminal.Valid() || c.Checkout != (Checkout{}) || c.review) {
+		return false
+	}
 	if !filepath.IsAbs(c.Executable) || !filepath.IsAbs(c.Socket) || !imageID.MatchString(c.Image) {
 		return false
 	}
@@ -54,15 +59,21 @@ func (c Config) Valid() bool {
 // Commands use separate shells but share the same in-memory working tree.
 type Session struct {
 	unlimited bool
+	clientDir string
 
-	mu     sync.Mutex
-	lock   *os.File
-	config Config
-	name   string
-	owner  *exec.Cmd
-	input  io.WriteCloser
-	cancel context.CancelFunc
-	closed bool
+	mu             sync.Mutex
+	lock           *os.File
+	checkout       *os.File
+	secondary      *os.File
+	parentCheckout *os.File
+	extra          Attachment
+	alias          string
+	config         Config
+	name           string
+	owner          *exec.Cmd
+	input          io.WriteCloser
+	cancel         context.CancelFunc
+	closed         bool
 }
 
 // NewSession binds the task duration policy once, before the first command.
@@ -79,7 +90,11 @@ func (s *Session) commandContext(ctx context.Context, limit time.Duration) (cont
 }
 
 func (s *Session) docker(ctx context.Context, args ...string) *exec.Cmd {
-	argv := []string{"--host", "unix://" + s.config.Socket, "--config", "/dev/null"}
+	dir := s.clientDir
+	if dir == "" {
+		dir = "/dev/null"
+	}
+	argv := []string{"--host", "unix://" + s.config.Socket, "--config", dir}
 	cmd := exec.CommandContext(ctx, s.config.Executable, append(argv, args...)...)
 	cmd.Dir = "/"
 	cmd.Env = []string{"HOME=/nonexistent", "PATH=/usr/bin:/bin"}
@@ -103,16 +118,17 @@ func (s *Session) start(ctx context.Context, config Config) error {
 	}
 	life, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	cmd := s.docker(life, "run", "--rm", "--pull=never", "--init", "-i", "--name", s.name,
-		"--label", "manager.scratch=true", "--user", "65534:65534", "--network=none",
+	access, err := s.dockerAccess()
+	if err != nil {
+		return err
+	}
+	args := append([]string{"run", "--rm", "--pull=never", "--init", "-i", "--name", s.name}, access...)
+	cmd := s.docker(life, append(args,
+		"--label", "manager.scratch=true",
 		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only",
-		"--pids-limit=64", "--memory=256m", "--memory-swap=256m", "--cpus=1",
+		"--pids-limit=64", "--cpus=1",
 		"--log-driver=none", "--no-healthcheck", "--env", "HOME=/work", "--workdir", "/work",
-		// Executable tools on either scratch mount run with the Actor's
-		// existing privileges. Only /work participates in checkpoints.
-		"--tmpfs", "/work:rw,exec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=0700",
-		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=32m,mode=1777",
-		"--entrypoint", "/bin/sh", config.Image, "-c", "echo ready; read -r done || exit 0")
+		"--entrypoint", "/bin/sh", config.Image, "-c", "echo ready; read -r done || exit 0")...)
 	s.input, err = cmd.StdinPipe()
 	if err != nil {
 		return unavailable
@@ -148,6 +164,12 @@ func (s *Session) close() {
 	s.closed = true
 	if s.lock != nil {
 		defer s.lock.Close()
+	}
+	if s.checkout != nil {
+		defer s.checkout.Close()
+	}
+	if s.secondary != nil {
+		defer s.secondary.Close()
 	}
 	if s.input != nil {
 		s.input.Close()
@@ -191,7 +213,7 @@ func (s *Session) Run(ctx context.Context, config Config, script string) (string
 	}
 	// A Docker client failure can return the same exit status as a script.
 	// Accept a status only after the in-container shell has started.
-	cmd := s.docker(ctx, "exec", "-i", s.name, "/bin/sh", "-c", "printf .; exec /bin/sh -s 2>&1")
+	cmd := s.docker(ctx, "exec", "-i", "--workdir", config.directory(), s.name, "/bin/sh", "-c", "printf .; exec /bin/sh -s 2>&1")
 	cmd.Stdin = strings.NewReader(script)
 	out := &output{cancel: cancel, marker: true}
 	cmd.Stdout = out

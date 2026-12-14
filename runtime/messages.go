@@ -229,6 +229,11 @@ func (m messenger) DevelopmentShell() bool { return m.binding.Checkout.Root != "
 
 func (m messenger) ReviewShell() bool { return m.review }
 
+// TerminalShell describes the active project's grant without its location.
+func (m messenger) TerminalShell() (live, network bool) {
+	return m.binding.Terminal.Root != "", m.binding.Terminal.Network
+}
+
 // Shell is available only to an active, directly invoked model Process.
 // Recheck grants before each command, even in an existing workspace.
 // Satisfies: F1.19.

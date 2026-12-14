@@ -16,6 +16,8 @@ import (
 // waiting MCP call. Only the operator can decide a pending request.
 // Satisfies: F1.16, F2.18.
 type Permission struct {
+	Project   string     `json:"source_project,omitempty"`
+	Mode      string     `json:"mode,omitempty"`
 	Engine    string     `json:"engine,omitempty"`
 	Model     string     `json:"model,omitempty"`
 	RunnerID  string     `json:"runner_id,omitempty"`
@@ -222,6 +224,9 @@ func (m messenger) authorize(ctx context.Context, want Permission, perform func(
 		return "Permission " + q.State + ". The volume was not attached.", nil
 	}
 	if q.State != "approved" {
+		if want.Tool == "manager.shell" {
+			return "Permission " + q.State + ". The command did not run.", nil
+		}
 		if want.Tool == "manager.workspace" {
 			return "Permission " + q.State + ". The workspace was not inspected.", nil
 		}

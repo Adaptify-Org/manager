@@ -27,7 +27,7 @@ and records usage. Existing teams need the [migration steps](#moving-an-existing
 | Agent definitions | Set a default model in an Agentfile. Optionally [choose a model per turn](#choose-a-model-per-turn) on the same runner. | Share model policies across teams. |
 | Deployment | Preview changes and [keep an Actor online](#keep-an-actor-online) until stopped, until its assignment ends or until an idle timeout. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
-| Agent shells | Give a Docker Agent Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh, [resume saved work](#resume-work-across-sessions) or [separate runners](#separate-runners-of-the-same-actor). | Manage saved workspaces across hosts. |
+| Agent shells | Start with an [offline sandbox](#give-an-agent-a-shell), [resume saved work](#resume-work-across-sessions) or grant one runner a [live terminal](#give-one-runner-a-live-terminal). | Manage saved workspaces across hosts. |
 | Memory and storage | Keep handoff notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
 | Communication | [Connect model Actors and external MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. Model Actors can [see who is working on what](#workspace-board) and [receive updates](#actor-inbox) during a turn. | Respond to events and deliver messages across hosts. |
 | Application control | [Run, inspect and stop a task](#local-application-api) from a trusted MCP client. [Follow Process events](#follow-a-process) without reading prompts. | Support remote application clients. |
@@ -141,6 +141,7 @@ cd ../..
 | `manager plan [ACTOR ...]` | Preview registration changes, grants, revocations, starts, reused Processes and pending restarts. A blocked change explains why and exits nonzero. No files or workers change. |
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
 | `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
+| `manager shell ACTOR PROJECT` | Open the approved [Docker terminal](#give-one-runner-a-live-terminal) without calling a model. |
 | `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Docker Agent Actor. |
 | `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
 | `manager connection path` | Print the private path for this project's host configuration. |
@@ -905,7 +906,7 @@ echo '{"version":1,"request_id":"scratch-1","input":{"prompt":"Use manager.shell
 manager -p scratch trace scratch-1
 ```
 
-The first command starts the container. Each call gets a new shell in
+In the default sandbox the first command starts the container. Each call gets a new shell in
 `/work`. By default, files last until this MCP connection closes. A later
 turn starts fresh, even in a resumed conversation. Use the image for installed
 tools. The container has no external network, host directory, Docker
@@ -935,6 +936,114 @@ Manager records tool counts and result sizes without saving command text
 or output. The real container tests run when `MANAGER_TEST_DOCKER`,
 `MANAGER_TEST_SOCKET` and `MANAGER_TEST_IMAGE` specify the same three
 private settings for `make test`.
+
+### Give one runner a live terminal
+
+Keep the default sandbox for most Actors. Use a private `terminals` entry
+when a particular runner should edit a dedicated working checkout. The
+Role, Agentfile, network and connection still have to allow `manager.shell`.
+Place this example beside `shell` **inside that Actor's private connection**.
+The application supplies the same project and 64-character lowercase hex
+`workspace_id` on every turn. Use its actual ID in place of the example.
+
+```yaml
+terminals:
+  cortexos:
+    workspace_id: "a74d324a3642e4bc9b8f45a9b749befb188bad996d32f4f4046666291095a918"
+    root: /absolute/path/to/runner-checkout
+    branch: feature/runner
+    memory: 2g
+    network: false
+    volumes:
+      sdk: {root: /absolute/path/to/sdk-checkout, branch: feature/sdk, mode: ro}
+```
+
+With the `cortexos-codex` registry and its Project runner, inspect the
+capabilities or open a shell directly. The second command opens `/bin/sh`.
+It accepts piped commands too. It uses no model tokens.
+
+```sh
+manager -p cortexos-codex inspect project-runner --json
+manager -p cortexos-codex shell project-runner cortexos
+```
+
+The agent uses the existing `manager.shell` MCP tool. Commands start in
+`/repo`. **Writes and deletions affect the host immediately.** Use a
+dedicated standalone Git checkout owned by the operator on a nonprimary
+branch. Manager rejects `main`, `master`, a different branch, linked worktrees
+and symlink paths. Both Docker and the local user must see the same path.
+Git metadata is mounted read-only. Exclude credentials, private history,
+host sockets, links to sensitive files and automatic deployment hooks.
+Model providers can receive tool output. Manager locks the checkout against
+other Manager writers. Avoid editing or switching branches from the host
+while a shell is running. Stop a running command before changing grants.
+
+Choose an image with Git, the compiler and the project's dependencies
+already installed. The optional [development image](examples/shell/Dockerfile)
+adds Git, Node and npm to Go. The build downloads packages. Pass the
+Dockerfile on stdin to keep your working tree out of the build context.
+Use the resulting image ID in the private `shell.image` field.
+
+```sh
+docker build -t manager-dev - < examples/shell/Dockerfile
+docker image inspect --format '{{.Id}}' manager-dev
+```
+
+The default 256 MiB suits small commands. Development
+profiles can set `memory` to `512m`, `1g`, `2g` or `4g`. These profiles give
+`/tmp` up to half of that limit and direct XDG caches there. Temporary
+files and running programs share the limit. The saved `/work` size stays
+at 64 MiB.
+
+Omit `root` and `branch` together for a scratch terminal in `/work`.
+`persist: true` under `shell` saves `/work` on successful commands and
+clean terminal exit. Use `/work/MEMORY.md` for handoffs. A project can use
+either `development` or `terminals` on one connection. Switching profiles
+can select a different saved workspace. `network: true` opts the normal
+terminal into Docker bridge networking. This may reach services on the
+host or local network as well as the internet. Leave it off unless needed.
+
+### Approve an additional checkout
+
+The optional `volumes` map above lists extra checkouts for this runner.
+Use `runner_instances: true` on the Actor. An agent can ask for one extra
+checkout per shell command by supplying `mount: "sdk:ro"` alongside
+`command`. For example, it can compare `/repo/go.mod` with `/mnt/sdk/go.mod`.
+Manager resolves the alias, keeps host paths private and waits on the
+original tool call for an operator decision. A command cannot choose a host
+directory. A write request (`sdk:rw`) requires both `mode: rw` in the
+private connection and a separate write approval.
+
+```mermaid
+sequenceDiagram
+    participant Runner as Project runner
+    participant Manager
+    actor Operator
+    participant Docker
+    Runner->>Manager: shell with mount sdk:ro
+    Manager->>Operator: Confirm project, runner, alias and mode
+    alt Denied or expired
+        Manager-->>Runner: Command skipped
+    else Approved
+        Manager->>Docker: Run offline with /repo and /mnt/sdk
+        Docker-->>Manager: Output, then close the container
+        Manager-->>Runner: Command result
+    end
+```
+
+In CortexOS Talk, allow one command, this run, or review and confirm a
+saved permission. From the CLI use `manager permissions`, then
+`manager approve ID`, `manager approve ID --run`, `manager approve ID --always`
+for a preview, or `manager deny ID`. A saved approval is scoped to the
+runner, engine, private binding, alias and mode. Use `manager revoke ID`
+to stop reuse. Commands already started can still finish.
+
+This grants access to the **whole checkout**, including hidden files.
+The command runs in a fresh container with its own empty `/work` and
+network disabled. The original shell never gets the extra mount.
+Files copied into `/repo` and results sent to the model can outlive
+the approval. For individual file access use the separate
+[read-only volume tools](#mount-storage-on-an-agent).
 
 ### Resume work across sessions
 
@@ -1833,6 +1942,8 @@ the [loopback MCP test](tests/engine_test.go). It uses test credentials.
 The optional shell checks use `MANAGER_TEST_DOCKER` (an absolute CLI path),
 `MANAGER_TEST_SOCKET` (a local Unix socket) and `MANAGER_TEST_IMAGE` (a
 cached Linux image ID starting with `sha256:` and containing `/bin/sh`).
+Set `MANAGER_TEST_BIND` to an existing Docker-shared temporary directory
+to exercise terminal and mount approvals with disposable Git checkouts.
 On macOS, set `MANAGER_TEST_SOURCE` to a trusted local repository,
 `MANAGER_TEST_BRANCH` to its branch and `MANAGER_TEST_SCRIPT` to a check
 to run in a disposable development copy.

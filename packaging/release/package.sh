@@ -31,7 +31,7 @@ cp examples/tasks/Agentfile examples/tasks/compose.yaml examples/tasks/request.j
 cp examples/messages/Agentfile examples/messages/compose.yaml "$base/examples/messages/"
 mkdir -p "$base/examples/volumes"
 mkdir -p "$base/examples/shell"
-cp examples/shell/Agentfile examples/shell/compose.yaml examples/shell/connections.example.yaml "$base/examples/shell/"
+cp examples/shell/Agentfile examples/shell/compose.yaml examples/shell/connections.example.yaml examples/shell/Dockerfile "$base/examples/shell/"
 cp examples/volumes/Agentfile examples/volumes/compose.yaml examples/volumes/connections.example.yaml "$base/examples/volumes/"
 cp examples/providers/Agentfile.codex examples/providers/Agentfile.claude examples/providers/Agentfile.mcp \
     examples/providers/compose.yaml examples/providers/connections.example.yaml "$base/examples/providers/"

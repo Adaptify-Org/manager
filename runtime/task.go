@@ -280,6 +280,11 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.Error = err.Error()
 		return res
 	}
+	terminal, ok := task.TerminalBinding(q.Project, q.WorkspaceID.scope())
+	if !ok {
+		res.Error = "terminal_unavailable"
+		return res
+	}
 	var lease *os.File
 	err = h.locked(func(r *Registry) error {
 		slot, ok := res.admit(r, name, runner)
@@ -309,6 +314,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			}
 		}
 		p := r.newProcess(name)
+		p.TerminalBinding = terminal
 		if task.Engine != "" {
 			p.Engine, p.EngineModel, p.EngineBinding = task.Engine, task.Model(), task.EngineBinding
 		}

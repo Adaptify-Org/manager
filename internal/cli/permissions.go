@@ -14,6 +14,9 @@ type permissionFlags struct {
 }
 
 func targetLabel(q runtime.Permission) string {
+	if q.Tool == "manager.shell" {
+		return q.Project + " " + q.Volume + ":" + q.Target + ":" + q.Mode + " (whole checkout)"
+	}
 	if q.Tool == "manager.mount" {
 		return q.Volume + ":" + q.Mount + ":ro for " + q.Target
 	}

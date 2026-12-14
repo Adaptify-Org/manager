@@ -27,17 +27,18 @@ func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
 // The active Process carries a runner's workspace digest only until exit.
 // Satisfies: F1.3, F2.4, S1.20.1, S1.20.2, S1.3.1.
 type Process struct {
-	Engine         string       `json:"engine,omitempty"`
-	EngineModel    string       `json:"model,omitempty"`
-	EngineBinding  string       `json:"engine_binding,omitempty"`
-	Handoff        *handoff     `json:"handoff,omitempty"`
-	RunnerID       string       `json:"runner_id,omitempty"`
-	Stoppable      bool         `json:"stoppable,omitempty"`
-	Project        string       `json:"project,omitempty"`
-	WorkspaceScope string       `json:"workspace_scope,omitempty"`
-	InboxBinding   string       `json:"inbox_binding,omitempty"`
-	Volumes        []string     `json:"volumes,omitempty"`
-	Permissions    []Permission `json:"permissions,omitempty"`
+	TerminalBinding string       `json:"terminal_binding,omitempty"`
+	Engine          string       `json:"engine,omitempty"`
+	EngineModel     string       `json:"model,omitempty"`
+	EngineBinding   string       `json:"engine_binding,omitempty"`
+	Handoff         *handoff     `json:"handoff,omitempty"`
+	RunnerID        string       `json:"runner_id,omitempty"`
+	Stoppable       bool         `json:"stoppable,omitempty"`
+	Project         string       `json:"project,omitempty"`
+	WorkspaceScope  string       `json:"workspace_scope,omitempty"`
+	InboxBinding    string       `json:"inbox_binding,omitempty"`
+	Volumes         []string     `json:"volumes,omitempty"`
+	Permissions     []Permission `json:"permissions,omitempty"`
 
 	ID         string        `json:"id"`
 	Actor      string        `json:"actor"`
@@ -82,6 +83,7 @@ func (p Process) ResolvedModel() string {
 
 func (p *Process) finish(status string) {
 	p.EngineBinding = ""
+	p.TerminalBinding = ""
 	p.Stoppable = false
 	p.Volumes = nil
 	p.WorkspaceScope = ""
