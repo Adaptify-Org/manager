@@ -15,14 +15,14 @@ import (
 
 func controlHost(t *testing.T, s sandbox) {
 	t.Helper()
-	path := s.register("chat", "codex")
+	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
 	body := strings.Replace(chatCLI, "input=$(cat)", `input=$(cat)
 case "$input" in *hold-secret*) exec sleep 15;; esac`, 1)
-	exe := script(t, dir, "codex", body)
+	exe := script(t, dir, "docker-agent", body)
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
 `, exe, dir))
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
 identities: {app: {}}

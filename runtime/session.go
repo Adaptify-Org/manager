@@ -33,7 +33,7 @@ func (h *Host) Session(name, id string) (*Session, error) {
 	}
 	a, ok := r.Actors[name]
 	if !ok || !a.Agent.ModelTask() || !idPattern.MatchString(id) {
-		return nil, errors.New("session requires a registered Codex or Claude Actor and a valid session ID")
+		return nil, errors.New("session requires a registered Docker Agent Actor and a valid session ID")
 	}
 	return &Session{host: h, name: name, id: id, revision: r.Revision, instances: a.RunnerInstances}, nil
 }

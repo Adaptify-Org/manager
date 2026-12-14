@@ -57,7 +57,7 @@ func (o options) api() error {
 	}
 	r, err := runtime.Read(p.Dir)
 	if err != nil || !r.Actors[o.args[0]].Agent.ModelTask() {
-		return errors.New("api requires a registered Codex or Claude Actor")
+		return errors.New("api requires a registered Docker Agent Actor")
 	}
 	h, err := open(p)
 	if err != nil {

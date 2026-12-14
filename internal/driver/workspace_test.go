@@ -35,7 +35,7 @@ func TestWorkspaceScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := connection{
-		Actor: "builder", Role: "builder", Identity: "team", Driver: "codex",
+		Actor: "builder", Role: "builder", Identity: "team", Driver: "docker-agent",
 		Executable: "/bin/sh", ConfigDir: dir, Networks: []string{"team"},
 		MCP:   map[string][]string{"manager": {"shell"}},
 		Shell: &shell.Config{Persist: true, Executable: "/bin/sh", Socket: socket, Image: "sha256:" + strings.Repeat("a", 64)},

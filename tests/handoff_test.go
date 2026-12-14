@@ -70,7 +70,7 @@ connections:
     actor: builder
     identity: team
     role: builder
-    driver: codex
+    driver: docker-agent
     executable: %q
     config_dir: %q
     networks: [local]

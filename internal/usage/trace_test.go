@@ -20,7 +20,7 @@ func TestLineage(t *testing.T) {
 	task := func(id, actor, caller, parent string, tokens int64) runtime.Process {
 		return runtime.Process{ID: id, Actor: actor, RequestID: "req-" + id, From: caller, ParentID: parent,
 			Status: "succeeded", Brief: "secret", Connection: "work",
-			Definition: agent.Actor{Identity: "staff", Role: "research", Agent: agent.Agentfile{Driver: "codex"}},
+			Definition: agent.Actor{Identity: "staff", Role: "research", Agent: agent.Agentfile{Driver: "docker-agent"}},
 			Usage:      &driver.Usage{Tokens: &driver.Tokens{Input: tokens, Output: 1}, Tools: map[string]int{"manager.list": 1}}}
 	}
 	reg := runtime.Registry{Processes: []runtime.Process{
@@ -40,7 +40,7 @@ func TestLineage(t *testing.T) {
 			t.Fatal("unrelated or private metadata in trace")
 		}
 	}
-	for by, expected := range map[string]string{"workflow": "chat", "request": "req-one", "model": "codex/(default)", "identity": "staff", "role": "research", "connection": "work"} {
+	for by, expected := range map[string]string{"workflow": "chat", "request": "req-one", "model": "docker-agent/(default)", "identity": "staff", "role": "research", "connection": "work"} {
 		report := Report{By: by}
 		report.Include(p, reg, time.Time{}, false, func(proc runtime.Process) bool { return proc.From != "" })
 		if len(report.Actors) != 1 || report.Actors[0].Group != expected || *report.Actors[0].Tokens != 52 || report.Totals.Delegated != 2 {

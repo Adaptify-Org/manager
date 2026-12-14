@@ -17,10 +17,10 @@ func inboxHost(t *testing.T, s sandbox, driver string) (dir, path, binding strin
 	t.Helper()
 	dir = t.TempDir()
 	body := strings.Replace(chatCLI, "input=$(cat)", `input=$(cat)
-echo run >> "$CODEX_HOME/hits"
+echo run >> "$DOCKER_AGENT_DATA_DIR/hits"
 case "$input" in *hold*)
   i=0
-  until test -f "$CODEX_HOME/release"; do
+  until test -f "$DOCKER_AGENT_DATA_DIR/release"; do
     i=$((i+1))
     test "$i" -lt 500 || exit 6
     sleep 0.02
@@ -46,13 +46,13 @@ networks: {team: {services: [manager]}}
 actors:
   chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], runner_instances: true, limits: {concurrency: 2}}
 `)
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: "+driver+"\npermissions: [mcp.call]\nmcp: {manager: [list, inbox]}\n")
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [list, inbox]}\n")
 	s.run("compose", "apply")
 	path = s.run("connection", "path")
 	binding = fmt.Sprintf(`version: 1
 connections:
   approved: {actor: chat, identity: app, role: chat, driver: %s, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list, inbox]}}
-`, driver, exe, dir)
+`, model, exe, dir)
 	write(t, path, binding)
 	return
 }
@@ -243,7 +243,7 @@ func TestInboxSharedWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(shared, "INDEX.md"), "shared index")
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: codex\npermissions: [mcp.call]\nmcp: {manager: [list, inbox, read]}\nvolumes: [/workspace]\n")
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [list, inbox, read]}\nvolumes: [/workspace]\n")
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
 identities: {app: {}}
 roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}

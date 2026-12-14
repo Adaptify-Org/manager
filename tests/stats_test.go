@@ -16,10 +16,10 @@ import (
 // Verifies: F2.8, F2.16.
 func TestAgentUsage(t *testing.T) {
 	a := newSandbox(t)
-	dir, path, host := claudeSetup(t, a, 30)
+	dir, path, host := engineSetup(t, a, 30)
 	write(t, path, host)
 	write(t, filepath.Join(dir, "ready"), "")
-	script(t, dir, "claude", strings.Replace(fakeClaude, `{"result":`,
+	script(t, dir, "docker-agent", strings.Replace(schemaEngine, `{"result":`,
 		`{"usage":{"input_tokens":10,"cache_read_input_tokens":80,"cache_creation_input_tokens":5,"output_tokens":5},"total_cost_usd":0.012,"result":`, 1))
 	a.task("chat", chatRequest("summary", "secret-prompt"), true)
 	a.task("chat", chatRequest("invalid", "bad"), false)
@@ -27,12 +27,12 @@ func TestAgentUsage(t *testing.T) {
 	b := a
 	b.dir = filepath.Join(filepath.Dir(a.home), "two", "team")
 	b.copyTeam()
-	path = b.register("chat", "codex")
-	exe := script(t, dir, "codex", strings.Replace(fakeCodex, `{"type":"turn.completed"}`,
+	path = b.register("chat", "docker-agent")
+	exe := script(t, dir, "docker-agent", strings.Replace(textEngine, `{"type":"turn.completed"}`,
 		`{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":40,"reasoning_output_tokens":30,"extra":"secret"}}`, 1))
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
 `, exe, dir))
 	big := b.task("chat", chatRequest("review-1", "valid"), true)
 	b.task("chat", chatRequest("review-1", "valid"), false)
@@ -62,7 +62,7 @@ connections:
 		if run.Usage.FramingBytes == nil || *run.Usage.FramingBytes <= 0 || len(run.Context) != 6 {
 			t.Fatal("request components", run)
 		}
-		if run.Driver == "claude" && run.Tokens != nil {
+		if run.Driver == "docker-agent" && run.Tokens != nil {
 			if *run.NonCached != 15 || *run.Tokens != 100 || run.Usage.AnswerBytes == nil {
 				t.Fatal("cache writes are part of non-read input", run)
 			}
@@ -74,14 +74,14 @@ connections:
 		t.Fatal(raw)
 	}
 	run := report.Runs[0]
-	if run.Process != invalid.ProcessID || run.Failure != "invalid_result" || run.Driver != "codex" ||
+	if run.Process != invalid.ProcessID || run.Failure != "invalid_result" || run.Driver != "docker-agent" ||
 		run.RequestID != "review-2" || run.Connection != "approved" || run.DurationMS == nil ||
 		run.Usage.PromptBytes != 3 || run.Usage.SystemBytes != len("secret-policy") ||
 		run.Usage.SchemaBytes == 0 || run.Usage.RoleBytes != len("Registered instructions.") {
 		t.Fatal(raw)
 	}
 	contains(t, observer.run("stats"), "team@p-", "3/4", "2180", "0.012", "1/4 runs")
-	contains(t, observer.run("stats", "chat"), "model=sonnet", "prompt=13", "cache_read=900", "driver=codex", "reasoning=30")
+	contains(t, observer.run("stats", "chat"), "model=sonnet", "prompt=13", "cache_read=900", "driver=docker-agent", "reasoning=30")
 	only := b.run("-f", "compose.yaml", "stats", "chat")
 	if !strings.Contains(only, "2080") || strings.Contains(only, "sonnet") {
 		t.Fatal(only)
@@ -89,7 +89,7 @@ connections:
 	contains(t, b.run("stats", "--since", "1ns"), "No agent tasks")
 	contains(t, b.run("-p", "none", "stats"), "No agent tasks")
 	contains(t, observer.run("stats", "--filter", "identity=app", "--filter", "model=sonnet", "--filter", "connection=approved"), "1/2", "0.012")
-	contains(t, observer.run("stats", "--filter", "driver=codex", "--filter", "status=failed", "--details"), "1/1", "1040", invalid.ProcessID)
+	contains(t, observer.run("stats", "--filter", "driver=docker-agent", "--filter", "status=failed", "--details"), "1/1", "1040", invalid.ProcessID)
 	contains(t, observer.run("stats", "--filter", "process="+big.ProcessID, "--details"), "request=review-1")
 	contains(t, observer.run("stats", "--filter", "role=unknown"), "No agent tasks")
 	if b.command(t.Context(), "stats", "--since", "-1h").Run() == nil {

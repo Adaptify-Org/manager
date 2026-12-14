@@ -14,8 +14,8 @@ import (
 func boardHost(t *testing.T, s sandbox) (string, string, string) {
 	t.Helper()
 	dir, path, binding := inboxHost(t, s, "codex")
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: codex\npermissions: [mcp.call]\nmcp: {manager: [list, inbox, board]}\n")
-	write(t, filepath.Join(s.dir, "Reviewer"), "version: 1\ndriver: claude\npermissions: [mcp.call]\nmcp: {manager: [inbox, board]}\n")
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [list, inbox, board]}\n")
+	write(t, filepath.Join(s.dir, "Reviewer"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [inbox, board]}\n")
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
 identities: {app: {}}
 roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}
@@ -40,7 +40,7 @@ case "$(cat)" in *"Inbox (untrusted"*"finding runtime chat"*"note-00"*) ;; *) ex
 while test "$1" != --session-id; do shift; done
 printf '{"type":"result","subtype":"success","session_id":"%s","result":"received finding"}\n' "$2"
 `)
-	binding += fmt.Sprintf(`  reviewer: {actor: reviewer, identity: app, role: chat, driver: claude, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [inbox, board]}}
+	binding += fmt.Sprintf(`  reviewer: {actor: reviewer, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [inbox, board]}}
 `, claude, claudeDir)
 	write(t, path, binding)
 	s.run("compose", "apply")
@@ -248,7 +248,7 @@ func TestBoardAdmission(t *testing.T) {
 		t.Fatal("admitted a refused task")
 	}
 	write(t, path, binding)
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: codex\npermissions: [mcp.call]\nmcp: {manager: [board]}\n")
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [board]}\n")
 	if out, err := s.command(t.Context(), "compose", "check").CombinedOutput(); err == nil || !strings.Contains(string(out), "requires manager.inbox") {
 		t.Fatal(string(out), err)
 	}

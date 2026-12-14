@@ -14,7 +14,7 @@ import (
 func TestDailyLimits(t *testing.T) {
 	now := time.Date(2026, 12, 12, 23, 58, 0, 0, time.UTC)
 	price, cap, tokens := 0.125, 0.25, int64(50)
-	a := agent.Actor{Agent: agent.Agentfile{Driver: "claude"}, Limits: &agent.Limits{Tokens: &tokens}}
+	a := agent.Actor{Agent: agent.Agentfile{Driver: "docker-agent"}, Limits: &agent.Limits{Tokens: &tokens}}
 	reg := Registry{Team: agent.NewTeam()}
 	reg.Limits = &agent.Limits{Cost: &cap}
 	reg.Actors["one"] = a

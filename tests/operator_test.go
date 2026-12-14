@@ -63,15 +63,15 @@ func TestDisplayAndInspect(t *testing.T) {
 // Verifies: F2.13, F2.14, F2.15.
 func TestReadinessIsOptIn(t *testing.T) {
 	s := newSandbox(t)
-	path := s.register("chat", "codex")
+	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
-	exe := script(t, dir, "private-cli", `echo "$*" >> "$CODEX_HOME/calls"
+	exe := script(t, dir, "private-cli", `echo "$*" >> "$DOCKER_AGENT_DATA_DIR/calls"
 echo secret-provider-output
 echo secret-message >&2
-test "$*" = "login status"`)
+test "$*" = "version"`)
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
 `, exe, dir))
 	s.run("rename", "team", "Company")
 	calls := filepath.Join(dir, "calls")

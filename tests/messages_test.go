@@ -114,11 +114,11 @@ networks: {team: {services: [manager]}}
 actors:
   reviewer: {identity: app, role: review, agentfile: Codex, connection: approved, networks: [team]}
 `)
-	write(t, filepath.Join(s.dir, "Codex"), "version: 1\ndriver: codex\npermissions: [mcp.call]\nmcp: {manager: [send]}\n")
+	write(t, filepath.Join(s.dir, "Codex"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [send]}\n")
 	s.run("compose", "apply")
 	dir := t.TempDir()
-	exe := script(t, dir, "codex", `#!/bin/sh
-if test "$*" = "login status"; then exit 0; fi
+	exe := script(t, dir, "docker-agent", `#!/bin/sh
+if test "$*" = "version"; then exit 0; fi
 case "$*" in *mcp_servers*) exit 7;; esac
 cat >/dev/null
 echo '{"type":"thread.started","thread_id":"01234567-abcd-1234-dead-0123456789ab"}'
@@ -128,7 +128,7 @@ echo '{"type":"turn.completed"}'
 `)
 	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: reviewer, identity: app, role: review, driver: codex, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [send]}}
+  approved: {actor: reviewer, identity: app, role: review, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [send]}}
 `, exe, dir))
 	r := s.task("reviewer", `{"version":1,"request_id":"solo","input":{"prompt":"check draft"}}`, true)
 	if string(r.Result) != `"reviewed"` {
@@ -143,14 +143,14 @@ func TestModelMessages(t *testing.T) {
 	s := newSandbox(t)
 	doc := strings.Replace(messageTeam, "agentfile: Agentfile, networks: [team]}", "agentfile: Codex, connection: approved, networks: [team]}", 1)
 	doc = strings.Replace(doc, "start: [builder, reviewer,", "start: [builder,", 1)
-	write(t, filepath.Join(s.dir, "Codex"), strings.Replace(messageAgent, "echo", "codex", 1))
+	write(t, filepath.Join(s.dir, "Codex"), strings.Replace(messageAgent, "echo", "docker-agent", 1))
 	messageSetup(s, doc)
 	dir := t.TempDir()
-	exe := script(t, dir, "codex", messageCLI)
+	exe := script(t, dir, "docker-agent", messageCLI)
 	path := s.run("connection", "path")
 	host := fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: reviewer, identity: app, role: review, driver: codex, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list, send]}}
+  approved: {actor: reviewer, identity: app, role: review, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list, send]}}
 `, exe, dir)
 	write(t, path, strings.Replace(host, "networks: [team]", "networks: [other]", 1))
 	if got := s.run("call", "builder", "manager.list", "{}"); got != "[]" {
@@ -202,14 +202,14 @@ connections:
 }
 
 const messageCLI = `
-if test "$*" = "login status"; then exit 0; fi
+if test "$*" = "version"; then exit 0; fi
 input=$(cat)
 echo '{"type":"thread.started","thread_id":"01234567-abcd-1234-dead-0123456789ab"}'
 echo '{"type":"turn.started"}'
 case "$input" in
   *"from Actor builder."*"secret question"*|*"secret question"*"from Actor builder."*)
     case "$*" in *mcp_servers*) exit 7;; esac
-    touch "$CODEX_HOME/called";;
+    touch "$DOCKER_AGENT_DATA_DIR/called";;
   *)
     case "$*" in *mcp_servers.manager*__mcp*reviewer*required=true*tools.list.approval_mode*tools.send.approval_mode*) ;; *) exit 8;; esac
     server=manager

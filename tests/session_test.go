@@ -12,7 +12,7 @@ import (
 )
 
 const chatCLI = `
-if test "$*" = "login status"; then exit 0; fi
+if test "$*" = "version"; then exit 0; fi
 case "$*" in *--ephemeral*"--sandbox read-only"*) ;; *) exit 5;; esac
 input=$(cat)
 echo '{"type":"thread.started","thread_id":"01234567-abcd-1234-dead-0123456789ab"}'
@@ -28,12 +28,12 @@ echo '{"type":"turn.completed","usage":{"input_tokens":60,"cached_input_tokens":
 `
 
 func chatHost(t *testing.T, s sandbox) string {
-	path := s.register("chat", "codex")
+	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
-	exe := script(t, dir, "codex", chatCLI)
+	exe := script(t, dir, "docker-agent", chatCLI)
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
 `, exe, dir))
 	return path
 }
@@ -117,7 +117,7 @@ func TestSessionEvents(t *testing.T) {
 	if strings.Contains(out, "secret") || strings.Count(out, `"type":"message"`) != 1 {
 		t.Fatal(out)
 	}
-	contains(t, s.run("trace", "r1"), "chat", "65 tokens", "cached=30", "codex", "connection=approved")
+	contains(t, s.run("trace", "r1"), "chat", "65 tokens", "cached=30", "docker-agent", "connection=approved")
 	s.checkPrivate()
 }
 
@@ -126,9 +126,9 @@ func TestSessionEvents(t *testing.T) {
 // Verifies: F1.13.
 func TestClaudeSession(t *testing.T) {
 	s := newSandbox(t)
-	dir, path, host := claudeSetup(t, s, 30)
+	dir, path, host := engineSetup(t, s, 30)
 	write(t, path, host)
-	script(t, dir, "claude", `
+	script(t, dir, "docker-agent", `
 if test "$1" = auth; then echo '{"loggedIn":true}'; exit 0; fi
 case "$*" in *--no-session-persistence*"--output-format stream-json"*"--include-partial-messages"*) ;; *) exit 7;; esac
 while test "$1" != --session-id; do shift; done
@@ -144,7 +144,7 @@ printf '{"type":"result","subtype":"success","session_id":"%s","result":"hello",
 	if strings.Contains(out, "secret") {
 		t.Fatal("leaked internal reasoning")
 	}
-	contains(t, s.run("stats", "--by", "model"), "claude/sonnet", "0.001")
+	contains(t, s.run("stats", "--by", "model"), "docker-agent/sonnet", "0.001")
 	s.checkPrivate()
 }
 
@@ -153,19 +153,19 @@ printf '{"type":"result","subtype":"success","session_id":"%s","result":"hello",
 // Verifies: F1.13.
 func TestSessionStreamsBeforeCompletion(t *testing.T) {
 	s := newSandbox(t)
-	path := s.register("chat", "codex")
+	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
 	body := strings.Replace(chatCLI, `echo '{"type":"turn.completed"`, `count=0
-while ! test -f "$CODEX_HOME/continue"; do
+while ! test -f "$DOCKER_AGENT_DATA_DIR/continue"; do
   count=$((count+1))
   test "$count" -lt 150 || exit 9
   sleep 0.02
 done
 echo '{"type":"turn.completed"`, 1)
-	exe := script(t, dir, "codex", body)
+	exe := script(t, dir, "docker-agent", body)
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
 `, exe, dir))
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	defer cancel()

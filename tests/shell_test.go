@@ -24,8 +24,8 @@ func TestShellProvider(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
-	for _, driver := range []string{"codex", "claude"} {
-		t.Run(driver, func(t *testing.T) {
+	for _, model := range []string{"openai/gpt-5", "anthropic/claude-sonnet-4-5"} {
+		t.Run(model, func(t *testing.T) {
 			s := newSandbox(t)
 			s.dir = filepath.Join(dir, driver)
 			if err := os.CopyFS(s.dir, os.DirFS("../examples/shell")); err != nil {
@@ -36,7 +36,7 @@ func TestShellProvider(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			write(t, file, strings.Replace(string(data), "driver: codex", "driver: "+driver, 1))
+			write(t, file, strings.Replace(string(data), "driver: docker-agent", "driver: "+driver, 1))
 			s.run("compose", "apply")
 			binding := fmt.Sprintf(`version: 1
 connections:
@@ -44,13 +44,14 @@ connections:
     actor: builder
     identity: team
     role: builder
-    driver: %s
+    driver: docker-agent
+    model: %s
     executable: %q
     config_dir: %q
     networks: [local]
     mcp: {manager: [shell]}
     shell: {executable: %q, socket: %q, image: %q}
-`, driver, provider, dir, docker, socket, image)
+`, model, provider, dir, docker, socket, image)
 			path := s.run("connection", "path")
 			for _, bad := range []string{
 				strings.Replace(binding, "[shell]", "[]", 1),
@@ -163,7 +164,7 @@ func TestShellAccess(t *testing.T) {
 		t.Fatal("Role did not restrict tools")
 	}
 	for _, driver := range []string{"mcp", "echo"} {
-		write(t, filepath.Join(dir, "Agentfile"), "version: 1\ndriver: "+driver+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+		write(t, filepath.Join(dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 		if _, err := agent.Load(file); err == nil || !strings.Contains(err.Error(), "manager.shell") {
 			t.Fatal("wrong rejection", err)
 		}
