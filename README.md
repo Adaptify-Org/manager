@@ -913,6 +913,32 @@ lowercase SHA-256 digest of the compact JSON string array
 Go JSON encoding. The ID is local to the registry. A delegated question
 gets a separate recipient identity derived from its sender's runner.
 
+To let a runner switch between Codex and Claude, keep its existing
+Actor, Agentfile and private connection. Leave the model unset. Under
+that connection in the private `connections.yaml`, grant the other
+engine access explicitly. For a Codex Actor the additional fields are
+
+```yaml
+engines:
+  claude:
+    executable: /absolute/path/to/claude
+    config_dir: /absolute/path/to/approved/profile
+    share_runner_access: true
+```
+
+Only enable this for an engine trusted with the runner's conversation,
+working files and permitted tools. Every fallback connection must grant
+the engine. Remembered approvals are separate for each engine. Changing
+or removing the login invalidates its active tool access.
+
+Check `manager inspect ACTOR --check --json` for `engines` and
+`engine_readiness`. Pass `"engine":"claude"` or `"engine":"codex"` at
+the top level of a v1 run, session turn or API run. Omission selects
+the registered driver. A session can switch engine on the same unchanged
+connection. Keep the same project and workspace ID and use a fresh request
+ID. The successful reply reports the resolved engine. An unavailable
+selection fails before dispatch. Manager never retries on the other engine.
+
 Two requests for the same runner cannot overlap. The second returns
 `runner_busy` before dispatch. To allow two different runners in parallel
 set `limits: {concurrency: 2}` on their Actor. The default is one. Team

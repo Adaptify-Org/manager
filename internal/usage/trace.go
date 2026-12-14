@@ -73,9 +73,9 @@ func (l lineage) group(p runtime.Process, by string) string {
 		return p.SessionID
 	case "model":
 		if p.Definition.Agent.Model == "" {
-			return p.Definition.Agent.Driver + "/(default)"
+			return p.ResolvedEngine() + "/(default)"
 		}
-		return p.Definition.Agent.Driver + "/" + p.Definition.Agent.Model
+		return p.ResolvedEngine() + "/" + p.Definition.Agent.Model
 	case "identity":
 		return p.Definition.Identity
 	case "role":

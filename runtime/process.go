@@ -27,6 +27,8 @@ func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
 // The active Process carries a runner's workspace digest only until exit.
 // Satisfies: F1.3, F2.4, S1.20.1, S1.20.2, S1.3.1.
 type Process struct {
+	Engine         string       `json:"engine,omitempty"`
+	EngineBinding  string       `json:"engine_binding,omitempty"`
 	Handoff        *handoff     `json:"handoff,omitempty"`
 	RunnerID       string       `json:"runner_id,omitempty"`
 	Stoppable      bool         `json:"stoppable,omitempty"`
@@ -66,7 +68,17 @@ func (r Registry) newProcess(name string) Process {
 	}
 }
 
+// ResolvedEngine also reads history recorded before the per-turn selector.
+// Satisfies: S1.20.3.
+func (p Process) ResolvedEngine() string {
+	if p.Engine != "" {
+		return p.Engine
+	}
+	return p.Definition.Agent.Driver
+}
+
 func (p *Process) finish(status string) {
+	p.EngineBinding = ""
 	p.Stoppable = false
 	p.Volumes = nil
 	p.WorkspaceScope = ""

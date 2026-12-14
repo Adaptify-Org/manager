@@ -54,6 +54,9 @@ func (p *Process) expirePermissions(now time.Time) {
 // Scope remembered approvals even when two runners use the same policy.
 // Unscoped requests retain their original binding.
 func (p *Process) bindRunner(binding string) string {
+	if p != nil && p.EngineBinding != "" {
+		binding = fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.EngineBinding)))
+	}
 	if p == nil || p.RunnerID == "" {
 		return binding
 	}

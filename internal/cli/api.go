@@ -25,6 +25,7 @@ type processAPI struct {
 // The SDK describes and checks the envelope. Pass the original bytes to
 // RunTask so version, size, workspace identity and schema checks stay shared.
 type runInput struct {
+	Engine         string            `json:"engine,omitempty"`
 	CaptureChanges bool              `json:"capture_changes,omitempty"`
 	VerifyChanges  bool              `json:"verify_changes,omitempty"`
 	Previous       string            `json:"previous_change,omitempty"`
@@ -92,7 +93,7 @@ func (a processAPI) inspect(_ context.Context, _ *mcp.CallToolRequest, in inspec
 	}
 	return nil, map[string]any{
 		"actor": a.actor, "request_id": p.RequestID, "process_id": p.ID, "runner_id": p.RunnerID,
-		"status": p.Status, "stoppable": p.Stoppable, "events": eventCursor{}.next(p, false),
+		"status": p.Status, "engine": p.ResolvedEngine(), "stoppable": p.Stoppable, "events": eventCursor{}.next(p, false),
 	}, nil
 }
 

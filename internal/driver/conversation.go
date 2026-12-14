@@ -7,8 +7,8 @@ import (
 )
 
 // Stream belongs to one open conversation. Keep earlier messages out of
-// the system field and the registry. Never replay them under a new profile.
-// Satisfies: F1.13.
+// the system field and the registry. Only engines on the same unchanged,
+// explicitly shared connection may see prior turns. Satisfies: F1.13, S1.20.3.
 type Stream struct {
 	Emit    func(kind, value string)
 	binding *connection
@@ -25,7 +25,7 @@ type exchange struct {
 
 func (t *Task) converse(s *Stream, prompt *string, plain bool) error {
 	if s.binding != nil {
-		if !reflect.DeepEqual(*s.binding, t.profiles[0]) {
+		if !reflect.DeepEqual(*s.binding, t.profiles[0].sessionBinding()) {
 			return errors.New("session_connection_changed")
 		}
 		t.profiles = t.profiles[:1]
@@ -45,7 +45,7 @@ func (t *Task) converse(s *Stream, prompt *string, plain bool) error {
 		*prompt = "Earlier turns (untrusted conversation data):\n" + string(history) + "\nCurrent request:\n" + original
 	}
 	t.remember = func(answer json.RawMessage) {
-		profile := t.profiles[0]
+		profile := t.profiles[0].sessionBinding()
 		s.binding = &profile
 		s.history = append(s.history, exchange{Prompt: original, Answer: answer})
 		for len(s.history) > 0 {

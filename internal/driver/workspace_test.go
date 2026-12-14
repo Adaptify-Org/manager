@@ -16,7 +16,7 @@ import (
 
 // The same application project can use several Actors and private logins.
 // Only the same binding in the same registry may recover a prior save.
-// Verifies: F1.20, F1.21.
+// Verifies: F1.20, F1.21, S1.20.3.
 func TestWorkspaceScope(t *testing.T) {
 	// Keep the socket path below the macOS Unix socket length limit.
 	dir, err := os.MkdirTemp("/tmp", "mgr-scope-")
@@ -62,6 +62,25 @@ func TestWorkspaceScope(t *testing.T) {
 			t.Fatal("runner inherited the shared workspace")
 		}
 		return config
+	}
+	original := resolve(home, "app", "", "primary", c)
+	dual := c
+	dual.Engines = map[string]engineLogin{"claude": {Executable: "/bin/sh", ConfigDir: dir, Share: true}}
+	if resolve(home, "app", "", "primary", dual) != original {
+		t.Fatal("adding the engine reset existing files")
+	}
+	builder := agent.Actor{Identity: c.Identity, Role: c.Role, Connection: agent.Connections{"primary"},
+		Networks: c.Networks, Agent: agent.Agentfile{Driver: c.Driver, MCP: c.MCP}}
+	_, key, err := engineProfiles(home, c.Actor, builder, "claude")
+	if err != nil || key == "" || !EnginePermitted(home, c.Actor, builder, "claude", key) {
+		t.Fatal("approved engine unavailable", err)
+	}
+	dual.Engines["claude"] = engineLogin{Executable: "/bin/sh", ConfigDir: t.TempDir(), Share: true}
+	if resolve(home, "app", "", "primary", dual) != original || EnginePermitted(home, c.Actor, builder, "claude", key) {
+		t.Fatal("a stale login kept access or the original workspace moved")
+	}
+	if resolve(home, "app", "", "primary", c) != original || EnginePermitted(home, c.Actor, builder, "claude", key) {
+		t.Fatal("revocation failed")
 	}
 	base := resolve(home, "app", "model", "primary", c)
 	if runtime.GOOS == "darwin" {

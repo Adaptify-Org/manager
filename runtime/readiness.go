@@ -19,6 +19,10 @@ type Readiness struct {
 // CheckTask checks the same slot and daily limits as a new task before
 // asking the driver for the first approved, available profile.
 func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
+	return r.CheckEngine(ctx, home, name, "")
+}
+
+func (r Registry) CheckEngine(ctx context.Context, home, name, engine string) Readiness {
 	a, ok := r.Actors[name]
 	if !ok {
 		return Readiness{State: "blocked", Reason: "unknown_actor"}
@@ -32,7 +36,13 @@ func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
 	if reason := r.limit(name, time.Now()); reason != "" {
 		return Readiness{State: "blocked", Reason: reason}
 	}
-	profile, err := driver.Probe(ctx, home, name, a)
+	var profile string
+	var err error
+	if engine == "" || engine == a.Agent.Driver {
+		profile, err = driver.Probe(ctx, home, name, a)
+	} else {
+		profile, err = driver.ProbeEngine(ctx, home, name, a, engine)
+	}
 	if err != nil {
 		return Readiness{State: "blocked", Reason: err.Error()}
 	}

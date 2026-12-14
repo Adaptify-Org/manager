@@ -29,6 +29,8 @@ import (
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
 type connection struct {
+	primary      *connection
+	Engines      map[string]engineLogin    `yaml:"engines,omitempty" json:"-"`
 	Development  map[string]shell.Checkout `yaml:"development" json:",omitempty"`
 	Shell        *shell.Config             `yaml:"shell" json:",omitempty"`
 	Volumes      map[string]volume.Storage `yaml:"volumes"`
@@ -103,8 +105,8 @@ func executable(path string) bool {
 }
 
 // Permits checks the private host policy without starting a login probe.
-func Permits(home, name string, a agent.Actor) bool {
-	_, err := load(home, name, a)
+func Permits(home, name string, a agent.Actor, engine string) bool {
+	_, _, err := engineProfiles(home, name, a, engine)
 	return err == nil
 }
 

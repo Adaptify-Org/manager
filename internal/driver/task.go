@@ -17,6 +17,7 @@ import (
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
+	Binding    string
 	remember   func(json.RawMessage)
 	stream     *Stream
 	MCP        MCP
@@ -30,8 +31,11 @@ type Task struct {
 
 // Prepare checks the request and host policy before reserving a Process.
 // The caller never gets to supply a backend name or grant additional tools.
-func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage, stream *Stream, timeout time.Duration) (*Task, error) {
+func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage, stream *Stream, timeout time.Duration, engine string) (*Task, error) {
 	t := &Task{timeout: timeout}
+	if engine != "" && !a.Agent.ModelTask() {
+		return nil, errEngine
+	}
 	if a.Agent.Driver == "echo" {
 		t.run = func(context.Context, *os.File) (json.RawMessage, error) { return input, nil }
 		return t, nil
@@ -64,7 +68,12 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			return nil, errors.New("invalid_schema")
 		}
 	}
-	profiles, err := connect(ctx, home, name, a)
+	profiles, binding, err := engineProfiles(home, name, a, engine)
+	if err != nil {
+		return nil, err
+	}
+	t.Binding = binding
+	profiles, err = ready(ctx, profiles)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +93,7 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			return nil, errors.New("invalid_input")
 		}
 	}
-	switch a.Agent.Driver {
+	switch profiles[0].Driver {
 	case "codex":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
 			result, id, err := t.profiles[0].codex(ctx, lease, a.Agent.Model, brief, input, schema, t.MCP, t.Usage)

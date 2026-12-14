@@ -127,7 +127,10 @@ func TestProcessAPI(t *testing.T) {
 	in["workspace_id"] = "invalid"
 	contains(t, call(cs, "run", in, ""), "invalid_request")
 	delete(in, "workspace_id")
-	contains(t, call(cs, "run", in, "two"), "secret-response", "succeeded")
+	in["engine"] = "claude"
+	contains(t, call(cs, "run", in, ""), "engine_unavailable")
+	in["engine"] = "codex"
+	contains(t, call(cs, "run", in, "two"), "secret-response", "succeeded", "codex")
 	next("two", "start", 1)
 	contains(t, next("two", "succeeded", 2), `"tokens":65`)
 	info = call(cs, "inspect", map[string]string{"request_id": "quick"}, "")

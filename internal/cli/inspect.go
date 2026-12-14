@@ -130,6 +130,19 @@ func (o options) inspect() error {
 			"supports_workspace_id": true,
 			"supports_process_api":  a.Agent.ModelTask(),
 		}
+		if a.Agent.ModelTask() {
+			engines := driver.Engines(p.Dir, name, a)
+			report["engines"] = engines
+			if row.Readiness != nil {
+				checks := map[string]runtime.Readiness{a.Agent.Driver: *row.Readiness}
+				for _, engine := range engines[1:] {
+					ctx, cancel := interrupt()
+					checks[engine] = r.CheckEngine(ctx, p.Dir, name, engine)
+					cancel()
+				}
+				report["engine_readiness"] = checks
+			}
+		}
 		if a.RunnerInstances {
 			capacity := a.Capacity()
 			if r.Limits != nil && r.Limits.Concurrency != nil {
