@@ -30,7 +30,10 @@ func TestWorkspaceScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	home := t.TempDir()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := connection{
 		Actor: "builder", Role: "builder", Identity: "team", Driver: "codex",
 		Executable: "/bin/sh", ConfigDir: dir, Networks: []string{"team"},

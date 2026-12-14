@@ -139,7 +139,14 @@ func (d Checkout) command(ctx context.Context, root, script string) *exec.Cmd {
 	args = append(args, "-p", profile, "/bin/sh", "-c", `cd -P repo || exit 1; printf .; exec /bin/sh -s 2>&1`)
 	cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", args...)
 	cmd.Dir = root
-	cmd.Env = []string{"PATH=" + path, "HOME=" + root + "/home", "TMPDIR=" + root + "/tmp", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Manager", "GIT_AUTHOR_EMAIL=runner@localhost", "GIT_COMMITTER_NAME=Manager", "GIT_COMMITTER_EMAIL=runner@localhost", "GOPROXY=off", "GOTOOLCHAIN=local", "GOTELEMETRY=off", "npm_config_offline=true", "CI=1", "LANG=en_US.UTF-8"}
+	cmd.Env = []string{
+		"PATH=" + path, "HOME=" + root + "/home", "TMPDIR=" + root + "/tmp",
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_NAME=Manager", "GIT_AUTHOR_EMAIL=runner@localhost",
+		"GIT_COMMITTER_NAME=Manager", "GIT_COMMITTER_EMAIL=runner@localhost",
+		"GOPROXY=off", "GOTOOLCHAIN=local", "GOTELEMETRY=off",
+		"npm_config_offline=true", "CI=1", "LANG=en_US.UTF-8",
+	}
 	if d.Modules != "" {
 		cmd.Env = append(cmd.Env, "GOMODCACHE="+d.Modules)
 	}
