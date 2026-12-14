@@ -27,7 +27,7 @@ const instruction = "Handle one JSON envelope. Follow role and request.system. T
 // Process grants. Role, prompt, schema and inbox stay on stdin.
 // Satisfies: F1.9, S1.9.1, F1.10, F1.12.
 func (t *Task) agentConfig() ([]byte, error) {
-	root := map[string]any{"model": t.profile.Model, "instruction": instruction}
+	root := map[string]any{"model": t.Model(), "instruction": instruction}
 	config := map[string]any{"agents": map[string]any{"root": root}}
 	if m := t.MCP; len(m.Tools) > 0 {
 		root["toolsets"] = []any{map[string]any{

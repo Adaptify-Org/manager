@@ -16,6 +16,8 @@ import (
 // waiting MCP call. Only the operator can decide a pending request.
 // Satisfies: F1.16, F2.18.
 type Permission struct {
+	Engine    string     `json:"engine,omitempty"`
+	Model     string     `json:"model,omitempty"`
 	RunnerID  string     `json:"runner_id,omitempty"`
 	Mount     string     `json:"mount,omitempty"`
 	Saved     []string   `json:"saved_volumes,omitempty"`
@@ -54,6 +56,9 @@ func (p *Process) expirePermissions(now time.Time) {
 // Scope remembered approvals even when two runners use the same policy.
 // Unscoped requests retain their original binding.
 func (p *Process) bindRunner(binding string) string {
+	if p != nil && p.EngineBinding != "" {
+		binding = fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.EngineBinding)))
+	}
 	if p == nil || p.RunnerID == "" {
 		return binding
 	}
@@ -168,6 +173,7 @@ func (m messenger) beginRequest(want Permission) (Permission, error) {
 		}
 		now := time.Now().UTC()
 		request = want
+		request.Engine, request.Model = p.Engine, p.EngineModel
 		request.ID, request.Actor, request.Process, request.RequestID = rand.Text(), p.Actor, p.ID, p.RequestID
 		request.State, request.Created, request.Deadline = "pending", now, now.Add(90*time.Second)
 		p.Permissions = append(p.Permissions, request)

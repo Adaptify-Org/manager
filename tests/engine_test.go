@@ -16,7 +16,7 @@ import (
 // Exercise the actual Docker Agent binary, Manager's private stdio MCP
 // server and a two-call exchange using a loopback-only protocol fixture.
 // Then repeat on the same live Agent with two separate MCP clients.
-// Verifies: F1.9, S1.9.1, F1.12, F2.8, S1.3.2.
+// Verifies: F1.9, S1.9.1, F1.12, F2.8, S1.3.2, S1.20.3.
 func TestDockerAgentBinary(t *testing.T) {
 	binary := os.Getenv("MANAGER_TEST_AGENT")
 	if binary == "" {
@@ -88,7 +88,7 @@ actors:
 	s.run("compose", "apply")
 	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
 connections:
-  work: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-4o, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list]}}
+  work: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-4o, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list]}, engines: {codex: {model: openai/gpt-4o, share_runner_access: true}}}
 `, exe, dir))
 	got := s.task("chat", `{"version":1,"request_id":"offline","input":{"prompt":"List teammates."}}`, true)
 	if string(got.Result) != `"done"` || calls.Load() != 2 || got.BackendID == "" {
@@ -104,7 +104,10 @@ connections:
 	}
 	for _, id := range []string{"first", "second"} {
 		calls.Store(0)
-		response := s.task("chat", fmt.Sprintf(`{"version":1,"request_id":"%s","input":{"prompt":"List teammates."}}`, id), true)
+		response := s.task("chat", fmt.Sprintf(`{"version":1,"request_id":"%s","engine":"codex","input":{"prompt":"List teammates."}}`, id), true)
+		if response.Engine != "codex" || response.Model != "openai/gpt-4o" {
+			t.Fatal("wrong model selection", response)
+		}
 		if string(response.Result) != `"done"` || response.BackendID == "" || response.BackendID == got.BackendID || calls.Load() != 2 || s.registry().Live("chat").ID != agent.ID {
 			t.Fatal("expected separate sessions on the same Agent", response, calls.Load())
 		}

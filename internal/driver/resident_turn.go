@@ -118,7 +118,7 @@ func (t *Task) runResident(ctx context.Context, body []byte, schema *jsonschema.
 	if !sessionID.MatchString(turn.ID) {
 		return nil, unavailable
 	}
-	path := "/api/sessions/" + turn.ID + "/agent/" + teamName(t.MCP.Tools)
+	path := "/api/sessions/" + turn.ID + "/agent/" + t.teamName()
 	body = agentInput(body)
 	t.Usage.frame(len(instruction) + len(body))
 	input := map[string]any{"messages": []map[string]string{{"role": "user", "content": string(body)}}}

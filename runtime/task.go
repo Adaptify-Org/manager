@@ -39,10 +39,24 @@ func (id *workspaceID) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// Only an omitted selector may use the registered default implicitly.
+type engineName string
+
+func (e *engineName) UnmarshalJSON(data []byte) error {
+	var value string
+	if *e != "" || json.Unmarshal(data, &value) != nil || value != "codex" && value != "claude" {
+		return errors.New("invalid engine")
+	}
+	*e = engineName(value)
+	return nil
+}
+
 // TaskResponse is returned to the calling application. Only identifiers,
 // status and safe failure codes are retained after completion.
 // Satisfies: F1.7.
 type TaskResponse struct {
+	Engine    string          `json:"engine,omitempty"`
+	Model     string          `json:"model,omitempty"`
 	Candidate string          `json:"candidate,omitempty"`
 	Checks    string          `json:"checks,omitempty"`
 	ChangeID  string          `json:"change_id,omitempty"`
@@ -56,11 +70,13 @@ type TaskResponse struct {
 }
 
 func (res *TaskResponse) bind(p Process) {
+	res.Engine, res.Model = p.Engine, p.EngineModel
 	res.RunnerID = p.RunnerID
 	res.ProcessID, res.BackendID, res.Status = p.ID, p.BackendID, p.Status
 }
 
 type taskRequest struct {
+	Engine         engineName  `json:"engine,omitempty"`
 	VerifyChanges  bool        `json:"verify_changes,omitempty"`
 	Previous       string      `json:"previous_change,omitempty"`
 	CaptureChanges bool        `json:"capture_changes,omitempty"`
@@ -259,7 +275,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		stream = &q.session.stream
 	}
-	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name))
+	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name), string(q.Engine))
 	if err != nil {
 		res.Error = err.Error()
 		return res
@@ -283,12 +299,19 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return nil
 		}
 		if a.Agent.ModelTask() {
+			if task.Engine != "" && !driver.EnginePermitted(h.home, name, a, task.Engine, task.EngineBinding) {
+				res.Error = "engine_unavailable"
+				return nil
+			}
 			if err := h.attachAgent(r, name, task); err != nil {
 				res.Error = err.Error()
 				return nil
 			}
 		}
 		p := r.newProcess(name)
+		if task.Engine != "" {
+			p.Engine, p.EngineModel, p.EngineBinding = task.Engine, task.Model(), task.EngineBinding
+		}
 		task.ProcessID, p.RequestID = p.ID, q.RequestID
 		p.Handoff = transfer
 		p.RunnerID = runner

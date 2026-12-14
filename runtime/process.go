@@ -27,6 +27,9 @@ func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
 // The active Process carries a runner's workspace digest only until exit.
 // Satisfies: F1.3, F2.4, S1.20.1, S1.20.2, S1.3.1.
 type Process struct {
+	Engine         string       `json:"engine,omitempty"`
+	EngineModel    string       `json:"model,omitempty"`
+	EngineBinding  string       `json:"engine_binding,omitempty"`
 	Handoff        *handoff     `json:"handoff,omitempty"`
 	RunnerID       string       `json:"runner_id,omitempty"`
 	Stoppable      bool         `json:"stoppable,omitempty"`
@@ -67,7 +70,18 @@ func (r Registry) newProcess(name string) Process {
 	}
 }
 
+// ResolvedModel keeps old history readable and the registered definition
+// intact when an approved alias selects another model.
+// Satisfies: S1.20.3.
+func (p Process) ResolvedModel() string {
+	if p.EngineModel != "" {
+		return p.EngineModel
+	}
+	return p.Definition.Agent.Model
+}
+
 func (p *Process) finish(status string) {
+	p.EngineBinding = ""
 	p.Stoppable = false
 	p.Volumes = nil
 	p.WorkspaceScope = ""

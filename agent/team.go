@@ -124,11 +124,15 @@ func permissions(names []string) error {
 // ModelTask reports whether Manager can start this Actor to answer a question.
 func (a Agentfile) ModelTask() bool { return a.Driver == "docker-agent" }
 
+// ValidModel accepts the same native provider/model syntax in an
+// Agentfile and a private Docker Agent model selection.
+func ValidModel(model string) bool { return modelPattern.MatchString(model) }
+
 func (a Agentfile) validate() error {
 	if a.Version != 1 || !slices.Contains([]string{"echo", "docker-agent", "cortexos", "mcp"}, a.Driver) {
 		return errors.New("expected Agentfile version 1 and driver docker-agent, cortexos, mcp or echo")
 	}
-	if a.ModelTask() && !modelPattern.MatchString(a.Model) || !a.ModelTask() && a.Model != "" {
+	if a.ModelTask() && !ValidModel(a.Model) || !a.ModelTask() && a.Model != "" {
 		return errors.New("only docker-agent accepts a model and requires provider/model")
 	}
 	if a.Timeout < 0 || a.Timeout > 600 || ((a.Driver == "echo" || a.Driver == "mcp") && a.Timeout != 0) {

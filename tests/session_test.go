@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const chatCLI = engineStart + `
@@ -46,7 +48,7 @@ func (s sandbox) input(data string, args ...string) string {
 
 // Each conversation keeps its own messages in memory and checks the team
 // revision and host binding again on every turn, even after reattachment.
-// Verifies: F1.13, F2.7, F2.10.
+// Verifies: F1.13, F2.7, F2.10, S1.20.3.
 func TestSessions(t *testing.T) {
 	s := newSandbox(t)
 	path := chatHost(t, s)
@@ -84,6 +86,16 @@ func TestSessions(t *testing.T) {
 	write(t, path, strings.Replace(string(original), "config_dir:", "networks: [changed], config_dir:", 1))
 	contains(t, ask("follow-up"), "session_connection_changed")
 	write(t, path, string(original))
+	var profile struct {
+		Connections map[string]struct {
+			ConfigDir string `yaml:"config_dir"`
+		}
+	}
+	if err := yaml.Unmarshal(original, &profile); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(profile.Connections["approved"].ConfigDir, "agent.env"), "TEST_ONLY=changed\n")
+	contains(t, ask("follow-up"), "session_connection_changed")
 	data, err := os.ReadFile(filepath.Join(s.dir, "compose.yaml"))
 	if err != nil {
 		t.Fatal(err)

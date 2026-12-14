@@ -42,6 +42,13 @@ func resource[T any](items map[string]T, args []string) error {
 	}
 }
 
+// Strip the private grant fingerprint from an output-only snapshot.
+func hideEngineBindings(r runtime.Registry) {
+	for i := range r.Processes {
+		r.Processes[i].EngineBinding = ""
+	}
+}
+
 func (o options) show() error {
 	p, err := o.project()
 	if err != nil {
@@ -51,6 +58,7 @@ func (o options) show() error {
 	if err != nil {
 		return err
 	}
+	hideEngineBindings(r)
 	switch o.action {
 	case "role":
 		return resource(r.Roles, o.args)

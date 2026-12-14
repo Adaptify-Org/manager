@@ -37,10 +37,16 @@ actors:
 
 // Run through the actual stdio protocol. Wait for the first notification
 // before inspecting and stopping that task on the same connection.
-// Verifies: S1.7.1, S1.3.1, S2.6.1.
+// Verifies: S1.7.1, S1.3.1, S2.6.1, S1.20.3.
 func TestProcessAPI(t *testing.T) {
 	s := newSandbox(t)
 	controlHost(t, s)
+	path := s.run("connection", "path")
+	base, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, strings.Replace(string(base), "config_dir:", "engines: {codex: {model: openai/gpt-5, share_runner_access: true}}, config_dir:", 1))
 	contains(t, s.run("inspect", "chat", "--json"), `"supports_process_api": true`)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -127,7 +133,10 @@ func TestProcessAPI(t *testing.T) {
 	in["workspace_id"] = "invalid"
 	contains(t, call(cs, "run", in, ""), "invalid_request")
 	delete(in, "workspace_id")
-	contains(t, call(cs, "run", in, "two"), "secret-response", "succeeded")
+	in["engine"] = "claude"
+	contains(t, call(cs, "run", in, ""), "engine_unavailable")
+	in["engine"] = "codex"
+	contains(t, call(cs, "run", in, "two"), "secret-response", "succeeded", "codex")
 	next("two", "start", 1)
 	contains(t, next("two", "succeeded", 2), `"tokens":65`)
 	info = call(cs, "inspect", map[string]string{"request_id": "quick"}, "")

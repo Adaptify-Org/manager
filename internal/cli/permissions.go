@@ -30,6 +30,13 @@ type permissionRow struct {
 	runtime.Permission
 }
 
+func (row permissionRow) requester() string {
+	if row.Engine != "" {
+		return fmt.Sprintf("%s (%s, %s)", row.Actor, row.Engine, row.Model)
+	}
+	return row.Actor
+}
+
 // Permission commands resolve an exact ID, refusing ambiguous or missing
 // matches. A single application turn can ask for its own pending items.
 // Satisfies: F2.18.
@@ -67,7 +74,7 @@ func (o options) permissions() error {
 		}
 		for _, row := range rows {
 			fmt.Printf("%s  %s  %s  %s → %s  %s  %s %s  process=%s\n", row.ID, row.Project, row.Tool,
-				row.Actor, targetLabel(row.Permission), row.Reason, row.State, row.Scope, row.Process)
+				row.requester(), targetLabel(row.Permission), row.Reason, row.State, row.Scope, row.Process)
 		}
 		return nil
 	}
@@ -89,7 +96,7 @@ func (o options) permissions() error {
 				if o.json {
 					return output(row)
 				}
-				fmt.Printf("Private configuration in %s, only %s → %s\n%s\n%s\n", owner.Name, row.Actor, targetLabel(row.Permission),
+				fmt.Printf("Private configuration in %s, only %s → %s\n%s\n%s\n", owner.Name, row.requester(), targetLabel(row.Permission),
 					row.Preview.File, row.Preview.Content)
 				fmt.Printf("To approve, run manager approve %s --always --confirm %s\n", row.ID, row.Preview.Confirm)
 				return nil

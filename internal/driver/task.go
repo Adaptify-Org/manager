@@ -16,6 +16,9 @@ import (
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
+	Engine        string
+	EngineBinding string
+
 	ResidentDir  string
 	OpenTurn     func() (*Turn, error)
 	ProcessID    string
@@ -33,9 +36,12 @@ type Task struct {
 }
 
 // Prepare checks the request and host policy before reserving a Process.
-// The caller never gets to supply a backend name or grant additional tools.
-func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage, stream *Stream, timeout time.Duration) (*Task, error) {
+// The caller may select only an approved alias on the existing connection.
+func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage, stream *Stream, timeout time.Duration, engine string) (*Task, error) {
 	t := &Task{timeout: timeout}
+	if engine != "" && !a.Agent.ModelTask() {
+		return nil, errEngine
+	}
 	if a.Agent.Driver == "echo" {
 		t.run = func(context.Context, *os.File) (json.RawMessage, error) { return input, nil }
 		return t, nil
@@ -69,6 +75,14 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		}
 	}
 	approved, err := load(home, name, a)
+	if err != nil {
+		return nil, err
+	}
+	if engine == "" {
+		engine = approved.defaultEngine()
+	}
+	t.Engine = engine
+	t.EngineBinding, err = approved.engineKey(engine)
 	if err != nil {
 		return nil, err
 	}

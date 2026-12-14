@@ -74,16 +74,21 @@ func ResidentBinding(home, name string, a agent.Actor) string {
 // Docker Agent loads a fixed set of teams at startup. A delegated question
 // has no tools, a review only shell, and board needs a scoped workspace.
 // Each team still launches Manager MCP in the request's own working directory.
-func teamName(tools []string) string {
+func (t *Task) teamName() string {
+	tools := t.MCP.Tools
+	prefix := ""
+	if t.Engine != "" {
+		prefix = t.Engine + "-"
+	}
 	switch {
 	case len(tools) == 0:
-		return "plain"
+		return prefix + "plain"
 	case len(tools) == 1 && tools[0] == "shell":
-		return "review"
+		return prefix + "review"
 	case slices.Contains(tools, "board"):
-		return "scoped"
+		return prefix + "scoped"
 	default:
-		return "tools"
+		return prefix + "tools"
 	}
 }
 
@@ -99,17 +104,20 @@ func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
 	if slices.Contains(m.Tools, "shell") {
 		variants = append(variants, []string{"shell"})
 	}
-	for _, tools := range variants {
-		name := teamName(tools)
-		if slices.Contains(names, name) {
-			continue
+	for _, alias := range c.aliases() {
+		for _, tools := range variants {
+			m.Tools = tools
+			task := Task{profile: c, Engine: alias, MCP: m}
+			name := task.teamName()
+			if slices.Contains(names, name) {
+				continue
+			}
+			data, err := task.agentConfig()
+			if err != nil || os.WriteFile(filepath.Join(dir, name+".yaml"), data, 0600) != nil {
+				return nil, unavailable
+			}
+			names = append(names, name)
 		}
-		m.Tools = tools
-		data, err := (&Task{profile: c, MCP: m}).agentConfig()
-		if err != nil || os.WriteFile(filepath.Join(dir, name+".yaml"), data, 0600) != nil {
-			return nil, unavailable
-		}
-		names = append(names, name)
 	}
 	return names, nil
 }

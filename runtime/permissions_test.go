@@ -5,6 +5,20 @@ import (
 	"time"
 )
 
+// Verifies: S1.20.3.
+func TestEngineApproval(t *testing.T) {
+	first := Process{RunnerID: "one"}
+	second := Process{RunnerID: "one", Engine: "claude", EngineBinding: "login"}
+	other := Process{RunnerID: "two", Engine: "claude", EngineBinding: "login"}
+	if first.bindRunner("grant") == second.bindRunner("grant") || second.bindRunner("grant") == other.bindRunner("grant") {
+		t.Fatal("remembered permission crossed an engine or runner boundary")
+	}
+	second.finish("succeeded")
+	if second.EngineBinding != "" || second.Engine != "claude" {
+		t.Fatal("history retained a private binding or lost the selected engine")
+	}
+}
+
 // At the deadline a pending request is closed. Ending a Process closes all
 // of its temporary grants. A decision after either boundary cannot reopen it.
 // Verifies: F1.16, F2.18.

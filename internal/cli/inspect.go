@@ -86,6 +86,7 @@ func (o options) inspect() error {
 		return err
 	}
 	a := r.Actors[name]
+	hideEngineBindings(r)
 	access := r.AccessFor(name)
 	brief := r.Roles[a.Role].Brief
 	active := []runtime.Process{}
@@ -138,6 +139,17 @@ func (o options) inspect() error {
 			"supports_process_api":  a.Agent.ModelTask(),
 			"supports_inbox":        inbox,
 			"supports_board":        inbox && slices.Contains(access.MCP["manager"], "board"),
+		}
+		if engines := driver.Engines(p.Dir, name, a); len(engines) > 0 {
+			report["engines"] = engines
+			if row.Readiness != nil {
+				// Every selector uses the same local Docker Agent and slots.
+				checks := make(map[string]runtime.Readiness)
+				for _, engine := range engines {
+					checks[engine] = *row.Readiness
+				}
+				report["engine_readiness"] = checks
+			}
 		}
 		if a.RunnerInstances {
 			capacity := a.Capacity()
@@ -206,11 +218,14 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 	}
 	field("Identity", a.Identity)
 	field("Role", a.Role)
-	driver := a.Agent.Driver
+	driverLabel := a.Agent.Driver
 	if a.Agent.Model != "" {
-		driver += " / " + a.Agent.Model
+		driverLabel += " / " + a.Agent.Model
 	}
-	field("Driver", driver)
+	field("Driver", driverLabel)
+	if engines := driver.Engines(p.Dir, row.Actor, a); len(engines) > 0 {
+		field("Engines", strings.Join(engines, ", ")+" (default first)")
+	}
 	if len(a.Connection) > 0 {
 		field("Profile", a.Connection)
 	}

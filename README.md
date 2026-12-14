@@ -1001,6 +1001,52 @@ approvals stay with the original configuration. Without this setting
 the workspace ID separates saved files and [inboxes](#actor-inbox)
 while the existing Actor concurrency limit applies.
 
+### Choose a model per turn
+
+Docker Agent runs every turn. To let a trusted application choose a model,
+add `engines` under the Actor's **private** connection in `connections.yaml`.
+For example, the [tasks Agentfile](examples/tasks/Agentfile) already sets
+`anthropic/claude-sonnet-4-5` as the default. Keep that model and add these
+fields alongside `model`, `executable` and `config_dir` on `company-chat`.
+
+```yaml
+engines:
+  claude: {model: anthropic/claude-sonnet-4-5, share_runner_access: true}
+  codex: {model: openai/gpt-5, share_runner_access: true}
+```
+
+**Enable sharing only when both providers may receive the runner's
+conversation and use its authorized files and tools.** Both aliases use
+the same Docker Agent executable and private profile. Configure access
+to the providers there. The aliases select native models and do not
+use host CLI subscriptions. Each entry must grant shared access and
+one must match the registered model. Without this map only the default
+model can run and the request must omit `engine`.
+
+Check `manager -p support inspect chat --check --json`. The `engines` list
+puts the default first. Each `engine_readiness` entry reports the same
+local check. Provider access and quota still require a real request.
+
+Pass `"engine":"codex"` or `"engine":"claude"` at the top level of a v1
+`run`, JSON session turn or API `run`. For example, this request selects
+the OpenAI model for one turn.
+
+```json
+{"version":1,"request_id":"review-2","engine":"codex","input":{"prompt":"Summarize the proposed change."}}
+```
+
+Omission selects the registered default. Keep the same project and
+`workspace_id` and give each turn a fresh request ID. The runner keeps
+its identity, workspace and concurrency limit. With aliases enabled,
+results and history include the selected `engine` and `model`.
+`manager stats --by model` attributes usage to the selected model.
+Approvals stay separate by alias. A delegated question uses the
+recipient's default. Manager rejects unknown or unapproved choices
+before dispatch and never retries on another model.
+
+Changing the private binding invalidates the session. Restart an online
+Agent after editing its profile. Start a fresh conversation after a change.
+
 ### Share a workspace across Actors
 
 A project runner, executor and reviewer can read the same published

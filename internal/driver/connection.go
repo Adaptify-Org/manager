@@ -27,6 +27,7 @@ import (
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
 type connection struct {
+	Engines      map[string]engineGrant    `yaml:"engines,omitempty" json:",omitempty"`
 	Development  map[string]shell.Checkout `yaml:"development" json:",omitempty"`
 	Shell        *shell.Config             `yaml:"shell" json:",omitempty"`
 	Volumes      map[string]volume.Storage `yaml:"volumes"`
@@ -161,6 +162,9 @@ func (c connection) ready(ctx context.Context) error {
 }
 
 func (c connection) validate() error {
+	if len(c.Engines) > 0 && (c.Driver != "docker-agent" || !c.validEngines()) {
+		return errors.New("connection_invalid")
+	}
 	for project, checkout := range c.Development {
 		if !volume.ValidName(project) || c.Shell == nil || !c.Shell.Persist || !checkout.Valid() {
 			return errors.New("connection_invalid")
@@ -218,7 +222,9 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		config.Checkout = profile.Development[project]
 	}
 	if config.Persist {
-		// Scope state to the exact Actor, model and host-approved profile.
+		// Explicit model grants share exactly the original Actor workspace.
+		// Keep them in the admission and tool binding, outside the storage key.
+		profile.Engines = nil
 		key := []any{"work-v1", project, a.Agent.Model, profile}
 		// Leave the key for existing callers byte-for-byte unchanged.
 		if workspaceScope != "" {
