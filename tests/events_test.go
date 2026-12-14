@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,10 +12,13 @@ import (
 // Drop a live observer, then stop one task while a sibling and later a
 // replacement hold slots on the same Actor. Both IDs are checked by the
 // runtime before a stop can be sent.
-// Verifies: S1.3.1, S2.6.1.
+// Verifies: S1.3.1, S2.6.1, F1.14.
 func TestStopProcessID(t *testing.T) {
 	s := newSandbox(t)
 	controlHost(t, s)
+	write(t, filepath.Join(s.dir, "duration.yaml"), "version: 1\nlimits: {duration: unlimited}\n")
+	s.run("compose", "apply", "duration.yaml")
+	contains(t, s.run("inspect", "chat"), "unlimited")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	start := func(key string) (string, func()) {

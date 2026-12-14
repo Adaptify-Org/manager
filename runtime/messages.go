@@ -220,6 +220,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 // PersistentShell tells the tool client how long files survive. Neither
 // the host storage location nor the contents are part of tool discovery.
 func (m messenger) PersistentShell() bool { return m.binding.Persist }
+func (m messenger) UnlimitedShell() bool  { return m.unlimited }
 
 // DevelopmentShell identifies an authorized, scoped working copy.
 // Satisfies: F1.21.
