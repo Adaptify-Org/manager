@@ -182,8 +182,11 @@ func (r Registry) Plan(c agent.Compose, expected *uint64) (Preview, error) {
 		}
 	}
 	for _, name := range c.Start {
-		if live, ok := running[name]; ok {
-			result.add("keep", "process", name, live[0].ID)
+		if worker := r.worker(name); worker != nil {
+			result.add("keep", "process", name, worker.ID)
+		} else if r.busy(name) {
+			err = errors.Join(err, fmt.Errorf("%s is running a task", name))
+			result.Blocked = err.Error()
 		} else {
 			result.add("start", "process", name, "")
 		}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Exercise the actual Docker Agent binary, Manager's private stdio MCP
@@ -25,15 +26,27 @@ func TestDockerAgentBinary(t *testing.T) {
 		t.Fatal("expected an absolute binary path")
 	}
 	var calls atomic.Int32
+	holding := make(chan struct{}, 2)
+	canceled := make(chan struct{}, 2)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Tools    []struct{ Function struct{ Name string } }
-			Messages []struct{ Role string }
+			Messages []struct{ Role, Content string }
 		}
 		if r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&req) != nil ||
 			len(req.Tools) != 1 || req.Tools[0].Function.Name != "list" {
 			t.Errorf("unexpected model request or tool set, %s", r.URL.Path)
 			http.Error(w, "unexpected", http.StatusBadRequest)
+			return
+		}
+		if n := len(req.Messages); n > 0 && strings.Contains(req.Messages[n-1].Content, "hold-turn") {
+			holding <- struct{}{}
+			select {
+			case <-r.Context().Done():
+				canceled <- struct{}{}
+			case <-time.After(12 * time.Second):
+				t.Error("Docker Agent failed to cancel provider request")
+			}
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -70,7 +83,7 @@ roles: {chat: {brief: Answer the question., permissions: [mcp.call]}}
 assignments: {app: [chat]}
 networks: {team: {services: [manager]}}
 actors:
-  chat: {identity: app, role: chat, connection: work, agentfile: Agentfile, networks: [team]}
+  chat: {identity: app, role: chat, connection: work, agentfile: Agentfile, networks: [team], limits: {concurrency: 3}}
 `)
 	s.run("compose", "apply")
 	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
@@ -97,5 +110,47 @@ connections:
 		}
 		got = response
 	}
+	// Hold two provider calls open while the third session completes a
+	// tool exchange. Cancel one explicitly and lose the other caller.
+	var held []string
+	var wait []func() error
+	for _, id := range []string{"hold-turn-1", "hold-turn-2"} {
+		cmd := s.command(t.Context(), "run", "chat", "--json")
+		cmd.Stdin = strings.NewReader(residentRequest(id))
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-holding:
+		case <-time.After(5 * time.Second):
+			t.Fatal("missing parallel turn")
+		}
+		held = append(held, s.registry().Live("chat").ID)
+		if len(held) == 1 {
+			wait = append(wait, cmd.Wait)
+		} else {
+			wait = append(wait, func() error {
+				if err := cmd.Process.Kill(); err != nil {
+					t.Fatal(err)
+				}
+				return cmd.Wait()
+			})
+		}
+	}
+	calls.Store(0)
+	s.task("chat", residentRequest("third"), true)
+	contains(t, s.run("ps"), "2/3", held[0], held[1])
+	contains(t, s.run("stop", held[0]), "stopped")
+	for _, finish := range wait {
+		if finish() == nil {
+			t.Fatal("canceled turn succeeded")
+		}
+		select {
+		case <-canceled:
+		case <-time.After(5 * time.Second):
+			t.Fatal("missing provider cancellation")
+		}
+	}
+	contains(t, s.run("ps"), "0/3", agent.ID)
 	s.checkPrivate()
 }

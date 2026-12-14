@@ -121,7 +121,7 @@ func (h *Host) Mount(name, spec string, save, remove bool) (Mounts, error) {
 		var live *Process
 		for i := range r.Processes {
 			p := &r.Processes[i]
-			if p.Actor == name && p.active() && p.From == "" {
+			if p.Actor == name && p.active() && !p.Resident() && p.From == "" {
 				if live != nil {
 					return errors.New("multiple active Processes, wait for a single run")
 				}

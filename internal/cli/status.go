@@ -12,7 +12,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"manager/internal/driver"
 	"manager/internal/project"
 	"manager/runtime"
 )
@@ -135,9 +134,10 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 					row.State = "starting"
 				}
 				if o.match("process", worker.ID) {
+					row.Process = worker.ID
 					row.Processes = append(row.Processes, worker.ID)
 				}
-			} else if row.Active == 0 && !driver.Permits(p.Dir, name, a) {
+			} else if row.Active == 0 && !r.ReadyLocally(p.Dir, name) {
 				row.State = "blocked"
 			}
 			if row.Active > 0 {
@@ -206,9 +206,9 @@ func (o options) ps() error {
 			return
 		}
 		view := o.viewOptions
-		if o.check && len(view.filters["status"]) > 0 {
+		if o.check && slices.Contains(view.filters["status"], "blocked") {
 			view.filters = maps.Clone(view.filters)
-			delete(view.filters, "status")
+			view.filters["status"] = append(slices.Clone(view.filters["status"]), "ready")
 		}
 		selected := view.rows(p, r, sessions, archived)
 		if o.check {
@@ -292,11 +292,14 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 		return w.Flush()
 	}
 	names := projectNames{}
-	running, starting, ready := 0, 0, 0
+	running, starting, ready, online := 0, 0, 0, 0
 	for _, row := range rows {
 		names.add(row.DisplayName, row.ProjectID)
 		if row.Readiness != nil && row.Readiness.State == "ready" {
 			ready++
+		}
+		if row.State == "online" {
+			online++
 		}
 		switch row.Status {
 		case "running":
@@ -335,6 +338,9 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 		fmt.Fprintf(w, "PROJECT  %s\n", name)
 	}
 	fmt.Fprintf(w, "%d registered, %d running, %d idle", len(rows), running, len(rows)-running-starting)
+	if online != 0 {
+		fmt.Fprintf(w, ", %d online", online)
+	}
 	if starting != 0 {
 		fmt.Fprintf(w, ", %d starting", starting)
 	}

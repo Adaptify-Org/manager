@@ -34,7 +34,7 @@ func TestResidentEndpoint(t *testing.T) {
 	defer listener.Close()
 	const id = "01234567-abcd-1234-dead-0123456789ab"
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[{"name":"plain"}]`) })
+	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[{"name":"plain"},{"name":"tools"}]`) })
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"status":"ok"}`) })
 	mux.HandleFunc("POST /api/sessions", func(w http.ResponseWriter, r *http.Request) {
 		var data map[string]string
@@ -44,7 +44,7 @@ func TestResidentEndpoint(t *testing.T) {
 		}
 		fmt.Fprintf(w, `{"id":%q,"safety_policy":"restricted"}`, id)
 	})
-	mux.HandleFunc("POST /api/sessions/"+id+"/agent/plain", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/sessions/"+id+"/agent/tools", func(w http.ResponseWriter, r *http.Request) {
 		var data struct{ Messages []struct{ Content string } }
 		if json.NewDecoder(r.Body).Decode(&data) != nil || len(data.Messages) != 1 {
 			http.Error(w, "bad turn", 400)
@@ -65,6 +65,9 @@ func TestResidentEndpoint(t *testing.T) {
 			http.Error(w, "bad cleanup", 400)
 			return
 		}
+		if _, err := os.Stat(filepath.Join(os.Getenv("DOCKER_AGENT_DATA_DIR"), "uncertain")); err == nil {
+			w.WriteHeader(http.StatusAccepted)
+		}
 		fmt.Fprint(w, `{"message":"session deleted"}`)
 	})
 	t.Fatal(http.Serve(listener, mux))
@@ -73,12 +76,14 @@ func TestResidentEndpoint(t *testing.T) {
 func lifetimeTeam(strategy string) string {
 	return fmt.Sprintf(`version: 1
 identities: {app: {}}
-roles: {chat: {brief: Answer a question.}}
+roles: {chat: {brief: Answer a question., permissions: [mcp.call]}}
+networks: {team: {services: [manager]}}
 assignments: {app: [chat]}
 actors:
   chat:
     identity: app
     role: chat
+    networks: [team]
     connection: approved
     agentfile: Agentfile
     %s
@@ -110,7 +115,12 @@ func TestActorLifetime(t *testing.T) {
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent")
 	contains(t, s.run("ps"), "blocked")
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [read]}\nvolumes: [/workspace]\n")
+	write(t, filepath.Join(dir, "README.md"), "fixture")
 	test, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -119,8 +129,8 @@ func TestActorLifetime(t *testing.T) {
 exec "%s" -test.run=^TestResidentEndpoint$ -- "$@"`, test))
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
-`, exe, dir))
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [read]}, volumes: {blue: {root: %q, files: [README.md]}}}
+`, exe, dir, dir))
 	team := filepath.Join(s.dir, "compose.yaml")
 	for _, bad := range []string{"strategy: never", "strategy: idle", "strategy: idle\n    timeout: 0s", "strategy: idle\n    timeout: 10", "strategy: always\n    timeout: 1s", "timeout: 30m"} {
 		write(t, team, lifetimeTeam(bad))
@@ -143,6 +153,9 @@ connections:
 		if s.command(t.Context(), "send", "chat", "no").Run() == nil {
 			t.Fatal("model accepted echo command")
 		}
+		if s.command(t.Context(), "mount", "chat", "blue:/workspace:ro").Run() == nil {
+			t.Fatal("idle supervisor accepted a temporary task mount")
+		}
 		turn := s.task("chat", residentRequest(fmt.Sprintf("turn%d", i)), true)
 		if string(turn.Result) != `"answer"` || s.registry().Live("chat").ID != worker.ID {
 			t.Fatal(turn)
@@ -155,6 +168,9 @@ connections:
 			t.Fatal(err)
 		}
 		p := s.waitForActor(true)
+		s.run("mount", "chat", "blue:/workspace:ro")
+		contains(t, s.run("mount", "chat"), "blue:/workspace:ro")
+		s.run("unmount", "chat", "/workspace")
 		if i == 2 {
 			time.Sleep(500 * time.Millisecond)
 		}
@@ -175,6 +191,16 @@ connections:
 			if s.command(t.Context(), "done", "chat").Run() == nil {
 				t.Fatal("always treated as on-demand")
 			}
+			write(t, filepath.Join(dir, "agent.env"), "TEST_ONLY=changed\n")
+			contains(t, s.run("ps", "--check", "--json"), "agent_restart_required")
+			if s.command(t.Context(), "start", "chat").Run() == nil {
+				t.Fatal("reused a stale binding")
+			}
+			if res := s.task("chat", residentRequest("stale"), false); res.Error != "agent_restart_required" || res.ProcessID != "" {
+				t.Fatal(res)
+			}
+			s.run("restart", "chat")
+			s.task("chat", residentRequest("refreshed"), true)
 			s.run("stop", "chat")
 		case 1:
 			s.run("done", "chat")
@@ -191,5 +217,15 @@ connections:
 			s.run("stop", "chat")
 		}
 	}
+	write(t, team, lifetimeTeam(""))
+	s.run("up")
+	write(t, filepath.Join(dir, "uncertain"), "")
+	if res := s.task("chat", residentRequest("uncertain"), false); res.Error != "session_cleanup_failed" || res.Result != nil {
+		t.Fatal(res)
+	}
+	if res := s.task("chat", residentRequest("after"), false); res.Error != "agent_unavailable" || res.ProcessID != "" {
+		t.Fatal(res)
+	}
+	s.run("down")
 	s.checkPrivate()
 }

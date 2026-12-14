@@ -67,8 +67,9 @@ Definitions and tools
   manager mcp ACTOR
 
 Across this Manager home
-  ps groups agents by project. Use --filter status=running for active agents,
-  -q for live Process IDs or --details for identities and roles.
+  ps groups agents by project. Filter by status=online for attached model
+  Actors or status=working for active turns. Use -q for live Process IDs
+  or --details for identities and roles.
   --check verifies local readiness without sending a task or testing quota.
   rename sets a display name. Keep the original key for -p.
   archive hides an idle project from ps. Use ps -a to include archived projects.
@@ -85,6 +86,8 @@ Across this Manager home
   parent_id, request_id or session.
 
 One project
+  start ACTOR keeps Docker Agent online according to the Actor's strategy.
+  done ACTOR releases an on-demand Agent after the assignment ends.
   api ACTOR serves a trusted application over MCP stdio for one Actor.
   compose ps shows the current team, including idle Actors.
   Use -f FILE for its directory, -p NAME for a shared named project or
@@ -92,6 +95,14 @@ One project
   Other commands default to the directory of compose.yaml.
 
 Use --if-revision N on plan, apply or up for conditional changes.`
+
+func printStart(proc runtime.Process) {
+	state := proc.Status
+	if proc.Resident() && state == "running" {
+		state = "online"
+	}
+	fmt.Println(proc.Actor, proc.ID, state)
+}
 
 func output(value any) error {
 	enc := json.NewEncoder(os.Stdout)
@@ -157,7 +168,7 @@ func (o options) compose() error {
 		err = errors.Join(err, output(processes))
 	} else {
 		for _, proc := range processes {
-			fmt.Println(proc.Actor, proc.ID, proc.Status)
+			printStart(proc)
 		}
 	}
 	if !o.foreground || len(owned) == 0 {
@@ -264,7 +275,7 @@ func Run(args []string) error {
 		if o.json {
 			return output(proc)
 		}
-		fmt.Println(proc.Actor, proc.ID, proc.Status)
+		printStart(proc)
 		return nil
 	case "done":
 		return host.Done(name)

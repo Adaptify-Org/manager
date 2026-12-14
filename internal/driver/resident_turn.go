@@ -54,43 +54,75 @@ func localJSON(ctx context.Context, dir, method, path string, in, out any) error
 	return nil
 }
 
-// runResident gives one Process a fresh session in the attached Agent. A fixed
-// title avoids model-driven title generation. Delete even on cancellation.
+// Turn belongs to one admitted Process. The supervisor owns cleanup even
+// when the caller disappears. A fixed title prevents a model-generated title.
 // Satisfies: F1.9, S1.3.2.
-func (t *Task) runResident(ctx context.Context, body []byte, schema *jsonschema.Resolved) (result json.RawMessage, err error) {
-	dir := t.ResidentDir
-	wd := filepath.Join(dir, t.ProcessID)
+type Turn struct {
+	ID    string
+	Close func() error
+}
+
+var errCleanup = errors.New("session_cleanup_failed")
+
+func (s *Resident) OpenTurn(process string) (*Turn, error) {
+	if s.failed.Load() {
+		return nil, unavailable
+	}
+	wd := filepath.Join(s.Dir, process)
 	if os.Mkdir(wd, 0700) != nil {
 		return nil, unavailable
 	}
-	defer os.RemoveAll(wd)
 	var session struct {
 		ID       string `json:"id"`
 		Safety   string `json:"safety_policy"`
 		Approved bool   `json:"tools_approved"`
 	}
-	start, cancel := context.WithTimeout(ctx, 3*time.Second)
+	start, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	template := map[string]string{"title": "Manager", "working_dir": wd, "safety_policy": "restricted"}
-	if localJSON(start, dir, http.MethodPost, "/api/sessions", template, &session) != nil || !sessionID.MatchString(session.ID) {
+	if localJSON(start, s.Dir, http.MethodPost, "/api/sessions", template, &session) != nil || !sessionID.MatchString(session.ID) {
+		_ = os.RemoveAll(wd)
 		return nil, unavailable
 	}
-	path := "/api/sessions/" + session.ID
-	defer func() {
+	turn := &Turn{ID: session.ID, Close: func() error {
+		defer os.RemoveAll(wd)
 		stop, release := context.WithTimeout(context.Background(), 3*time.Second)
 		defer release()
 		var reply struct{ Message string }
-		if localJSON(stop, dir, http.MethodDelete, path+"?wait=true&timeout=2s", nil, &reply) != nil && err == nil {
-			result, err = nil, errors.New("session_cleanup_failed")
+		path := "/api/sessions/" + session.ID + "?wait=true&timeout=2s"
+		if localJSON(stop, s.Dir, http.MethodDelete, path, nil, &reply) != nil {
+			// A 202 response leaves execution uncertain. Refuse further
+			// turns until restart without interrupting sibling sessions.
+			s.failed.Store(true)
+			return errCleanup
 		}
-	}()
+		return nil
+	}}
 	if session.Safety != "restricted" || session.Approved {
+		_ = turn.Close()
 		return nil, unavailable
 	}
+	return turn, nil
+}
+
+func (t *Task) runResident(ctx context.Context, body []byte, schema *jsonschema.Resolved) (result json.RawMessage, err error) {
+	turn, err := t.OpenTurn()
+	if err != nil {
+		return nil, unavailable
+	}
+	defer func() {
+		if turn.Close() != nil {
+			result, err = nil, errCleanup
+		}
+	}()
+	if !sessionID.MatchString(turn.ID) {
+		return nil, unavailable
+	}
+	path := "/api/sessions/" + turn.ID + "/agent/" + teamName(t.MCP.Tools)
 	body = agentInput(body)
 	t.Usage.frame(len(instruction) + len(body))
 	input := map[string]any{"messages": []map[string]string{{"role": "user", "content": string(body)}}}
-	resp, err := localRequest(ctx, dir, http.MethodPost, path+"/agent/"+teamName(t.MCP.Tools), input)
+	resp, err := localRequest(ctx, t.ResidentDir, http.MethodPost, path, input)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +130,7 @@ func (t *Task) runResident(ctx context.Context, body []byte, schema *jsonschema.
 	if typ, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || typ != "text/event-stream" {
 		return nil, errors.New("invalid_response")
 	}
-	return t.readStream(resp.Body, session.ID, schema)
+	return t.readStream(resp.Body, turn.ID, schema)
 }
 
 // Docker Agent's API wraps each JSON event in exactly one SSE data line.

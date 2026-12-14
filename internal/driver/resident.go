@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -25,6 +26,7 @@ type Resident struct {
 	Binding string
 	Done    <-chan struct{}
 	cancel  context.CancelFunc
+	failed  atomic.Bool
 }
 
 var unavailable = errors.New("agent_unavailable")
@@ -59,6 +61,15 @@ func (c connection) binding() string {
 }
 
 func (t *Task) Binding() string { return t.profile.binding() }
+
+// ResidentBinding checks private configuration without launching a model.
+func ResidentBinding(home, name string, a agent.Actor) string {
+	c, err := load(home, name, a)
+	if err != nil {
+		return ""
+	}
+	return c.binding()
+}
 
 // Docker Agent loads a fixed set of teams at startup. A delegated question
 // has no tools, a review only shell, and board needs a scoped workspace.
@@ -103,7 +114,7 @@ func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
 	return names, nil
 }
 
-func Launch(home, name string, a agent.Actor, m MCP) (*Resident, error) {
+func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*Resident, error) {
 	c, err := load(home, name, a)
 	if err != nil {
 		return nil, err
@@ -112,7 +123,7 @@ func Launch(home, name string, a agent.Actor, m MCP) (*Resident, error) {
 	if err != nil {
 		return nil, unavailable
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	server := &Resident{Dir: dir, Binding: c.binding(), Done: done, cancel: cancel}
 	ready := false
@@ -178,6 +189,9 @@ func (s *Resident) Close() {
 }
 
 func (s *Resident) Healthy() bool {
+	if s.failed.Load() {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	var result struct{ Status string }

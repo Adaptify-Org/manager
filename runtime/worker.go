@@ -36,6 +36,10 @@ func (h *Host) exchange(id string, q request) (string, error) {
 		return "", err
 	}
 	defer c.Close()
+	return exchangeOn(c, id, q)
+}
+
+func exchangeOn(c net.Conn, id string, q request) (string, error) {
 	if err := c.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
 		return "", err
 	}

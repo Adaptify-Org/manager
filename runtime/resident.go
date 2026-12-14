@@ -1,11 +1,13 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"os"
+	"os/signal"
 	"syscall"
 	"time"
 
@@ -17,6 +19,16 @@ import (
 // Satisfies: S1.3.2.
 func (p Process) Resident() bool {
 	return p.RequestID == "" && p.Definition.Agent.ModelTask()
+}
+
+func (r *Registry) markRunning(p *Process) {
+	p.Status = "running"
+	if p.Resident() {
+		if r.Wake == nil {
+			r.Wake = make(map[string]bool)
+		}
+		r.Wake[p.Actor] = true
+	}
 }
 
 func (r Registry) worker(name string) *Process {
@@ -71,12 +83,58 @@ func (h *Host) attachAgent(r *Registry, name string, t *driver.Task) error {
 		}
 		p = &next
 	}
-	dir, err := h.exchange(p.ID, request{Op: "attach", Name: t.Binding()})
-	if err != nil || dir == "" {
-		return errors.New("agent_unavailable")
+	dir, err := h.agentDir(p.ID, t.Binding())
+	if err != nil {
+		return err
 	}
+	worker := p.ID
 	t.ResidentDir = dir
+	t.OpenTurn = func() (*driver.Turn, error) { return h.openTurn(worker, t.ProcessID) }
 	return nil
+}
+
+func (h *Host) checkAgent(p Process) error {
+	_, err := h.agentDir(p.ID, driver.ResidentBinding(h.home, p.Actor, p.Definition))
+	return err
+}
+
+func (h *Host) agentDir(id, binding string) (string, error) {
+	dir, err := h.exchange(id, request{Op: "attach", Name: binding})
+	if err != nil && err.Error() == "agent_restart_required" {
+		return "", errors.New("agent_restart_required")
+	}
+	if err != nil || dir == "" {
+		return "", errors.New("agent_unavailable")
+	}
+	return dir, nil
+}
+
+// Keep one control connection open for the entire turn. If the task
+// owner dies, EOF still tells the supervisor to delete the session.
+func (h *Host) openTurn(worker, process string) (*driver.Turn, error) {
+	c, err := net.DialTimeout("unix", h.socket(worker), time.Second)
+	if err != nil {
+		return nil, err
+	}
+	session, err := exchangeOn(c, worker, request{Op: "session", Name: process})
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	return &driver.Turn{ID: session, Close: func() error {
+		defer c.Close()
+		if err := c.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+			return err
+		}
+		if err := c.(*net.UnixConn).CloseWrite(); err != nil {
+			return err
+		}
+		var result reply
+		if json.NewDecoder(io.LimitReader(c, 1024)).Decode(&result) != nil || result.Text != "closed" {
+			return errors.New("session_cleanup_failed")
+		}
+		return nil
+	}}, nil
 }
 
 // serveAgent owns the private service for as long as it is online. The
@@ -93,7 +151,9 @@ func (h *Host) serveAgent(listener *net.UnixListener, p Process, lease *os.File)
 		return err
 	}
 	m := driver.MCP{Executable: exe, Args: []string{"__mcp", home, p.Actor, "."}, Tools: p.Access.MCP["manager"]}
-	server, err := driver.Launch(home, p.Actor, p.Definition, m)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	server, err := driver.Launch(ctx, home, p.Actor, p.Definition, m)
 	if err != nil {
 		return err
 	}
@@ -124,19 +184,24 @@ func (h *Host) serveAgent(listener *net.UnixListener, p Process, lease *os.File)
 		if err != nil {
 			return errors.New("agent exited")
 		}
-		if handleAgent(conn, p.ID, server) {
+		if h.handleAgent(conn, p, server) {
 			return nil
 		}
 	}
 }
 
-func handleAgent(conn net.Conn, id string, server *driver.Resident) bool {
-	defer conn.Close()
+func (h *Host) handleAgent(conn net.Conn, p Process, server *driver.Resident) bool {
+	var q request
+	transferred := false
+	defer func() {
+		if !transferred {
+			conn.Close()
+		}
+	}()
 	if conn.SetDeadline(time.Now().Add(2*time.Second)) != nil {
 		return false
 	}
-	var q request
-	if json.NewDecoder(io.LimitReader(conn, 1024)).Decode(&q) != nil || q.ID != id {
+	if json.NewDecoder(io.LimitReader(conn, 1024)).Decode(&q) != nil || q.ID != p.ID {
 		return false
 	}
 	var res reply
@@ -146,8 +211,14 @@ func handleAgent(conn net.Conn, id string, server *driver.Resident) bool {
 		if !server.Healthy() {
 			res.Error = "agent_unavailable"
 		}
+	case "session":
+		transferred = true
+		go h.serveTurn(conn, p, q.Name, server)
+		return false
 	case "attach":
-		if q.Name != server.Binding || !server.Healthy() {
+		if q.Name != server.Binding {
+			res.Error = "agent_restart_required"
+		} else if !server.Healthy() {
 			res.Error = "agent_unavailable"
 		} else {
 			res.Text = server.Dir
@@ -157,6 +228,30 @@ func handleAgent(conn net.Conn, id string, server *driver.Resident) bool {
 	}
 	_ = json.NewEncoder(conn).Encode(res)
 	return q.Op == "stop"
+}
+
+func (h *Host) serveTurn(conn net.Conn, worker Process, id string, server *driver.Resident) {
+	defer conn.Close()
+	r, err := h.read()
+	if err != nil || !ValidProcessID(id) {
+		return
+	}
+	p := r.live(worker.Actor, id)
+	if p == nil || p.RequestID == "" || p.Status != "running" {
+		return
+	}
+	turn, err := server.OpenTurn(id)
+	if err != nil {
+		return
+	}
+	if json.NewEncoder(conn).Encode(reply{Text: turn.ID}) == nil && conn.SetDeadline(time.Time{}) == nil {
+		var b [1]byte
+		_, _ = conn.Read(b[:])
+	}
+	if turn.Close() == nil {
+		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+		_ = json.NewEncoder(conn).Encode(reply{Text: "closed"})
+	}
 }
 
 // Check expiry under the admission lock. A busy registry may be waiting

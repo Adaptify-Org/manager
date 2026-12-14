@@ -96,6 +96,9 @@ func (h *Host) StopID(ctx context.Context, actor, id, request string) (string, e
 			for i := len(r.Processes) - 1; i >= 0; i-- {
 				p := &r.Processes[i]
 				if p.ID == id && p.Actor == actor && !p.active() {
+					if p.Failure == "session_cleanup_failed" {
+						return "", errors.New("stop_unconfirmed")
+					}
 					return p.Status, nil
 				}
 			}

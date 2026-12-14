@@ -17,6 +17,7 @@ import (
 // Task is a validated, single-use driver invocation.
 type Task struct {
 	ResidentDir  string
+	OpenTurn     func() (*Turn, error)
 	ProcessID    string
 	InboxBinding string
 	Inbox        string
@@ -127,6 +128,9 @@ func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error)
 		t.Usage.Attempts++
 	}
 	out, err := t.run(ctx, lease)
+	if errors.Is(err, errCleanup) {
+		return nil, err
+	}
 	switch ctx.Err() {
 	case context.Canceled:
 		return nil, errors.New("interrupted")

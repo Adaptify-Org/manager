@@ -131,7 +131,7 @@ func (h *Host) recover(r *Registry) error {
 			changed = true
 		} else if p.Status == "starting" {
 			if _, err := h.exchange(p.ID, request{Op: "ping"}); err == nil {
-				p.Status = "running"
+				r.markRunning(p)
 				changed = true
 			}
 		}
@@ -198,6 +198,12 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 		return Process{}, fmt.Errorf("use manager run for %s", name)
 	}
 	if p := r.worker(name); p != nil {
+		if p.Resident() {
+			if err := h.checkAgent(*p); err != nil {
+				return *p, err
+			}
+			return *p, nil
+		}
 		if _, err := h.exchange(p.ID, request{Op: "ping"}); err != nil {
 			return *p, fmt.Errorf("worker holds its lease but is unreachable: %w", err)
 		}
@@ -243,13 +249,7 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 		deadline := time.Now().Add(4 * time.Second)
 		for {
 			if _, e := h.exchange(p.ID, request{Op: "ping"}); e == nil {
-				current.Status = "running"
-				if current.Resident() {
-					if r.Wake == nil {
-						r.Wake = make(map[string]bool)
-					}
-					r.Wake[name] = true
-				}
+				r.markRunning(current)
 				return *current, h.save(r)
 			}
 			if time.Now().After(deadline) {
