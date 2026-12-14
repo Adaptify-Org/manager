@@ -33,6 +33,20 @@ type Usage struct {
 	ContextTokens *int64 `json:"context_tokens,omitempty"`
 	ContextLimit  *int64 `json:"context_limit,omitempty"`
 	Partial       bool   `json:"partial,omitempty"`
+
+	// ModelRuns counts the engine runs of a task that called continue,
+	// from 2. Tokens, cost, calls and tools add up across them, and the
+	// context is the current run's. The engine counts cost per run.
+	ModelRuns int `json:"model_runs,omitempty"`
+	spent     float64
+}
+
+// rerun starts a fresh engine run of the same task.
+func (u *Usage) rerun() {
+	if u.CostUSD != nil {
+		u.spent = *u.CostUSD
+	}
+	u.ContextTokens = nil
 }
 
 // MCPUsage measures what Manager served. A client decides which of those
@@ -104,7 +118,8 @@ func (u *Usage) report(raw json.RawMessage) bool {
 		return true
 	}
 	if event.Cost > 0 && event.Cost < 1e9 {
-		u.CostUSD = &event.Cost
+		cost := u.spent + event.Cost
+		u.CostUSD = &cost
 	}
 	u.ContextTokens, u.ContextLimit = reading(event.Length), reading(event.Limit)
 	m := event.Last

@@ -2,6 +2,7 @@ package driver
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -156,6 +157,12 @@ func (w *agentEvents) result(schema *jsonschema.Resolved) (json.RawMessage, erro
 	}
 	if w.failure != nil {
 		return nil, w.failure
+	}
+	// A run that recorded continue ends here. Its reply is never read.
+	if next := w.task.Next; w.stopped && next != nil {
+		if more, err := next(); err != nil || more {
+			return nil, cmp.Or(err, errContinued)
+		}
 	}
 	if !w.stopped || strings.TrimSpace(w.answer.String()) == "" {
 		return nil, errors.New("invalid_response")

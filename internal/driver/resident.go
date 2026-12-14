@@ -63,8 +63,19 @@ func (c connection) binding() string {
 func (t *Task) Binding() string { return t.profile.binding() }
 
 // An online Agent keeps the instruction its teams were written with at start,
-// so a changed instruction needs a restart, as a changed profile does.
-func (c connection) agentBinding() string { return teamsBinding(c.binding(), instruction) }
+// so a changed instruction needs a restart, as a changed profile does. So
+// does compaction, which is off for a task that continues from its notes.
+func (c connection) agentBinding() string {
+	policy := instruction
+	if c.continues() {
+		policy += "\nsession_compaction: false"
+	}
+	return teamsBinding(c.binding(), policy)
+}
+
+// continues reports whether a task with this profile's shell may carry on
+// through continue: its workspace is saved.
+func (c connection) continues() bool { return c.Shell != nil && c.Shell.Persist }
 
 func teamsBinding(binding, policy string) string {
 	if binding == "" {
@@ -91,9 +102,12 @@ func ResidentBinding(home, name string, a agent.Actor) string {
 // Each team still launches Manager MCP in the request's own working directory.
 func (t *Task) teamName() string {
 	tools := t.MCP.Tools
-	prefix := ""
+	prefix, suffix := "", ""
 	if t.Engine != "" {
 		prefix = t.Engine + "-"
+	}
+	if slices.Contains(tools, "continue") {
+		suffix = "-continue"
 	}
 	switch {
 	case len(tools) == 0:
@@ -101,9 +115,9 @@ func (t *Task) teamName() string {
 	case len(tools) == 1 && tools[0] == "shell":
 		return prefix + "review"
 	case slices.Contains(tools, "board"):
-		return prefix + "scoped"
+		return prefix + "scoped" + suffix
 	default:
-		return prefix + "tools"
+		return prefix + "tools" + suffix
 	}
 }
 
@@ -115,6 +129,11 @@ func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
 	variants := [][]string{nil, m.Tools}
 	if slices.Contains(m.Tools, "board") {
 		variants = append(variants, slices.DeleteFunc(slices.Clone(m.Tools), func(name string) bool { return name == "board" }))
+	}
+	if c.continues() && slices.Contains(m.Tools, "shell") {
+		for _, tools := range variants[1:] {
+			variants = append(variants, append(slices.Clone(tools), "continue"))
+		}
 	}
 	if slices.Contains(m.Tools, "shell") {
 		variants = append(variants, []string{"shell"})

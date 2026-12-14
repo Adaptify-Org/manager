@@ -25,6 +25,20 @@ const (
 	notesHidden = "[Manager could not show /work/MEMORY.md. Read it with the shell before writing it.]"
 )
 
+// Notebook reports whether runs start on notes from this workspace and may
+// carry on from them: a persistent workspace that is neither a development
+// shell nor a review copy.
+func (c Config) Notebook() bool {
+	return c.Persist && c.Checkout == (Checkout{}) && !c.review && filepath.IsAbs(c.store)
+}
+
+// HasNotes reports whether the last save holds notes a fresh run can start
+// from: a readable MEMORY.md at its root with more than white space.
+func (c Config) HasNotes() bool {
+	notes, ok := c.Notes()
+	return ok && notes != notesNone && notes != notesHidden && strings.TrimSpace(notes) != ""
+}
+
 // Notes reads the Actor's notes, the regular file MEMORY.md at the root of
 // the last save, on the host with no container and nothing written. It is
 // not ok without a persistent, non-development workspace. No save or no
@@ -32,7 +46,7 @@ const (
 // link, device or directory named MEMORY.md, or text that is not UTF-8 says
 // the notes could not be shown.
 func (c Config) Notes() (string, bool) {
-	if !c.Persist || c.Checkout != (Checkout{}) || c.review || !filepath.IsAbs(c.store) {
+	if !c.Notebook() {
 		return "", false
 	}
 	err := project.CheckHome(filepath.Dir(c.store))

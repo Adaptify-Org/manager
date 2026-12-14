@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -33,6 +34,44 @@ type Messenger interface {
 	List(role string) ([]Peer, error)
 	Send(ctx context.Context, actor, message string) (string, error)
 	Request(ctx context.Context, actor, reason, message string) (string, error)
+	Continue(ctx context.Context) error
+}
+
+// Continue's refusals that the model reads as their own text. Any other
+// error means Manager could not save /work or record the call.
+var (
+	ErrNoNotes = errors.New("no notes in the save")
+	ErrLastRun = errors.New("last run of the task")
+)
+
+// MaxRuns caps the runs of one task. It bounds a model that keeps calling
+// continue without progress, even a task without a deadline, to a few
+// context windows, while the daily limits stay the budget.
+const MaxRuns = 8
+
+// The fixed texts of continue. Each answer is plain text, never a tool
+// error, so a refusal leaves the run going.
+// Satisfies: F1.24.
+const (
+	continueTool    = "Use when the meter shows your context getting full or the work reaches a natural break. First bring /work/MEMORY.md up to date: what is done, what is decided, what is next. Then this run ends and a fresh run of the same task starts from those notes; nothing else is carried over."
+	continued       = "Saved /work with your notes. This run is ending: reply in one short line and call no more tools. A fresh run of this task starts from /work/MEMORY.md."
+	continueNoNotes = "Not continued: the save holds no readable, non-empty /work/MEMORY.md. Nothing was recorded and this run goes on. Write what is done, what is decided and what is next there first."
+	continueLast    = "Not continued: this task has had its 8 runs. Nothing was recorded. Finish the work in this run and reply."
+	continueFailed  = "Not continued: Manager could not save /work. Nothing was recorded and this run goes on."
+	runEnding       = "Refused: this run is ending after continue. Reply in one short line now; a fresh run of this task starts from /work/MEMORY.md."
+)
+
+// After a successful continue the run is ending. Refuse every later call,
+// so nothing changes the save the next run starts from.
+func endRun(ending *atomic.Bool) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/call" && ending.Load() {
+				return textResult(runEnding), nil
+			}
+			return next(ctx, method, req)
+		}
+	}
 }
 
 type listInput struct {
@@ -208,6 +247,27 @@ func managerServer(m Messenger, tools []string, observe func(string)) (*mcp.Serv
 					return nil, nil, err
 				}
 				return textResult(answer), nil, nil
+			})
+	}
+	if slices.Contains(tools, "continue") {
+		ending := new(atomic.Bool)
+		server.AddReceivingMiddleware(endRun(ending))
+		mcp.AddTool(server, &mcp.Tool{Name: "continue", Description: continueTool},
+			func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+				if observe != nil {
+					observe("manager.continue")
+				}
+				err := m.Continue(ctx)
+				ending.Store(err == nil)
+				switch {
+				case err == nil:
+					return textResult(continued), nil, nil
+				case errors.Is(err, ErrNoNotes):
+					return textResult(continueNoNotes), nil, nil
+				case errors.Is(err, ErrLastRun):
+					return textResult(continueLast), nil, nil
+				}
+				return textResult(continueFailed), nil, nil
 			})
 	}
 	if slices.Contains(tools, "send") {

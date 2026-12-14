@@ -214,6 +214,9 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		if m.review {
 			return m, r.modelTools(p), nil
 		}
+		if config.Notebook() && p.RequestID != "" {
+			return m, append(slices.Clone(p.managerTools()), "continue"), nil
+		}
 	}
 	return m, p.managerTools(), nil
 }

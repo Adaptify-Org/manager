@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -14,6 +15,12 @@ import (
 	"manager/agent"
 	"manager/internal/shell"
 )
+
+// continuedRun opens each fresh run of a task that called continue.
+// Satisfies: F1.24.
+const continuedRun = "This is run %d of the same task, started fresh after continue. Only memory carries over from the earlier runs."
+
+var errContinued = errors.New("continued")
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
@@ -36,6 +43,11 @@ type Task struct {
 	profile      connection
 	timeout      time.Duration
 	run          func(context.Context, *os.File) (json.RawMessage, error)
+
+	// Next runs after a run that ended normally, before its reply is read.
+	// It tells whether the run recorded continue, so a fresh run of the
+	// same task starts, or fails the task with a safe error.
+	Next func() (bool, error)
 }
 
 // Meter receives a running task's deadline when its timer starts, and a
@@ -117,29 +129,47 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	switch a.Agent.Driver {
 	case "docker-agent":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
+			prompt := q.Prompt
 			// Inject the inbox after capturing the original turn for history.
 			q.Prompt += t.Inbox
 			envelope := struct {
-				Role    string  `json:"role"`
-				Request any     `json:"request"`
-				Memory  *string `json:"memory,omitempty"`
+				Role      string  `json:"role"`
+				Request   any     `json:"request"`
+				Memory    *string `json:"memory,omitempty"`
+				Continued string  `json:"continued,omitempty"`
 			}{Role: brief, Request: q}
-			// Read the Actor's notes under the lease, from the save its shell
-			// restores. Only the model receives them.
-			if notes, ok := t.Workspace.Notes(); ok {
-				envelope.Memory, t.Usage.MemoryBytes = &notes, len(notes)
+			for {
+				// Read the Actor's notes under the lease, from the save its shell
+				// restores. Only the model receives them.
+				if notes, ok := t.Workspace.Notes(); ok {
+					envelope.Memory, t.Usage.MemoryBytes = &notes, len(notes)
+				}
+				body, err := json.Marshal(envelope)
+				if err != nil {
+					return nil, errors.New("invalid_input")
+				}
+				if t.profile.Driver == "claude" {
+					return t.runClaude(ctx, lease, body, schema)
+				}
+				var out json.RawMessage
+				if t.ResidentDir != "" {
+					out, err = t.runResident(ctx, body, schema)
+				} else {
+					out, err = t.runAgent(ctx, lease, body, schema)
+				}
+				if !errors.Is(err, errContinued) {
+					return out, err
+				}
+				// The same request goes on in a fresh engine run once the last
+				// one has let go of the workspace. The inbox came only once.
+				q.Prompt, t.Usage.InboxBytes, t.BackendID = prompt, 0, ""
+				envelope.Request = q
+				envelope.Continued = fmt.Sprintf(continuedRun, t.Usage.ModelRuns)
+				t.Usage.rerun()
+				if t.Workspace.Released(ctx) != nil {
+					return nil, errors.New("workspace_failed")
+				}
 			}
-			body, err := json.Marshal(envelope)
-			if err != nil {
-				return nil, errors.New("invalid_input")
-			}
-			if t.profile.Driver == "claude" {
-				return t.runClaude(ctx, lease, body, schema)
-			}
-			if t.ResidentDir != "" {
-				return t.runResident(ctx, body, schema)
-			}
-			return t.runAgent(ctx, lease, body, schema)
 		}
 	case "cortexos":
 		t.BackendID = "mgr-" + strings.ToLower(rand.Text()[:18])

@@ -59,6 +59,8 @@ type Process struct {
 	ParentID   string        `json:"parent_id,omitempty"`
 	SessionID  string        `json:"session_id,omitempty"`
 	Usage      *driver.Usage `json:"usage,omitempty"`
+	// Continuing marks a run that called continue, until the next starts.
+	Continuing bool `json:"continuing,omitempty"`
 }
 
 func (p Process) active() bool { return p.Status == "running" || p.Status == "starting" }
@@ -93,6 +95,7 @@ func (p *Process) finish(status string) {
 	}
 	p.InboxBinding = ""
 	p.Deadline = nil
+	p.Continuing = false
 	now := time.Now().UTC()
 	p.Status, p.Ended = status, &now
 	p.expirePermissions(now)

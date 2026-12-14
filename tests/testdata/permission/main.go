@@ -52,6 +52,8 @@ func main() {
 		tool = "read"
 	} else if strings.Contains(string(data), "show meter") {
 		tool = "list"
+	} else if strings.Contains(string(data), "continue fixture") {
+		tool = "continue"
 	}
 	cfg, err := os.ReadFile(args[len(args)-2])
 	var doc struct {
@@ -92,6 +94,40 @@ func main() {
 	cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: exec.CommandContext(ctx, s.Command, s.Args...)}, nil)
 	if err != nil {
 		os.Exit(4)
+	}
+	if tool == "continue" {
+		// Run 1 ends on its notes and run 2 replies from them. Forever
+		// continues until Manager refuses.
+		call := func(name, command string) string {
+			args := map[string]string{}
+			if name == "shell" {
+				args["command"] = command
+			}
+			res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+			if err != nil || res.IsError || len(res.Content) == 0 {
+				os.Exit(20)
+			}
+			return res.Content[0].(*mcp.TextContent).Text
+		}
+		answer := "final reply"
+		switch {
+		case strings.Contains(string(data), "forever"):
+			call("shell", "echo forever >MEMORY.md")
+			answer = call("continue", "")
+		case !strings.Contains(string(data), "This is run 2 of the same task"):
+			if call("shell", "rm -f MEMORY.md") != "exit=0\n" || !strings.HasPrefix(call("continue", ""), "Not continued: the save holds no") ||
+				call("shell", "printf private-notes-5150 >MEMORY.md; exit 3") != "exit=3\n" ||
+				!strings.HasPrefix(call("continue", ""), "Saved /work") || !strings.HasPrefix(call("shell", "echo late"), "Refused: this run is ending") {
+				os.Exit(21)
+			}
+			answer = "discarded-reply-8812"
+		case !strings.Contains(string(data), "private-notes-5150"):
+			os.Exit(22)
+		}
+		cs.Close()
+		fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
+		finish(answer)
+		return
 	}
 	if tool == "list" {
 		// Report what the model saw before and after one model call.
@@ -173,9 +209,11 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 	}
 	if tool == "shell" {
 		persist := strings.Contains(string(data), "saved workspace")
+		// A saved workspace also offers continue, listed first.
 		list, err := cs.ListTools(ctx, nil)
-		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "shell" ||
-			!handoff && strings.Contains(list.Tools[0].Description, "untrusted handoff notes") != persist {
+		if err != nil || len(list.Tools) == 0 || len(list.Tools) > 2 || list.Tools[0].Name != "shell" && list.Tools[0].Name != "continue" ||
+			list.Tools[len(list.Tools)-1].Name != "shell" ||
+			!handoff && strings.Contains(list.Tools[len(list.Tools)-1].Description, "untrusted handoff notes") != persist {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
