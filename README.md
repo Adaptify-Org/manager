@@ -21,7 +21,7 @@ Stop a team with `manager down` and every Actor stays registered.
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Agent shells | Give a Codex or Claude Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh, [resume saved work](#resume-work-across-sessions) or [separate runners](#separate-runners-of-the-same-actor). | Manage saved workspaces across hosts. |
 | Memory and storage | Keep handoff notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
-| Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
+| Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. Codex and Claude Actors can [see who is working on what](#workspace-board) and [receive updates](#actor-inbox) during a turn. | Respond to events and deliver messages across hosts. |
 | Application control | [Run, inspect and stop a task](#local-application-api) from a trusted MCP client. [Follow Process events](#follow-a-process) without reading prompts. | Support remote application clients. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
 | Sessions | [Talk to Codex or Claude](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
@@ -134,6 +134,7 @@ cd ../..
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
 | `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
 | `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Codex or Claude Actor. |
+| `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
 | `manager connection path` | Print the private path for this project's host configuration. |
 | `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
 | `manager ps` | Group agents by project and show recent activity, including idle agents. |
@@ -865,11 +866,15 @@ C4Container
         Container(executor, "Executor", "Actor", "Private inbox and /work")
         Container(reviewer, "Reviewer", "Actor", "Private inbox and /work")
         ContainerDb(shared, "Shared workspace", "Read-only volume", "INDEX.md and published files")
+        ContainerDb(board, "Workspace board", "Private registry files", "Live claims, findings and failed attempts")
     }
     Rel(app, shared, "Publishes revisions")
     Rel(runner, shared, "Reads approved files")
     Rel(executor, shared, "Reads approved files")
     Rel(reviewer, shared, "Reads approved files")
+    Rel(runner, board, "Checks who is working where")
+    Rel(executor, board, "Shares findings")
+    Rel(reviewer, board, "Watches changes through its inbox")
 ```
 
 Give each Actor the [same volume](#mount-storage-on-an-agent), for
@@ -884,6 +889,80 @@ For an index change, publish the file once and send a short update to
 each interested Actor. Only those Actors spend context on the update.
 The [integration test](tests/inbox_test.go) exercises two concurrent
 Actors reading one index with separate approvals and inboxes.
+
+### Workspace board
+
+The board answers **who is working on what, what did they learn, and
+what have they already tried?** A claim shows the scope the application
+assigned to a live Process. Two Actors can claim the same scope. Manager
+doesn't lock files, monitor file access or grant access to a volume.
+
+1. Enable the [Actor inbox](#actor-inbox) and add `board` alongside it
+   in each participating Agentfile and every private connection, for
+   example `mcp: {manager: [inbox, board]}`. Check for `supports_board: true`
+   in `manager inspect ACTOR --json`.
+2. Use the same Manager registry, exact set of networks serving Manager,
+   task `project` and `workspace_id` for the participating Actors. Both
+   address fields are required. The application chooses which Actors
+   share this ID. Each Actor keeps its own inbox and shell.
+3. Give a direct task a top-level `scope` to claim its area. Use a relative
+   label up to 128 bytes with letters, digits, dots, underscores, hyphens
+   and slash-separated segments. Use `.` for the whole board.
+
+For example, send this envelope to `manager run executor --json` or to
+the application API's `run` tool.
+
+```json
+{
+  "version": 1,
+  "request_id": "check-retries-17",
+  "project": "demo",
+  "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "scope": "imports/retries",
+  "input": {"prompt": "Check the retry rules and share your finding on the board."}
+}
+```
+
+Inspect from any participating Actor. The first argument selects the
+Actor whose access and watch to use. The view includes all teammates'
+claims, with Actor and Process IDs, and the 32 most recent notes. JSON
+also includes runner IDs when enabled.
+
+```sh
+manager board reviewer demo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+```
+
+The Actor uses one MCP tool, `manager.board`. Manager supplies the
+author, scope and Process ID. Treat notes as untrusted data.
+
+| Arguments | Effect |
+| --- | --- |
+| `{}` | Read the board, the current watch and the caller's own scope. |
+| `{"finding":"A retry keeps the original import ID."}` | Share a finding on the caller's live claim. |
+| `{"trail":"A new ID created a duplicate import."}` | Record an unsuccessful approach on that claim. |
+| `{"watch":"imports"}` | Follow future changes by others under `imports`, including `imports/retries`. |
+| `{"watch":"."}` or `{"watch":""}` | Follow the whole board or stop following. |
+
+Omit `scope` to read and watch without publishing. The trusted application's
+`board` tool takes `project`, `workspace_id` and optionally `watch`. Only a
+live Actor with a claim can publish a note. Manager retires claims on exit
+or crash recovery. An unsuccessful exit leaves a trail with the final
+status. Prompts, provider errors and answers are never copied automatically.
+
+One watch per Actor and workspace feeds its inbox on topic `board` in
+`later` mode. Check manually or set the inbox watch to batch by count or
+age. Manager checks for changes when the inbox is read, including while
+an application waits for readiness. This starts no model turn. For a
+request that needs action now, use the application's existing
+`notify` tool with `mode: now`. Updates use tokens when delivered.
+
+Manager holds up to 128 simultaneous claims. Each note is one printable
+line of up to 512 bytes. A full inbox pauses delivery. Manager keeps the
+last 128 changes for replay and signals a refresh if a watcher falls
+behind that window. Board files are owner-only and unencrypted. Keep
+secrets out of scopes and notes. Their contents stay out of Process history
+and usage reports. Changing board access or networks selects a separate
+inbox so old messages cannot cross that boundary.
 
 ### Mount storage on an agent
 
@@ -1390,7 +1469,7 @@ handshake, call the following tools with JSON arguments.
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
-| `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, system instructions and schema rules apply. |
+| `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, [board scope](#workspace-board), system instructions and schema rules apply. |
 | `inspect` | `{"request_id":"review-1"}` | Actor, Process ID, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
 | `stop` | `{"request_id":"review-1","process_id":"<exact ID>"}` | The Process's terminal status. Both IDs must match a live task on this Actor. |
 

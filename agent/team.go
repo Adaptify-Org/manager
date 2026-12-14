@@ -129,6 +129,9 @@ func (a Agentfile) validate() error {
 	if slices.Contains(a.MCP["manager"], "inbox") && !a.ModelTask() {
 		return errors.New("manager.inbox requires a Codex or Claude task")
 	}
+	if tools := a.MCP["manager"]; slices.Contains(tools, "board") && !slices.Contains(tools, "inbox") {
+		return errors.New("manager.board requires manager.inbox")
+	}
 	if tools := a.MCP["manager"]; slices.Contains(tools, "request") && slices.Contains(tools, "send") {
 		return errors.New("choose manager.request for approval or manager.send for direct access")
 	}

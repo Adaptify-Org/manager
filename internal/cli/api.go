@@ -30,6 +30,7 @@ type runInput struct {
 	RequestID   string         `json:"request_id"`
 	Project     string         `json:"project,omitempty"`
 	WorkspaceID string         `json:"workspace_id,omitempty"`
+	Scope       string         `json:"scope,omitempty"`
 	Input       map[string]any `json:"input"`
 }
 
@@ -66,6 +67,9 @@ func (o options) api() error {
 	mcp.AddTool(server, &mcp.Tool{Name: "stop", Description: "Stop one live task matching both IDs."}, a.stop)
 	if a.inbox != nil {
 		addInbox(server, a.inbox)
+	}
+	if a.inbox.SupportsBoard() {
+		addBoard(server, a.inbox)
 	}
 	ctx, cancel := interrupt()
 	defer cancel()

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"manager/internal/board"
 )
 
 const (
@@ -72,9 +74,10 @@ type receipt struct {
 // Queue is private to one binding, project and workspace. Its caller holds
 // the registry lock for each read-modify-write, never across model calls.
 type Queue struct {
-	Watch   Watch     `json:"watch"`
-	Entries []entry   `json:"entries"`
-	Recent  []receipt `json:"recent"`
+	Board   board.Watch `json:"board,omitzero"`
+	Watch   Watch       `json:"watch"`
+	Entries []entry     `json:"entries"`
+	Recent  []receipt   `json:"recent"`
 }
 
 func (m Message) valid() bool {

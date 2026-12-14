@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -59,6 +60,7 @@ func (res *TaskResponse) bind(p Process) {
 type taskRequest struct {
 	Project     string      `json:"project,omitempty"`
 	WorkspaceID workspaceID `json:"workspace_id,omitempty"`
+	Scope       workScope   `json:"scope,omitempty"`
 	session     *Session
 	started     func(string)
 	expected    *uint64
@@ -68,11 +70,32 @@ type taskRequest struct {
 	Input       json.RawMessage `json:"input"`
 }
 
+// UniqueFields checks the original envelope before Go or the MCP SDK can
+// collapse duplicate project, workspace or message selectors.
+func UniqueFields(data []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if first, err := d.Token(); err != nil || first != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		key, err := d.Token()
+		name, ok := key.(string)
+		name = strings.ToLower(name)
+		if err != nil || !ok || seen[name] || d.Decode(new(json.RawMessage)) != nil {
+			return false
+		}
+		seen[name] = true
+	}
+	last, err := d.Token()
+	return err == nil && last == json.Delim('}') && d.Decode(new(any)) == io.EOF
+}
+
 func readTask(src io.Reader) (taskRequest, bool) {
 	const limit = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(src, limit+1))
 	var q taskRequest
-	if err != nil || len(data) > limit || !utf8.Valid(data) {
+	if err != nil || len(data) > limit || !utf8.Valid(data) || !UniqueFields(data) {
 		return q, false
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -200,6 +223,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		return res
 	}
 	a := before.Actors[name]
+	if q.Scope != "" && (from != nil || q.Project == "" || q.WorkspaceID == "" || !h.OpenInbox(&before, name).SupportsBoard()) {
+		res.Error = "board_unavailable"
+		return res
+	}
 	var stream *driver.Stream
 	if q.session != nil {
 		if !a.Agent.ModelTask() || before.Revision != q.session.revision {
@@ -264,6 +291,12 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		p.Connection, p.Usage = task.Connection, task.Usage
 		p.RequestID, p.BackendID, p.Status = q.RequestID, task.BackendID, "running"
+		if q.Scope != "" {
+			if err := h.startBoard(r, &p, string(q.Scope)); err != nil {
+				res.Error = err.Error()
+				return nil
+			}
+		}
 		r.Processes = append(r.Processes, p)
 		if err := h.save(r); err != nil {
 			return err
@@ -301,9 +334,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		p.BackendID, p.Connection = task.BackendID, task.Connection
 		mergeObservations(task.Usage, p.Usage)
 		p.Usage = task.Usage
-		var mailbox string
+		var box mailbox
 		if p.InboxBinding != "" {
-			mailbox = inboxFile(p.InboxBinding, p.Project, p.WorkspaceScope)
+			box = p.mailbox()
 		}
 		if runErr != nil && context.Cause(ctx) == errStopped && runErr.Error() == "interrupted" {
 			p.Failure = "interrupted"
@@ -317,10 +350,13 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		if err := h.save(r); err != nil {
 			return err
 		}
-		if mailbox != "" {
+		if box.file != "" {
 			// A failed cleanup is retried on the next access using the
 			// committed status. Never rerun a successful provider call.
-			_ = h.updateQueue(r, mailbox, nil)
+			if q.Scope != "" {
+				_, _ = h.loadBoard(r, box.board)
+			}
+			_ = h.withQueue(r, box, nil)
 		}
 		res.bind(*p)
 		res.Error, res.Result = p.Failure, result

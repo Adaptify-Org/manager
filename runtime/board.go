@@ -1,0 +1,192 @@
+package runtime
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"manager/agent"
+	"manager/internal/board"
+	"manager/internal/driver"
+	"manager/internal/inbox"
+	"manager/internal/volume"
+)
+
+var noBoard = errors.New("board_unavailable")
+
+// BoardAddress checks the same explicit address used by the task envelope.
+func BoardAddress(project, id string) (InboxAddress, error) {
+	if !volume.ValidName(project) || !workspacePattern.MatchString(id) {
+		return InboxAddress{}, errors.New("expected a project and 64 lowercase hex characters for workspace_id")
+	}
+	return InboxAddress{project, workspaceID(id)}, nil
+}
+
+type workScope string
+
+func (s *workScope) UnmarshalJSON(data []byte) error {
+	var scope string
+	if *s != "" || json.Unmarshal(data, &scope) != nil || !board.ValidScope(scope) {
+		return errors.New("invalid_scope")
+	}
+	*s = workScope(scope)
+	return nil
+}
+
+// Matching sets avoid bridging two teams through a multi-network Actor.
+// Satisfies: S1.7.3.
+func boardNetworks(access agent.Access) string {
+	tools := access.MCP["manager"]
+	if len(access.Networks) == 0 || !slices.Contains(tools, "inbox") || !slices.Contains(tools, "board") {
+		return ""
+	}
+	names := slices.Clone(access.Networks)
+	slices.Sort(names)
+	data, _ := json.Marshal(slices.Compact(names))
+	return string(data)
+}
+
+func (p *Process) mailbox() mailbox {
+	b := Inbox{name: p.Actor, binding: p.InboxBinding, networks: boardNetworks(p.Access)}
+	return b.mailbox(p.Project, p.WorkspaceScope)
+}
+
+// The registry is authoritative even when the previous command died
+// between the board write and the registry commit. Caller holds its lock.
+func (h *Host) loadBoard(r *Registry, file string) (*board.State, error) {
+	if file == "" {
+		return nil, noBoard
+	}
+	state, err := board.Read(filepath.Join(h.home, file))
+	if err != nil {
+		return nil, noBoard
+	}
+	changed := state.Reconcile(func(id string) (string, time.Time) {
+		for i := len(r.Processes) - 1; i >= 0; i-- {
+			p := &r.Processes[i]
+			if p.ID == id {
+				if p.Ended != nil {
+					return p.Status, *p.Ended
+				}
+				return p.Status, p.Started
+			}
+		}
+		return "", time.Time{}
+	})
+	if changed && h.saveJSON(file, state) != nil {
+		return nil, noBoard
+	}
+	return state, nil
+}
+
+func (h *Host) startBoard(r *Registry, p *Process, scope string) error {
+	file := p.mailbox().board
+	state, err := h.loadBoard(r, file)
+	if err != nil || p.InboxBinding == "" {
+		return noBoard
+	}
+	if err := state.Start(board.Mark{
+		Actor: p.Actor, ProcessID: p.ID, RunnerID: p.RunnerID, At: p.Started, Scope: scope,
+	}); err != nil {
+		return err
+	}
+	if h.saveJSON(file, state) != nil {
+		return noBoard
+	}
+	return nil
+}
+
+func (h *Host) syncBoard(r *Registry, box mailbox, q *inbox.Queue) {
+	if q.Board.Scope != "" && box.board != "" {
+		if state, err := h.loadBoard(r, box.board); err == nil {
+			box.replay(state, q)
+		}
+	}
+}
+
+// Pull changes only when the subscriber has an authorized reader. The
+// cursor and message commit in the same private inbox write. Never open
+// another Actor's inbox on behalf of a publisher.
+func (box mailbox) replay(state *board.State, q *inbox.Queue) {
+	state.Replay(box.actor, &q.Board, func(m board.Mark) bool {
+		body := fmt.Sprintf("%s %s %s (%s)", m.Kind, m.Scope, m.Actor, m.ProcessID)
+		if m.Kind == "refresh" {
+			body = "Board changes exceeded the replay window. Read the current board."
+		} else if m.Text != "" {
+			body += " " + m.Text
+		}
+		_, err := q.Notify(inbox.Message{ID: "board." + rand.Text(), Topic: "board", Body: body}, m.At)
+		return err == nil
+	})
+}
+
+// SupportsBoard reports whether the pinned registration and binding
+// allow the application to inspect this Actor's workspace board.
+func (b *Inbox) SupportsBoard() bool { return b != nil && b.networks != "" }
+
+// Board returns a snapshot, optionally watching one scope in this Actor's
+// private inbox. Applications can never write a finding for an Actor.
+func (b *Inbox) Board(address InboxAddress, watch *string) (board.View, error) {
+	var view board.View
+	err := b.locked(address, func(r *Registry, box mailbox) error {
+		var err error
+		view, err = b.host.boardView(r, box, "", watch)
+		return err
+	})
+	return view, err
+}
+
+func (h *Host) boardView(r *Registry, box mailbox, process string, watch *string) (board.View, error) {
+	state, err := h.loadBoard(r, box.board)
+	if err != nil {
+		return board.View{}, err
+	}
+	var view board.View
+	err = h.withQueue(r, box, func(q *inbox.Queue) error {
+		box.replay(state, q)
+		var err error
+		view, err = state.Inspect(process, &q.Board, watch)
+		return err
+	})
+	return view, err
+}
+
+// Board binds all reads and publications to this live direct Process.
+// Never trust model-supplied authors, scopes or destinations.
+func (m messenger) Board(in board.Input) (string, error) {
+	var result any
+	err := m.host.locked(func(r *Registry) error {
+		p := m.sender(r)
+		if p == nil || p.RequestID == "" || p.InboxBinding == "" ||
+			p.InboxBinding != driver.InboxBinding(m.host.home, m.name, p.Definition) {
+			return noBoard
+		}
+		box := p.mailbox()
+		if in.Finding == nil && in.Trail == nil {
+			var err error
+			result, err = m.host.boardView(r, box, p.ID, in.Watch)
+			return err
+		}
+		state, err := m.host.loadBoard(r, box.board)
+		if err != nil {
+			return err
+		}
+		result, err = state.Publish(p.ID, in)
+		if err != nil {
+			return err
+		}
+		if m.host.saveJSON(box.board, state) != nil {
+			return noBoard
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	encoded, err := json.Marshal(result)
+	return string(encoded), err
+}

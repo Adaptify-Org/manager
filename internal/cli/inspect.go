@@ -123,13 +123,15 @@ func (o options) inspect() error {
 		row.Readiness = &check
 	}
 	if o.json {
+		inbox := slices.Contains(access.MCP["manager"], "inbox") && driver.InboxBinding(p.Dir, name, a) != ""
 		report := map[string]any{
 			"project": p.Name, "project_id": p.ID, "display_name": p.Display(), "name": name,
 			"actor": a, "brief": brief, "access": access, "project_limits": r.Limits,
 			"revision": r.Revision, "process": r.Live(name), "processes": active, "activity": row,
 			"supports_workspace_id": true,
 			"supports_process_api":  a.Agent.ModelTask(),
-			"supports_inbox":        slices.Contains(access.MCP["manager"], "inbox") && driver.InboxBinding(p.Dir, name, a) != "",
+			"supports_inbox":        inbox,
+			"supports_board":        inbox && slices.Contains(access.MCP["manager"], "board"),
 		}
 		if a.RunnerInstances {
 			capacity := a.Capacity()

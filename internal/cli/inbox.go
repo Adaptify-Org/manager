@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -17,17 +15,8 @@ import (
 // duplicate project, workspace or message ID can select a different item.
 func inboxTool[T any](server *mcp.Server, tool *mcp.Tool, handle mcp.ToolHandlerFor[T, any]) {
 	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in T) (*mcp.CallToolResult, any, error) {
-		dec := json.NewDecoder(bytes.NewReader(req.Params.Arguments))
-		seen := map[string]bool{}
-		if _, err := dec.Token(); err == nil {
-			for dec.More() {
-				key, err := dec.Token()
-				name, ok := key.(string)
-				if err != nil || !ok || seen[name] || dec.Decode(new(json.RawMessage)) != nil {
-					return nil, nil, errors.New("invalid_request")
-				}
-				seen[name] = true
-			}
+		if len(req.Params.Arguments) > 0 && !runtime.UniqueFields(req.Params.Arguments) {
+			return nil, nil, errors.New("invalid_request")
 		}
 		return handle(ctx, req, in)
 	})
@@ -52,15 +41,7 @@ func addInbox(server *mcp.Server, box *runtime.Inbox) {
 	}
 	inboxTool(server, &mcp.Tool{Name: "notify", Description: "Queue an update by unique ID. Mode later waits for a watch or manual check. Mode now is immediately ready. Never starts a turn."},
 		func(_ context.Context, _ *mcp.CallToolRequest, in notifyInput) (*mcp.CallToolResult, any, error) {
-			var status inbox.Status
-			var duplicate bool
-			err := box.Update(in.InboxAddress, func(q *inbox.Queue) error {
-				now := time.Now()
-				var err error
-				duplicate, err = q.Notify(in.Message, now)
-				status, _ = q.Inspect(now, false)
-				return err
-			})
+			status, duplicate, err := box.Notify(in.InboxAddress, in.Message)
 			return nil, map[string]any{"duplicate": duplicate, "status": status}, err
 		})
 	inboxTool(server, &mcp.Tool{Name: "inbox", Description: "Read pending messages and readiness without consuming them."},

@@ -47,7 +47,7 @@ func (m messenger) sender(r *Registry) *Process {
 // Keep the incoming grant on the Actor and omit the server on direct turns.
 // Satisfies: F1.11.
 func (r Registry) modelTools(p *Process) []string {
-	tools := p.Access.MCP["manager"]
+	tools := p.managerTools()
 	if len(tools) != 1 || tools[0] != "send" {
 		return tools
 	}
@@ -61,6 +61,14 @@ func (r Registry) modelTools(p *Process) []string {
 		}
 	}
 	return nil
+}
+
+func (p *Process) managerTools() []string {
+	tools := p.Access.MCP["manager"]
+	if (p.Project == "" || p.WorkspaceScope == "") && slices.Contains(tools, "board") {
+		return slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return name == "board" })
+	}
+	return tools
 }
 
 func (m messenger) peer(r *Registry, p *Process, name string) (services.Peer, bool) {
@@ -194,7 +202,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		}
 		m.binding = config
 	}
-	return m, p.Access.MCP["manager"], nil
+	return m, p.managerTools(), nil
 }
 
 // PersistentShell tells the tool client how long files survive. Neither
