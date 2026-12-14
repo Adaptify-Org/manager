@@ -400,6 +400,9 @@ removing them. Resident workers and external MCP clients keep one slot.
 Actor limits also accept `tokens`, `cost` and `duration`. Both budgets apply.
 The shortest explicit duration or Agentfile `timeout_seconds` wins,
 up to ten minutes. With neither set, the default is two minutes.
+Set `limits: {duration: unlimited}` on the team or Actor to remove the
+default task and shell command deadlines. Any explicit finite team, Actor
+or Agentfile timeout still wins. Stop and cancellation still apply.
 Run `manager plan` before `manager compose apply`. Project limits survive
 partial registration. Use `limits: {}` to clear the project policy.
 
