@@ -55,5 +55,6 @@ Ensures:
 - Plain manager ps lists Actors across unarchived projects in the Manager home. An explicit project or manager compose ps limits the report to that team (AC-0006)
 - Reports model Actor state separately from task activity. An online Agent with no tasks is idle and occupies no task slots (AC-0007)
 - Live stats show a running task's tokens, estimated cost, model calls, context size and limit, and deadline as partial. Totals, averages and peaks count only final counts, and a task that ended without them reports its tokens as missing (AC-0010)
+- Inspect names the Claude CLI engine when an Actor's private profile selects it, without the profile's paths
 
-Stamp: 7ab38440232b
+Stamp: 1c27284ab8b5
