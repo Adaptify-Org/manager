@@ -26,9 +26,12 @@ type Usage struct {
 
 	// ModelCalls counts reported model calls, even with invalid counters.
 	// The context size and limit are the provider's latest readings.
+	// Partial marks a reading written while the task ran. The final write
+	// replaces it, so a task that ended without one has no final counts.
 	ModelCalls    int    `json:"model_calls,omitempty"`
 	ContextTokens *int64 `json:"context_tokens,omitempty"`
 	ContextLimit  *int64 `json:"context_limit,omitempty"`
+	Partial       bool   `json:"partial,omitempty"`
 }
 
 // MCPUsage measures what Manager served. A client decides which of those
@@ -78,7 +81,8 @@ func (u *Usage) call(tool string) {
 // Docker Agent v1.171 emits one last_message per model call and may
 // refresh the session snapshot separately. The cost is already cumulative.
 // Cache buckets are disjoint from fresh input. Reasoning is part of output.
-// Report whether the event counted a model call.
+// Report whether a meter should see it: a counted model call or an event
+// that broke the counters.
 func (u *Usage) report(raw json.RawMessage) bool {
 	var event struct {
 		Cost     float64 `json:"cost"`
@@ -96,7 +100,7 @@ func (u *Usage) report(raw json.RawMessage) bool {
 	if json.Unmarshal(raw, &event) != nil {
 		u.InvalidCounters = true
 		u.Tokens, u.ContextTokens, u.ContextLimit = nil, nil, nil
-		return false
+		return true
 	}
 	if event.Cost > 0 && event.Cost < 1e9 {
 		u.CostUSD = &event.Cost

@@ -244,7 +244,10 @@ A running model task shows `pending` until its provider reports its first
 model call. After that it shows `partial` tokens, estimated cost, model
 calls, context size and limit, and the time left before its deadline.
 Values the provider has not reported stay unknown. Totals, averages and
-peaks count only finished runs.
+peaks count only finished runs. A task that ends without its final counts,
+for example when its Manager process is killed, keeps only its partial
+reading: stats show its tokens as `missing` and budgets treat them as
+unmeasured.
 An external MCP client owns its own model usage. Manager can observe
 its calls without seeing its tokens. In one project, `manager logs -f`
 shows the sender and parent when a delegated task starts. A `tool_calls`

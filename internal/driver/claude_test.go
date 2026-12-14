@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func claudeRun(tools ...string) (*claudeEvents, *bool) {
@@ -110,18 +111,18 @@ func TestClaudeCommand(t *testing.T) {
 // Verifies: S1.9.2, F2.17.
 func TestClaudeUsage(t *testing.T) {
 	w, _ := claudeRun()
-	var metered []Usage
-	w.task.Meter = func(u Usage) { metered = append(metered, u) }
+	m := &usageMeter{}
+	w.task.Meter = m
 	call := func(id, input string) string {
 		return `{"type":"assistant","session_id":"abc","message":{"id":"` + id + `","usage":{"input_tokens":` + input +
 			`,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"private"}]}}` + "\n"
 	}
 	w.Write([]byte(call("m1", "3") + call("m1", "3") + call("m2", "2") +
 		`{"type":"result","subtype":"success","session_id":"abc","result":"ok","total_cost_usd":0.02,"usage":{"input_tokens":5,"cache_read_input_tokens":8,"cache_creation_input_tokens":10,"output_tokens":9}}` + "\n"))
-	if _, err := w.result(nil); err != nil || len(metered) != 2 {
-		t.Fatal(err, metered)
+	if _, err := w.result(nil); err != nil || len(m.readings) != 2 {
+		t.Fatal(err, m.readings)
 	}
-	first, last := metered[0], metered[1]
+	first, last := m.readings[0], m.readings[1]
 	if first.ModelCalls != 1 || first.Tokens.Input != 12 || first.Tokens.Output != 1 || *first.ContextTokens != 12 ||
 		first.ContextLimit != nil || first.CostUSD != nil || last.ModelCalls != 2 || last.Tokens.Input != 23 || *last.ContextTokens != 11 {
 		t.Fatal(first, last)
@@ -132,3 +133,8 @@ func TestClaudeUsage(t *testing.T) {
 		t.Fatal(u)
 	}
 }
+
+type usageMeter struct{ readings []Usage }
+
+func (m *usageMeter) Deadline(time.Time) {}
+func (m *usageMeter) Usage(u Usage)      { m.readings = append(m.readings, u) }

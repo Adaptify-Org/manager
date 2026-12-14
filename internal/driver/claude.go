@@ -214,7 +214,7 @@ func (w *claudeEvents) consume(line []byte) {
 		if id := e.Message.ID; e.Type == "assistant" && id != "" && !w.calls[id] {
 			w.calls[id] = true
 			if t.Usage.report(claudeReading(e.Message.Usage, 0, true)) && t.Meter != nil {
-				t.Meter(t.Usage.meter())
+				t.Meter.Usage(t.Usage.meter())
 			}
 		}
 		for _, block := range e.Message.Content {

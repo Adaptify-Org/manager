@@ -41,12 +41,14 @@ func (r Registry) checkLimits(l *agent.Limits, actor string, start time.Time) st
 		if p.Started.Before(start) || !p.Started.Before(start.Add(24*time.Hour)) {
 			continue
 		}
-		if p.Usage == nil || p.Usage.Tokens == nil {
+		// A partial reading is all that is left of a task that ended without
+		// its final write. It is a gap, not a measurement.
+		if p.Usage == nil || p.Usage.Tokens == nil || p.Usage.Partial {
 			missingTokens = true
 		} else {
 			tokens += p.Usage.Tokens.Input + p.Usage.Tokens.Output
 		}
-		if p.Usage == nil || p.Usage.CostUSD == nil {
+		if p.Usage == nil || p.Usage.CostUSD == nil || p.Usage.Partial {
 			missingCost = true
 		} else {
 			usd += *p.Usage.CostUSD

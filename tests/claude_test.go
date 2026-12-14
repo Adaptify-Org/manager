@@ -1,12 +1,15 @@
 package tests
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A stand-in for the Claude CLI. It records its arguments and environment
@@ -25,6 +28,11 @@ case "$input" in
     emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"hello"}]}}' "$2"
     emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"hello","total_cost_usd":0.01,"usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":7}}' "$2";;
+  *'"prompt":"slow"'*)
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[]}' "$2"
+    emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"slow"}]}}' "$2"
+    for i in $(seq 1 200); do test -f "$CLAUDE_CONFIG_DIR/continue" && break; sleep 0.05; done
+    emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"slow","usage":{"input_tokens":3,"output_tokens":1}}' "$2";;
   *'"prompt":"list"'*|*'"prompt":"outside"'*)
     tool=mcp__manager__list
     case "$input" in *outside*) tool=Bash;; esac
@@ -115,6 +123,30 @@ connections:
 	contains(t, session, `"type":"delta"`, `"text":"hello"`, `"result":"hello"`)
 	if strings.Contains(session, "secret") || !slices.Contains(claudeArgs(t, dir), "--include-partial-messages") {
 		t.Fatal(session)
+	}
+	// A running task shows its partial usage and the deadline its timer enforces.
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	var answer bytes.Buffer
+	cmd := s.command(ctx, "run", "chat", "--json")
+	cmd.Stdin, cmd.Stdout = strings.NewReader(`{"version":1,"request_id":"live","input":{"prompt":"slow"}}`), &answer
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p := s.registry().Live("chat")
+	for p == nil || p.Usage == nil || !p.Usage.Partial {
+		if ctx.Err() != nil {
+			t.Fatal(ctx.Err())
+		}
+		time.Sleep(10 * time.Millisecond)
+		p = s.registry().Live("chat")
+	}
+	if p.Usage.ModelCalls != 1 || p.Usage.Tokens.Input != 12 || p.Usage.ContextLimit != nil || p.Deadline == nil || !p.Deadline.After(p.Started) {
+		t.Fatal(p.Usage, p.Deadline)
+	}
+	write(t, filepath.Join(dir, "continue"), "")
+	if err := cmd.Wait(); err != nil || !strings.Contains(answer.String(), `"result":"slow"`) {
+		t.Fatal(err, answer.String())
 	}
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\n")
 	s.run("compose", "apply")

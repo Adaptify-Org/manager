@@ -1,8 +1,11 @@
 package driver
 
 import (
+	"context"
 	"encoding/json"
+	"os"
 	"testing"
+	"time"
 )
 
 // Optional measurements cannot turn a valid answer into a failure. A
@@ -45,12 +48,37 @@ func TestUsageMeter(t *testing.T) {
 	later := u.report(json.RawMessage(`{"last_message":{"input_tokens":1,"cached_input_tokens":4,"output_tokens":1}}`))
 	invalid := u.report(json.RawMessage(`{"last_message":{"input_tokens":-1,"output_tokens":1}}`))
 	broken := u.report(json.RawMessage(`{"last_message":"private"}`))
-	if !later || !invalid || broken || u.ModelCalls != 3 || u.Tokens != nil || !u.InvalidCounters || u.ContextTokens != nil {
+	if !later || !invalid || !broken || u.ModelCalls != 3 || u.Tokens != nil || !u.InvalidCounters || u.ContextTokens != nil {
 		t.Fatal(u)
 	}
 	if m.ModelCalls != 1 || m.Tokens.Input != 10 || *m.Tokens.CacheRead != 0 || *m.ContextTokens != 15 ||
 		*m.ContextLimit != 1000 || *m.CostUSD != 0.001 || m.InvalidCounters {
 		t.Fatal(m)
+	}
+	var fresh Usage
+	if !fresh.report(json.RawMessage(`"private"`)) || !fresh.InvalidCounters || fresh.ModelCalls != 0 {
+		t.Fatal("a broken event did not reach the meter", fresh)
+	}
+}
+
+type deadlineMeter struct{ at time.Time }
+
+func (m *deadlineMeter) Deadline(at time.Time) { m.at = at }
+func (m *deadlineMeter) Usage(Usage)           {}
+
+// The recorded deadline is the one the task's own timer enforces, set when
+// the provider run starts rather than when the Process was reserved.
+// Verifies: F2.17.
+func TestRunDeadline(t *testing.T) {
+	m := &deadlineMeter{}
+	var timer time.Time
+	task := &Task{timeout: time.Minute, Meter: m, run: func(ctx context.Context, _ *os.File) (json.RawMessage, error) {
+		timer, _ = ctx.Deadline()
+		return json.RawMessage(`"ok"`), nil
+	}}
+	before := time.Now()
+	if _, err := task.Run(context.Background(), nil); err != nil || !m.at.Equal(timer) || m.at.Before(before.Add(time.Minute)) {
+		t.Fatal(m.at, timer, err)
 	}
 }
 

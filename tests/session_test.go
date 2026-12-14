@@ -3,6 +3,7 @@ package tests
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"manager/runtime"
 )
 
 const chatCLI = engineStart + `
@@ -44,6 +47,46 @@ func (s sandbox) input(data string, args ...string) string {
 		s.t.Fatalf("%v: %s %v", args, out, err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// backendID is the Docker Agent session ID that every engine fixture reports.
+const backendID = "01234567-abcd-1234-dead-0123456789ab"
+
+// A sessionTurn is one result of a JSON session and the preview text before it.
+type sessionTurn struct {
+	Text string
+	runtime.TaskResponse
+}
+
+// converse sends each request line to one JSON session, as an application
+// does, and parses every event. The first line names the session.
+func (s sandbox) converse(actor string, requests ...string) []sessionTurn {
+	s.t.Helper()
+	var turns []sessionTurn
+	var text strings.Builder
+	out := s.input(strings.Join(requests, "\n"), "session", actor, "--json")
+	for i, line := range strings.Split(out, "\n") {
+		var event struct {
+			Type      string `json:"type"`
+			SessionID string `json:"session_id"`
+			Text      string `json:"text"`
+			runtime.TaskResponse
+		}
+		if err := json.Unmarshal([]byte(line), &event); err != nil || (i == 0) != (event.Type == "session") || i == 0 && event.SessionID == "" {
+			s.t.Fatalf("event %d: %s %v", i, line, err)
+		}
+		switch event.Type {
+		case "delta", "message":
+			text.WriteString(event.Text)
+		case "result":
+			turns = append(turns, sessionTurn{text.String(), event.TaskResponse})
+			text.Reset()
+		}
+	}
+	if len(turns) != len(requests) {
+		s.t.Fatal(out)
+	}
+	return turns
 }
 
 // Each conversation keeps its own messages in memory and checks the team
@@ -125,6 +168,25 @@ func TestSessionEvents(t *testing.T) {
 		t.Fatal(out)
 	}
 	contains(t, s.run("trace", "r1"), "chat", "65 tokens", "cached=30", "docker-agent", "connection=approved")
+	s.checkPrivate()
+}
+
+// A structured turn reaches the engine with its system text and schema. It
+// streams no preview, and a refused answer stays out of the next turn.
+// Verifies: F1.13.
+func TestSessionStructured(t *testing.T) {
+	s := newSandbox(t)
+	dir, path, host := engineSetup(t, s, 30)
+	write(t, path, host)
+	write(t, filepath.Join(dir, "ready"), "")
+	turns := s.converse("chat", chatRequest("shapeless", "bad"), chatRequest("shaped", "valid"))
+	if r := turns[0]; r.RequestID != "shapeless" || r.Error != "invalid_result" || r.Result != nil || r.ProcessID == "" {
+		t.Fatal(r)
+	}
+	if r := turns[1]; r.RequestID != "shaped" || r.Status != "succeeded" || string(r.Result) != `{"reply":"secret-answer"}` ||
+		r.Error != "" || r.Text != "" || r.ProcessID == "" || r.ProcessID == turns[0].ProcessID || r.BackendID != backendID {
+		t.Fatal(r)
+	}
 	s.checkPrivate()
 }
 

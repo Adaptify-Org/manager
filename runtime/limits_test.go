@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	"crypto/rand"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -33,5 +36,63 @@ func TestDailyLimits(t *testing.T) {
 	reg.Processes[0].Usage = nil
 	if reg.limit("one", now) != "cost_unavailable" {
 		t.Fatal("unmeasured spend treated as free")
+	}
+}
+
+// An owner killed mid-task leaves only the running reading on a Process
+// that recovery marks exited. That reading is a gap in the daily budget,
+// never a measurement that could admit more work.
+// Verifies: F1.14, F2.17.
+func TestKilledOwnerUsage(t *testing.T) {
+	home, err := os.MkdirTemp("/tmp", "ar-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(home)
+	h, err := Open(home, filepath.Join(home, "worker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := agent.Load("../examples/team/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "alice-dev"
+	tokens, cap, price := int64(50), 0.25, 0.125
+	a := c.Actors[name]
+	a.Agent.Driver = "docker-agent"
+	p := Process{ID: rand.Text(), Actor: name, Definition: a, Started: time.Now(), Status: "running", RequestID: "req1",
+		Usage: &driver.Usage{PromptBytes: 5}, Revision: 1}
+	if err := h.save(&Registry{Team: c.Team, Revision: 1, Processes: []Process{p}}); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := h.lease(p.leaseName())
+	if err != nil || owner == nil {
+		t.Fatalf("lease: %v", err)
+	}
+	m, stop := h.meter(name, p.ID)
+	m.Usage(driver.Usage{ModelCalls: 1, Tokens: &driver.Tokens{Input: 10, Output: 2}, CostUSD: &price})
+	for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		r, err := h.Snapshot()
+		if err == nil && r.Processes[0].Usage.Partial {
+			break
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("no running reading", r, err)
+		}
+	}
+	stop()
+	owner.Close()
+	r, err := h.Snapshot()
+	if err != nil || r.Processes[0].Status != "exited" || !r.Processes[0].Usage.Partial {
+		t.Fatalf("lost exit: %+v %v", r, err)
+	}
+	r.Actors[name] = agent.Actor{Agent: a.Agent, Limits: &agent.Limits{Tokens: &tokens}}
+	if got := r.limit(name, time.Now()); got != "tokens_unavailable" {
+		t.Fatal("partial tokens counted as spent:", got)
+	}
+	r.Limits, r.Actors[name] = &agent.Limits{Cost: &cap}, agent.Actor{Agent: a.Agent}
+	if got := r.limit(name, time.Now()); got != "cost_unavailable" {
+		t.Fatal("partial cost counted as spent:", got)
 	}
 }
