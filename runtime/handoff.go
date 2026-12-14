@@ -40,6 +40,12 @@ func (id workspaceID) scope() string {
 }
 
 func (h *Host) authorizeHandoff(r Registry, name string, q taskRequest, from *messenger) (*handoff, bool) {
+	if q.VerifyChanges && q.Review == nil {
+		return nil, false
+	}
+	if q.Previous != "" && (!q.CaptureChanges || !workspacePattern.MatchString(q.Previous)) {
+		return nil, false
+	}
 	if !q.CaptureChanges && q.Review == nil {
 		return nil, true
 	}
@@ -119,7 +125,7 @@ func (m messenger) markOpened() error {
 	})
 }
 
-func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest) (func(), error) {
+func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest, res *TaskResponse) (func(), error) {
 	r, err := h.Snapshot()
 	p, source := r.live(name, id), q.source(r, name)
 	if err != nil || p == nil || source == nil || p.Revision != r.Revision {
@@ -135,6 +141,9 @@ func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest) 
 	if err != nil || change.ID != q.Review.ChangeID {
 		return nil, handoffUnavailable
 	}
+	if q.VerifyChanges {
+		res.Candidate, res.Checks = dst.Check(ctx, change)
+	}
 	return dst.Stage(ctx, change)
 }
 
@@ -143,8 +152,20 @@ func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest) 
 // preserves the sender's answer and signals an incomplete handoff.
 // Satisfies: S1.21.1.
 func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, res *TaskResponse, run func() (json.RawMessage, error)) (json.RawMessage, error) {
+	if q.Previous != "" {
+		r, err := h.Snapshot()
+		p := r.live(name, res.ProcessID)
+		if err != nil || p == nil || p.Revision != r.Revision {
+			return nil, handoffUnavailable
+		}
+		config, ok := p.shellBinding(h.home)
+		change, err := config.Capture(ctx)
+		if !ok || err != nil || change.ID != q.Previous {
+			return nil, handoffUnavailable
+		}
+	}
 	if q.Review != nil {
-		cleanup, err := h.stageReview(ctx, name, res.ProcessID, q)
+		cleanup, err := h.stageReview(ctx, name, res.ProcessID, q, res)
 		if err != nil {
 			return nil, handoffUnavailable
 		}

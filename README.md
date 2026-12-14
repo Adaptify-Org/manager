@@ -740,6 +740,19 @@ review shell opened. A matching ID alone says nothing about test outcomes.
 The review copy is discarded after the call. Neither runner's regular copy
 changes. No file handoff is available through the model's peer request tool.
 
+For a checked candidate, require `supports_checked_candidate` and add
+`verify_changes: true` to the review task. Manager runs `git diff --check`
+on the staged changes, Go tests for changed packages, TypeScript checks for
+changed apps and syntax checks for shell and JavaScript files. Other files
+get the Git check alone. These checks run in a separate offline copy.
+On success, `checks` is `passed` and `candidate` names a private commit.
+Find the Git bundle in the registry's `workspaces/<candidate>.bundle`.
+Its `refs/heads/candidate` is based on the original project commit.
+The commit records a proposed tree. Review findings and release decisions
+still belong to the caller. Manager never updates the original branch.
+On the next capture, include `previous_change` with the last change ID
+to refuse a missing or different source before launching the provider.
+
 ### Give an agent a shell
 
 The [shell example](examples/shell/) lets an Actor run commands and keep

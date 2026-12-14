@@ -41,6 +41,8 @@ func (id *workspaceID) UnmarshalJSON(data []byte) error {
 // status and safe failure codes are retained after completion.
 // Satisfies: F1.7.
 type TaskResponse struct {
+	Candidate string          `json:"candidate,omitempty"`
+	Checks    string          `json:"checks,omitempty"`
 	ChangeID  string          `json:"change_id,omitempty"`
 	RunnerID  string          `json:"runner_id,omitempty"`
 	RequestID string          `json:"request_id,omitempty"`
@@ -57,6 +59,8 @@ func (res *TaskResponse) bind(p Process) {
 }
 
 type taskRequest struct {
+	VerifyChanges  bool        `json:"verify_changes,omitempty"`
+	Previous       string      `json:"previous_change,omitempty"`
 	CaptureChanges bool        `json:"capture_changes,omitempty"`
 	Review         *review     `json:"-"`
 	Project        string      `json:"project,omitempty"`
@@ -307,6 +311,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		p.BackendID, p.Connection = task.BackendID, task.Connection
 		if runErr == nil && q.Review != nil && q.source(*r, name) == nil {
 			runErr, result, res.ChangeID = handoffUnavailable, nil, ""
+		}
+		if runErr != nil {
+			res.Candidate, res.Checks = "", ""
 		}
 		mergeObservations(task.Usage, p.Usage)
 		p.Usage = task.Usage

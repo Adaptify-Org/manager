@@ -144,6 +144,7 @@ func (o options) inspect() error {
 				report["development_projects"] = names
 				if a.RunnerInstances {
 					report["supports_review_handoff"] = true
+					report["supports_checked_candidate"] = true
 				}
 			}
 		}

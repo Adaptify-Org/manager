@@ -26,6 +26,8 @@ type processAPI struct {
 // RunTask so version, size, workspace identity and schema checks stay shared.
 type runInput struct {
 	CaptureChanges bool              `json:"capture_changes,omitempty"`
+	VerifyChanges  bool              `json:"verify_changes,omitempty"`
+	Previous       string            `json:"previous_change,omitempty"`
 	Review         map[string]string `json:"review,omitempty"`
 	Version        int               `json:"version"`
 	RequestID      string            `json:"request_id"`

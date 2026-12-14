@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Verifies: S1.21.1.
+// Verifies: S1.21.1, S1.21.2.
 // Two distinct runners exercise the real CLI, provider adapter, MCP server
 // and private shells. No real Docker or provider account is used.
 func TestReviewHandoff(t *testing.T) {
@@ -92,6 +92,20 @@ connections:
 	if got := s.task("builder", check, true); got.ChangeID != first.ChangeID || string(got.Result) != `"isolated"` {
 		t.Fatal(got)
 	}
+	verify := strings.Replace(check, `"review","project"`, `"checked","verify_changes":true,"project"`, 1)
+	got := s.task("builder", verify, true)
+	if len(got.Candidate) != 40 || got.Checks != "passed" || got.ChangeID != first.ChangeID {
+		t.Fatal(got)
+	}
+	bundle := filepath.Join(filepath.Dir(path), "workspaces", got.Candidate+".bundle")
+	git("bundle", "verify", bundle)
+	git("fetch", bundle, "refs/heads/candidate")
+	git("cat-file", "-e", got.Candidate+":untracked")
+	git("diff", "--exit-code", "HEAD")
+	bad := strings.Replace(capture, `"build"`, `"invalid","verify_changes":true`, 1)
+	if result := s.task("builder", bad, false); result.ProcessID != "" || result.Candidate != "" {
+		t.Fatal(result)
+	}
 	if got := s.task("builder", strings.ReplaceAll(strings.Replace(check, `"review","project"`, `"skipped","project"`, 1), "git diff --cached", "skip"), false); got.Error != "review_incomplete" {
 		t.Fatal(got)
 	}
@@ -104,7 +118,12 @@ connections:
 			t.Fatal(got)
 		}
 	}
-	s.task("builder", strings.Replace(strings.Replace(capture, `"build"`, `"later"`, 1), "handoff fixture", "skip handoff fixture", 1), true)
+	wrong := strings.Replace(capture, `"build"`, `"mismatch","previous_change":"`+red+`"`, 1)
+	if result := s.task("builder", wrong, false); result.Error != "handoff_unavailable" {
+		t.Fatal(result)
+	}
+	later := strings.Replace(capture, `"build"`, `"later","previous_change":"`+first.ChangeID+`"`, 1)
+	s.task("builder", strings.Replace(later, "handoff fixture", "skip handoff fixture", 1), true)
 	if got := s.task("builder", strings.Replace(check, `"review","project"`, `"stale","project"`, 1), false); got.Error != "handoff_unavailable" {
 		t.Fatal(got)
 	}
