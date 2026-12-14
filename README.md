@@ -28,7 +28,7 @@ and records usage. Existing teams need the [migration steps](#moving-an-existing
 | Deployment | Preview changes and [keep an Actor online](#keep-an-actor-online) until stopped, until its assignment ends or until an idle timeout. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Agent shells | Start with an [offline sandbox](#give-an-agent-a-shell), [resume saved work](#resume-work-across-sessions) or grant one runner a [live terminal](#give-one-runner-a-live-terminal). | Manage saved workspaces across hosts. |
-| Memory and storage | Keep handoff notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
+| Memory and storage | Start each run on the Actor's own notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
 | Communication | [Connect model Actors and external MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. Model Actors can [see who is working on what](#workspace-board) and [receive updates](#actor-inbox) during a turn. | Respond to events and deliver messages across hosts. |
 | Application control | [Run, inspect and stop a task](#local-application-api) from a trusted MCP client. [Follow Process events](#follow-a-process) without reading prompts. | Support remote application clients. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
@@ -1098,11 +1098,15 @@ session can use the same saved workspace at a time. Runners using the
 same Actor and project share files by default. Give them separate
 [workspace IDs](#separate-runners-of-the-same-actor) to isolate their files.
 
-**What does the agent remember?** `MEMORY.md` is an ordinary file. The
-shell tool tells the agent to check it for untrusted handoff notes when
-resuming. Manager never automatically adds those notes to prompts, saves
-chat history in the checkpoint or syncs it to CortexOS. When the agent
-reads a file, command output goes to the model.
+**What does the agent remember?** `MEMORY.md` is an ordinary file. When a
+model run starts, Manager reads it from the last save on the host, without
+a container, and gives it to the model as `memory` beside `role` and
+`request`. Only a regular file at the root of `/work` counts, up to 8 KiB
+of whole lines with a last line saying it was cut. Text that is not UTF-8
+shows only a marker. No save, a link or a damaged save gives empty notes.
+The notes never enter the registry, events, logs, stats or session replay.
+Manager never saves chat history in the checkpoint or syncs it to
+CortexOS. When the agent reads a file, command output goes to the model.
 
 Manager keeps a private, unencrypted snapshot under `workspaces/` beside
 `connections.yaml`. The container never mounts that directory. Keep secrets

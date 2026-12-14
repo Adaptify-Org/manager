@@ -64,8 +64,7 @@ func (s *Session) acquire() error {
 
 // An existing but unreadable or damaged checkpoint never means start empty.
 func (s *Session) restore(ctx context.Context) error {
-	path := s.config.store + ".snapshot"
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, n, err := s.config.snapshot()
 	if errors.Is(err, os.ErrNotExist) {
 		return s.docker(ctx, "exec", s.name, "/bin/sh", "-c", "test -x /bin/tar").Run()
 	}
@@ -73,27 +72,42 @@ func (s *Session) restore(ctx context.Context) error {
 		return err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 ||
-		info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return restoreFailed
-	}
-	n := info.Size() - sha256.Size
-	if n < 1024 || n > archiveLimit || n%512 != 0 {
-		return restoreFailed
-	}
-	hash := sha256.New()
-	io.WriteString(hash, filepath.Base(s.config.store))
-	if _, err := io.CopyN(hash, f, n); err != nil {
-		return err
-	}
-	var sum [sha256.Size]byte
-	if _, err := io.ReadFull(f, sum[:]); err != nil || !bytes.Equal(sum[:], hash.Sum(nil)) {
-		return restoreFailed
-	}
 	cmd := s.docker(ctx, "exec", "-i", s.name, "/bin/tar", "-xf", "-")
 	cmd.Stdin = io.NewSectionReader(f, 0, n)
 	return cmd.Run()
+}
+
+// snapshot opens the last save and checks its recorded hash before any
+// archive byte is used. The rename in save means it is never half written.
+func (c Config) snapshot() (f *os.File, n int64, err error) {
+	f, err = os.OpenFile(c.store+".snapshot", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() {
+		if err != nil {
+			f.Close()
+		}
+	}()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 ||
+		info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return nil, 0, restoreFailed
+	}
+	n = info.Size() - sha256.Size
+	if n < 1024 || n > archiveLimit || n%512 != 0 {
+		return nil, 0, restoreFailed
+	}
+	hash := sha256.New()
+	io.WriteString(hash, filepath.Base(c.store))
+	if _, err := io.CopyN(hash, f, n); err != nil {
+		return nil, 0, err
+	}
+	var sum [sha256.Size]byte
+	if _, err := io.ReadFull(f, sum[:]); err != nil || !bytes.Equal(sum[:], hash.Sum(nil)) {
+		return nil, 0, restoreFailed
+	}
+	return f, n, nil
 }
 
 // Keep the lock across commands. Publish a complete snapshot in one rename,
