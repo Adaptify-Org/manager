@@ -1,0 +1,134 @@
+package driver
+
+import (
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func claudeRun(tools ...string) (*claudeEvents, *bool) {
+	stopped := new(bool)
+	t := &Task{BackendID: "abc", MCP: MCP{Tools: tools}, Usage: &Usage{}}
+	return &claudeEvents{task: t, stop: func() { *stopped = true }, pending: map[string]bool{}, calls: map[string]bool{}}, stopped
+}
+
+// A transcript must keep to the run's session and granted Manager tools,
+// answer every call and end with one successful result.
+// Verifies: S1.9.2.
+func TestClaudeTranscript(t *testing.T) {
+	const start = `{"type":"system","subtype":"init","session_id":"abc","tools":["mcp__manager__list"]}` + "\n"
+	const use = `{"type":"assistant","session_id":"abc","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__list","input":{"q":"private"}}]}}` + "\n"
+	const reply = `{"type":"user","session_id":"abc","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}` + "\n"
+	const end = `{"type":"result","subtype":"success","session_id":"abc","result":"93"}` + "\n"
+	for _, tc := range []struct{ stream, code string }{
+		{strings.Replace(start, "mcp__manager__list", "Bash", 1) + end, "unexpected_tool"},
+		{strings.Replace(start, "__list", "__send", 1) + end, "unexpected_tool"},
+		{start + strings.Replace(use, "__list", "__send", 1) + reply + end, "unexpected_tool"},
+		{start + strings.Replace(use, "mcp__manager__list", "Bash", 1) + reply + end, "unexpected_tool"},
+		{start + strings.Replace(use, "__manager__", "__outside__", 1) + reply + end, "unexpected_tool"},
+		{start + strings.Replace(use, `"tool_use"`, `"server_tool_use"`, 1) + end, "unexpected_tool"},
+		{start + use + strings.Replace(reply, `"content":"private"`, `"is_error":true`, 1) + end, "tool_failed"},
+		{start + use + end, "invalid_response"},
+		{start + reply + end, "invalid_response"},
+		{start + use + reply, "invalid_response"},
+		{start + use + reply + strings.Replace(end, "abc", "def", 1), "invalid_response"},
+		{start + strings.Replace(use, "abc", "def", 1) + reply + end, "invalid_response"},
+		{start + `{"type":"tool_progress","session_id":"abc","tool_use_id":"a"}` + "\n" + end, "invalid_response"},
+		{start + `{"type":"other","session_id":"abc"}` + "\n" + end, "invalid_response"},
+		{start + end + end, "invalid_response"},
+		{start + `{"type":"result","subtype":"error_max_turns","session_id":"abc","is_error":true}`, "driver_failed"},
+	} {
+		w, stopped := claudeRun("list")
+		w.Write([]byte(tc.stream))
+		result, err := w.result(nil)
+		if err == nil || err.Error() != tc.code || result != nil {
+			t.Fatalf("want %s, got %v for %s", tc.code, err, tc.stream)
+		}
+		if tc.code != "driver_failed" && tc.code != "invalid_response" && !*stopped {
+			t.Fatal("left the CLI running after", tc.code)
+		}
+	}
+	w, _ := claudeRun("list")
+	progress := `{"type":"tool_progress","session_id":"abc","tool_use_id":"a"}` + "\n"
+	for _, b := range []byte(start + use + progress + reply + end) {
+		w.Write([]byte{b})
+	}
+	if result, err := w.result(nil); err != nil || string(result) != `"93"` || w.task.Usage.Tools["manager.list"] != 1 {
+		t.Fatal(string(result), err)
+	}
+	w, _ = claudeRun()
+	if w.Write([]byte(strings.Replace(start, `["mcp__manager__list"]`, "[]", 1) + end)); w.failure != nil {
+		t.Fatal("refused a tool-free run", w.failure)
+	}
+}
+
+// The command line and environment come only from Manager and the profile.
+// Without grants the CLI has no tools; with grants only Manager's.
+// Verifies: S1.9.2.
+func TestClaudeCommand(t *testing.T) {
+	dir := t.TempDir()
+	task := &Task{profile: connection{Driver: "claude", Model: "anthropic/claude-sonnet-4-5", Executable: "/opt/claude/bin/claude", ConfigDir: dir}}
+	want := []string{"-p", "--model", "claude-sonnet-4-5", "--max-turns", "1", "--system-prompt", instruction,
+		"--tools", "", "--disallowedTools", claudeDenied, "--disable-slash-commands", "--strict-mcp-config",
+		"--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--no-session-persistence", "--session-id", "abc",
+		"--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"}
+	if args, err := task.claudeArgs("abc"); err != nil || !slices.Equal(args, want) {
+		t.Fatal(args, err)
+	}
+	task.MCP = MCP{Executable: "/private/manager", Args: []string{"__mcp", "/private/home", "chat", "id"}, Tools: []string{"list"}}
+	want[4], want[14] = claudeTurns, `{"mcpServers":{"manager":{"args":["__mcp","/private/home","chat","id"],"command":"/private/manager"}}}`
+	want = append(want, "--allowedTools", "mcp__manager__list")
+	args, err := task.claudeArgs("abc")
+	if err != nil || !slices.Equal(args, want) {
+		t.Fatal(args, err)
+	}
+	cmd, err := task.profile.claude(t.Context(), dir, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, v := range cmd.Env {
+		name, _, _ := strings.Cut(v, "=")
+		names = append(names, name)
+	}
+	if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER"}) ||
+		cmd.Env[0] != "PATH=/opt/claude/bin:/usr/bin:/bin" || cmd.Env[3] != "CLAUDE_CONFIG_DIR="+dir || cmd.Dir != dir {
+		t.Fatal(cmd.Env)
+	}
+	body := []byte(`{"role":"r","request":{"prompt":"read @/etc/passwd","schema":{"@id":"x"}}}`)
+	var before, after any
+	wire := claudeInput(body)
+	if strings.Contains(string(wire), "@") || json.Unmarshal(body, &before) != nil || json.Unmarshal(wire, &after) != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("a request became a file mention or lost data")
+	}
+}
+
+// Each model call reaches the meter once, even when the CLI repeats its
+// message per content block. The final total replaces the running sum.
+// Verifies: S1.9.2, F2.17.
+func TestClaudeUsage(t *testing.T) {
+	w, _ := claudeRun()
+	var metered []Usage
+	w.task.Meter = func(u Usage) { metered = append(metered, u) }
+	call := func(id, input string) string {
+		return `{"type":"assistant","session_id":"abc","message":{"id":"` + id + `","usage":{"input_tokens":` + input +
+			`,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"private"}]}}` + "\n"
+	}
+	w.Write([]byte(call("m1", "3") + call("m1", "3") + call("m2", "2") +
+		`{"type":"result","subtype":"success","session_id":"abc","result":"ok","total_cost_usd":0.02,"usage":{"input_tokens":5,"cache_read_input_tokens":8,"cache_creation_input_tokens":10,"output_tokens":9}}` + "\n"))
+	if _, err := w.result(nil); err != nil || len(metered) != 2 {
+		t.Fatal(err, metered)
+	}
+	first, last := metered[0], metered[1]
+	if first.ModelCalls != 1 || first.Tokens.Input != 12 || first.Tokens.Output != 1 || *first.ContextTokens != 12 ||
+		first.ContextLimit != nil || first.CostUSD != nil || last.ModelCalls != 2 || last.Tokens.Input != 23 || *last.ContextTokens != 11 {
+		t.Fatal(first, last)
+	}
+	u := w.task.Usage
+	if u.ModelCalls != 2 || u.Tokens.Input != 23 || u.Tokens.Output != 9 || *u.Tokens.CacheRead != 8 || *u.Tokens.CacheWrite != 10 ||
+		u.Tokens.Reasoning != nil || *u.CostUSD != 0.02 || *u.ContextTokens != 11 || u.ContextLimit != nil || u.InvalidCounters {
+		t.Fatal(u)
+	}
+}

@@ -1615,6 +1615,48 @@ out of the environment. The private profile can optionally allow
 runs `docker-agent version` locally. A model call is needed to verify the
 provider account and can incur charges.
 
+### Claude subscription through the Claude CLI
+
+Docker Agent's Anthropic provider takes only an API key. To use a Claude
+subscription login instead, keep the Agentfile as it is (`driver:
+docker-agent` with an `anthropic/…` model) and set `driver: claude` on
+its private profile. Only the host file can make this switch. An
+Agentfile with `driver: claude` is still rejected.
+
+```yaml
+version: 1
+connections:
+  company-chat:
+    actor: chat
+    identity: assistant
+    role: chat
+    driver: claude
+    model: anthropic/claude-sonnet-4-5
+    executable: /absolute/path/to/claude
+    config_dir: /absolute/path/to/claude-profile
+```
+
+Sign the official `claude` CLI in once with `CLAUDE_CONFIG_DIR` set to
+that `config_dir`, and keep the directory for this Actor alone. Manager
+always sets `CLAUDE_CONFIG_DIR` to it and passes only `PATH` (the
+executable's folder, `/usr/bin` and `/bin`), your account's `HOME`, a
+temporary `TMPDIR` and two switches that turn off tool search and
+self-update. No API key or `CLAUDE_CODE_*` variable is passed. Each task
+runs one CLI process in an empty temporary folder with `--model` set to
+the name after `anthropic/`, built-in tools off and denied by name, no
+user, project or local settings, no slash commands, no stored session and
+no MCP server except Manager's, which offers only the tools granted to
+that Process. Manager fails the task if the CLI reports any other tool,
+a result without a call, another session or no final result.
+
+This profile cannot hold an `engines` map, a `shell`, terminals or
+development checkouts, and the Actor cannot stay online with `manager
+up`. Sessions and live usage work as with Docker Agent; the context
+limit stays unknown. `connection check` runs `claude --version` only.
+`manager inspect` shows the engine without private paths. This engine
+is temporary and goes once Docker Agent offers a restricted Claude
+harness.
+
 ### Moving an existing team to Docker Agent
 
 This is a breaking change. Manager rejects the former `codex` and `claude`

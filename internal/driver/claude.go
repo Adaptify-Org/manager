@@ -1,0 +1,310 @@
+package driver
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
+
+	"manager/agent"
+)
+
+// A tool-free task gets one model call. With Manager tools the run is
+// also bounded by the Actor's timeout.
+const claudeTurns = "50"
+
+// --tools "" removes the CLI's built-in tools. Deny them by name again in
+// case a release ignores that flag.
+const claudeDenied = "Agent,Task,Bash,BashOutput,KillShell,PowerShell,Read,Write,Edit,MultiEdit,NotebookEdit,Glob,Grep,LS,WebFetch,WebSearch,Skill,TodoWrite,ToolSearch,ListMcpResourcesTool,ReadMcpResourceTool"
+
+// ClaudeCLI reports whether the approved private profile runs this Actor
+// through the Claude CLI. It reveals no path or account detail.
+func ClaudeCLI(home, name string, a agent.Actor) bool {
+	c, err := load(home, name, a)
+	return err == nil && c.Driver == "claude"
+}
+
+// claude starts the profile's CLI with a fixed, short environment. The
+// login comes only from config_dir. HOME is the account's own, never the
+// caller's, so a macOS login can still reach the user's keychain.
+func (c connection) claude(ctx context.Context, dir string, args ...string) (*exec.Cmd, error) {
+	account, err := user.Current()
+	if err != nil || !filepath.IsAbs(account.HomeDir) {
+		return nil, errors.New("driver_failed")
+	}
+	cmd := exec.CommandContext(ctx, c.Executable, args...)
+	cmd.Dir = dir
+	cmd.WaitDelay = time.Second
+	cmd.Env = []string{
+		"PATH=" + filepath.Dir(c.Executable) + ":/usr/bin:/bin", "HOME=" + account.HomeDir, "TMPDIR=" + dir,
+		"CLAUDE_CONFIG_DIR=" + c.ConfigDir, "ENABLE_TOOL_SEARCH=false", "DISABLE_AUTOUPDATER=1",
+	}
+	return cmd, nil
+}
+
+// claudeArgs uses only Manager constants, the profile's model and the
+// Process grants. Settings, slash commands, other MCP servers and session
+// storage stay off with or without tools.
+func (t *Task) claudeArgs(session string) ([]string, error) {
+	servers, turns := map[string]any{}, "1"
+	if m := t.MCP; len(m.Tools) > 0 {
+		servers["manager"] = map[string]any{"command": m.Executable, "args": m.Args}
+		turns = claudeTurns
+	}
+	config, err := json.Marshal(map[string]any{"mcpServers": servers})
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"-p", "--model", strings.TrimPrefix(t.Model(), "anthropic/"), "--max-turns", turns,
+		"--system-prompt", instruction, "--tools", "", "--disallowedTools", claudeDenied,
+		"--disable-slash-commands", "--strict-mcp-config", "--mcp-config", string(config),
+		"--setting-sources", "", "--no-session-persistence", "--session-id", session,
+		"--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"}
+	if t.stream != nil && t.stream.preview {
+		args = append(args, "--include-partial-messages")
+	}
+	if len(t.MCP.Tools) > 0 {
+		args = append(args, "--allowedTools")
+		for _, tool := range t.MCP.Tools {
+			args = append(args, "mcp__manager__"+tool)
+		}
+	}
+	return args, nil
+}
+
+// The CLI expands an @-mention in a prompt into a host file. JSON reads
+// \u0040 as the same character, and @ occurs only inside JSON strings.
+func claudeInput(body []byte) []byte {
+	return bytes.ReplaceAll(body, []byte("@"), []byte(`\u0040`))
+}
+
+func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schema *jsonschema.Resolved) (json.RawMessage, error) {
+	dir, err := os.MkdirTemp("", "manager-task-")
+	if err != nil {
+		return nil, errors.New("workspace_failed")
+	}
+	defer os.RemoveAll(dir)
+	var id [16]byte
+	_, _ = rand.Read(id[:])
+	id[6], id[8] = id[6]&0x0f|0x40, id[8]&0x3f|0x80
+	t.BackendID = fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+	args, err := t.claudeArgs(t.BackendID)
+	if err != nil {
+		return nil, errors.New("invalid_input")
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd, err := t.profile.claude(ctx, dir, args...)
+	if err != nil {
+		return nil, err
+	}
+	body = claudeInput(body)
+	t.Usage.frame(len(instruction) + len(body))
+	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]bool), calls: make(map[string]bool)}
+	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
+	if cmd.Run() != nil && events.failure == nil {
+		return nil, errors.New("driver_failed")
+	}
+	return events.result(schema)
+}
+
+// claudeEvents checks the CLI's stream-json transcript line by line. Every
+// event belongs to this run's session, every tool is a granted Manager tool,
+// every result answers a pending call and one final result closes the run.
+// A violation stops the CLI at once. Only tool names, text deltas and
+// numeric usage leave this reader.
+// Satisfies: S1.9.2.
+type claudeEvents struct {
+	task    *Task
+	stop    func()
+	buffer  bytes.Buffer
+	size    int
+	pending map[string]bool
+	calls   map[string]bool
+	answer  string
+	done    bool
+	failure error
+}
+
+func (w *claudeEvents) Write(p []byte) (int, error) {
+	if len(p) > maxOutput-w.size {
+		return 0, errors.New("response_too_large")
+	}
+	w.size += len(p)
+	w.buffer.Write(p)
+	for w.failure == nil {
+		i := bytes.IndexByte(w.buffer.Bytes(), '\n')
+		if i < 0 {
+			break
+		}
+		w.consume(w.buffer.Next(i + 1))
+	}
+	if w.failure != nil {
+		w.stop()
+		return 0, w.failure
+	}
+	return len(p), nil
+}
+
+func (w *claudeEvents) tool(name string) (string, bool) {
+	tool, ok := strings.CutPrefix(name, "mcp__manager__")
+	return tool, ok && slices.Contains(w.task.MCP.Tools, tool)
+}
+
+func (w *claudeEvents) consume(line []byte) {
+	if len(bytes.TrimSpace(line)) == 0 {
+		return
+	}
+	var e struct {
+		Type, Subtype string
+		Session       string `json:"session_id"`
+		CallID        string `json:"tool_use_id"`
+		Tools         []string
+		Failed        bool `json:"is_error"`
+		Result        string
+		Usage         json.RawMessage
+		Cost          float64 `json:"total_cost_usd"`
+		Event         struct{ Delta struct{ Type, Text string } }
+		Message       struct {
+			ID      string
+			Usage   json.RawMessage
+			Content []struct {
+				Type, ID, Name string
+				CallID         string `json:"tool_use_id"`
+				Failed         bool   `json:"is_error"`
+			}
+		}
+	}
+	t := w.task
+	invalid := errors.New("invalid_response")
+	if w.done || json.Unmarshal(line, &e) != nil || e.Session != "" && e.Session != t.BackendID {
+		w.failure = invalid
+		return
+	}
+	switch e.Type {
+	case "system":
+		for _, name := range e.Tools {
+			if _, ok := w.tool(name); !ok {
+				w.failure = errors.New("unexpected_tool")
+				return
+			}
+		}
+	case "rate_limit_event":
+	case "tool_progress":
+		if !w.pending[e.CallID] {
+			w.failure = invalid
+		}
+	case "stream_event":
+		if text := e.Event.Delta.Text; e.Event.Delta.Type == "text_delta" && text != "" && t.stream != nil && t.stream.preview {
+			t.stream.Emit("delta", text)
+		}
+	case "assistant", "user":
+		// The CLI repeats a model call's message once per content block.
+		if id := e.Message.ID; e.Type == "assistant" && id != "" && !w.calls[id] {
+			w.calls[id] = true
+			if t.Usage.report(claudeReading(e.Message.Usage, 0, true)) && t.Meter != nil {
+				t.Meter(t.Usage.meter())
+			}
+		}
+		for _, block := range e.Message.Content {
+			switch block.Type {
+			case "tool_use":
+				tool, ok := w.tool(block.Name)
+				if e.Type != "assistant" || !ok {
+					w.failure = errors.New("unexpected_tool")
+					return
+				}
+				if block.ID == "" || w.pending[block.ID] {
+					w.failure = invalid
+					return
+				}
+				w.pending[block.ID] = true
+				t.Usage.call(tool)
+				if t.stream != nil {
+					t.stream.Emit("tool", "manager."+tool)
+				}
+			case "tool_result":
+				if e.Type != "user" || !w.pending[block.CallID] {
+					w.failure = invalid
+					return
+				}
+				delete(w.pending, block.CallID)
+				if block.Failed {
+					w.failure = errors.New("tool_failed")
+					return
+				}
+			case "text", "thinking", "redacted_thinking":
+			default:
+				w.failure = errors.New("unexpected_tool")
+				return
+			}
+		}
+	case "result":
+		if e.Session != t.BackendID || len(w.pending) != 0 {
+			w.failure = invalid
+			return
+		}
+		w.done = true
+		// The cumulative total replaces the running sum of model calls.
+		if len(e.Usage) != 0 {
+			var total Usage
+			total.report(claudeReading(e.Usage, e.Cost, false))
+			t.Usage.Tokens, t.Usage.InvalidCounters = total.Tokens, total.InvalidCounters
+			if total.CostUSD != nil {
+				t.Usage.CostUSD = total.CostUSD
+			}
+		}
+		if e.Failed || e.Subtype != "success" {
+			w.failure = errors.New("driver_failed")
+		}
+		w.answer = e.Result
+	default:
+		w.failure = invalid
+	}
+}
+
+func (w *claudeEvents) result(schema *jsonschema.Resolved) (json.RawMessage, error) {
+	if w.failure == nil && w.buffer.Len() != 0 {
+		w.consume(w.buffer.Bytes())
+	}
+	if w.failure != nil {
+		return nil, w.failure
+	}
+	if !w.done || strings.TrimSpace(w.answer) == "" {
+		return nil, errors.New("invalid_response")
+	}
+	return checkedResult(w.answer, schema)
+}
+
+// claudeReading maps Claude's usage to Docker Agent's per-call reading so
+// both engines share one set of counter checks. Cache reads and writes are
+// apart from fresh input. A call's whole prompt is its measured context.
+// The CLI reports no context limit, so it stays unknown.
+func claudeReading(raw json.RawMessage, cost float64, call bool) json.RawMessage {
+	var v struct {
+		Input  *int64 `json:"input_tokens"`
+		Output *int64 `json:"output_tokens"`
+		Read   *int64 `json:"cache_read_input_tokens"`
+		Write  *int64 `json:"cache_creation_input_tokens"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	reading := map[string]any{"cost": cost, "last_message": map[string]*int64{
+		"input_tokens": v.Input, "output_tokens": v.Output, "cached_input_tokens": v.Read, "cached_write_tokens": v.Write,
+	}}
+	if call && v.Input != nil && v.Read != nil && v.Write != nil {
+		reading["context_length"] = *v.Input + *v.Read + *v.Write
+	}
+	data, _ := json.Marshal(reading)
+	return data
+}

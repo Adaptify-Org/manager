@@ -127,6 +127,9 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 	if err != nil {
 		return nil, err
 	}
+	if c.Driver == "claude" {
+		return nil, errors.New("resident_unsupported")
+	}
 	dir, err := os.MkdirTemp("", "manager-agent-")
 	if err != nil {
 		return nil, unavailable

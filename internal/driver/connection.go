@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -67,8 +68,10 @@ func load(home, name string, a agent.Actor) (connection, error) {
 		return connection{}, errors.New("connection_invalid")
 	}
 
+	// Only the private profile can move a docker-agent Actor to the Claude CLI.
 	c, ok := file.Connections[a.Connection]
-	if !ok || c.Actor != name || c.Driver != a.Agent.Driver || c.Identity != a.Identity || c.Role != a.Role || c.Model != a.Agent.Model {
+	engine := c.Driver == a.Agent.Driver || c.Driver == "claude" && a.Agent.Driver == "docker-agent"
+	if !ok || c.Actor != name || !engine || c.Identity != a.Identity || c.Role != a.Role || c.Model != a.Agent.Model {
 		return connection{}, errors.New("connection_denied")
 	}
 	for _, network := range a.Networks {
@@ -148,7 +151,7 @@ func Probe(ctx context.Context, home, name string, a agent.Actor) (string, error
 }
 
 func (c connection) ready(ctx context.Context) error {
-	if c.Driver == "docker-agent" {
+	if c.Driver == "docker-agent" || c.Driver == "claude" {
 		check, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		err := c.probeEngine(check)
@@ -168,6 +171,9 @@ func (c connection) validate() error {
 		if duplicate || !volume.ValidName(project) || !terminal.Valid() || c.Shell == nil || !slices.Contains(c.MCP["manager"], "shell") {
 			return errors.New("connection_invalid")
 		}
+	}
+	if len(c.Engines) > 0 && c.Driver == "claude" {
+		return errors.New("engines_unsupported")
 	}
 	if len(c.Engines) > 0 && (c.Driver != "docker-agent" || !c.validEngines()) {
 		return errors.New("connection_invalid")
@@ -192,6 +198,11 @@ func (c connection) validate() error {
 		}
 		info, err := os.Stat(c.ConfigDir)
 		if c.Model == "" || !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
+			return errors.New("connection_invalid")
+		}
+	case "claude":
+		info, err := os.Stat(c.ConfigDir)
+		if !strings.HasPrefix(c.Model, "anthropic/") || !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
 			return errors.New("connection_invalid")
 		}
 	case "cortexos":
