@@ -734,7 +734,8 @@ including local commits, edits and nonignored new files. It checks the ID,
 applies the patch in a disposable copy and verifies the staged Git tree.
 Keep private notes in `$HOME` and secrets out of the repository. The patch
 has a 72 MiB transfer limit. Ask the reviewer to inspect `git diff --cached`
-and run the relevant checks. Manager returns the matching ID only if the
+and run the relevant checks. The review call has only the shell tool.
+Manager returns the matching ID only if the
 review shell opened. A matching ID alone says nothing about test outcomes.
 The review copy is discarded after the call. Neither runner's regular copy
 changes. No file handoff is available through the model's peer request tool.

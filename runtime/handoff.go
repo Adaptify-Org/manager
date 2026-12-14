@@ -161,7 +161,7 @@ func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, r
 	}
 	config, ok := p.shellBinding(h.home)
 	if q.Review != nil {
-		if !ok || q.source(r, name) == nil || !p.Handoff.Opened {
+		if !ok || !p.Handoff.Opened {
 			return nil, errors.New("review_incomplete")
 		}
 		res.ChangeID = q.Review.ChangeID

@@ -49,6 +49,11 @@ func (m messenger) sender(r *Registry) *Process {
 // Satisfies: F1.11.
 func (r Registry) modelTools(p *Process) []string {
 	tools := p.Access.MCP["manager"]
+	// Review sees only the staged copy. It cannot issue peer requests
+	// or reach a different version through a live workspace tool.
+	if p.Handoff != nil && p.Handoff.Source != "" && slices.Contains(tools, "shell") {
+		return []string{"shell"}
+	}
 	if len(tools) != 1 || tools[0] != "send" {
 		return tools
 	}
@@ -195,6 +200,9 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		}
 		m.binding = config
 		m.review = p.Handoff != nil && p.Handoff.Source != ""
+		if m.review {
+			return m, r.modelTools(p), nil
+		}
 	}
 	return m, p.Access.MCP["manager"], nil
 }

@@ -305,6 +305,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return errors.New("lost reservation")
 		}
 		p.BackendID, p.Connection = task.BackendID, task.Connection
+		if runErr == nil && q.Review != nil && q.source(*r, name) == nil {
+			runErr, result, res.ChangeID = handoffUnavailable, nil, ""
+		}
 		mergeObservations(task.Usage, p.Usage)
 		p.Usage = task.Usage
 		if runErr != nil && context.Cause(ctx) == errStopped && runErr.Error() == "interrupted" {
