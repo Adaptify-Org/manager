@@ -25,6 +25,8 @@ type processAPI struct {
 // The SDK describes and checks the envelope. Pass the original bytes to
 // RunTask so version, size, workspace identity and schema checks stay shared.
 type runInput struct {
+	CaptureChanges bool              `json:"capture_changes,omitempty"`
+	Review         map[string]string `json:"review,omitempty"`
 	Version     int            `json:"version"`
 	RequestID   string         `json:"request_id"`
 	Project     string         `json:"project,omitempty"`

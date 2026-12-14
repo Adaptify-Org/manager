@@ -29,7 +29,8 @@ func main() {
 	}
 	data, _ := io.ReadAll(os.Stdin)
 	tool := "request"
-	if strings.Contains(string(data), "run scratch check") {
+	handoff := strings.Contains(string(data), "handoff fixture")
+	if strings.Contains(string(data), "run scratch check") || handoff {
 		tool = "shell"
 	} else if strings.Contains(string(data), "inspect workspace") {
 		tool = "workspace"
@@ -62,6 +63,11 @@ func main() {
 		}
 		fmt.Println(`{"type":"thread.started","thread_id":"01234567-abcd-1234-dead-0123456789ab"}`)
 		fmt.Println(`{"type":"turn.started"}`)
+		if strings.Contains(string(data), "skip handoff fixture") {
+			fmt.Println(`{"type":"item.completed","item":{"type":"agent_message","text":"looks good"}}`)
+			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}`)
+			return
+		}
 		if s.Command == "" && strings.Contains(string(data), "check direct review") {
 			fmt.Println(`{"type":"item.completed","item":{"type":"agent_message","text":"direct review"}}`)
 			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}`)
@@ -86,7 +92,7 @@ func main() {
 		persist := strings.Contains(string(data), "saved workspace")
 		list, err := cs.ListTools(ctx, nil)
 		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "shell" ||
-			strings.Contains(list.Tools[0].Description, "MEMORY.md") != persist {
+			!handoff && strings.Contains(list.Tools[0].Description, "MEMORY.md") != persist {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e MEMORY.md && printf private-shell-result >note"
@@ -100,6 +106,12 @@ func main() {
 			command += " && printf " + note + " >MEMORY.md"
 			if strings.Contains(string(data), "resume saved workspace") {
 				command = `test "$(cat MEMORY.md)" = ` + note + " && test -f note"
+			}
+		}
+		if handoff {
+			command = `printf 'printf private-shell-result' >check.sh && git add check.sh && git commit -qm saved && printf new >untracked && echo private >$HOME/MEMORY.md && sh check.sh >note`
+			if strings.Contains(string(data), "git diff --cached") {
+				command = `test ! -e "$HOME/MEMORY.md" && test "$(git show :untracked)" = new && git diff --cached --check && sh check.sh >note`
 			}
 		}
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{

@@ -713,6 +713,32 @@ and output. Removing the private grant stops development access on the
 next call. Saved changes stay on disk. A project without a grant or a task
 without a workspace ID gets only the existing Docker shell.
 
+### Review a runner's changes
+
+Use the trusted application's one-shot `run` request or its MCP equivalent.
+Check both Actors for `supports_review_handoff: true` and the selected project
+in `development_projects`. Send `capture_changes: true` alongside the source
+task's project and workspace ID. A successful result includes `change_id`.
+The value `none` means the task opened no shell or the copy has no changes.
+The value `unavailable` means capture failed. Only a 64-digit lowercase hex
+ID can be reviewed.
+
+Send another runner a task in the same project with its own workspace ID.
+Add a top-level `review` object containing the source task's `process_id`,
+`workspace_id` and `change_id`. Keep these fields outside the model input.
+Both runners must have the same provider, identity and approved source
+branch. The source must still be the latest turn of that runner.
+
+Manager reconstructs the cumulative changes since the original fetch,
+including local commits, edits and nonignored new files. It checks the ID,
+applies the patch in a disposable copy and verifies the staged Git tree.
+Keep private notes in `$HOME` and secrets out of the repository. The patch
+has a 72 MiB transfer limit. Ask the reviewer to inspect `git diff --cached`
+and run the relevant checks. Manager returns the matching ID only if the
+review shell opened. A matching ID alone says nothing about test outcomes.
+The review copy is discarded after the call. Neither runner's regular copy
+changes. No file handoff is available through the model's peer request tool.
+
 ### Give an agent a shell
 
 The [shell example](examples/shell/) lets an Actor run commands and keep

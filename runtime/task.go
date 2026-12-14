@@ -41,6 +41,7 @@ func (id *workspaceID) UnmarshalJSON(data []byte) error {
 // status and safe failure codes are retained after completion.
 // Satisfies: F1.7.
 type TaskResponse struct {
+	ChangeID  string          `json:"change_id,omitempty"`
 	RunnerID  string          `json:"runner_id,omitempty"`
 	RequestID string          `json:"request_id,omitempty"`
 	ProcessID string          `json:"process_id,omitempty"`
@@ -56,6 +57,8 @@ func (res *TaskResponse) bind(p Process) {
 }
 
 type taskRequest struct {
+	CaptureChanges bool    `json:"capture_changes,omitempty"`
+	Review         *review `json:"-"`
 	Project     string      `json:"project,omitempty"`
 	WorkspaceID workspaceID `json:"workspace_id,omitempty"`
 	session     *Session
@@ -75,9 +78,21 @@ func readTask(src io.Reader) (taskRequest, bool) {
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
-	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || q.Version != 1 || !requestID.MatchString(q.RequestID) ||
+	var envelope struct {
+		*taskRequest
+		Review json.RawMessage `json:"review"`
+	}
+	envelope.taskRequest = &q
+	if d.Decode(&envelope) != nil || d.Decode(new(any)) != io.EOF || q.Version != 1 || !requestID.MatchString(q.RequestID) ||
 		q.Project != "" && !volume.ValidName(q.Project) || len(q.Input) == 0 || q.Input[0] != '{' {
 		return q, false
+	}
+	if envelope.Review != nil {
+		d = json.NewDecoder(bytes.NewReader(envelope.Review))
+		d.DisallowUnknownFields()
+		if d.Decode(&q.Review) != nil || q.Review == nil {
+			return q, false
+		}
 	}
 	return q, true
 }
@@ -184,6 +199,11 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		return res
 	}
 	a := before.Actors[name]
+	transfer, ok := h.authorizeHandoff(before, name, q, from)
+	if !ok {
+		res.Error = "handoff_unavailable"
+		return res
+	}
 	var stream *driver.Stream
 	if q.session != nil {
 		if !a.Agent.ModelTask() || before.Revision != q.session.revision {
@@ -216,14 +236,14 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return nil
 		}
 		p := r.newProcess(name)
+		p.Handoff = transfer
 		p.RunnerID = runner
 		p.Stoppable = a.Agent.ModelTask()
 		p.Project = q.Project
 		if q.WorkspaceID != "" {
 			// Only the derived scope crosses into the MCP process. Volume
 			// grants continue to use Project alone.
-			scope := sha256.Sum256([]byte(q.WorkspaceID))
-			p.WorkspaceScope = hex.EncodeToString(scope[:])
+			p.WorkspaceScope = q.WorkspaceID.scope()
 		}
 		p.Slot = slot
 		var err error
@@ -276,7 +296,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if stream != nil {
 		stream.Emit("started", res.ProcessID)
 	}
-	result, runErr := task.Run(ctx, lease)
+	result, runErr := taskWithHandoff(ctx, h, name, q, &res, func() (json.RawMessage, error) {
+		return task.Run(ctx, lease)
+	})
 	err = h.locked(func(r *Registry) error {
 		p := r.live(name, res.ProcessID)
 		if p == nil {
@@ -292,6 +314,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			p.Failure = runErr.Error()
 			p.finish("failed")
 		} else {
+			if p.Handoff != nil {
+				p.Handoff.ChangeID = res.ChangeID
+			}
 			p.finish("succeeded")
 		}
 		if err := h.save(r); err != nil {

@@ -142,6 +142,9 @@ func (o options) inspect() error {
 			report["shell_workspace"] = workspace
 			if names := driver.DevelopmentProjects(p.Dir, name, a); len(names) != 0 && workspace == "persistent" {
 				report["development_projects"] = names
+				if a.RunnerInstances {
+					report["supports_review_handoff"] = true
+				}
 			}
 		}
 		if last != nil {

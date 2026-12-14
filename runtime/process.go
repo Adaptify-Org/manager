@@ -27,6 +27,7 @@ func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
 // The active Process carries a runner's workspace digest only until exit.
 // Satisfies: F1.3, F2.4, S1.20.1, S1.20.2, S1.3.1.
 type Process struct {
+	Handoff        *handoff     `json:"handoff,omitempty"`
 	RunnerID       string       `json:"runner_id,omitempty"`
 	Stoppable      bool         `json:"stoppable,omitempty"`
 	Project        string       `json:"project,omitempty"`
@@ -69,6 +70,9 @@ func (p *Process) finish(status string) {
 	p.Stoppable = false
 	p.Volumes = nil
 	p.WorkspaceScope = ""
+	if p.Handoff != nil {
+		p.Handoff.Binding = ""
+	}
 	now := time.Now().UTC()
 	p.Status, p.Ended = status, &now
 	p.expirePermissions(now)

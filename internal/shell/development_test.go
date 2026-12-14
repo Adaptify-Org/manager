@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Verifies: F1.21.
+// Verifies: F1.21, S1.21.1.
 func TestDevelopment(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS")
@@ -83,6 +83,37 @@ func TestDevelopment(t *testing.T) {
 	if _, err := next.develop(cancelled, c, "echo no"); err == nil {
 		t.Fatal("ran after cancellation")
 	}
+	t.Run("handoff", func(t *testing.T) {
+		if _, err := c.Capture(t.Context()); err == nil {
+			t.Fatal("captured a locked workspace")
+		}
+		run(&other, c, "printf '\\000binary' >bytes; echo staged >note; git add note; echo unstaged >note; echo private >$HOME/MEMORY.md; echo ignored >.gitignore; touch ignored", "exit=0\n")
+		other.Close()
+		change, err := c.Capture(t.Context())
+		if err != nil || len(change.ID) != 64 {
+			t.Fatal("capture", err)
+		}
+		again, err := c.Capture(t.Context())
+		if err != nil || change.ID != again.ID {
+			t.Fatal("unstable capture", err)
+		}
+		target := c.Bind(tmp, [32]byte{2}).Review("unique")
+		cleanup, err := target.Stage(t.Context(), change)
+		if err != nil {
+			t.Fatal("stage", err)
+		}
+		defer cleanup()
+		var review, source Session
+		defer review.Close()
+		defer source.Close()
+		run(&review, target, "git show :hello && git show :note && test $(wc -c < bytes) -eq 7 && test ! -f $HOME/MEMORY.md && test ! -f ignored && echo redone >hello", "exit=0\nchanged\nunstaged\n")
+		run(&next, c.Bind(tmp, [32]byte{2}), "cat hello; test ! -f note", "exit=0\ninitial\n")
+		run(&source, c, "git show :note; cat note hello; mkdir private-dir; touch private-dir/.env", "exit=0\nstaged\nunstaged\nchanged\n")
+		source.Close()
+		if _, err := c.Capture(t.Context()); err == nil {
+			t.Fatal("accepted private file")
+		}
+	})
 }
 
 // Verifies: F1.21.

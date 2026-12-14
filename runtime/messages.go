@@ -26,6 +26,7 @@ type messenger struct {
 	permission string
 	scratch    *shell.Session
 	binding    shell.Config
+	review     bool
 }
 
 var unavailable = errors.New("Actor messaging unavailable")
@@ -188,11 +189,12 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		return messenger{}, nil, unavailable
 	}
 	if slices.Contains(p.Access.MCP["manager"], "shell") {
-		config, ok := driver.Shell(h.home, name, p.Project, p.WorkspaceScope, p.Definition)
+		config, ok := p.shellBinding(h.home)
 		if !ok {
 			return messenger{}, nil, unavailable
 		}
 		m.binding = config
+		m.review = p.Handoff != nil && p.Handoff.Source != ""
 	}
 	return m, p.Access.MCP["manager"], nil
 }
@@ -204,6 +206,8 @@ func (m messenger) PersistentShell() bool { return m.binding.Persist }
 // DevelopmentShell identifies an authorized, scoped working copy.
 // Satisfies: F1.21.
 func (m messenger) DevelopmentShell() bool { return m.binding.Checkout.Root != "" }
+
+func (m messenger) ReviewShell() bool { return m.review }
 
 // Shell is available only to an active, directly invoked model Process.
 // Recheck grants before each command, even in an existing workspace.
@@ -220,11 +224,15 @@ func (m messenger) Shell(ctx context.Context, command string) (string, error) {
 	if p == nil || p.RequestID == "" || !slices.Contains(p.Access.MCP["manager"], "shell") {
 		return "", unavailable
 	}
-	config, ok := driver.Shell(m.host.home, m.name, p.Project, p.WorkspaceScope, p.Definition)
+	config, ok := p.shellBinding(m.host.home)
 	if !ok || config != m.binding {
 		return "", unavailable
 	}
-	return m.scratch.Run(ctx, config, command)
+	answer, err := m.scratch.Run(ctx, config, command)
+	if err == nil && p.Handoff != nil && !p.Handoff.Opened {
+		err = m.markOpened()
+	}
+	return answer, err
 }
 
 // ServeMCP gives one local client the tools of the selected Actor.

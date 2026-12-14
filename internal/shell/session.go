@@ -30,6 +30,7 @@ type Config struct {
 	Image      string   `yaml:"image"`
 	Persist    bool     `yaml:"persist,omitempty" json:",omitempty"`
 	store      string
+	review     bool
 }
 
 var imageID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)

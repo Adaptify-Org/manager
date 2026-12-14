@@ -1,0 +1,176 @@
+package runtime
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	"manager/internal/driver"
+	"manager/internal/shell"
+)
+
+// The application supplies the successful process, the source runner's
+// original workspace ID and the exact change it received. These fields
+// never enter model input or the tools offered to a peer.
+// Satisfies: S1.21.1.
+type review struct {
+	ProcessID string `json:"process_id"`
+	WorkspaceID workspaceID `json:"workspace_id"`
+	ChangeID string `json:"change_id"`
+}
+
+type handoff struct {
+	Binding string `json:"binding,omitempty"`
+	Source string `json:"source,omitempty"`
+	ChangeID string `json:"change_id,omitempty"`
+	Opened bool `json:"opened,omitempty"`
+}
+
+var handoffUnavailable = errors.New("handoff_unavailable")
+
+func (id workspaceID) scope() string {
+	if id == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
+}
+
+func (h *Host) authorizeHandoff(r Registry, name string, q taskRequest, from *messenger) (*handoff, bool) {
+	if !q.CaptureChanges && q.Review == nil {
+		return nil, true
+	}
+	a := r.Actors[name]
+	if from != nil || q.session != nil || q.Project == "" || q.WorkspaceID == "" || !a.RunnerInstances ||
+		!slices.Contains(r.AccessFor(name).MCP["manager"], "shell") {
+		return nil, false
+	}
+	c, ok := driver.Shell(h.home, name, q.Project, q.WorkspaceID.scope(), a)
+	if !ok || c.Binding() == "" {
+		return nil, false
+	}
+	state := &handoff{Binding:c.Binding()}
+	if q.Review != nil {
+		if q.CaptureChanges || q.source(r, name) == nil {
+			return nil, false
+		}
+		state.Source = q.Review.ProcessID
+	}
+	return state, true
+}
+
+// Only the latest process of the supplied runner can be the source.
+// An intervening turn invalidates the reference even if it failed.
+func (q taskRequest) source(r Registry, target string) *Process {
+	ref := q.Review
+	if ref == nil || !ValidProcessID(ref.ProcessID) || !workspacePattern.MatchString(ref.ChangeID) || ref.WorkspaceID == "" {
+		return nil
+	}
+	dst := r.Actors[target]
+	src := taskRequest{Project:q.Project, WorkspaceID:ref.WorkspaceID}
+	for i := len(r.Processes)-1; i >= 0; i-- {
+		p := &r.Processes[i]
+		if p.ID != ref.ProcessID {
+			continue
+		}
+		a := r.Actors[p.Actor]
+		if p.Status != "succeeded" || p.Revision != r.Revision || p.Project != q.Project ||
+			p.From != "" || p.RunnerID == "" || p.RunnerID != src.runnerID(p.Actor, a) ||
+			p.RunnerID == q.runnerID(target, dst) || a.Identity != dst.Identity || a.Agent.Driver != dst.Agent.Driver ||
+			p.Handoff == nil || !p.Handoff.Opened || p.Handoff.Source != "" || p.Handoff.ChangeID != ref.ChangeID {
+			return nil
+		}
+		for _, later := range r.Processes[i+1:] {
+			if later.RunnerID == p.RunnerID {
+				return nil
+			}
+		}
+		return p
+	}
+	return nil
+}
+
+func (p Process) shellBinding(home string) (shell.Config, bool) {
+	config, ok := driver.Shell(home, p.Actor, p.Project, p.WorkspaceScope, p.Definition)
+	if p.Handoff == nil {
+		return config, ok
+	}
+	if !ok || p.Handoff.Binding == "" || config.Binding() != p.Handoff.Binding {
+		return shell.Config{}, false
+	}
+	if p.Handoff.Source != "" {
+		config = config.Review(p.ID)
+	}
+	return config, true
+}
+
+// Provider telemetry alone cannot establish that the review copy opened.
+func (m messenger) markOpened() error {
+	return m.host.locked(func(r *Registry) error {
+		p := r.live(m.name, m.id)
+		if p == nil || p.Handoff == nil {
+			return unavailable
+		}
+		p.Handoff.Opened = true
+		return m.host.save(r)
+	})
+}
+
+func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest) (func(), error) {
+	r, err := h.Snapshot()
+	p, source := r.live(name, id), q.source(r, name)
+	if err != nil || p == nil || source == nil || p.Revision != r.Revision {
+		return nil, handoffUnavailable
+	}
+	src, ok := driver.Shell(h.home, source.Actor, q.Project, q.Review.WorkspaceID.scope(), source.Definition)
+	dst, ready := p.shellBinding(h.home)
+	if !ok || !ready || !slices.Contains(r.AccessFor(source.Actor).MCP["manager"], "shell") ||
+		src.Checkout.Root != dst.Checkout.Root || src.Checkout.Branch != dst.Checkout.Branch {
+		return nil, handoffUnavailable
+	}
+	change, err := src.Capture(ctx)
+	if err != nil || change.ID != q.Review.ChangeID {
+		return nil, handoffUnavailable
+	}
+	return dst.Stage(ctx, change)
+}
+
+// Do the filesystem work outside the registry lock and inside the process
+// lease. Never start the recipient on a fallback copy. A failed export
+// preserves the sender's answer and signals an incomplete handoff.
+// Satisfies: S1.21.1.
+func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, res *TaskResponse, run func() (json.RawMessage,error)) (json.RawMessage,error) {
+	if q.Review != nil {
+		cleanup, err := h.stageReview(ctx, name, res.ProcessID, q)
+		if err != nil {
+			return nil, handoffUnavailable
+		}
+		defer cleanup()
+	}
+	result, err := run()
+	if err != nil || !q.CaptureChanges && q.Review == nil {
+		return result, err
+	}
+	r, err := h.Snapshot()
+	p := r.live(name, res.ProcessID)
+	if err != nil || ctx.Err() != nil || p == nil || p.Revision != r.Revision || p.Handoff == nil {
+		return nil, handoffUnavailable
+	}
+	config, ok := p.shellBinding(h.home)
+	if q.Review != nil {
+		if !ok || q.source(r, name) == nil || !p.Handoff.Opened {
+			return nil, errors.New("review_incomplete")
+		}
+		res.ChangeID = q.Review.ChangeID
+	} else if !p.Handoff.Opened {
+		res.ChangeID = "none"
+	} else if change, err := config.Capture(ctx); ok && err == nil {
+		res.ChangeID = change.ID
+	} else {
+		res.ChangeID = "unavailable"
+	}
+	return result, nil
+}

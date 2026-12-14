@@ -60,7 +60,14 @@ func (d Checkout) Valid() bool {
 // on a new directory, never in a tree the agent could have modified.
 // No alternate object database, credentials, hooks, remotes or host edits.
 func (d Checkout) prepare(ctx context.Context, root string) error {
+	return d.prepareAt(ctx, root, "")
+}
+
+func (d Checkout) prepareAt(ctx context.Context, root, base string) error {
 	if err := project.CheckHome(root); !errors.Is(err, os.ErrNotExist) {
+		if base != "" {
+			return unavailable
+		}
 		return err
 	}
 	tmp, err := os.MkdirTemp(filepath.Dir(root), ".creating-")
@@ -75,9 +82,23 @@ func (d Checkout) prepare(ctx context.Context, root string) error {
 	}
 	repo := filepath.Join(tmp, "repo")
 	branch := "runner/" + filepath.Base(root)[:16]
+	ref := "refs/heads/" + d.Branch
+	if base != "" {
+		// The application cannot select an arbitrary commit or branch.
+		if !gitObject.MatchString(base) {
+			return unavailable
+		}
+		check := exec.CommandContext(ctx, "/usr/bin/git", "merge-base", "--is-ancestor", base, ref)
+		check.Dir = d.Root
+		check.Env = []string{"PATH=/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_NO_REPLACE_OBJECTS=1"}
+		if check.Run() != nil {
+			return unavailable
+		}
+		ref = base
+	}
 	for _, args := range [][]string{
 		{"init", "--template=", "-b", branch},
-		{"fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", d.Root, "refs/heads/" + d.Branch},
+		{"fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", d.Root, ref},
 		{"checkout", "-B", branch, "FETCH_HEAD"},
 	} {
 		cmd := exec.CommandContext(ctx, "/usr/bin/git", args...)
@@ -114,6 +135,10 @@ func (d Checkout) prepare(ctx context.Context, root string) error {
 }
 
 func (d Checkout) command(ctx context.Context, root, script string) *exec.Cmd {
+	return d.sandbox(ctx, root, script, wall)
+}
+
+func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *exec.Cmd {
 	args := []string{"-D", "WORK=" + root}
 	path := "/usr/bin:/bin:/usr/sbin:/sbin"
 	for _, dir := range []string{d.Go, d.Node} {
@@ -128,7 +153,6 @@ func (d Checkout) command(ctx context.Context, root, script string) *exec.Cmd {
 		args = append(args, "-D", key+"="+path)
 	}
 	// sh checks the metadata of each ancestor during a logical cd.
-	profile := wall
 	for dir, n := filepath.Dir(root), 0; dir != "/"; dir, n = filepath.Dir(dir), n+1 {
 		key := fmt.Sprintf("PARENT%d", n)
 		args = append(args, "-D", key+"="+dir)
@@ -169,7 +193,11 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 			return "", err
 		}
 	}
-	if err := config.Checkout.prepare(ctx, root); err != nil {
+	if config.review {
+		if project.CheckHome(root) != nil {
+			return "", unavailable
+		}
+	} else if err := config.Checkout.prepare(ctx, root); err != nil {
 		return "", errors.New("development copy unavailable")
 	}
 	real, err := filepath.EvalSymlinks(root)
