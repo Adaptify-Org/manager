@@ -78,8 +78,9 @@ Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
 also checks the spec and builds a report from this run's Go test results.
 The [acceptance examples](../spec/ac/) cover selection, preview, shutdown,
 project status, [host-wide status](../spec/ac/AC-0006.yaml),
-[online and idle Agents](../spec/ac/AC-0007.yaml) and
-[model selection on one runner](../spec/ac/AC-0008.yaml).
+[online and idle Agents](../spec/ac/AC-0007.yaml),
+[model selection on one runner](../spec/ac/AC-0008.yaml) and
+[approval of a second checkout](../spec/ac/AC-0009.yaml).
 The Go tests exercise these cases. Edda's independent model runner
 still needs an adapter.
 
@@ -111,6 +112,7 @@ Project names separate registries. They provide no OS isolation.
 | F1.16 | Request a message to one teammate and check host policy and approval again at delivery. | [Host checks](../tests/approval_test.go), [expiry](../runtime/permissions_test.go) |
 | F1.17, F1.18 | Attach read-only volumes and approve workspace inspection and file access separately. | [Volume tests](../tests/volumes_test.go) |
 | F1.19, S1.19.1 | Run commands and scripts in the offline shell with bounded output. | [Shell](../tests/shell_test.go), [scripts](../internal/shell/checkpoint_test.go) |
+| S1.19.2, S1.19.3 | Give a runner a live Docker terminal and ask before attaching an additional checkout. | [Profiles and approvals](../tests/terminal_test.go), [Docker Agent](../tests/terminal_engine_test.go) |
 | F1.20, S1.20.1, S1.20.2 | Persist workspace files by runner, isolate concurrent projects and enforce a single writer per runner. | [Workspace](../tests/runner_test.go), [instances](../tests/instances_test.go) |
 | S1.20.3 | [Choose an approved model per turn](../README.md#choose-a-model-per-turn) within the same private Docker Agent profile. Keep the runner and files while separating approvals. | [Runner selection](../tests/selection_engine_test.go), [team generation](../internal/driver/engine_test.go), [binding](../internal/driver/workspace_test.go), [API](../tests/api_test.go) |
 | F1.21, S1.21.1, S1.21.2 | Isolate a development copy, prepare a review handoff and check a candidate. | [Development](../internal/shell/development_test.go), [handoff](../tests/handoff_test.go) |

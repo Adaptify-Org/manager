@@ -39,8 +39,9 @@ Requires: none
 Ensures:
 - Manages registrations and Processes in one project. Stops, restarts and shutdown preserve registrations and history and leave other projects running (AC-0004)
 - Selecting another approved model for a new task keeps the same runner and workspace and assigns a new Process ID (AC-0008)
+- A runner can mount a second checkout only for commands covered by an operator decision for that runner, project, engine, volume and access mode (AC-0009)
 
-Stamp: bc2d900e2151
+Stamp: 61747574e9df
 
 ## show
 

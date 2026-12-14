@@ -1,6 +1,6 @@
 # cli
 
-Purpose: Run project commands against the local Actor registry and list Actors across the Manager home with manager ps.
+Purpose: Run project commands against the local Actor registry, open approved terminals, decide access requests and list Actors across the Manager home with manager ps.
 Public:
 - Manager.select
 - Manager.plan
