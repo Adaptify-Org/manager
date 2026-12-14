@@ -2,15 +2,19 @@
 
 **Docker made applications deployable. Manager makes agents deployable.**
 
-Manager is an open-source **registry and runtime for agents**. Describe an agent
-once in an [Agentfile](examples/team/Agentfile), assemble a team in
-[compose.yaml](examples/team/compose.yaml), and run `manager up`.
-No orchestration code required.
+Manager is an open-source **registry and runtime for agents**. Describe
+an agent in an [Agentfile](examples/tasks/Agentfile), assemble a team in
+[compose.yaml](examples/tasks/compose.yaml), and run `manager up`.
+You can deploy a team without writing orchestration code.
 
-The **registry** pairs an Identity with a Role to create an **Actor**, such as
-Alice working as a reviewer. The **runtime** starts a **Process** for each
-worker or task. Use `manager ps` from any directory to see your agents.
-Stop a team with `manager down` and every Actor stays registered.
+- The **registry** pairs an Identity with a Role to create an **Actor**,
+  such as Alice working as a reviewer. An Actor stays registered between tasks.
+- The **runtime** starts the selected Actors and manages how long each
+  model Actor [keeps its Agent online](#keep-an-actor-online). Each request
+  gets a separate **Process** with its own tools, permissions and usage record.
+
+Run `manager ps` from any directory to see which Actors are ready, online
+or working. Use `manager down` to stop a team's idle workers and keep its history.
 
 **Docker Agent runs every model task.** Manager supplies the Role and approved
 [MCP tools](https://docs.docker.com/ai/docker-agent/tools/mcp/), checks the answer,
@@ -20,8 +24,8 @@ and records usage. Existing teams need the [migration steps](#moving-an-existing
 
 | Capability | Available today | Our vision |
 | --- | --- | --- |
-| Agent definitions | Choose a native Docker Agent model in an Agentfile and bind one private profile per Actor. | Share model policies across teams. |
-| Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
+| Agent definitions | Set a default model in an Agentfile. Optionally [choose a model per turn](#choose-a-model-per-turn) on the same runner. | Share model policies across teams. |
+| Deployment | Preview changes and [keep an Actor online](#keep-an-actor-online) until stopped, until its assignment ends or until an idle timeout. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Agent shells | Give a Docker Agent Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh, [resume saved work](#resume-work-across-sessions) or [separate runners](#separate-runners-of-the-same-actor). | Manage saved workspaces across hosts. |
 | Memory and storage | Keep handoff notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
@@ -145,7 +149,7 @@ cd ../..
 | `manager ps --check` | Check available slots, task limits and local engine availability for the selected agents. |
 | `manager ps -a` | Include archived projects. |
 | `manager rename PROJECT LABEL` | Set a local display name while keeping the original project key. |
-| `manager archive PROJECT` | Hide an idle project from the default list. Use `manager restore PROJECT` to bring it back. |
+| `manager archive PROJECT` | Hide a project after stopping workers and closing sessions. Use `manager restore PROJECT` to bring it back. |
 | `manager ps --filter status=online` | Show model Actors with an attached Agent, including those between requests. |
 | `manager ps --filter status=working` | Show model Actors with active requests. |
 | `manager daemon start` | Monitor all projects in this Manager home for interrupted work. |
@@ -319,9 +323,8 @@ Processes, including tasks that have yet to report usage.
 
 ## Keep an Actor online
 
-After you [bind a Docker Agent profile](#logins-and-secrets), select the
-Actor with `manager up chat` or `manager start chat`. A single Agent can
-serve many turns without a model call between them.
+An **online** Actor has a live Agent. A **ready** Actor can start one.
+An online Agent can be **idle** between tasks without sending model prompts.
 
 ```mermaid
 stateDiagram-v2
@@ -335,19 +338,31 @@ stateDiagram-v2
     Online --> Ready: stop, done or timeout while idle
 ```
 
-Choose a strategy on the Actor in `compose.yaml`. For example, add these
-fields to an existing team with a `reviewer` Role and a `reviews` profile.
+Choose a strategy on the Actor in `compose.yaml`. In the
+[tasks example](examples/tasks/compose.yaml), keep the Roles, Identities
+and assignments. Replace the `actors` section and add a top-level `start` list.
 
 ```yaml
 actors:
-  reviewer:
-    identity: app
-    role: reviewer
+  chat:
+    identity: assistant
+    role: chat
     agentfile: Agentfile
-    connection: reviews
+    connection: company-chat
     strategy: idle
     timeout: 30m
-start: [reviewer]
+start: [chat]
+```
+
+After you [bind the private profile](#logins-and-secrets), run these
+commands from `examples/tasks`. The explicit `chat` selection also works
+with the unmodified example, which has no `start` list.
+
+```sh
+manager -p support up chat
+manager -p support ps --check
+manager -p support inspect chat
+manager -p support stop chat
 ```
 
 | Strategy | When the Agent goes offline |
@@ -457,7 +472,8 @@ actors:
 Each task gets a separate Process and uses the Actor's approved profile.
 The Actor returns `actor_busy` when all its slots are occupied. The team
 limit still applies across Actors. Wait for occupied slots to drain before
-removing them. Resident workers and external MCP clients keep one slot.
+removing them. The resident Docker Agent supervisor holds its own lease
+and leaves all task slots available.
 
 Actor limits also accept `tokens`, `cost` and `duration`. Both budgets apply.
 The shortest explicit duration or Agentfile `timeout_seconds` wins,
@@ -486,13 +502,16 @@ external MCP clients consume no task slots. Their model-backed delegates do.
 
 `manager ps` groups agents by project across the current `MANAGER_HOME`.
 The heading distinguishes a directory from a named project selected with
-`-p`. Each row shows the driver, current status, number of runs, local time
-of the latest start and its outcome. An agent can be `idle` now and have a
-successful run on record. `never` means it has no recorded runs.
+`-p`. Each model row shows the driver, state, activity, strategy, task count
+and latest task start and result. A supervisor restart leaves that result
+intact. `never` means the Actor has no recorded runs.
 `SLOTS` appears for parallel work and `SESSIONS` appears for open conversations.
-The totals count agents. Use `manager history ACTOR` for previous runs.
+Totals count model Actors once by state and once by activity. The Process
+column labels the supervisor `agent=ID` and each request `task=ID`.
+Use `manager history ACTOR` for both kinds of Process.
 
-Plain `ps` reads local registries without starting workers or probing engines.
+Plain `ps` reads the local registry, policy and binding without starting
+workers or probing providers. A launch in progress appears as `starting`.
 Model Actors show `online` while attached, `ready` when their local
 configuration and limits allow a start, or `blocked` when they do not.
 Activity is separate. An online Agent can be `idle` or `working`.
@@ -502,7 +521,9 @@ local check says nothing about provider credentials or quota.
 | What you want to see | Command |
 | --- | --- |
 | Identity and Role for each Actor | `manager ps --details` |
-| Running Process IDs only | `manager ps -q` |
+| All live Process IDs, including supervisors | `manager ps -q` |
+| Online Actors, including those between turns | `manager ps --filter status=online` |
+| Model Actors doing work | `manager ps --filter status=working` |
 | Model Actors across projects | `manager ps --filter driver=docker-agent` |
 | Every Actor with the reviewer Role | `manager ps --filter role=reviewer` |
 | Idle Actors in projects named `reviews` | `manager ps --filter project=reviews --filter status=idle` |
@@ -521,8 +542,10 @@ and `project_id` on every row. Use `active` and `capacity` for slot usage,
 `processes` for matching live IDs and `sessions` for open session IDs. Empty lists are
 omitted. For model Actors read `state`, `activity`, `strategy` and
 `agent_process`. The supervisor occupies no task slot and contributes no
-runs. The legacy `status` field reports task activity. The original
-`process` field holds the latest matching live ID.
+runs. `last_task_id` identifies the latest task. The legacy `status`
+field reports task activity. The original `process` field holds the latest
+matching live ID. Filtering by ID narrows the IDs shown while the Actor's
+activity and occupied slots still reflect all its tasks.
 The table adds the ID to duplicate project
 names. Older registries show their ID until the next project write.
 Use `manager compose ps --json` for the previous single-project response.
@@ -549,6 +572,9 @@ reserves a slot or verifies remaining provider quota.
 | `busy` | The Actor has no free slots. |
 | `concurrency limit`, `token limit` or `cost limit` | A configured limit is blocking new work. |
 | `engine unavailable` | The configured Docker Agent binary failed its version check. |
+| `agent starting` | The supervisor has reserved the Actor and is waiting for Docker Agent. |
+| `agent restart required` | The private binding changed. Finish active work and restart the Actor. |
+| `agent unavailable` | Manager cannot use the resident Agent. Check its history and restart after active work ends. |
 | `connection unavailable`, `invalid`, `unsafe` or `denied` | Check the project's private host bindings and permissions. |
 | `configured` | The CortexOS socket and answer reader are present. No review was submitted. |
 | `needs client` | An external MCP client owns the model and login. |
@@ -586,9 +612,10 @@ current local check. The last run may have used a different profile.
 Profile names identify configured connections. They do not reveal
 account details or subscription plans.
 
-Pipes keep the original JSON format with extra metadata, including the
-display name and activity. Use `--json` to request it explicitly or
-`--json=false` to capture the terminal view.
+Pipes return JSON. Use `--json` to request it explicitly or `--json=false`
+to capture the terminal view. The `activity` object holds the `ps` row.
+`activity.last_task_id` identifies the latest model request even if
+`last_process_id` points to a newer Agent supervisor.
 
 ### Clean up the agent list
 
@@ -602,9 +629,10 @@ manager ps -a
 manager restore preview
 ```
 
-An archive hides an idle project from global `ps`. It preserves bindings,
-run history, usage reports and project commands. Active work or an open
-conversation prevents archiving. A new Process or a registration change
+An archive hides a project from global `ps`. It preserves bindings,
+run history, usage reports and project commands. Close open sessions,
+finish active tasks and stop online Agents before archiving.
+A new Process or a registration change
 brings the project back automatically. An open session also keeps it visible.
 
 If two projects have the same name, use the `project_id` from
@@ -1438,7 +1466,7 @@ manager -p support connection path
 
 Create the [private file](examples/tasks/connections.example.yaml) with
 mode `0600` as its owner, or add this entry to its `connections` map.
-Use a dedicated private directory for each provider account.
+Use a dedicated private directory for each Docker Agent profile.
 
 ```yaml
 version: 1
@@ -1461,8 +1489,11 @@ Keep the directory outside source control. Docker Agent can also use its
 own credential sources, including mounted secrets. Use a host where those
 sources are authorized for the Actor.
 
-Manager starts Docker Agent with a temporary home and working directory.
-It does not inherit the caller's API keys or existing CLI logins.
+Manager gives each Docker Agent instance a temporary home. A resident
+Agent keeps that home between tasks and uses a separate working directory
+for each restricted session. The caller's API keys and CLI logins stay
+out of the environment. The private profile can optionally allow
+[model selection per turn](#choose-a-model-per-turn).
 `manager -p support connection check chat` checks the private binding and
 runs `docker-agent version` locally. A model call is needed to verify the
 provider account and can incur charges.
@@ -1492,8 +1523,9 @@ history do not move automatically. Keep the old home intact.
 
 ## Architecture
 
-The CLI submits the resolved team to one local host. The host keeps
-registrations and running Processes separate.
+The CLI submits the resolved team to one local host. The registry stores
+Actor definitions. The runtime manages the Agent and each task separately.
+See the [one-page architecture overview](architecture.html) for a shorter view.
 
 ```mermaid
 C4Component
@@ -1506,7 +1538,7 @@ C4Component
         Component(supervisor, "Supervisor", "Go", "Reserves slots and checks Process ownership")
         Component(daemon, "Optional daemon", "Go", "Checks for lost leases across projects")
     }
-    Container(engine, "Docker Agent", "Standalone binary", "Runs one native model task and calls approved tools")
+    Container(engine, "Docker Agent", "Standalone binary", "Runs a restricted session per task and calls approved tools")
     Container(worker, "Process", "Echo worker", "One running Actor with local skills and MCP tools")
     Rel(operator, cli, "Chooses a team or Actor")
     Rel(cli, api, "Applies or runs")
@@ -1601,8 +1633,9 @@ This can incur usage charges. Applications should pipe requests directly.
   non-sensitive `request_id` and an `input` object. Echo returns that object.
   Model Actors accept `prompt`, optional `system` and an optional inline
   JSON `schema`. Manager validates the result locally when given a schema.
-  Applications can include an optional top-level
-  [`workspace_id`](#separate-runners-of-the-same-actor) to isolate saved files.
+  Applications can include a top-level
+  [`workspace_id`](#separate-runners-of-the-same-actor) to isolate saved files
+  and [`engine`](#choose-a-model-per-turn) to select a host-approved model.
 - **Output** contains `request_id`, `process_id`, `status` and either `result`
   or a safe `error` code. Model runs also include `backend_id`. Accept
   a result only on exit zero with matching IDs and status `succeeded`.
@@ -1645,8 +1678,8 @@ handshake, call the following tools with JSON arguments.
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
-| `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, [board scope](#workspace-board), system instructions and schema rules apply. |
-| `inspect` | `{"request_id":"review-1"}` | Actor, Process ID, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
+| `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, [`engine`](#choose-a-model-per-turn), [board scope](#workspace-board), system instructions and schema rules apply. |
+| `inspect` | `{"request_id":"review-1"}` | Actor, Process and runner IDs, selected model and alias, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
 | `stop` | `{"request_id":"review-1","process_id":"<exact ID>"}` | The Process's terminal status. Both IDs must match a live task on this Actor. |
 
 Pass a unique MCP progress token on `run` to receive

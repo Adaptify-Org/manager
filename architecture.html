@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Agent Runtime | Proposed architecture</title>
+<title>Manager | Registry and runtime</title>
 <style>
   :root { --ink:#142e31; --muted:#486264; --line:#c8d6d3; --teal:#086654; --paper:#f8faf7; }
   * { box-sizing:border-box }
@@ -72,114 +72,92 @@
 </head>
 <body>
 <nav aria-label="Project documents">
-  <b>Agent Runtime</b>
-  <a href="README.md">Intent</a>
-  <a href="PLAN.md">Delivery plan</a>
-  <a href="team.compose.yaml">Example team</a>
+  <b>Manager</b>
+  <a href="README.md#architecture">Architecture</a>
+  <a href="README.md#keep-an-actor-online">Actor lifecycle</a>
+  <a href="spec/system.md">Edda specification</a>
 </nav>
 <main>
-  <header>
-    <div class="label">Proposed architecture &nbsp; / &nbsp; Local first</div>
-    <h1>An Actor outlives its Process.</h1>
-    <p>Compose and CortexOS call the same runtime API. Each installation has one registry and one supervisor responsible for its Processes.</p>
-  </header>
-
-  <figure aria-labelledby="view">
-    <figcaption id="view">C4 component view &nbsp; / &nbsp; One runtime host</figcaption>
-    <div class="diagram">
-      <div class="pair">
-        <div class="box"><b>Compose CLI</b><span>Reads the team file</span></div>
-        <div class="box"><b>CortexOS</b><span>Chooses work and reviews</span></div>
+<header>
+  <div class="label">Registry and runtime</div>
+  <h1>Manager makes agents deployable.</h1>
+  <p>The registry remembers who an Actor is and what it can do.
+  The runtime keeps its Agent online and gives each task a separate Process.</p>
+</header>
+<figure class="diagram" aria-labelledby="architecture">
+  <figcaption id="architecture">C4 container diagram · One Manager host</figcaption>
+  <div class="pair">
+    <div class="box"><b>Operator</b><span>Person · Defines and starts a team</span></div>
+    <div class="box"><b>Application</b><span>External system · Assigns work to an Actor</span></div>
+  </div>
+  <div class="pair">
+    <div class="relation">Agentfile and compose.yaml via CLI</div>
+    <div class="relation">JSON via CLI or MCP over stdio</div>
+  </div>
+  <div class="engine">
+    <div class="box api"><b>Manager</b><span>Go executable · Validates the team, admits work and supervises Processes</span></div>
+    <div class="pair">
+      <div>
+        <div class="relation">Reads and records</div>
+        <div class="box"><b>Project registry</b><span>Local JSON · Actors, policy, usage and Process history</span></div>
       </div>
-      <div class="pair">
-        <div class="relation">Applies definitions</div>
-        <div class="relation">Requests runs</div>
-      </div>
-      <div class="engine">
-        <div class="box api"><b>Runtime API</b><span>Checks each request and resolves the Actor</span></div>
-        <div class="pair">
-          <div class="relation">Checks and saves</div>
-          <div class="relation">Starts and stops</div>
-        </div>
-        <div class="pair">
-          <div class="box"><b>Agent registry</b><span>Roles, Identities, assignments and Actors</span></div>
-          <div class="box"><b>Process supervisor</b><span>Execution, isolation, status and recovery</span></div>
-        </div>
+      <div>
+        <div class="relation">Starts or reuses</div>
+        <div class="box"><b>Docker Agent</b><span>Standalone engine · One restricted session per request</span></div>
       </div>
     </div>
-    <p class="legend">The dashed boundary encloses the runtime. Either client can use it alone. The host supplies the supervisor.</p>
-  </figure>
-
-  <section>
-    <h2>One team, two ways to start it</h2>
-    <p>A developer runs <code>runtime compose up team.compose.yaml</code>. Compose validates the file, applies its definitions, then starts only the named Actors. CortexOS can request a single start directly when a review is ready.</p>
-    <pre aria-label="Illustrative calls against the proposed API">Compose     runtime.apply(team)             -&gt; revision 1
-Compose     runtime.start("alice-dev")      -&gt; process p17
-CortexOS    runtime.start("bob-review")     -&gt; process p18
-Operator    runtime.stop("alice-dev")       -&gt; p17 stopped
-Operator    runtime.start("alice-dev")      -&gt; process p19
-Operator    runtime.history("alice-dev")    -&gt; p17, p19</pre>
-    <p class="note">These calls illustrate a shared installation. The local walkthrough uses Compose for both starts. The IDs are examples. A Process ID remains useful after the operating system reuses a machine process number.</p>
-  </section>
-
-  <section>
-    <h2>What each name means</h2>
-    <dl>
-      <dt>Role</dt><dd>A reusable brief and allowed capabilities. A Role can have zero assignees.</dd>
-      <dt>Identity</dt><dd>A stable name such as <code>alice</code>. An Identity can have zero Roles.</dd>
-      <dt>Assignment</dt><dd>One Identity may hold many Roles. Each Role may belong to many Identities.</dd>
-      <dt>Actor</dt><dd>A registered agent with a stable ID. In this proposal, each Actor selects one assigned Role, one Identity and one execution driver.</dd>
-      <dt>Process</dt><dd>One execution with its own ID, access account, Actor ID and definition revision. An Actor can have zero live Processes and a history of many.</dd>
-    </dl>
-    <p>Looking up <code>role:reviewer</code> returns eligible Identities, including Alice and Bob. The application chooses an Actor. The runtime verifies the assignment and enforces the host's limits at launch.</p>
-    <p>For the first release, allow one live Process per Actor. Alice can work in two Roles at once through two Actors. If two clients start the same Actor, both get the same live Process ID.</p>
-  </section>
-
-  <section>
-    <h2>How the API handles failure</h2>
-    <div class="pair columns">
-      <div>
-        <h3>Apply the team as a unit</h3>
-        <p>Validate references and assignments before saving a revision. Applying identical definitions returns the existing revision. Reject a stale edit. Omitting a record never deletes it. A change to a brief applies on the next launch.</p>
-      </div>
-      <div>
-        <h3>Recover each Process separately</h3>
-        <p>Reserve a Process ID against its Actor before launch. The supervisor uses that ID to find an existing launch after a crash. If the result is uncertain, report it and block a second launch until resolved.</p>
-      </div>
-      <div>
-        <h3>Retry only what failed</h3>
-        <p>If Bob fails to start, keep Alice running. Show Bob's failure in his Actor history. A second Compose run retries Bob and returns Alice's existing Process.</p>
-      </div>
-      <div>
-        <h3>Keep authority local</h3>
-        <p>The host selects installed drivers and enforces isolation. The example uses a bundled echo worker. A team file cannot grant itself access to more tools, credentials or files.</p>
-      </div>
+    <p class="legend">Docker Agent calls the tools approved for each Process through Manager over MCP.</p>
+  </div>
+  <div class="relation">Docker Agent sends a turn to the selected model</div>
+  <div class="box"><b>Model provider</b><span>External system · Access comes from the private Docker Agent profile</span></div>
+</figure>
+<section>
+  <h2>One Actor, many tasks</h2>
+  <p>An Identity can hold several Roles. Each Actor binds that Identity to one Role.
+  A project can register an Actor before starting it. Its registration survives shutdown.</p>
+  <div class="pair columns">
+    <div>
+      <h3>Is the Agent online?</h3>
+      <p><b>Ready</b> means local configuration and limits allow a start.
+      <b>Starting</b> means launch is underway. <b>Online</b> means an Agent is attached.
+      <b>Blocked</b> means a local prerequisite is missing.</p>
     </div>
-  </section>
-
-  <section>
-    <h2>Where CortexOS fits</h2>
-    <p>Start with a small Go library and a local command. A standalone host supplies durable local storage and an execution backend. CortexOS can embed the library and supply its existing stores and supervisor. Only one host owns a given registry.</p>
-    <div class="pair columns">
-      <div>
-        <h3>Reuse in CortexOS</h3>
-        <p>Map Role operations to <code>cmd/cortexos/roles.go</code>. Keep <code>/roles</code> authoritative there. Keep process recovery in <code>kernel/process/follow.go</code>. The kernel continues to manage generic processes.</p>
-      </div>
-      <div>
-        <h3>Add above the kernel</h3>
-        <p>Record the Actor ID with each run in <code>cmd/cortexos/runrecord.go</code>. Give each start a fresh run name and keep the separate <code>proc.&lt;name&gt;</code> account created in <code>cmd/cortexos/procs.go</code>.</p>
-      </div>
+    <div>
+      <h3>Is the Actor working?</h3>
+      <p><b>Working</b> means at least one request is active. <b>Idle</b> means there are none.
+      An online Agent can wait between turns without sending prompts or occupying a task slot.</p>
     </div>
-    <p class="note">Observed in CortexOS at <code>df73849b</code>. The supervisor targets macOS. Typed launches select Claude. Isolate these choices in host and provider adapters. The public build must work without access to the CortexOS repository.</p>
-  </section>
-
-  <section>
-    <h2>Why this shape</h2>
-    <p>A command that wraps CortexOS would reuse the most code immediately. Every new user would also need CortexOS. A separate always-on service would isolate releases, but add a second service for existing installations to operate.</p>
-    <p>The proposed library keeps one API and lets each host supply execution. The cost is maintaining the same lifecycle checks for both hosts. A network service can come later if multiple machines need one point of management.</p>
-    <p class="note"><strong>Open decisions.</strong> When should one Actor support concurrent Processes? How should a running Process respond to a revoked assignment? Resolve revocation before exposing role edits to live workers. The first proof can reject those edits while the affected Actor runs.</p>
-  </section>
+  </div>
+  <pre><code>manager ps --filter status=online
+manager ps --filter status=working
+manager ps --check</code></pre>
+  <p class="note">The local check covers the binding, capacity and engine. Provider quota remains unknown.</p>
+</section>
+<section>
+  <h2>Choose when the Agent goes offline</h2>
+  <p>Set <code>strategy</code> on the Actor in <code>compose.yaml</code>.
+  Start it with <code>manager up ACTOR</code> or include it in the team’s <code>start</code> list.</p>
+  <dl>
+    <dt><code>always</code></dt><dd>The default keeps the Agent online until you stop it.</dd>
+    <dt><code>on-demand</code></dt><dd>Call <code>manager done ACTOR</code> after all assignments on that Actor finish.</dd>
+    <dt><code>idle</code></dt><dd>Set a positive <code>timeout</code> such as <code>30m</code>. The clock runs only between tasks.</dd>
+  </dl>
+  <p>New work wakes an Agent released by completion or idle expiry. An explicit stop clears automatic wake.
+  Cancel an individual task with <code>manager stop PROCESS_ID</code>.</p>
+</section>
+<section>
+  <h2>Keep one runner across model changes</h2>
+  <p>A project and workspace ID identify a runner within an Actor configured for runner instances.
+  The runner keeps its files and admits one writer at a time. Its private profile can explicitly allow
+  <a href="README.md#choose-a-model-per-turn">a different model on each turn</a>.
+  Each alias needs its own approvals. Usage follows the selected model.</p>
+</section>
 </main>
-<footer><a href="PLAN.md">Read the first release plan</a><a href="team.compose.yaml">Inspect the team definition</a></footer>
+<footer>
+  <a href="README.md#install">Install Manager</a>
+  <a href="examples/tasks/compose.yaml">Example team</a>
+  <a href="README.md#local-application-api">Application API</a>
+  <a href="docs/PLAN.md">Requirements and tests</a>
+</footer>
 </body>
 </html>

@@ -61,12 +61,12 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.4 | Replace one Process with the saved brief. Preserve other IDs and history. Repeated shutdown is safe. Foreground cleanup releases only workers that invocation started. | [Lifecycle](../tests/project_test.go), [ownership](../tests/lifecycle_test.go) |
 | F2.5 | Include live and idle Actors in the table and JSON. Resource lists and individual inspection agree. | [Status and inspection](../tests/project_test.go) |
 | F2.6 | Report a start, a stop and the replacement start once each. Actor filtering excludes other runs. Messages and tool arguments stay private. | [Lifecycle streams](../tests/project_test.go) |
-| F2.7 | Show all registered agents across the selected home, distinguish duplicate names and list active Process IDs and open sessions. Keep project status available with `compose ps`. | [Project scope](../tests/project_test.go), [installed CLI](../tests/installation_test.go) |
+| F2.7, S2.7.1 | List Actors across the home. Separate Agent state from task activity. Show matching Process IDs, active sessions and the latest task even after a supervisor restart. | [Project scope](../tests/project_test.go), [lifetime](../tests/resident_test.go), [parallel tasks](../tests/concurrency_test.go) |
 | F2.8 | Rank Actor usage and trace measured tokens, cost estimates, tool calls and context sizes to a run. Keep unreported values unknown. | [Usage reports](../tests/stats_test.go), [delegation](../tests/messages_test.go), [MCP](../tests/client_test.go) |
 | F2.9 | Resolve a request or Process ID to a project-local tree. Count each recorded child once and reject ambiguous matches. | [Trace tests](../internal/usage/trace_test.go), [project selection](../tests/stats_test.go) |
 | F2.10 | Group filtered work by originating request, Actor, session, model or profile and measure repeated context without logging it. | [Grouping](../internal/usage/trace_test.go), [conversations](../tests/session_test.go) |
 | F2.11 | Monitor private registries for abandoned Processes across projects. Keep workers running when the daemon stops. | [Daemon tests](../tests/daemon_test.go) |
-| F2.12 | Archive and restore idle projects by exact name or registry ID. Preserve history and show new activity automatically. | [Archive tests](../tests/status_test.go) |
+| F2.12 | Archive a project with no active Processes or sessions by exact name or registry ID. Preserve history and show new activity automatically. | [Archive tests](../tests/status_test.go) |
 | F2.13 | Label a project without moving its registry or changing its existing key. | [Display names](../tests/operator_test.go) |
 | F2.14 | Check capacity, budgets and the bound engine on visible agents without submitting work. | [Readiness](../tests/operator_test.go), [profiles](../tests/connections_test.go), [limits](../tests/limits_test.go) |
 | F2.15 | Inspect an agent by name or project, including its purpose, effective grants, connection and activity. | [Inspection](../tests/operator_test.go) |
@@ -93,16 +93,23 @@ Project names separate registries. They provide no OS isolation.
 | --- | --- | --- |
 | F1.7 | A request starts one Process and returns a result. An Actor refuses further work when it reaches its limit. Retries report status without launching again or replaying sensitive data. | [Task tests](../tests/task_test.go) |
 | S1.7.1 | A trusted backend uses the [stdio application API](../README.md#local-application-api) to run, inspect and stop work on one Actor. | [MCP client](../tests/api_test.go) |
+| S1.7.2, S1.7.3 | Deliver scoped updates on an existing turn. Keep claims and findings on the shared board. | [Inbox](../tests/inbox_test.go), [workspace board](../tests/board_test.go) |
 | S1.3.1, S2.6.1 | An operator follows Process events and can stop one task without interrupting siblings or a replacement. | [Lifecycle tests](../tests/events_test.go) |
+| S1.3.2 | Keep a selected Agent online until stopped, explicitly released or idle for its configured interval. Preserve independent task sessions. | [Strategy tests](../tests/resident_test.go), [Docker Agent](../tests/engine_test.go) |
 | F1.8 | A named connection binds one Actor, Identity, Role and driver to a host profile. Missing or mismatched profiles refuse the task. | [Connection tests](../tests/task_test.go) |
 | F1.9, S1.9.1 | Docker Agent runs one native model with Manager's approved MCP tools. Manager checks the final reply and records the engine session ID. | [Stream checks](../internal/driver/events_test.go), [binary integration](../tests/engine_test.go) |
 | F1.10 | Bind one host-approved profile and reject alternative logins or obsolete drivers. | [Profile tests](../tests/connections_test.go) |
 | F1.11 | Expose reachable peers and one-hop messaging over MCP. Bind the caller to a live Process and check the network and tool grants on each call. | [MCP tests](../tests/messages_test.go) |
 | F1.12 | Route questions between Docker Agent Actors with independent profiles. Allow other clients to attach over stdio for the lifetime of their session. | [Delegation tests](../tests/messages_test.go), [external client checks](../tests/client_test.go), [live team](../examples/providers/) |
 | F1.13 | Stream turns and reconnect to an in-memory conversation. Bind retained context to the original team and selected provider profile. | [Interactive clients](../tests/session_test.go) |
-| F1.14 | Apply daily token and estimated USD budgets, per-task deadlines and team concurrency at task admission. | [Task limits](../tests/limits_test.go), [daily accounting](../runtime/limits_test.go) |
+| F1.14 | Apply daily token and cost budgets and concurrency limits. A finite task deadline wins over unlimited duration. Agent idle expiry never cuts a task short. | [Task limits](../tests/limits_test.go), [shell timeouts](../internal/shell/duration_test.go), [daily accounting](../runtime/limits_test.go) |
 | F1.15 | Use one task slot per Actor by default. Allow bounded parallel work when configured. | [Parallel tasks](../tests/concurrency_test.go) |
 | F1.16 | Request a message to one teammate and check host policy and approval again at delivery. | [Host checks](../tests/approval_test.go), [expiry](../runtime/permissions_test.go) |
+| F1.17, F1.18 | Attach read-only volumes and approve workspace inspection and file access separately. | [Volume tests](../tests/volumes_test.go) |
+| F1.19, S1.19.1 | Run commands and scripts in the offline shell with bounded output. | [Shell](../tests/shell_test.go), [scripts](../internal/shell/checkpoint_test.go) |
+| F1.20, S1.20.1, S1.20.2 | Persist workspace files by runner, isolate concurrent projects and enforce a single writer per runner. | [Workspace](../tests/runner_test.go), [instances](../tests/instances_test.go) |
+| S1.20.3 | [Choose an approved model per turn](../README.md#choose-a-model-per-turn) within the same private Docker Agent profile. Keep the runner and files while separating approvals. | [Runner selection](../tests/selection_engine_test.go), [team generation](../internal/driver/engine_test.go), [binding](../internal/driver/workspace_test.go), [API](../tests/api_test.go) |
+| F1.21, S1.21.1, S1.21.2 | Isolate a development copy, prepare a review handoff and check a candidate. | [Development](../internal/shell/development_test.go), [handoff](../tests/handoff_test.go) |
 
 ### First adapters
 
@@ -157,8 +164,8 @@ hardware and storage configuration.
 ## Open decisions
 
 How should authors customize a shared team when additive includes are
-insufficient? How
-should a host handle revocation for a running model-backed agent?
+insufficient? How should an operator rotate a private profile across
+hosts while active turns finish?
 
 Remote MCP services, credentials, automatic scaling, billing and task
 routing are outside the local proof. Managed hosting and paid support

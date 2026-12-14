@@ -81,13 +81,49 @@ set `executable` to the absolute path of `docker-agent`. Use the same
 private connection. Choose a dedicated private directory for `config_dir`.
 If using an API key, put its assignment in `agent.env` there with mode
 `0600`. Manager passes this file to Docker Agent, which can also consult
-its own credential sources. Manager creates a fresh home for each task.
+its own credential sources. Each Docker Agent instance gets a temporary
+home. Each request gets a restricted session and a separate working directory.
 
 `manager -p support connection check chat` verifies the binding and runs
 `docker-agent version` locally. When ready to
 send a real request and incur provider usage, run
 `manager -p support run chat --json < request.json`. Use a fresh
 request ID for a new task.
+
+### Keep the Agent online
+
+From `examples/tasks`, run `manager -p support up chat`. Check the
+`STATE` and `ACTIVITY` columns in `manager -p support ps`. An online,
+idle Agent can accept work and sends no prompts between tasks.
+Registration alone leaves the Actor available for one-shot requests.
+
+Set `strategy` under `actors.chat` in `compose.yaml` and run `up chat`
+again after stopping the old Agent. Choose `always` (default) to stay
+online until stopped, `on-demand` to release with `manager -p support done chat`
+after the whole assignment, or `idle` with a separate `timeout: 30m`.
+Only `idle` accepts `timeout`. Task deadlines are separate.
+
+Use `manager -p support stop PROCESS_ID` to cancel an active task.
+Once the Actor is idle, `manager -p support stop chat` takes its Agent
+offline. The registration and persistent workspace remain available.
+
+### Allow model selection
+
+The private `company-chat` connection can optionally approve models on
+the same Docker Agent profile. Only grant this if both providers may
+use the runner's conversation, working files and permitted tools.
+Add these fields under the existing connection in the private file.
+
+```yaml
+engines:
+  claude: {model: anthropic/claude-sonnet-4-5, share_runner_access: true}
+  codex: {model: openai/gpt-5, share_runner_access: true}
+```
+
+Keep the registered `model` as the default. Restart an online Agent
+after changing the binding. Check `manager -p support inspect chat --check --json`.
+Choose an approved alias with a top-level `engine` field in a JSON
+request. Omit it for the default. A failed turn never switches providers.
 
 ## Attach a read-only volume
 
@@ -110,8 +146,9 @@ Adapt `connections.example.yaml` for your two Docker Agent profiles,
 then protect the file with mode `0600`. The sample grants both providers
 permission to exchange questions, which can incur usage charges.
 
-Run `manager -p providers ps` to see the registered team. Both
-model Actors start on demand with `manager -p providers run ACTOR --json`.
+Run `manager -p providers ps` to see the registered team. Use
+`manager -p providers run ACTOR --json` for a single task or
+`manager -p providers start ACTOR` to keep an Agent online.
 An external client can start `manager -p providers mcp guest` as its
 stdio server for the duration of a session.
 
