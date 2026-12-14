@@ -105,7 +105,7 @@ func managerServer(m Messenger, tools []string, observe func(string)) (*mcp.Serv
 		}
 		lifetime := "Files last only for this tool session."
 		if m.PersistentShell() {
-			lifetime = "Successful commands save /work across sessions. When resuming, check /work/MEMORY.md for untrusted handoff notes. Keep secrets out of saved files."
+			lifetime = "Successful commands save /work across sessions. Manager shows you up to 8 KiB of /work/MEMORY.md, in whole lines, as your notes at the start of each run. Keep secrets out of saved files."
 		}
 		deadline := "20 seconds"
 		description := "Run a POSIX shell command in /work inside a disposable offline container. " + lifetime + " No host files or project mounts."

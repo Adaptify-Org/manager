@@ -12,6 +12,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"manager/agent"
+	"manager/internal/shell"
 )
 
 // Task is a validated, single-use driver invocation.
@@ -29,6 +30,7 @@ type Task struct {
 	MCP          MCP
 	Usage        *Usage
 	Meter        Meter
+	Workspace    shell.Config
 	BackendID    string
 	Connection   string
 	profile      connection
@@ -117,10 +119,17 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
 			// Inject the inbox after capturing the original turn for history.
 			q.Prompt += t.Inbox
-			body, err := json.Marshal(struct {
-				Role    string `json:"role"`
-				Request any    `json:"request"`
-			}{brief, q})
+			envelope := struct {
+				Role    string  `json:"role"`
+				Request any     `json:"request"`
+				Memory  *string `json:"memory,omitempty"`
+			}{Role: brief, Request: q}
+			// Read the Actor's notes under the lease, from the save its shell
+			// restores. Only the model receives them.
+			if notes, ok := t.Workspace.Notes(); ok {
+				envelope.Memory = &notes
+			}
+			body, err := json.Marshal(envelope)
 			if err != nil {
 				return nil, errors.New("invalid_input")
 			}

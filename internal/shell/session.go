@@ -1,7 +1,7 @@
 // Package shell runs Actor commands in a disposable local Docker container.
 // Only the operator's private connection selects the client, socket, image
 // and whether to save /work for the Actor's next session.
-// Satisfies: F1.19, S1.19.1, F1.20.
+// Satisfies: F1.19, S1.19.1, F1.20, F1.23.
 package shell
 
 import (

@@ -1,5 +1,5 @@
 // Package driver resolves host-approved connections and runs application tasks.
-// Satisfies: F1.8, F1.9, F1.10, F1.12.
+// Satisfies: F1.8, F1.9, F1.10, F1.12, F1.23.
 package driver
 
 import (

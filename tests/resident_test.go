@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,6 +44,7 @@ func TestResidentEndpoint(t *testing.T) {
 	}
 	defer listener.Close()
 	const id = "01234567-abcd-1234-dead-0123456789ab"
+	var workdir atomic.Value
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[{"name":"plain"},{"name":"tools"}]`) })
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"status":"ok"}`) })
@@ -52,6 +54,7 @@ func TestResidentEndpoint(t *testing.T) {
 			http.Error(w, "bad session", 400)
 			return
 		}
+		workdir.Store(data["working_dir"])
 		fmt.Fprintf(w, `{"id":%q,"safety_policy":"restricted"}`, id)
 	})
 	mux.HandleFunc("POST /api/sessions/"+id+"/agent/tools", func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +70,12 @@ func TestResidentEndpoint(t *testing.T) {
 			<-r.Context().Done()
 			return
 		}
-		fmt.Fprint(w, "data: {\"type\":\"agent_choice\",\"content\":\"answer\"}\n\n")
+		answer := "answer"
+		if strings.Contains(data.Messages[0].Content, "meter") {
+			answer = residentMeter(r.Context(), w, os.Args[len(os.Args)-1], workdir.Load().(string))
+		}
+		content, _ := json.Marshal(answer)
+		fmt.Fprintf(w, "data: {\"type\":\"agent_choice\",\"content\":%s}\n\n", content)
 		fmt.Fprintf(w, "data: {\"type\":\"stream_stopped\",\"session_id\":%q,\"finish_reason\":\"stop\",\"reason\":\"normal\"}\n\n", id)
 	})
 	mux.HandleFunc("DELETE /api/sessions/"+id, func(w http.ResponseWriter, r *http.Request) {

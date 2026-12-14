@@ -349,6 +349,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 				return nil
 			}
 			task.MCP = driver.MCP{Executable: h.executable, Args: []string{"__mcp", h.home, name, p.ID}, Tools: tools}
+			// The model starts on the notes in the workspace its shell restores.
+			if config, ok := p.shellBinding(h.home); ok && slices.Contains(tools, "shell") {
+				task.Workspace = config
+			}
 		}
 		p.Connection, p.Usage = task.Connection, task.Usage
 		p.BackendID, p.Status = task.BackendID, "running"
