@@ -78,7 +78,7 @@ func (o options) printLive(r stats.Report) error {
 				tokens = number(run.Tokens) + " " + run.TokenStatus
 			}
 			if u := run.Usage; u != nil {
-				if run.TokenStatus != "unavailable" {
+				if run.TokenStatus != "unavailable" && run.TokenStatus != "pending" {
 					model = fmt.Sprint(u.ModelCalls)
 				}
 				if u.ContextTokens != nil || u.ContextLimit != nil {

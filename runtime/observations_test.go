@@ -20,8 +20,9 @@ func TestMergeToolObservations(t *testing.T) {
 	}
 }
 
-// A running reading lands only after a later model call. It keeps the
-// request sizes and the tool and MCP counts the MCP server recorded.
+// A running reading lands only after a later model call or when the
+// counters break. It is marked partial and keeps the request sizes and the
+// tool and MCP counts the MCP server recorded.
 // Verifies: F2.17.
 func TestAdvanceMeter(t *testing.T) {
 	cost, size := 0.5, int64(40)
@@ -33,7 +34,13 @@ func TestAdvanceMeter(t *testing.T) {
 	later := driver.Usage{ModelCalls: 3, Tokens: &driver.Tokens{Input: 7, Output: 2}, CostUSD: &cost, ContextTokens: &size,
 		Tools: map[string]int{"manager.list": 5}}
 	if !advance(stored, later) || stored.Tokens.Input != 7 || *stored.CostUSD != cost || *stored.ContextTokens != size ||
-		stored.ContextLimit != nil || stored.PromptBytes != 3 || len(stored.Tools) != 1 || stored.MCP.Results != 1 {
+		stored.ContextLimit != nil || stored.PromptBytes != 3 || len(stored.Tools) != 1 || stored.MCP.Results != 1 ||
+		!stored.Partial {
 		t.Fatal(stored)
+	}
+	broken := driver.Usage{ModelCalls: 3, InvalidCounters: true, CostUSD: &cost}
+	if !advance(stored, broken) || stored.Tokens != nil || !stored.InvalidCounters || advance(stored, broken) ||
+		advance(stored, later) {
+		t.Fatal("stale counters after a broken usage event", stored)
 	}
 }

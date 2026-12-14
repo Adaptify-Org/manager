@@ -69,7 +69,8 @@ connections:
 	if running.TokenStatus != "partial" || *running.Tokens != 12 || running.ElapsedMS == nil ||
 		running.Usage.PromptBytes != len("secret-original") || running.Usage.ModelCalls != 1 || *running.Usage.CostUSD != 0.001 ||
 		*running.Usage.ContextTokens != 12 || *running.Usage.ContextLimit != 1000 ||
-		running.Deadline == nil || running.Deadline.Sub(running.Started) != 2*time.Minute {
+		!running.Usage.Partial || running.Deadline == nil || running.Deadline.Before(running.Started.Add(2*time.Minute)) ||
+		running.Deadline.After(meter.SampledAt.Add(2*time.Minute)) {
 		t.Fatal(running)
 	}
 	contains(t, s.run("stats", "--live", "--count", "1"), "1 running", "12 partial", "12/1000", "long", "approved")
@@ -84,7 +85,7 @@ connections:
 	first := frame.Runs[0]
 	if frame.Totals.Runs != 1 || *frame.Totals.Tokens != 77 || *first.NonCached != 40 || first.TokenStatus != "reported" ||
 		first.ElapsedMS != nil || first.DurationMS == nil || *first.Usage.AnswerBytes != len("secret-response") ||
-		first.Usage.ModelCalls != 2 || first.Deadline != nil {
+		first.Usage.ModelCalls != 2 || first.Usage.Partial || first.Deadline != nil {
 		t.Fatal(frame)
 	}
 	s.task("chat", `{"version":1,"request_id":"short","input":{"prompt":"tiny"}}`, true)

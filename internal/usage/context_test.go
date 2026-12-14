@@ -68,22 +68,27 @@ func TestContextCoverage(t *testing.T) {
 func TestPartialUsage(t *testing.T) {
 	cost := 0.01
 	reg := runtime.Registry{}
-	for i, status := range []string{"succeeded", "running"} {
+	for i, status := range []string{"succeeded", "running", "exited", "starting"} {
 		n := int64(10 * (i + 1))
 		reg.Processes = append(reg.Processes, runtime.Process{ID: status, Actor: "chat", RequestID: status, Status: status, Started: time.Now(),
 			Definition: agent.Actor{Agent: agent.Agentfile{Driver: "docker-agent"}},
-			Usage:      &driver.Usage{ModelCalls: 1, Tokens: &driver.Tokens{Input: n}, CostUSD: &cost}})
+			Usage:      &driver.Usage{ModelCalls: 1, Tokens: &driver.Tokens{Input: n}, CostUSD: &cost, Partial: status != "succeeded"}})
 	}
+	// The exited run lost its owner before the final write. The starting
+	// run's counters broke while it ran.
+	reg.Processes[3].Usage.Tokens, reg.Processes[3].Usage.InvalidCounters = nil, true
 	var report Report
 	report.Include(project.Project{}, reg, time.Time{}, true, func(runtime.Process) bool { return true })
 	s := report.Totals
-	if s.Runs != 2 || s.Running != 1 || s.TokenRuns != 1 || *s.Tokens != 10 || *s.Average != 10 || *s.Peak != 10 ||
-		s.PeakProcess != "succeeded" || s.CostRuns != 1 || *s.CostUSD != cost {
+	if s.Runs != 4 || s.Running != 2 || s.TokenRuns != 1 || *s.Tokens != 10 || *s.Average != 10 || *s.Peak != 10 ||
+		s.PeakProcess != "succeeded" || s.CostRuns != 1 || *s.CostUSD != cost || s.Invalid != 0 {
 		t.Fatal(s)
 	}
 	for _, r := range report.Runs {
 		if r.Process == "running" && (r.TokenStatus != "partial" || *r.Tokens != 20 || r.ElapsedMS == nil) ||
-			r.Process == "succeeded" && r.TokenStatus != "reported" {
+			r.Process == "succeeded" && r.TokenStatus != "reported" ||
+			r.Process == "exited" && (r.TokenStatus != "missing" || r.Tokens != nil || r.Usage.CostUSD != nil || !r.Usage.Partial) ||
+			r.Process == "starting" && r.TokenStatus != "invalid" {
 			t.Fatal(r)
 		}
 	}

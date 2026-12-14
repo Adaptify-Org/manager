@@ -1,0 +1,12 @@
+id: AC-0010
+story: teams
+born: 38
+title: Watch partial usage while a task runs
+touches:
+  - Manager.show
+checked_by: test
+tests:
+  - tests/live_test.go
+given: The chat Actor runs a task with a two-minute timeout. Docker Agent has reported one model call of 12 tokens, a context of 12 of 1000 tokens and an estimated cost of 0.001 USD.
+when: Run manager stats --live --json, then let the task finish.
+then: The running row shows 12 partial tokens, one model call, context 12/1000, the cost and a deadline two minutes after its timer started, and the totals stay empty. After the task ends the row shows the final 77 tokens as reported and no deadline.

@@ -37,6 +37,9 @@ func printAccounting(w io.Writer, run stats.Run, indent string, trace bool) {
 		}
 	} else {
 		reason := "no provider counts returned"
+		if u != nil && u.Partial && run.ElapsedMS == nil {
+			reason = "the task ended before its final provider counts"
+		}
 		switch run.TokenStatus {
 		case "pending":
 			reason = "pending provider result"

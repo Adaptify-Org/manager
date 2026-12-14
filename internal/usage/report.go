@@ -128,9 +128,6 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 		s.NoRecord++
 		return
 	}
-	if u.InvalidCounters {
-		s.Invalid++
-	}
 	s.PromptBytes += int64(u.PromptBytes)
 	s.InboxBytes += int64(u.InboxBytes)
 	s.SystemBytes += int64(u.SystemBytes)
@@ -154,6 +151,9 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 	// for the provider's final counts.
 	if p.Status == "running" || p.Status == "starting" {
 		return
+	}
+	if u.InvalidCounters {
+		s.Invalid++
 	}
 	if u.CostUSD != nil {
 		s.CostRuns++
@@ -223,6 +223,13 @@ func (r *Report) Include(project project.Project, reg runtime.Registry, since ti
 				group.Actor, group.Group = "", key
 			}
 			r.Actors = append(r.Actors, group)
+		}
+		if u := p.Usage; u != nil && u.Partial && p.Status != "running" && p.Status != "starting" {
+			// A task that ended without its final write left only a running
+			// reading. Its tokens and cost are unknown, not reported.
+			gap := *u
+			gap.Tokens, gap.CostUSD = nil, nil
+			p.Usage = &gap
 		}
 		total := p.Usage.Total()
 		r.Actors[index].count(p, total)

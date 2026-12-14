@@ -28,14 +28,21 @@ type Task struct {
 	stream       *Stream
 	MCP          MCP
 	Usage        *Usage
-	// Meter receives a copy after each reported model call. It runs in the
-	// event reader, so it must return at once and never fail the task.
-	Meter      func(Usage)
-	BackendID  string
-	Connection string
-	profile    connection
-	timeout    time.Duration
-	run        func(context.Context, *os.File) (json.RawMessage, error)
+	Meter        Meter
+	BackendID    string
+	Connection   string
+	profile      connection
+	timeout      time.Duration
+	run          func(context.Context, *os.File) (json.RawMessage, error)
+}
+
+// Meter receives a running task's deadline when its timer starts, and a
+// copy of its usage after each reported model call or broken usage event.
+// Each method runs on the task's own path, so it must return at once and
+// can never fail the task.
+type Meter interface {
+	Deadline(time.Time)
+	Usage(Usage)
 }
 
 // Prepare checks the request and host policy before reserving a Process.
@@ -137,9 +144,13 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 // must never be copied into a Process record.
 func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error) {
 	if t.timeout > 0 {
-		timed, cancel := context.WithTimeout(ctx, t.timeout)
+		deadline := time.Now().Add(t.timeout)
+		timed, cancel := context.WithDeadline(ctx, deadline)
 		defer cancel()
 		ctx = timed
+		if t.Meter != nil {
+			t.Meter.Deadline(deadline)
+		}
 	}
 	if t.Usage != nil {
 		t.Usage.Attempts++

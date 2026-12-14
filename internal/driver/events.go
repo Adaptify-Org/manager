@@ -138,7 +138,7 @@ func (w *agentEvents) consume(line []byte) {
 		delete(w.pending, e.CallID)
 	case "token_usage":
 		if t.Usage.report(e.Usage) && t.Meter != nil {
-			t.Meter(t.Usage.meter())
+			t.Meter.Usage(t.Usage.meter())
 		}
 	case "stream_stopped":
 		if e.Session != t.BackendID || e.Reason != "normal" || e.Finish != "stop" || len(w.pending) != 0 {

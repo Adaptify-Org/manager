@@ -121,9 +121,11 @@ func (seen eventCursor) next(p *runtime.Process, permissionTargets bool) []event
 	}
 	if p.Ended != nil {
 		e.At, e.Action, e.From, e.ParentID = *p.Ended, p.Status, "", ""
-		e.Tokens, e.Failure = p.Usage.Total(), p.Failure
-		if p.Usage != nil {
-			e.CostUSD = p.Usage.CostUSD
+		e.Failure = p.Failure
+		// A running reading left by a task that never wrote its final
+		// counts is no measurement of the task.
+		if p.Usage != nil && !p.Usage.Partial {
+			e.Tokens, e.CostUSD = p.Usage.Total(), p.Usage.CostUSD
 		}
 		events = append(events, e)
 		seen[p.ID+"/end"] = 1
