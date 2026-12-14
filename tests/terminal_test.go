@@ -42,16 +42,18 @@ actors:
 `)
 	s.run("compose", "apply")
 	id := strings.Repeat("a", 64)
-	profile := fmt.Sprintf(`version: 1
+	profile := fmt.Sprintf(`version: 2
+accounts:
+  main:
+    driver: docker-agent
+    executable: %q
+    config_dir: %q
 connections:
   work:
     actor: builder
     identity: team
     role: builder
-    driver: docker-agent
-    model: chatgpt/gpt-5.6
-    executable: %q
-    config_dir: %q
+    providers: [{name: codex, account: main, model: chatgpt/gpt-5.6}]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {persist: true, executable: %q, socket: %q, image: %q}

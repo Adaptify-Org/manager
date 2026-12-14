@@ -1,10 +1,13 @@
 package driver
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,8 +45,14 @@ func TestWorkspaceScope(t *testing.T) {
 	}
 	resolve := func(registry, project, model, alias string, profile connection) shell.Config {
 		t.Helper()
-		profile.Model = model
-		data, err := yaml.Marshal(map[string]any{"version": 1, "connections": map[string]connection{alias: profile}})
+		providers := slices.Clone(profile.Providers)
+		if len(providers) == 0 {
+			providers = []Provider{{Name: "codex", Account: "main"}}
+		}
+		providers[0].Model = model
+		profile.Providers = providers
+		accounts := map[string]account{"main": {Driver: profile.Driver, Executable: profile.Executable, ConfigDir: profile.ConfigDir}}
+		data, err := yaml.Marshal(map[string]any{"version": 2, "accounts": accounts, "connections": map[string]connection{alias: profile}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +76,7 @@ func TestWorkspaceScope(t *testing.T) {
 	const model = "openai/gpt-5"
 	original := resolve(home, "app", model, "primary", c)
 	dual := c
-	dual.Engines = map[string]engineGrant{"codex": {Model: model, Share: true}, "claude": {Model: "anthropic/claude-test", Share: true}}
+	dual.Providers = []Provider{{Name: "codex", Account: "main", Model: model}, {Name: "claude", Account: "main", Model: "anthropic/claude-test"}}
 	if resolve(home, "app", model, "primary", dual) != original {
 		t.Fatal("adding the engine reset existing files")
 	}
@@ -81,19 +90,19 @@ func TestWorkspaceScope(t *testing.T) {
 	if err != nil || key == "" || !EnginePermitted(home, c.Actor, builder, "claude", key) {
 		t.Fatal("approved engine unavailable", err)
 	}
-	dual.Engines["claude"] = engineGrant{Model: "anthropic/claude-other", Share: true}
+	dual.Providers[1].Model = "anthropic/claude-other"
 	if resolve(home, "app", model, "primary", dual) != original || EnginePermitted(home, c.Actor, builder, "claude", key) {
 		t.Fatal("a stale login kept access or the original workspace moved")
 	}
 	if resolve(home, "app", model, "primary", c) != original || EnginePermitted(home, c.Actor, builder, "claude", key) {
 		t.Fatal("revocation failed")
 	}
-	base := resolve(home, "app", "model", "primary", c)
+	base := resolve(home, "app", "openai/model", "primary", c)
 	if runtime.GOOS == "darwin" {
 		profile := c
 		profile.Development = map[string]shell.Checkout{"app": {Root: home, Branch: "feature/example"}}
-		shared := resolve(home, "app", "model", "primary", profile)
-		a := agent.Actor{Identity: profile.Identity, Role: profile.Role, Connection: "primary", Networks: profile.Networks, Agent: agent.Agentfile{Driver: profile.Driver, Model: "model", MCP: profile.MCP}}
+		shared := resolve(home, "app", "openai/model", "primary", profile)
+		a := agent.Actor{Identity: profile.Identity, Role: profile.Role, Connection: "primary", Networks: profile.Networks, Agent: agent.Agentfile{Driver: profile.Driver, Model: "openai/model", MCP: profile.MCP}}
 		names := DevelopmentProjects(home, "builder", a)
 		authorized, ok := Shell(home, "builder", "app", strings.Repeat("a", 64), a)
 		other, otherOK := Shell(home, "builder", "other", strings.Repeat("a", 64), a)
@@ -101,23 +110,82 @@ func TestWorkspaceScope(t *testing.T) {
 			t.Fatal("wrong project or workspace scope")
 		}
 	}
-	if base != resolve(home, "app", "model", "primary", c) {
+	if base != resolve(home, "app", "openai/model", "primary", c) {
 		t.Fatal("same binding cannot resume")
 	}
 	actor, identity, role, login := c, c, c, c
 	actor.Actor, identity.Identity, role.Role, login.ConfigDir = "other", "other", "other", t.TempDir()
 	for key, other := range map[string]shell.Config{
-		"actor":    resolve(home, "app", "model", "primary", actor),
-		"identity": resolve(home, "app", "model", "primary", identity),
-		"role":     resolve(home, "app", "model", "primary", role),
-		"login":    resolve(home, "app", "model", "primary", login),
-		"alias":    resolve(home, "app", "model", "backup", c),
-		"registry": resolve(t.TempDir(), "app", "model", "primary", c),
-		"project":  resolve(home, "other", "model", "primary", c),
-		"model":    resolve(home, "app", "other", "primary", c),
+		"actor":    resolve(home, "app", "openai/model", "primary", actor),
+		"identity": resolve(home, "app", "openai/model", "primary", identity),
+		"role":     resolve(home, "app", "openai/model", "primary", role),
+		"login":    resolve(home, "app", "openai/model", "primary", login),
+		"alias":    resolve(home, "app", "openai/model", "backup", c),
+		"registry": resolve(t.TempDir(), "app", "openai/model", "primary", c),
+		"project":  resolve(home, "other", "openai/model", "primary", c),
+		"model":    resolve(home, "app", "openai/other", "primary", c),
 	} {
 		if other == base {
 			t.Errorf("workspace crossed %s boundary", key)
+		}
+	}
+}
+
+// keyPin holds a fixed login and shell socket, so the saved-workspace key
+// of this profile is the same on every host.
+const keyPin = "/tmp/manager-key-pin"
+
+func pinnedProfile(t *testing.T, providers string) string {
+	t.Helper()
+	if err := os.Mkdir(keyPin, 0700); err != nil && !os.IsExist(err) {
+		t.Fatal(err)
+	}
+	// The key reads only the socket's path. Leave the socket file in place
+	// so concurrent runs find it.
+	if listener, err := net.Listen("unix", filepath.Join(keyPin, "docker.sock")); err == nil {
+		listener.(*net.UnixListener).SetUnlinkOnClose(false)
+		listener.Close()
+	}
+	home := t.TempDir()
+	profile := `version: 2
+accounts:
+  main: {driver: docker-agent, executable: /bin/sh, config_dir: ` + keyPin + `}
+connections:
+  primary:
+    actor: builder
+    identity: team
+    role: builder
+    providers: ` + providers + `
+    networks: [team]
+    mcp: {manager: [shell]}
+    shell: {persist: true, executable: /bin/sh, socket: ` + keyPin + `/docker.sock, image: "sha256:` + strings.Repeat("a", 64) + `"}
+`
+	if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(profile), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// A saved workspace keeps its key when its profile is rewritten in the
+// version 2 form. The values were computed with the version 1 file, with
+// and without engines, before accounts and providers existed.
+// Verifies: F1.20, S1.20.3.
+func TestWorkspaceKeyPinned(t *testing.T) {
+	a := agent.Actor{Identity: "team", Role: "builder", Connection: "primary", Networks: []string{"team"},
+		Agent: agent.Agentfile{Driver: "docker-agent", Model: "openai/gpt-5", MCP: map[string][]string{"manager": {"shell"}}}}
+	for _, providers := range []string{"[{name: codex, account: main, model: openai/gpt-5}]",
+		"[{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: main, model: anthropic/claude-test}]"} {
+		home := pinnedProfile(t, providers)
+		for scope, want := range map[string]string{"": "ec492a41331d7a9823bdc981a03e9e3297c32b1f5b60e0ff80877f17b1bec4c0", strings.Repeat("a", 64): "556a34beca7481d22ba64bd24d1883dba772738164a62bc96b50ba15d4242265"} {
+			key, err := hex.DecodeString(want)
+			if err != nil || len(key) != sha256.Size {
+				t.Fatal("malformed pin", want)
+			}
+			config, ok := Shell(home, "builder", "app", scope, a)
+			pinned := shell.Config{Persist: true, Executable: "/bin/sh", Socket: keyPin + "/docker.sock", Image: "sha256:" + strings.Repeat("a", 64)}
+			if !ok || config != pinned.Bind(home, [sha256.Size]byte(key)) {
+				t.Fatalf("workspace key moved: %+v", config)
+			}
 		}
 	}
 }

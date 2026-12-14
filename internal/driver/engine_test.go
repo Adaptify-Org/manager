@@ -7,28 +7,40 @@ import (
 	"testing"
 )
 
-// A ChatGPT subscription and an OpenAI API profile are distinct Docker
-// Agent choices. Neither grants a Claude alias or implicit runner access.
+// Each provider of a connection has its own pattern-checked name and its
+// own model on the one account. The Claude CLI runs only Anthropic models.
 // Verifies: S1.20.3, F1.10.
-func TestChatGPTGrant(t *testing.T) {
+func TestProviderGrant(t *testing.T) {
 	const model = "chatgpt/gpt-5.6"
-	c := connection{Model: model, Engines: map[string]engineGrant{
-		"codex":  {Model: model, Share: true},
-		"claude": {Model: "anthropic/claude-test", Share: true},
+	c := connection{Driver: "docker-agent", Model: model, Providers: []Provider{
+		{Name: "codex", Account: "main", Model: model},
+		{Name: "claude", Account: "main", Model: "anthropic/claude-test"},
 	}}
-	if !c.validEngines() || c.defaultEngine() != "codex" {
+	if !c.validProviders() || c.defaultEngine() != "codex" {
 		t.Fatal("explicit ChatGPT default rejected")
 	}
-	c.Engines["claude"] = engineGrant{Model: model, Share: true}
-	if c.validEngines() {
-		t.Fatal("ChatGPT accepted as Claude")
-	}
-	delete(c.Engines, "claude")
-	for _, invalid := range []engineGrant{{Model: model}, {Model: "openai/gpt-5.6", Share: true}} {
-		c.Engines["codex"] = invalid
-		if c.validEngines() {
-			t.Fatal("missing sharing grant or wrong default accepted")
+	for _, invalid := range []Provider{
+		{Name: "codex", Account: "main", Model: "anthropic/claude-other"},
+		{Name: "other", Account: "main", Model: model},
+		{Name: "Other!", Account: "main", Model: "openai/gpt-5"},
+		{Name: "other", Account: "../main", Model: "openai/gpt-5"},
+		{Name: "other", Account: "main", Model: "openai/../bad"},
+	} {
+		c.Providers[1] = invalid
+		if c.validProviders() {
+			t.Fatal("accepted", invalid)
 		}
+	}
+	claude := connection{Driver: "claude", Providers: []Provider{
+		{Name: "sonnet", Account: "main", Model: "anthropic/claude-sonnet-4-5"},
+		{Name: "opus", Account: "main", Model: "anthropic/claude-opus-4-1"},
+	}}
+	if !claude.validProviders() {
+		t.Fatal("several models on one Claude login rejected")
+	}
+	claude.Providers[1].Model = model
+	if claude.validProviders() {
+		t.Fatal("the Claude CLI accepted another provider's model")
 	}
 }
 
@@ -36,9 +48,9 @@ func TestChatGPTGrant(t *testing.T) {
 // including separate configurations for turns with and without tools.
 // Verifies: S1.20.3, S1.9.1.
 func TestEngineSelectionTeams(t *testing.T) {
-	c := connection{Model: "openai/gpt-5", Engines: map[string]engineGrant{
-		"codex":  {Model: "openai/gpt-5", Share: true},
-		"claude": {Model: "anthropic/claude-test", Share: true},
+	c := connection{Model: "openai/gpt-5", Providers: []Provider{
+		{Name: "codex", Account: "main", Model: "openai/gpt-5"},
+		{Name: "claude", Account: "main", Model: "anthropic/claude-test"},
 	}}
 	dir := filepath.Join(t.TempDir(), "teams")
 	m := MCP{Executable: "/private/manager", Tools: []string{"list"}}
@@ -46,9 +58,9 @@ func TestEngineSelectionTeams(t *testing.T) {
 	if err != nil || len(names) != 4 {
 		t.Fatal(names, err)
 	}
-	for alias, grant := range c.Engines {
+	for _, grant := range c.Providers {
 		for _, tools := range []MCP{{}, m} {
-			task := Task{profile: c, Engine: alias, MCP: tools}
+			task := Task{profile: c, Engine: grant.Name, MCP: tools}
 			oneShot, err := task.agentConfig()
 			if err != nil {
 				t.Fatal(err)
@@ -68,7 +80,7 @@ func TestEngineSelectionTeams(t *testing.T) {
 			}
 			root := team.Agents["root"]
 			if root.Model != grant.Model || len(root.Toolsets) != len(tools.Tools) {
-				t.Fatal(alias, root)
+				t.Fatal(grant.Name, root)
 			}
 		}
 	}

@@ -48,9 +48,11 @@ actors:
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 	s.run("compose", "apply")
 	path, dir := s.run("connection", "path"), t.TempDir()
-	persistent := fmt.Sprintf(`version: 1
+	persistent := fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: builder, identity: app, role: builder, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [local], mcp: {manager: [shell]}, shell: {persist: true, executable: /bin/sh, socket: %q, image: "sha256:%s"}}
+  approved: {actor: builder, identity: app, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [local], mcp: {manager: [shell]}, shell: {persist: true, executable: /bin/sh, socket: %q, image: "sha256:%s"}}
 `, script(t, dir, "docker-agent", notesEngine), dir, socket, strings.Repeat("a", 64))
 	write(t, path, persistent)
 	seen := func() []string {

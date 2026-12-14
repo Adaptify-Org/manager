@@ -27,29 +27,70 @@ import (
 
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
+// Driver, Executable, ConfigDir and Model are resolved from the account and
+// the default provider, so every binding reads the values, never names alone.
+// The field order and names are part of the saved-workspace key.
 type connection struct {
 	Terminals    map[string]terminalProfile `yaml:"terminals,omitempty" json:",omitempty"`
-	Engines      map[string]engineGrant     `yaml:"engines,omitempty" json:",omitempty"`
+	Providers    []Provider                 `yaml:"providers,omitempty" json:",omitempty"`
 	Development  map[string]shell.Checkout  `yaml:"development" json:",omitempty"`
 	Shell        *shell.Config              `yaml:"shell" json:",omitempty"`
 	Volumes      map[string]volume.Storage  `yaml:"volumes"`
 	Name         string                     `yaml:"-"`
 	Networks     []string                   `yaml:"networks"`
 	MCP          map[string][]string        `yaml:"mcp"`
-	Driver       string                     `yaml:"driver"`
+	Driver       string                     `yaml:"-"`
 	Actor        string                     `yaml:"actor"`
 	Identity     string                     `yaml:"identity"`
 	Role         string                     `yaml:"role"`
-	Executable   string                     `yaml:"executable"`
-	ConfigDir    string                     `yaml:"config_dir"`
-	Model        string                     `yaml:"model"`
+	Executable   string                     `yaml:"-"`
+	ConfigDir    string                     `yaml:"-"`
+	Model        string                     `yaml:"-"`
 	Socket       string                     `yaml:"socket"`
 	AnswerReader string                     `yaml:"answer_reader"`
+}
+
+// An account is one signed-in login or credential on the host, written
+// once and named by each provider that uses it.
+type account struct {
+	Driver     string `yaml:"driver"`
+	Executable string `yaml:"executable"`
+	ConfigDir  string `yaml:"config_dir"`
+}
+
+// resolve inlines the one account and the default model. A connection
+// without providers is an operator socket for a CortexOS review.
+func (c *connection) resolve(accounts map[string]account) error {
+	if len(c.Providers) == 0 {
+		if c.Socket == "" {
+			return errors.New("connection_invalid")
+		}
+		c.Driver = "cortexos"
+		return nil
+	}
+	if c.Socket != "" || c.AnswerReader != "" {
+		return errors.New("connection_invalid")
+	}
+	for _, p := range c.Providers {
+		if _, ok := accounts[p.Account]; !ok {
+			return errors.New("account_unknown")
+		}
+	}
+	// Providers from several accounts on one Actor are not supported yet.
+	for _, p := range c.Providers {
+		if p.Account != c.Providers[0].Account {
+			return errors.New("mixed_accounts_unsupported")
+		}
+	}
+	login := accounts[c.Providers[0].Account]
+	c.Driver, c.Executable, c.ConfigDir, c.Model = login.Driver, login.Executable, login.ConfigDir, c.Providers[0].Model
+	return nil
 }
 
 func load(home, name string, a agent.Actor) (connection, error) {
 	var file struct {
 		Version     int                   `yaml:"version"`
+		Accounts    map[string]account    `yaml:"accounts"`
 		Connections map[string]connection `yaml:"connections"`
 	}
 	f, err := os.OpenFile(filepath.Join(home, "connections.yaml"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -62,16 +103,33 @@ func load(home, name string, a agent.Actor) (connection, error) {
 		info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return connection{}, errors.New("connection_unsafe")
 	}
-	dec := yaml.NewDecoder(io.LimitReader(f, 65537))
+	data, err := io.ReadAll(io.LimitReader(f, 65537))
+	if err != nil {
+		return connection{}, errors.New("connection_unavailable")
+	}
+	// The first form had no accounts. It is never read, only named.
+	var form struct {
+		Version int `yaml:"version"`
+	}
+	if yaml.Unmarshal(data, &form) == nil && form.Version == 1 {
+		return connection{}, errors.New("connection_requires_version_2")
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if dec.Decode(&file) != nil || file.Version != 1 || dec.Decode(new(any)) != io.EOF {
+	if dec.Decode(&file) != nil || file.Version != 2 || dec.Decode(new(any)) != io.EOF {
 		return connection{}, errors.New("connection_invalid")
 	}
 
-	// Only the private profile can move a docker-agent Actor to the Claude CLI.
 	c, ok := file.Connections[a.Connection]
+	if !ok {
+		return connection{}, errors.New("connection_denied")
+	}
+	if err := c.resolve(file.Accounts); err != nil {
+		return connection{}, err
+	}
+	// Only the private profile can move a docker-agent Actor to the Claude CLI.
 	engine := c.Driver == a.Agent.Driver || c.Driver == "claude" && a.Agent.Driver == "docker-agent"
-	if !ok || c.Actor != name || !engine || c.Identity != a.Identity || c.Role != a.Role || c.Model != a.Agent.Model {
+	if c.Actor != name || !engine || c.Identity != a.Identity || c.Role != a.Role || c.Model != a.Agent.Model {
 		return connection{}, errors.New("connection_denied")
 	}
 	for _, network := range a.Networks {
@@ -172,10 +230,7 @@ func (c connection) validate() error {
 			return errors.New("connection_invalid")
 		}
 	}
-	if len(c.Engines) > 0 && c.Driver == "claude" {
-		return errors.New("engines_unsupported")
-	}
-	if len(c.Engines) > 0 && (c.Driver != "docker-agent" || !c.validEngines()) {
+	if !c.validProviders() {
 		return errors.New("connection_invalid")
 	}
 	for project, checkout := range c.Development {
@@ -258,9 +313,9 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		config.Checkout = profile.Development[project]
 	}
 	if config.Persist {
-		// Explicit model grants share exactly the original Actor workspace.
-		// Keep them in the admission and tool binding, outside the storage key.
-		profile.Engines = nil
+		// Every provider shares exactly the original Actor workspace. Keep
+		// them in the admission and tool binding, outside the storage key.
+		profile.Providers = nil
 		// Adding a terminal to one project must not orphan other workspaces.
 		profile.Terminals = nil
 		key := []any{"work-v1", project, a.Agent.Model, profile}

@@ -86,9 +86,11 @@ actors:
   chat: {identity: app, role: chat, connection: work, agentfile: Agentfile, networks: [team], limits: {concurrency: 3}}
 `)
 	s.run("compose", "apply")
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  work: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-4o, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list]}, engines: {codex: {model: openai/gpt-4o, share_runner_access: true}}}
+  work: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-4o}], networks: [team], mcp: {manager: [list]}}
 `, exe, dir))
 	got := s.task("chat", `{"version":1,"request_id":"offline","input":{"prompt":"List teammates."}}`, true)
 	if string(got.Result) != `"done"` || calls.Load() != 2 || got.BackendID == "" {
