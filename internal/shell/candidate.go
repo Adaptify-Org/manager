@@ -74,6 +74,7 @@ var checkPath = regexp.MustCompile(`^[a-zA-Z0-9._/-]+$`)
 
 func candidateChecks(files []byte) ([]string, bool) {
 	commands := map[string]bool{}
+	packages := map[string][]string{}
 	if len(files) < 2 || files[len(files)-1] != 0 {
 		return nil, false
 	}
@@ -84,7 +85,9 @@ func candidateChecks(files []byte) ([]string, bool) {
 		}
 		switch filepath.Ext(path) {
 		case ".go":
-			commands["go test -count=1 ./"+filepath.Dir(path)] = true
+			dir := filepath.Dir(path)
+			test := strings.TrimSuffix(strings.TrimSuffix(path, ".go"), "_test") + "_test.go"
+			packages[dir] = append(packages[dir], "./"+test)
 		case ".mod", ".sum":
 			commands["go test -count=1 ./..."] = true
 		case ".sh":
@@ -99,10 +102,38 @@ func candidateChecks(files []byte) ([]string, bool) {
 			commands["if test -f ./"+path+"; then node --check ./"+path+"; fi"] = true
 		}
 	}
+	for dir, tests := range packages {
+		commands[goChecks("./"+dir, tests)] = true
+	}
 	var checks []string
 	for command := range commands {
 		checks = append(checks, command)
 	}
 	sort.Strings(checks)
 	return checks, true
+}
+
+// Host integration tests may depend on services outside this sandbox.
+// Vet the entire package, then select tests from affected files. Only
+// identifier characters enter the regex. No repository text becomes shell
+// syntax. A failed test can never trigger a retry with a narrower filter.
+func goChecks(dir string, tests []string) string {
+	return "set -eu\npkg=" + dir + "\nset -- " + strings.Join(tests, " ") + `
+go vet "$pkg"
+pattern=""
+for file in "$@"; do
+  if test -f "$file"; then
+    names=$(/usr/bin/awk '/^func Test[A-Za-z0-9_]+\(/ {
+      sub(/^func /, ""); sub(/\(.*/, ""); print
+    }' "$file")
+    for name in $names; do pattern="${pattern:+$pattern|}$name"; done
+  fi
+done
+if test -z "$pattern"; then
+  go test -count=1 "$pkg"
+else
+  result=$(go test -v -count=1 -run "^($pattern)$" "$pkg")
+  printf '%s\n' "$result" | /usr/bin/grep -q '^--- PASS: Test'
+fi
+`
 }

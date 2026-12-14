@@ -742,8 +742,10 @@ changes. No file handoff is available through the model's peer request tool.
 
 For a checked candidate, require `supports_checked_candidate` and add
 `verify_changes: true` to the review task. Manager runs `git diff --check`
-on the staged changes, Go tests for changed packages, TypeScript checks for
-changed apps and syntax checks for shell and JavaScript files. Other files
+on the staged changes, Go vet for changed packages, tests in changed and
+companion Go test files, TypeScript checks for changed apps and syntax
+checks for shell and JavaScript files. If there are no companion tests,
+Manager runs the full Go package. Module changes run all Go tests. Other files
 get the Git check alone. These checks run in a separate offline copy.
 On success, `checks` is `passed` and `candidate` names a private commit.
 Find the Git bundle in the registry's `workspaces/<candidate>.bundle`.

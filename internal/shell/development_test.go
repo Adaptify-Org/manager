@@ -116,7 +116,7 @@ func TestDevelopment(t *testing.T) {
 	})
 }
 
-// Verifies: F1.21.
+// Verifies: F1.21, S1.21.2.
 // The optional application check only tests a disposable working copy.
 func TestDevelopmentTools(t *testing.T) {
 	source := os.Getenv("MANAGER_TEST_SOURCE")
@@ -136,4 +136,14 @@ func TestDevelopmentTools(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	t.Log(out)
+	if os.Getenv("MANAGER_TEST_CANDIDATE") == "1" {
+		s.Close()
+		change, err := c.Capture(t.Context())
+		if err != nil || len(change.ID) != 64 {
+			t.Fatal("candidate capture", err)
+		}
+		if id, status := c.Review("fixture").Check(t.Context(), change); status != "passed" || len(id) != 40 {
+			t.Fatal("candidate verification", status)
+		}
+	}
 }
