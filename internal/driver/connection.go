@@ -158,6 +158,9 @@ func (c connection) ready(ctx context.Context) error {
 		if check.Err() != nil {
 			return errors.New("check_interrupted")
 		}
+		if errors.Is(err, errLogin) {
+			return err
+		}
 		if err != nil {
 			return errors.New("engine_unavailable")
 		}

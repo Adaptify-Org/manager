@@ -1671,17 +1671,20 @@ that `config_dir`, and keep the directory for this Actor alone. It must
 be a real directory you own that group and others cannot write, reached
 without a symlink; otherwise the task fails with `connection_unsafe`. Manager
 always sets `CLAUDE_CONFIG_DIR` to it and passes only `PATH` (the
-executable's folder, `/usr/bin` and `/bin`), your account's `HOME`, a
-temporary `TMPDIR` and two switches that turn off tool search and
+executable's folder, `/usr/bin` and `/bin`), your account's `HOME` and
+`USER` (the CLI finds its macOS keychain login by `USER`), a temporary
+`TMPDIR` and two switches that turn off tool search and
 self-update. No API key or `CLAUDE_CODE_*` variable is passed. Each task
 runs one CLI process, in its own process group, in an empty temporary
 folder with `--model` set to the name after `anthropic/`, `--restricted`,
 built-in tools off and denied by name, no user, project or local settings,
 no slash commands, no Chrome, no permission prompts, no stored session and
 no MCP server except Manager's, which offers only the tools granted to
-that Process. The CLI's first event must name this session, only granted
-tools, only Manager's MCP server, the `dontAsk` permission mode and the
-requested model. Manager fails the task, and kills the CLI with every
+that Process. The CLI's first event must name this session, every granted
+tool and no other, only Manager's MCP server (connected when tools are
+granted), the `dontAsk` permission mode, the requested model, only
+built-in plugins, no skills or slash commands and the default output
+style. Do not add `--safe-mode`: it drops Manager's MCP server. Manager fails the task, and kills the CLI with every
 child it started, if that check fails, a hook runs (managed settings can
 still load hooks), the CLI reports any other tool, a result without a
 call or another session, its output passes 2 MiB, or no final result
@@ -1690,7 +1693,9 @@ arrives.
 This profile cannot hold an `engines` map, a `shell`, terminals or
 development checkouts, and the Actor cannot stay online with `manager
 up`. Sessions and live usage work as with Docker Agent; the context
-limit stays unknown. `connection check` runs `claude --version` only.
+limit stays unknown. `connection check` runs only `claude auth status`, reads its signed-in
+flag and reports `login_required` for a signed-out folder, with no model
+call. A task that finds no login fails with `login_required` too.
 `manager inspect` shows the engine without private paths. This engine
 is temporary and goes once Docker Agent offers a restricted Claude
 harness.
