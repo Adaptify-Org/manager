@@ -112,6 +112,8 @@ func main() {
 			command = `printf 'printf private-shell-result' >check.sh && git add check.sh && git commit -qm saved && printf new >untracked && echo private >$HOME/MEMORY.md && sh check.sh >note`
 			if strings.Contains(string(data), "git diff --cached") {
 				command = `test ! -e "$HOME/MEMORY.md" && test "$(git show :untracked)" = new && git diff --cached --check && sh check.sh >note`
+			} else if strings.Contains(string(data), "second handoff fixture") {
+				command = `test -f untracked && sh check.sh >note && echo second >second`
 			}
 		}
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{
@@ -140,6 +142,9 @@ func main() {
 	answer := res.Content[0].(*mcp.TextContent).Text
 	if tool == "shell" && answer == "exit=0\nprivate-shell-result" {
 		answer = "isolated"
+		if strings.Contains(string(data), "Return pass only on evidence") {
+			answer = `{"verdict":"pass","message":"isolated"}`
+		}
 	} else if tool == "workspace" && strings.Contains(answer, `"path":"/workspace/README.md","line":1`) && !strings.Contains(answer, "secret") {
 		answer = "received"
 	} else if (tool == "read" || tool == "workspace") && (strings.Contains(answer, "denied") || strings.Contains(answer, "revoked")) {
