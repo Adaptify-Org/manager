@@ -1,6 +1,6 @@
 # Manager
 
-Purpose: Operate registered Actors in one project.
+Purpose: Register and run Actors within each project. Report Actor status across the Manager home or for one selected project.
 Owns:
 - projects (teams and their Process histories)
 
@@ -11,9 +11,10 @@ Owns:
 Requires: none
 
 Ensures:
-- Uses the default start list when the request is empty. Otherwise returns the requested Actors once each in order or refuses an unknown Actor before registration
+- Uses the default start list for an empty request. Otherwise returns each requested Actor once in the order it first appears (AC-0001)
+- Rejects the whole selection before registration if any Actor is unknown (AC-0002)
 
-Stamp: c9cb81095a5a
+Stamp: 26f01eaa0d8f
 
 ## plan
 
@@ -23,9 +24,9 @@ Stamp: c9cb81095a5a
 Requires: none
 
 Ensures:
-- Previews the same registrations, starts, grants, pending restarts and conflicts as up without changing storage or workers
+- Previews the same registrations, starts, grants, pending restarts and conflicts as up without changing storage or workers (AC-0003)
 
-Stamp: bef15fb81885
+Stamp: d1632066c34f
 
 ## run
 
@@ -36,9 +37,10 @@ Stamp: bef15fb81885
 Requires: none
 
 Ensures:
-- Controls Processes and registrations for a single project, preserving history across stops, restarts and shutdown
+- Manages registrations and Processes in one project. Stops, restarts and shutdown preserve registrations and history and leave other projects running (AC-0004)
+- Selecting another approved model for a new task keeps the same runner and workspace and assigns a new Process ID (AC-0008)
 
-Stamp: db361a179f5f
+Stamp: bc2d900e2151
 
 ## show
 
@@ -48,6 +50,8 @@ Stamp: db361a179f5f
 Requires: none
 
 Ensures:
-- Reports Actor status, registration details and recorded lifecycle events in the selected project
+- Reports idle and running Actors, registration details and recorded lifecycle events in the selected project without changing it (AC-0005)
+- Plain manager ps lists Actors across unarchived projects in the Manager home. An explicit project or manager compose ps limits the report to that team (AC-0006)
+- Reports model Actor state separately from task activity. An online Agent with no tasks is idle and occupies no task slots (AC-0007)
 
-Stamp: 7305b83ad1f0
+Stamp: 2776ea01d903

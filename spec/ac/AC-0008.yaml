@@ -1,0 +1,15 @@
+id: AC-0008
+story: teams
+born: 35
+title: Change models on the same runner between two tasks
+touches:
+  - Manager.run
+checked_by: test
+tests:
+  - tests/selection_engine_test.go
+verifies:
+  - S1.20.2
+  - S1.20.3
+given: The host approves codex and claude for chat in one private Docker Agent profile. Request start used claude and anthropic/claude-test in project one.
+when: Send request next with engine codex to chat in project one with the same workspace_id.
+then: Manager returns engine codex and model openai/gpt-5 with the same nonempty runner_id and a different Process ID.

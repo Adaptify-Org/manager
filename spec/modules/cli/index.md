@@ -1,6 +1,6 @@
 # cli
 
-Purpose: Select and operate one local team from the command line.
+Purpose: Run project commands against the local Actor registry and list Actors across the Manager home with manager ps.
 Public:
 - Manager.select
 - Manager.plan

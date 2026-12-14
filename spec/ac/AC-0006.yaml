@@ -1,0 +1,13 @@
+id: AC-0006
+story: teams
+born: 35
+title: List the registrations in this Manager home from any directory
+touches:
+  - Manager.show
+checked_by: test
+tests:
+  - tests/project_test.go
+verifies: F2.7
+given: One Manager home holds four unarchived echo teams with three Actors each and one Process running per team.
+when: Run manager ps from a team directory and again from outside all four teams. Run manager compose ps -q from the first team.
+then: Both ps reports show 12 registered, 4 running and 8 idle. The scoped command returns only the first team's live Process ID.

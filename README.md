@@ -1826,13 +1826,20 @@ and [project tests](tests/project_test.go) build the real CLI and launch
 workers with private Unix sockets in temporary registries. Set
 `MANAGER_TEST_AGENT` to an absolute Docker Agent binary path to include
 the [loopback MCP test](tests/engine_test.go). It uses test credentials.
+The optional shell checks use `MANAGER_TEST_DOCKER` (an absolute CLI path),
+`MANAGER_TEST_SOCKET` (a local Unix socket) and `MANAGER_TEST_IMAGE` (a
+cached Linux image ID starting with `sha256:` and containing `/bin/sh`).
+On macOS, set `MANAGER_TEST_SOURCE` to a trusted local repository,
+`MANAGER_TEST_BRANCH` to its branch and `MANAGER_TEST_SCRIPT` to a check
+to run in a disposable development copy.
 
 The [Edda specification](spec/system.md) links [CLI operations](spec/modules/cli/Manager.md)
 and [requirements](spec/sections/R3/) to the Go tests. Contributors with
 the optional Edda checkout and Node.js 22.22 can run
 `make verify EDDA_DIR=/path/to/edda` at the revision pinned in the
-[Makefile](Makefile). It writes `bin/requirements.json`. The acceptance
-examples are contracts checked through Go tests. Edda's separate model
+[Makefile](Makefile). It writes `bin/requirements.json`. The
+[acceptance examples](spec/ac/) link the operation contracts and
+observable CLI behavior to Go tests. Edda's separate model
 runner and benchmark have no adapter yet. Building, running and testing
 Manager with Go alone requires no Edda installation.
 

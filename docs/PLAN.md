@@ -76,8 +76,12 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 
 Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
 also checks the spec and builds a report from this run's Go test results.
-The [five acceptance examples](../spec/ac/) link to those tests. A future
-adapter can run the contracts against an independent model.
+The [acceptance examples](../spec/ac/) cover selection, preview, shutdown,
+project status, [host-wide status](../spec/ac/AC-0006.yaml),
+[online and idle Agents](../spec/ac/AC-0007.yaml) and
+[model selection on one runner](../spec/ac/AC-0008.yaml).
+The Go tests exercise these cases. Edda's independent model runner
+still needs an adapter.
 
 ## Application integration
 
