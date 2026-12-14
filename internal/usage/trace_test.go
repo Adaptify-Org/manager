@@ -58,3 +58,19 @@ func TestLineage(t *testing.T) {
 		t.Fatal("accepted a cycle")
 	}
 }
+
+// Two projects that both name their login main keep separate provider rows.
+// Verifies: F2.8.
+func TestProviderGroups(t *testing.T) {
+	var report Report
+	report.By = "provider"
+	for _, id := range []string{"first", "second"} {
+		reg := runtime.Registry{Processes: []runtime.Process{{ID: "p-" + id, Actor: "chat", RequestID: "r", Status: "succeeded",
+			Account: "main", EngineModel: "openai/gpt-5", Definition: agent.Actor{Agent: agent.Agentfile{Driver: "docker-agent", Model: "openai/gpt-5"}}}}}
+		report.Include(project.Project{Name: id, ID: id}, reg, time.Time{}, false, func(runtime.Process) bool { return true })
+	}
+	if len(report.Actors) != 2 || report.Actors[0].ProjectID == report.Actors[1].ProjectID ||
+		report.Actors[0].Group != "main/openai/gpt-5" || report.Actors[1].Group != "main/openai/gpt-5" {
+		t.Fatal(report.Actors)
+	}
+}

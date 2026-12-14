@@ -24,13 +24,22 @@ func TestConnectionForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	accounts := fmt.Sprintf("accounts:\n  main: {driver: docker-agent, executable: %q, config_dir: %q}\n  other: {driver: docker-agent, executable: %q, config_dir: %q}\n", exe, dir, exe, dir)
-	for code, body := range map[string]string{
-		"":                              "version: 2\n" + accounts + "connections:\n  one: {actor: one, identity: team, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}]}\n",
-		"connection_requires_version_2": fmt.Sprintf("version: 1\nconnections:\n  one: {actor: one, identity: team, role: builder, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}\n", exe, dir),
-		"account_unknown":               "version: 2\n" + accounts + "connections:\n  one: {actor: one, identity: team, role: builder, providers: [{name: codex, account: missing, model: openai/gpt-5}]}\n",
-		"mixed_accounts_unsupported":    "version: 2\n" + accounts + "connections:\n  one: {actor: one, identity: team, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: other, model: anthropic/claude-test}]}\n",
-		"connection_invalid":            "version: 2\n" + accounts + "connections:\n  one: {actor: one, identity: team, role: builder}\n",
+	one := func(owner, providers string) string {
+		return "version: 2\n" + accounts + "connections:\n  one: {actor: " + owner + ", identity: team, role: builder" + providers + "}\n"
+	}
+	for _, test := range []struct{ code, body string }{
+		{"", one("one", ", providers: [{name: codex, account: main, model: openai/gpt-5}]")},
+		{"connection_requires_version_2", fmt.Sprintf("version: 1\nconnections:\n  one: {actor: one, identity: team, role: builder, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}\n", exe, dir)},
+		{"account_unknown", one("one", ", providers: [{name: codex, account: missing, model: openai/gpt-5}]")},
+		{"mixed_accounts_unsupported", one("one", ", providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: other, model: anthropic/claude-test}]")},
+		{"connection_invalid", one("one", "")},
+		{"connection_invalid", one("one", ", providers: [{name: codex, account: main}]")},
+		// Another Actor's connection is refused before anything in it is read.
+		{"connection_denied", one("two", ", providers: [{name: codex, account: missing, model: openai/gpt-5}]")},
+		{"connection_denied", one("two", ", providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: other, model: anthropic/claude-test}]")},
+		{"connection_denied", one("two", "")},
 	} {
+		code, body := test.code, test.body
 		if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}

@@ -72,6 +72,9 @@ func (c *connection) resolve(accounts map[string]account) error {
 		return errors.New("connection_invalid")
 	}
 	for _, p := range c.Providers {
+		if p.Model == "" {
+			return errors.New("connection_invalid")
+		}
 		if _, ok := accounts[p.Account]; !ok {
 			return errors.New("account_unknown")
 		}
@@ -120,8 +123,10 @@ func load(home, name string, a agent.Actor) (connection, error) {
 		return connection{}, errors.New("connection_invalid")
 	}
 
+	// Resolve only the Actor's own connection, so that no refusal describes
+	// how another Actor's connection is set up.
 	c, ok := file.Connections[a.Connection]
-	if !ok {
+	if !ok || c.Actor != name || c.Identity != a.Identity || c.Role != a.Role {
 		return connection{}, errors.New("connection_denied")
 	}
 	if err := c.resolve(file.Accounts); err != nil {
@@ -129,7 +134,7 @@ func load(home, name string, a agent.Actor) (connection, error) {
 	}
 	// Only the private profile can move a docker-agent Actor to the Claude CLI.
 	engine := c.Driver == a.Agent.Driver || c.Driver == "claude" && a.Agent.Driver == "docker-agent"
-	if c.Actor != name || !engine || c.Identity != a.Identity || c.Role != a.Role || c.Model != a.Agent.Model {
+	if !engine || c.Model != a.Agent.Model {
 		return connection{}, errors.New("connection_denied")
 	}
 	for _, network := range a.Networks {
@@ -174,12 +179,54 @@ func inboxBinding(a agent.Actor, profile connection) string {
 	if !a.Agent.ModelTask() || len(a.Networks) == 0 || !slices.Contains(a.Agent.MCP["manager"], "inbox") {
 		return ""
 	}
-	data, err := json.Marshal([]any{"inbox-v1", a.Agent.Model, profile})
+	data, err := json.Marshal([]any{"inbox-v1", a.Agent.Model, profile.firstForm()})
 	if err != nil {
 		return ""
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// firstForm is a connection as the version 1 file held it. The inbox queue
+// file is named after it, so a file rewritten in version 2 form with the same
+// values finds the same queue. One provider was a connection without
+// engines, and several were an engines map that shared the runner.
+type firstForm struct {
+	Terminals    map[string]terminalProfile `json:",omitempty"`
+	Engines      map[string]firstGrant      `json:",omitempty"`
+	Development  map[string]shell.Checkout  `json:",omitempty"`
+	Shell        *shell.Config              `json:",omitempty"`
+	Volumes      map[string]volume.Storage
+	Name         string
+	Networks     []string
+	MCP          map[string][]string
+	Driver       string
+	Actor        string
+	Identity     string
+	Role         string
+	Executable   string
+	ConfigDir    string
+	Model        string
+	Socket       string
+	AnswerReader string
+}
+
+type firstGrant struct {
+	Model string
+	Share bool
+}
+
+func (c connection) firstForm() firstForm {
+	f := firstForm{Terminals: c.Terminals, Development: c.Development, Shell: c.Shell, Volumes: c.Volumes, Name: c.Name,
+		Networks: c.Networks, MCP: c.MCP, Driver: c.Driver, Actor: c.Actor, Identity: c.Identity, Role: c.Role,
+		Executable: c.Executable, ConfigDir: c.ConfigDir, Model: c.Model, Socket: c.Socket, AnswerReader: c.AnswerReader}
+	if len(c.Providers) > 1 {
+		f.Engines = map[string]firstGrant{}
+		for _, p := range c.Providers {
+			f.Engines[p.Name] = firstGrant{Model: p.Model, Share: true}
+		}
+	}
+	return f
 }
 
 // Check verifies the local engine without passing a prompt or probing an account.

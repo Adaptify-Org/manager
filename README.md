@@ -1734,9 +1734,21 @@ connection by hand.
 | `actor`, `identity`, `role`, `networks`, `mcp`, `shell`, `terminals`, `development`, `volumes` | Unchanged |
 
 A provider that names a missing account fails with `account_unknown`.
-Saved workspaces keep their keys, so a rewritten file reopens the same
-`/work`. The rewrite changes the private binding: restart online Agents,
-start fresh conversations and approve remembered requests again.
+A rewrite that keeps the same values keeps:
+
+- each saved workspace, including `MEMORY.md`;
+- queued inbox and board messages, when a connection without `engines`
+  becomes one provider, or an `engines` map becomes providers with the
+  same names and models. A one-entry `engines` map becomes one provider
+  and starts a new, empty queue;
+- usage history and Process records.
+
+The rewrite changes the private binding, so it does not keep:
+
+- remembered approvals of any scope, file decisions for volumes and
+  approved extra checkouts: approve them again;
+- an online Agent: restart it;
+- detached conversations and live terminals: start new ones.
 
 ### Moving an existing team to Docker Agent
 

@@ -13,8 +13,9 @@ are incompatible. Saved workspaces and approvals stay in the old home.
 **Upgrading from a version 1 `connections.yaml`**: Manager reads only
 `version: 2` and refuses the old form with `connection_requires_version_2`.
 Nothing is converted. Rewrite the file by hand as the README section
-"Upgrade a version 1 connections.yaml" shows. Saved workspaces keep their
-keys. Restart online Agents and approve remembered requests again.
+"Upgrade a version 1 connections.yaml" shows. Saved workspaces and queued
+inbox messages keep their keys, with the exception that section names.
+Restart online Agents and approve remembered requests again.
 
 ```sh
 mkdir -p "$HOME/.local/bin"

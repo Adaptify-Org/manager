@@ -115,6 +115,11 @@ func TestEngineGrant(t *testing.T) {
 			t.Fatal("invalid grant accepted", got)
 		}
 	}
+	// A docker-agent default whose model differs from the Agentfile.
+	write(t, path, strings.Replace(string(base), "{name: codex, account: main, model: openai/gpt-5}", "{name: codex, account: main, model: openai/different}", 1))
+	if got := s.task("chat", engineTurn("other-default", "one", "codex", "hi"), false); got.Error != "connection_denied" || got.ProcessID != "" {
+		t.Fatal("mismatched default accepted", got)
+	}
 	if len(s.registry().Processes) != 0 {
 		t.Fatal("invalid grant created a Process")
 	}

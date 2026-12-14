@@ -131,25 +131,33 @@ func TestWorkspaceScope(t *testing.T) {
 	}
 }
 
-// keyPin holds a fixed login and shell socket, so the saved-workspace key
-// of this profile is the same on every host.
-const keyPin = "/tmp/manager-key-pin"
+// Master wrote these key inputs for the version 1 form of the profile below,
+// before accounts and providers existed, with its login folder as @DIR@.
+// The keys hold the folder's path, so the test writes the path of its own
+// temporary folder there instead of using a fixed path.
+const (
+	workBefore   = `["work-v1","app","openai/gpt-5",{"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":null,"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"@DIR@","Model":"openai/gpt-5","Socket":"","AnswerReader":""}]`
+	inboxBefore  = `["inbox-v1","openai/gpt-5",{"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":null,"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"@DIR@","Model":"openai/gpt-5","Socket":"","AnswerReader":""}]`
+	inboxEngines = `["inbox-v1","openai/gpt-5",{"Engines":{"claude":{"Model":"anthropic/claude-test","Share":true},"codex":{"Model":"openai/gpt-5","Share":true}},"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":null,"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"@DIR@","Model":"openai/gpt-5","Socket":"","AnswerReader":""}]`
+)
 
-func pinnedProfile(t *testing.T, providers string) string {
+func pinnedProfile(t *testing.T, providers string) (string, string) {
 	t.Helper()
-	if err := os.Mkdir(keyPin, 0700); err != nil && !os.IsExist(err) {
+	// A short folder of this test's own, as a socket path has a length limit.
+	dir, err := os.MkdirTemp("/tmp", "mgr-pin-")
+	if err != nil {
 		t.Fatal(err)
 	}
-	// The key reads only the socket's path. Leave the socket file in place
-	// so concurrent runs find it.
-	if listener, err := net.Listen("unix", filepath.Join(keyPin, "docker.sock")); err == nil {
-		listener.(*net.UnixListener).SetUnlinkOnClose(false)
-		listener.Close()
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	listener, err := net.Listen("unix", filepath.Join(dir, "docker.sock"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { listener.Close() })
 	home := t.TempDir()
 	profile := `version: 2
 accounts:
-  main: {driver: docker-agent, executable: /bin/sh, config_dir: ` + keyPin + `}
+  main: {driver: docker-agent, executable: /bin/sh, config_dir: ` + dir + `}
 connections:
   primary:
     actor: builder
@@ -157,35 +165,43 @@ connections:
     role: builder
     providers: ` + providers + `
     networks: [team]
-    mcp: {manager: [shell]}
-    shell: {persist: true, executable: /bin/sh, socket: ` + keyPin + `/docker.sock, image: "sha256:` + strings.Repeat("a", 64) + `"}
+    mcp: {manager: [shell, inbox]}
+    shell: {persist: true, executable: /bin/sh, socket: ` + dir + `/docker.sock, image: "sha256:` + strings.Repeat("a", 64) + `"}
 `
 	if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(profile), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return home
+	return home, dir
 }
 
-// A saved workspace keeps its key when its profile is rewritten in the
-// version 2 form. The values were computed with the version 1 file, with
-// and without engines, before accounts and providers existed.
-// Verifies: F1.20, S1.20.3.
+// A saved workspace and a queued inbox keep their keys when the profile is
+// rewritten in the version 2 form with the same values: one provider for a
+// connection without engines, two for its engines map.
+// Verifies: F1.20, S1.20.3, S1.7.2.
 func TestWorkspaceKeyPinned(t *testing.T) {
 	a := agent.Actor{Identity: "team", Role: "builder", Connection: "primary", Networks: []string{"team"},
-		Agent: agent.Agentfile{Driver: "docker-agent", Model: "openai/gpt-5", MCP: map[string][]string{"manager": {"shell"}}}}
-	for _, providers := range []string{"[{name: codex, account: main, model: openai/gpt-5}]",
-		"[{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: main, model: anthropic/claude-test}]"} {
-		home := pinnedProfile(t, providers)
-		for scope, want := range map[string]string{"": "ec492a41331d7a9823bdc981a03e9e3297c32b1f5b60e0ff80877f17b1bec4c0", strings.Repeat("a", 64): "556a34beca7481d22ba64bd24d1883dba772738164a62bc96b50ba15d4242265"} {
-			key, err := hex.DecodeString(want)
-			if err != nil || len(key) != sha256.Size {
-				t.Fatal("malformed pin", want)
+		Agent: agent.Agentfile{Driver: "docker-agent", Model: "openai/gpt-5", MCP: map[string][]string{"manager": {"shell", "inbox"}}}}
+	for providers, inbox := range map[string]string{
+		"[{name: codex, account: main, model: openai/gpt-5}]":                                                              inboxBefore,
+		"[{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: main, model: anthropic/claude-test}]": inboxEngines,
+	} {
+		home, dir := pinnedProfile(t, providers)
+		before := func(input string) [sha256.Size]byte {
+			return sha256.Sum256([]byte(strings.ReplaceAll(input, "@DIR@", dir)))
+		}
+		for _, scope := range []string{"", strings.Repeat("a", 64)} {
+			input := workBefore
+			if scope != "" {
+				input = strings.TrimSuffix(input, "]") + `,"` + scope + `"]`
 			}
 			config, ok := Shell(home, "builder", "app", scope, a)
-			pinned := shell.Config{Persist: true, Executable: "/bin/sh", Socket: keyPin + "/docker.sock", Image: "sha256:" + strings.Repeat("a", 64)}
-			if !ok || config != pinned.Bind(home, [sha256.Size]byte(key)) {
+			pinned := shell.Config{Persist: true, Executable: "/bin/sh", Socket: dir + "/docker.sock", Image: "sha256:" + strings.Repeat("a", 64)}
+			if !ok || config != pinned.Bind(home, before(input)) {
 				t.Fatalf("workspace key moved: %+v", config)
 			}
+		}
+		if sum := before(inbox); InboxBinding(home, "builder", a) != hex.EncodeToString(sum[:]) {
+			t.Fatal("inbox queue moved", providers)
 		}
 	}
 }
