@@ -25,10 +25,10 @@ import (
 // environment variables or host paths from the model or the team.
 type Config struct {
 	Checkout   Checkout `yaml:"-" json:"-"`
-	Executable string `yaml:"executable"`
-	Socket     string `yaml:"socket"`
-	Image      string `yaml:"image"`
-	Persist    bool   `yaml:"persist,omitempty" json:",omitempty"`
+	Executable string   `yaml:"executable"`
+	Socket     string   `yaml:"socket"`
+	Image      string   `yaml:"image"`
+	Persist    bool     `yaml:"persist,omitempty" json:",omitempty"`
 	store      string
 }
 
