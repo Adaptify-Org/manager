@@ -12,32 +12,36 @@ Alice working as a reviewer. The **runtime** starts a **Process** for each
 worker or task. Use `manager ps` from any directory to see your agents.
 Stop a team with `manager down` and every Actor stays registered.
 
+**Docker Agent runs every model task.** Manager supplies the Role and approved
+[MCP tools](https://docs.docker.com/ai/docker-agent/tools/mcp/), checks the answer,
+and records usage. Existing teams need the [migration steps](#moving-an-existing-team-to-docker-agent).
+
 ## What Manager supports
 
 | Capability | Available today | Our vision |
 | --- | --- | --- |
-| Agent definitions | Reuse Agentfiles, select Codex or Claude and order the profiles an Actor can use. | Add more providers and share model policies. |
+| Agent definitions | Choose a native Docker Agent model in an Agentfile and bind one private profile per Actor. | Share model policies across teams. |
 | Deployment | Preview changes, start selected Actors and restart individual Processes on one host. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
-| Agent shells | Give a Codex or Claude Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh, [resume saved work](#resume-work-across-sessions) or [separate runners](#separate-runners-of-the-same-actor). | Manage saved workspaces across hosts. |
+| Agent shells | Give a Docker Agent Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh, [resume saved work](#resume-work-across-sessions) or [separate runners](#separate-runners-of-the-same-actor). | Manage saved workspaces across hosts. |
 | Memory and storage | Keep handoff notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
-| Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. Codex and Claude Actors can [see who is working on what](#workspace-board) and [receive updates](#actor-inbox) during a turn. | Respond to events and deliver messages across hosts. |
+| Communication | [Connect model Actors and external MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. Model Actors can [see who is working on what](#workspace-board) and [receive updates](#actor-inbox) during a turn. | Respond to events and deliver messages across hosts. |
 | Application control | [Run, inspect and stop a task](#local-application-api) from a trusted MCP client. [Follow Process events](#follow-a-process) without reading prompts. | Support remote application clients. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
-| Sessions | [Talk to Codex or Claude](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
+| Sessions | [Talk to a model Actor](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
 
 **The current prototype runs locally on macOS and Linux.** The bundled echo
 worker repeats messages, returns skill instructions and calls a local MCP
 tool. You can try it without a model key. Applications can also run one
-task through a signed-in Codex or Claude Code profile. The CortexOS
+task through a private Docker Agent profile. The CortexOS
 driver delegates a supervised review to a separate CortexOS installation.
 
 [Install](#install) · [Try it](#try-it) · [Commands](#commands) · [Projects](#projects) · [Compose a team](#compose-a-team) · [Logins](#logins-and-secrets) · [Architecture](#architecture) · [Applications](#running-a-task-from-an-application) · [Docker](#docker) · [Plan](docs/PLAN.md)
 
 ## Install
 
-Manager runs from **one executable**. You can run it without Go, Docker,
-or a source checkout.
+Manager ships as **one executable**. The bundled demo needs no Go, Docker
+or source checkout. Model tasks also require [Docker Agent](#logins-and-secrets).
 
 **Preview status** — local packages are ready to try. Public downloads
 are part of the [first release](docs/PLAN.md#day-one-installation).
@@ -133,12 +137,12 @@ cd ../..
 | `manager plan [ACTOR ...]` | Preview registration changes, grants, revocations, starts, reused Processes and pending restarts. A blocked change explains why and exits nonzero. No files or workers change. |
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
 | `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
-| `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Codex or Claude Actor. |
+| `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Docker Agent Actor. |
 | `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
 | `manager connection path` | Print the private path for this project's host configuration. |
-| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
+| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Model Actors check the Docker Agent executable. |
 | `manager ps` | Group agents by project and show recent activity, including idle agents. |
-| `manager ps --check` | Check available slots, task limits and provider logins for the selected agents. |
+| `manager ps --check` | Check available slots, task limits and local engine availability for the selected agents. |
 | `manager ps -a` | Include archived projects. |
 | `manager rename PROJECT LABEL` | Set a local display name while keeping the original project key. |
 | `manager archive PROJECT` | Hide an idle project from the default list. Use `manager restore PROJECT` to bring it back. |
@@ -151,12 +155,12 @@ cd ../..
 | `manager unmount ACTOR /target` | Detach a local volume and revoke outstanding reads on it. |
 | `manager stats --live` | Watch active requests, tool calls and totals as tasks finish. |
 | `manager trace ID` | Follow delegations and compare reported tokens with visible context sizes. |
-| `manager session ACTOR` | Start an interactive conversation with a registered Codex or Claude Actor. |
+| `manager session ACTOR` | Start an interactive conversation with a registered Docker Agent Actor. |
 | `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
 | `manager logs -f [ACTOR]` | Follow starts, delegations, tool counts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager events [--json]` | Follow active and new Processes. Select one with `--process ID` or `--request-id ID` to exit when it finishes. |
-| `manager stop PROCESS_ID [--request-id ID]` | Stop one resident worker or active Codex or Claude task. Check the returned status for the actual outcome. |
-| `manager inspect [PROJECT/]ACTOR` | Show the agent's purpose, effective tools, profiles and activity. Add `--check` to verify local readiness. |
+| `manager stop PROCESS_ID [--request-id ID]` | Stop one resident worker or active Docker Agent task. Check the returned status for the actual outcome. |
+| `manager inspect [PROJECT/]ACTOR` | Show the agent's purpose, effective tools, connection and activity. Add `--check` to verify local readiness. |
 | `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
 | `manager down` | Stop resident workers in this project. Keep registrations and history. Stop individual tasks separately. |
 
@@ -191,7 +195,7 @@ reported tokens. Only those runs contribute to the average.
 | How much context did this conversation replay? | `manager stats --filter session=ID --details` |
 | Which requests made `chat` expensive? | `manager stats chat --since 24h` |
 | What ran under a particular profile? | `manager stats --filter connection=work --details` |
-| How much did failed Codex tasks use? | `manager stats --filter driver=codex --filter status=failed` |
+| How much did failed model tasks use? | `manager stats --filter driver=docker-agent --filter status=failed` |
 | Which runs did `builder` delegate? | `manager stats --filter from=builder --details` |
 | What did one project use? | `manager -p reviews stats --json` |
 
@@ -264,17 +268,14 @@ detectable. If two projects used the same ID, select one with `-p` or `-f`.
 Each run identifies its request, Process, Role, registration revision,
 driver, configured model if specified, selected connection and outcome.
 For delegated work, match `parent_id` to the calling Process. The callee
-has its own token count. A fallback keeps one Process and records the
-number of attempts. Use opaque request IDs to correlate with application
+has its own token count. Use opaque request IDs to correlate with application
 records without putting sensitive information into an ID.
 
 ### Reading the numbers
 
 - **Tokens** equal input plus output. Cache reads and writes are part
-  of input. Reasoning tokens are part of output. Manager normalizes
-  [Codex turn reports](https://developers.openai.com/codex/noninteractive/)
-  and [Claude result reports](https://code.claude.com/docs/en/agent-sdk/cost-tracking)
-  before summing. A failed result can still consume tokens.
+  of input. Reasoning tokens are part of output. Manager adds the token counts from each
+  Docker Agent `last_message` once and skips snapshot updates. A failed result can still consume tokens.
 - **Visible context** in `trace` lists the largest components first.
   `prompt`, `system`, `role` and `schema` measure the request fields and
   Role brief. `history` measures serialized conversation replay. A repeated
@@ -292,21 +293,21 @@ records without putting sensitive information into an ID.
   returns, a model can process earlier context again in the same turn.
   Subtracting the visible estimate from the provider's input count cannot
   tell you how many tokens each step used. Manager does not
-  inject local worker skills into Codex or Claude. Missing components
+  inject local worker skills into model tasks. Missing components
   on older records cannot be reconstructed.
 - **MCP sizes** cover the latest teammate instructions, the latest tool
   definitions as JSON and the combined text of observed successful results.
   The client decides what to pass to the model. Manager records sizes and
   counts without saving task bodies, tool arguments or answers.
-- **Tools** count observed Manager MCP calls by name in Codex and Claude
+- **Tools** count observed Manager MCP calls by name in Docker Agent
   events or an attached MCP client. Discovery during startup is excluded.
   Tool counts do not measure tokens per tool.
 - **Coverage** shows how many runs reported each measurement. In detailed
   JSON, `token_status` distinguishes `reported` (including zero), `pending`,
   `no_record`, `missing`, `invalid` and `unavailable`. When cache reads are
   reported, `input_excluding_cache_reads` includes cache writes.
-- **Estimated USD** sums reported `total_cost_usd` values. A dash means
-  unavailable. This is a partial estimate when only some runs report cost.
+- **Estimated USD** uses the latest positive Docker Agent `usage.cost` per run.
+  A zero can mean missing pricing, so Manager displays a dash for it. This is a partial estimate when only some runs report cost.
   Manager has no visibility into subscription balances or actual invoices.
 
 Stats reads local snapshots and makes no provider requests. Runs from
@@ -360,7 +361,7 @@ same `workspace_id` on every turn, including after reconnecting.
 | `session` | The stream is open. Only detached sessions support reconnecting. |
 | `started` | Manager admitted a task and assigned `process_id`. |
 | `tool` | The provider announced an approved Manager tool. |
-| `message` or `delta` | Provisional Codex message or Claude text fragment. Display only. Schema-constrained requests omit previews. |
+| `delta` | Provisional answer fragment. Display only. Schema-constrained requests omit previews. |
 | `result` | Final task status with a validated result or a safe error code. A refused request can go straight to this event. |
 
 ## Task limits
@@ -391,7 +392,7 @@ actors:
     limits: {concurrency: 2}
 ```
 
-Each task gets a separate Process and shares the Actor's approved profiles.
+Each task gets a separate Process and uses the Actor's approved profile.
 The Actor returns `actor_busy` when all its slots are occupied. The team
 limit still applies across Actors. Wait for occupied slots to drain before
 removing them. Resident workers and external MCP clients keep one slot.
@@ -426,14 +427,14 @@ successful run on record. `never` means it has no recorded runs.
 `SLOTS` appears for parallel work and `SESSIONS` appears for open conversations.
 The totals count agents. Use `manager history ACTOR` for previous runs.
 
-Plain `ps` reads local registries without starting workers or checking logins.
+Plain `ps` reads local registries without starting workers or probing engines.
 Use `manager ps --check` to see whether an idle agent can take a new task.
 
 | What you want to see | Command |
 | --- | --- |
 | Identity and Role for each Actor | `manager ps --details` |
 | Running Process IDs only | `manager ps -q` |
-| Codex agents across projects | `manager ps --filter driver=codex` |
+| Model Actors across projects | `manager ps --filter driver=docker-agent` |
 | Every Actor with the reviewer Role | `manager ps --filter role=reviewer` |
 | Idle Actors in projects named `reviews` | `manager ps --filter project=reviews --filter status=idle` |
 | One named team with its registry revision | `manager -p reviews ps --json` |
@@ -459,14 +460,14 @@ the readable projects and exits nonzero.
 
 ```sh
 manager ps --check
-manager ps --check --filter driver=codex
+manager ps --check --filter driver=docker-agent
 manager ps --check --json
 manager inspect reviews/reviewer --check
 ```
 
 Manager checks only the selected rows. It checks free slots and budgets
-before probing the host-approved profiles in order. The first locally
-usable profile appears under `PROFILE`. A check never sends a task,
+before probing the host-approved engine. Its connection name appears
+under `PROFILE`. A check never sends a task,
 reserves a slot or verifies remaining provider quota.
 
 | Check | Meaning |
@@ -474,7 +475,7 @@ reserves a slot or verifies remaining provider quota.
 | `ready` | The local checks passed. Another request can still take the slot. |
 | `busy` | The Actor has no free slots. |
 | `concurrency limit`, `token limit` or `cost limit` | A configured limit is blocking new work. |
-| `login required` | None of the approved profiles passed its login check. |
+| `engine unavailable` | The configured Docker Agent binary failed its version check. |
 | `connection unavailable`, `invalid`, `unsafe` or `denied` | Check the project's private host bindings and permissions. |
 | `configured` | The CortexOS socket and answer reader are present. No review was submitted. |
 | `needs client` | An external MCP client owns the model and login. |
@@ -507,7 +508,7 @@ Use `PROJECT/ACTOR` to resolve ambiguity or inspect an archived project.
 Explicit `-p`, `-f` and `--legacy` selectors always stay in their project.
 
 The terminal view shows the registered Role brief, effective skills and
-MCP tools, profile order, limits and last activity. `--check` adds the
+MCP tools, connection, limits and last activity. `--check` adds the
 current local check. The last run may have used a different profile.
 Profile names identify configured connections. They do not reveal
 account details or subscription plans.
@@ -641,7 +642,7 @@ Agentfile, Role or network. A shared definition can affect several Actors.
 Use `manager plan` to preview the changes. Manager rejects a change to
 effective access while that Actor is running. Wait for the task to finish
 or stop a resident worker, then use `manager compose apply`. For model
-Actors each selected host profile must also allow the network and tools.
+Actors the private profile must also allow the network and tools.
 Start a new session after a registry revision changes. A Process cannot
 grant itself more access.
 
@@ -678,7 +679,7 @@ granted `send` can receive questions. A client with just `list` can discover pee
 
 Manager checks the calling Process and its grants on each call. Restarting
 the caller ends the old session's authority. A running echo worker repeats
-the message. A Codex or Claude Actor with a free slot starts one task with the question and
+the message. A model Actor with a free slot starts one task with the question and
 sender's name. It has no tools for that reply. The caller receives the
 answer and Manager keeps the Process metadata. Treat replies as data.
 
@@ -690,8 +691,7 @@ project and a workspace ID can inspect **all tracked files** in the configured
 branch, edit, commit and test. Tool output goes to the selected provider.
 Only enable this for repositories and providers approved for that access.
 
-Add these fields to the private connection alongside `shell`. All fallback
-connections must agree. The Go root, module cache, Node root and installed
+Add these fields to the private connection alongside `shell`. The Go root, module cache, Node root and installed
 `apps/node_modules` dependency tree are optional. Supply canonical directories.
 
 ```yaml
@@ -759,12 +759,12 @@ to refuse a missing or different source before launching the provider.
 ### Give an agent a shell
 
 The [shell example](examples/shell/) lets an Actor run commands and keep
-scratch files between tool calls. The provider CLI and login stay on the
+scratch files between tool calls. Docker Agent and its credentials stay on the
 host. Only the commands passed to `manager.shell` run inside Docker.
 
 ```mermaid
 C4Container
-    Container(provider, "Codex or Claude", "Provider CLI", "Requests a command")
+    Container(provider, "Docker Agent", "Model engine", "Requests a command")
     Container(tools, "Manager", "MCP server", "Checks the Actor and private connection on each call")
     Container(engine, "Docker Engine", "Local Unix socket", "Starts a disposable container")
     Container(scratch, "Agent workspace", "Linux", "Image tools and writable files under /work")
@@ -781,13 +781,13 @@ C4Container
 2. From `examples/shell`, run `manager -p scratch compose apply`. The
    [Agentfile](examples/shell/Agentfile) requests `mcp: {manager: [shell]}`.
    Both the Role and Agentfile need `mcp.call`. The Actor's network must
-   include the Manager service. For Claude, change the driver in the
-   Agentfile and private connection to `claude`.
+   include the Manager service. Choose the same model in the Agentfile
+   and private connection.
 3. Use the [private connection template](examples/shell/connections.example.yaml)
    at the path printed by `manager -p scratch connection path` with mode
-   `0600`. Set the provider executable and profile. Under `shell`, supply
+   `0600`. Set the Docker Agent executable and profile. Under `shell`, supply
    the absolute Docker CLI path, the local socket path without `unix://`,
-   and the full `sha256:` image ID. All fallback profiles must agree.
+   and the full `sha256:` image ID.
    **This is a standing grant to run commands in the container.** Only
    enable it for Actors you trust with that image.
 
@@ -836,8 +836,7 @@ private settings for `make test`.
 ### Resume work across sessions
 
 Set `persist: true` under `connections.builder.shell` in the
-[private connection file](examples/shell/connections.example.yaml) for
-each fallback profile. The image needs `/bin/tar`. Leave the Agentfile
+[private connection file](examples/shell/connections.example.yaml) for the Actor. The image needs `/bin/tar`. Leave the Agentfile
 and Compose file unchanged. Check the **Shell workspace** line with
 `manager -p scratch inspect builder` or read `shell_workspace` in JSON.
 
@@ -857,7 +856,7 @@ save keeps the previous checkpoint. A damaged checkpoint stops the session.
 The 64 MiB limit still applies. Files in `/tmp` disappear with the container.
 
 **Who shares the files?** Manager separates work by registry, Actor,
-Identity, Role, configured model, private connection profiles and the
+Identity, Role, configured model, private connection profile and the
 application's `project` field. Omitting `project` selects a separate
 workspace. The application must supply a trusted project name. Only one
 session can use the same saved workspace at a time. Runners using the
@@ -1041,7 +1040,7 @@ inbox so old messages cannot cross that boundary.
 ### Mount storage on an agent
 
 An agent sees a virtual path. Manager keeps the real folder on the host
-and sends only the contents of an approved file to Codex or Claude.
+and sends only the contents of an approved file to Docker Agent.
 
 ```text
 Agentfile        /workspace            Where the agent looks
@@ -1055,7 +1054,6 @@ and requests `manager.read` and `manager.workspace`. The Role and Agentfile both
 Run `manager compose apply` in that folder. In the
 [private connection](examples/volumes/connections.example.yaml) at
 `manager connection path`, configure the login, network, tool and storage.
-Each fallback profile must agree on the root and file list.
 
 ```yaml
 # Inside connections.reader on the host
@@ -1099,7 +1097,7 @@ and rejects a second volume at the same target. To remove just one, use
 applies to the exact Actor, volume and virtual path. Allow once, allow for
 the Process, deny or confirm a lasting grant. A lasting grant covers future
 versions of the file. Changing the folder, file list or configured provider
-profiles requires a fresh decision. Manager records the alias, virtual path
+profile requires a fresh decision. Manager records the alias, virtual path
 and decision. Model answers may quote approved contents.
 
 Manager uses [Compose Go](https://github.com/compose-spec/compose-go) for
@@ -1157,12 +1155,13 @@ one Agentfile. Existing teams keep their current behavior.
 ```yaml
 # Agentfile for the Actor asking for permission
 version: 1
-driver: codex
+driver: docker-agent
+model: openai/gpt-5
 permissions: [mcp.call]
 mcp: {manager: [list, request]}
 ```
 
-Claude and external MCP clients use the same tools. Each private model
+External MCP clients use the same tools. Each private model
 profile must explicitly allow the requested tools and network. Keep
 `send` off the requester's profile. The recipient needs `send` on the
 shared network. Delegated model replies have no tools. When `send` is
@@ -1215,14 +1214,14 @@ local account, so keep it out of an untrusted agent's shell.
 
 ### Run a team with real providers
 
-The [providers example](examples/providers/) connects a signed-in Codex
-CLI and Claude Code. A third Actor gives a separate MCP client access to
+The [providers example](examples/providers/) gives two Docker Agent Actors
+separate OpenAI and Anthropic profiles. A third Actor gives a separate MCP client access to
 the same teammates. Every question goes through Manager.
 
 ```mermaid
 C4Container
-    Container(codex, "Codex", "Codex CLI", "Uses the codex-profile connection")
-    Container(claude, "Claude", "Claude Code", "Uses the claude-profile connection")
+    Container(codex, "codex", "Docker Agent", "Uses the codex-profile connection")
+    Container(claude, "claude", "Docker Agent", "Uses the claude-profile connection")
     Container(guest, "External client", "MCP client", "Brings its own model and login")
     Container(manager, "Manager", "Go", "Checks grants and runs one reply")
     Rel(guest, manager, "Lists or asks teammates", "MCP over stdio")
@@ -1230,9 +1229,9 @@ C4Container
     BiRel(claude, manager, "Asks or answers")
 ```
 
-Use `driver: codex` or `driver: claude` for a model. Register the Actor with
+Use `driver: docker-agent` and a `model` in each Agentfile. Register the Actor with
 `compose apply` and leave it out of `start`. To allow unattended messaging,
-the host operator must also grant the network and tools in **each** private
+the host operator must also grant the network and tools in the private
 connection for that Actor. For the example network the two entries are
 
 ```yaml
@@ -1255,7 +1254,7 @@ manager -p providers connection path
 
 Use [connections.example.yaml](examples/providers/connections.example.yaml)
 as a template. Set the private file's mode to `0600` and supply host paths
-for both CLIs and profiles. Check both logins before submitting a request.
+for the executable and [private profiles](#logins-and-secrets). Check both bindings.
 
 ```sh
 manager -p providers connection check codex
@@ -1287,37 +1286,38 @@ concurrent client. The client must use the same `MANAGER_HOME` as the operator.
 
 ## Logins and secrets
 
-Declare **which connection an Actor needs** in `compose.yaml`. Configure
-the login on the machine that runs the Actor. The [task example](examples/tasks/)
-uses one Claude Code profile.
+Each model Actor uses one Docker Agent profile. Manager chooses the
+approved executable and starts a fresh [headless run](https://docs.docker.com/ai/docker-agent/guides/headless/)
+for each task. Docker Agent handles provider access and calls the tools
+Manager grants to that Process.
 
-| Where | What belongs there |
-| --- | --- |
-| [Agentfile](examples/tasks/Agentfile) | The driver, model and timeout. The same file can serve multiple Actors. |
-| [compose.yaml](examples/tasks/compose.yaml) | An Actor's Identity, Role and connection name. |
-| [Private connections.yaml](examples/tasks/connections.example.yaml) | The permitted Actor, Identity, Role and driver, plus absolute paths on this host. |
-| Provider account | The actual login, keys and refresh tokens. Manager has no credential store. |
+1. Install the [standalone Docker Agent binary](https://github.com/docker/docker-agent/releases/tag/v1.171.0)
+   on the runtime host. This adapter was tested with version 1.171.0.
+   Use the path to `docker-agent` itself. The Docker CLI requires a
+   subcommand and cannot be substituted for that binary.
+2. In your [Agentfile](examples/tasks/Agentfile), choose a native
+   `provider/model`. Use the same model in the private profile.
+3. Give the Actor a single `connection` name in [compose.yaml](examples/tasks/compose.yaml).
+   Keep provider credentials on the host.
 
 ```yaml
-# compose.yaml
-actors:
-  chat:
-    identity: assistant
-    role: chat
-    agentfile: Agentfile
-    connection: company-chat
+# Agentfile
+version: 1
+driver: docker-agent
+model: anthropic/claude-sonnet-4-5
+timeout_seconds: 120
 ```
 
 From `examples/tasks`, register the Actor and locate the host file.
 
 ```sh
-manager -p support compose apply compose.yaml
+manager -p support compose apply
 manager -p support connection path
 ```
 
-Create that file with mode `0600` as its owner, or add this entry to
-its existing `connections` map. Replace the paths with the Claude Code
-executable and the profile directory you control.
+Create the [private file](examples/tasks/connections.example.yaml) with
+mode `0600` as its owner, or add this entry to its `connections` map.
+Use a dedicated private directory for each provider account.
 
 ```yaml
 version: 1
@@ -1326,79 +1326,48 @@ connections:
     actor: chat
     identity: assistant
     role: chat
-    driver: claude
-    executable: /absolute/path/to/claude
-    config_dir: /absolute/path/to/claude-profile
+    driver: docker-agent
+    model: anthropic/claude-sonnet-4-5
+    executable: /absolute/path/to/docker-agent
+    config_dir: /absolute/path/to/anthropic-profile
 ```
 
-Use the provider's [sign-in flow](https://code.claude.com/docs/en/authentication)
-for that profile. For example, set `CLAUDE_CONFIG_DIR` to the same directory
-when running `claude auth login`. Run `manager -p support connection check chat`
-to check the binding and [login status](https://code.claude.com/docs/en/cli-reference).
-Manager returns a status only. A mismatched binding or lack of a usable
-login refuses the task before a Process starts.
+Manager sets `DOCKER_AGENT_DATA_DIR` to `config_dir`. To supply a provider
+key, put it in `agent.env` inside that directory, for example as an
+`ANTHROPIC_API_KEY` assignment. Use an owner-only regular file with mode
+`0600`. Manager passes its path to Docker Agent with `--env-from-file`.
+Keep the directory outside source control. Docker Agent can also use its
+own credential sources, including mounted secrets. Use a host where those
+sources are authorized for the Actor.
 
-On macOS, a private Claude connection can instead name an existing
-Keychain generic password service with `keychain: my-anthropic-key`.
-Claude Code runs in [bare mode](https://code.claude.com/docs/en/cli-reference)
-and retrieves the API key with its own `apiKeyHelper`. This uses API credit.
-Keep the key itself out of all Manager files. Omit `keychain` for a regular
-signed-in Claude Code profile. A connection check confirms configuration
-and local login status. Only a provider request can confirm available credit.
+Manager starts Docker Agent with a temporary home and working directory.
+It does not inherit the caller's API keys or existing CLI logins.
+`manager -p support connection check chat` checks the private binding and
+runs `docker-agent version` locally. A model call is needed to verify the
+provider account and can incur charges.
 
-### Choose a subscription and fallback
+### Moving an existing team to Docker Agent
 
-Set `connection: work` to use only one profile. To try a second signed-in
-profile, declare the order in the Actor's existing `connection` field.
+This is a breaking change. Manager rejects the former `codex` and `claude`
+drivers, ordered connection lists and the old `keychain` option. It never
+retries a task with another account. The example Actors named `codex` and
+`claude` both use `driver: docker-agent`.
 
-```yaml
-actors:
-  chat:
-    identity: assistant
-    role: chat
-    driver: codex
-    connection: [work, backup]
+Preserve the old Manager executable and state directory for historical
+records. Registries containing old driver definitions or connection arrays
+cannot be reopened by this build. Set a fresh `MANAGER_HOME` for the new
+binary and its application clients, then register the updated team and
+create matching private profiles. Use a fresh home for trials too.
+
+```sh
+export MANAGER_HOME="$HOME/.manager-docker-agent"
+manager -p support compose apply
+manager -p support connection path
 ```
 
-Give `work` and `backup` separate entries in the private `connections.yaml`.
-Use an absolute `config_dir` for each signed-in profile. The driver, Actor,
-Identity and Role must match for **every** entry. Missing or unsafe bindings
-stop the request before it reaches any profile. Each new task starts at the
-first profile. Ordered lists work within Codex or within Claude.
-
-Manager skips unavailable logins and can advance after a recognized
-first-turn quota refusal with no work reported. A timeout, partial turn,
-unknown failure or invalid answer ends the task. Manager keeps the same
-request and Process across attempts. `manager history chat` shows the
-last selected connection. Usage and billing follow the accounts you
-configure. The list cannot switch providers or choose unlisted accounts.
-
-### Use Codex
-
-Use the same fields for Codex. For a single Actor, replace the `agentfile`
-line in `compose.yaml` with `driver: codex`. Keep `connection: company-chat`.
-In the private file use `driver: codex`, the absolute path to the Codex CLI
-as `executable`, and its signed-in Codex home as `config_dir`. Register
-again and run the same `connection check` command. To select a model or
-set `timeout_seconds`, use an Agentfile with `driver: codex` instead of
-the inline driver.
-
-Manager uses [Codex in non-interactive mode](https://developers.openai.com/codex/noninteractive/)
-in a fresh, read-only workspace. It passes the task on stdin, requests an
-ephemeral session, skips the profile's user configuration and disables
-shell, apps, plugins and web search. To reduce repeated context, Manager
-asks Codex to omit its built-in [personality](https://learn.chatgpt.com/docs/config-file/config-reference)
-and sleep tool for each invocation. Codex marks the personality setting
-as deprecated, so the reduction can vary by CLI version. The Role still
-supplies the Actor's instructions. Manager leaves the signed-in profile
-unchanged and rejects unapproved tool events and incomplete turns.
-A successful response includes the Codex thread ID as
-`backend_id`.
-
-Keep the host file outside the repository. Treat the executable and profile
-as trusted host configuration. Review definitions before registering them.
-Anyone running as the same OS user can access that user's files. Use
-separate OS accounts for workloads that need isolation.
+Check each binding and test the new team before switching application
+traffic. Old sessions, approvals, inboxes, saved workspaces and usage
+history do not move automatically. Keep the old home intact.
 
 ## Architecture
 
@@ -1416,6 +1385,7 @@ C4Component
         Component(supervisor, "Supervisor", "Go", "Reserves slots and checks Process ownership")
         Component(daemon, "Optional daemon", "Go", "Checks for lost leases across projects")
     }
+    Container(engine, "Docker Agent", "Standalone binary", "Runs one native model task and calls approved tools")
     Container(worker, "Process", "Echo worker", "One running Actor with local skills and MCP tools")
     Rel(operator, cli, "Chooses a team or Actor")
     Rel(cli, api, "Applies or runs")
@@ -1426,6 +1396,8 @@ C4Component
     Rel(api, supervisor, "Requests a start or stop")
     Rel(cli, daemon, "Checks status or stops monitoring", "Private Unix socket")
     Rel(daemon, supervisor, "Reconciles abandoned Processes")
+    Rel(supervisor, engine, "Supplies a restricted team and request", "JSON over stdin")
+    Rel(engine, api, "Calls tools for this Process", "MCP over stdio")
     Rel(supervisor, worker, "Starts and contacts", "Private Unix socket")
 ```
 
@@ -1437,6 +1409,12 @@ Applications decide who gets a task.
 | --- | --- |
 | [`agent`](agent/) | `agent.Load` reads a Compose file, resolves the Agentfiles and validates the whole team. `Team.AccessFor` calculates the permissions each Actor can use. |
 | [`runtime`](runtime/) | `Read` takes a read-only snapshot. `Registry.Plan` and `Host.Apply` share validation and registration rules. `Host.Up` also starts the selected Actors. The host owns worker lifecycle and recovery. |
+
+The [engine adapter](internal/driver/docker.go) generates a private team
+with one native model and only the authorized Manager toolset. It uses
+`--safety restricted` and an in-memory session database. The application
+request travels over stdin. Manager validates the event stream and any
+requested JSON schema before returning the final result.
 
 The [internal services package](internal/services/) owns the local tool
 catalog and MCP transport. The worker checks the Process's permissions
@@ -1469,7 +1447,7 @@ C4Container
         ContainerDb(registry, "Project registry", "Local JSON", "Definitions and run metadata")
         ContainerDb(profiles, "Host connections", "Private YAML", "Approved profile and executable paths")
     }
-    System_Ext(driver, "Execution backend", "Runs one task under the approved restrictions")
+    System_Ext(driver, "Docker Agent", "Runs one native model task with the approved tools")
     Rel(app, cli, "Runs, inspects or stops a task", "JSON or MCP over stdio")
     Rel(cli, registry, "Reads grants and records status")
     Rel(cli, profiles, "Matches the Actor and connection")
@@ -1478,8 +1456,8 @@ C4Container
 ```
 
 `manager up` starts resident echo workers. Use `compose apply` to register
-Actors without starting workers. Leave Codex, Claude and CortexOS Actors out of
-`start`. Use `run` for individual requests and `session` for conversations with Codex or Claude.
+Actors without starting workers. Leave model and CortexOS Actors out of
+`start`. Use `run` for individual requests and `session` for conversations with Docker Agent.
 
 To try the interface offline from `examples/team`, use a fresh project.
 
@@ -1497,7 +1475,7 @@ This can incur usage charges. Applications should pipe requests directly.
 
 - **Input** is one JSON object up to 1 MiB. Use `version: 1`, a unique
   non-sensitive `request_id` and an `input` object. Echo returns that object.
-  Codex and Claude accept `prompt`, optional `system` and an optional inline
+  Model Actors accept `prompt`, optional `system` and an optional inline
   JSON `schema`. Manager validates the result locally when given a schema.
   Applications can include an optional top-level
   [`workspace_id`](#separate-runners-of-the-same-actor) to isolate saved files.
@@ -1522,7 +1500,7 @@ covers the review adapter and what remains to verify with real accounts.
 ### Local application API
 
 A trusted application such as CortexOS can launch Manager once for a
-registered Codex or Claude Actor. The application owns the conversation,
+registered Docker Agent Actor. The application owns the conversation,
 chooses the Actor and decides which messages belong in the next turn.
 Manager owns the Process, enforces the registered limits and reports usage.
 
@@ -1604,7 +1582,7 @@ turn clears the versions delivered to it. A failed turn releases its
 messages for retry. Delivery does not prove that the Actor took action.
 
 Each private inbox survives restarts in an owner-only, unencrypted file
-beside `connections.yaml`. The registry, Actor, private profiles, project
+beside `connections.yaml`. The registry, Actor, private profile, project
 and workspace select it. Keep secrets out of messages. Manager accepts up
 to 64 updates, 1 KiB of text each and 8 KiB of encoded messages total.
 An overflow returns `inbox_full`. Manager remembers hashes for the last
@@ -1688,7 +1666,9 @@ and third-party notices.
 
 Run `make test` for `go vet` and the Go race suite. The [walkthrough](tests/lifecycle_test.go)
 and [project tests](tests/project_test.go) build the real CLI and launch
-workers with private Unix sockets in temporary registries.
+workers with private Unix sockets in temporary registries. Set
+`MANAGER_TEST_AGENT` to an absolute Docker Agent binary path to include
+the [loopback MCP test](tests/engine_test.go). It uses test credentials.
 
 The [Edda specification](spec/system.md) links [CLI operations](spec/modules/cli/Manager.md)
 and [requirements](spec/sections/R3/) to the Go tests. Contributors with

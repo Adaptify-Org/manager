@@ -20,7 +20,5 @@ connections:
     model: anthropic/claude-sonnet-4-5
     executable: /absolute/path/to/docker-agent
     config_dir: /absolute/path/to/anthropic-profile
-    # Optional on macOS, with a pre-existing generic password service.
-    # keychain: my-anthropic-key
     networks: [team]
     mcp: {manager: [list, send]}
