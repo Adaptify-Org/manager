@@ -26,7 +26,9 @@ func (c connection) validEngines() bool {
 			return false
 		}
 		provider, _, _ := strings.Cut(grant.Model, "/")
-		if !(alias == "codex" && provider == "openai" || alias == "claude" && provider == "anthropic") {
+		codex := alias == "codex" && (provider == "openai" || provider == "chatgpt")
+		claude := alias == "claude" && provider == "anthropic"
+		if !codex && !claude {
 			return false
 		}
 		hasDefault = hasDefault || grant.Model == c.Model

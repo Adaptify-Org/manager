@@ -1046,8 +1046,12 @@ engines:
 **Enable sharing only when both providers may receive the runner's
 conversation and use its authorized files and tools.** Both aliases use
 the same Docker Agent executable and private profile. Configure access
-to the providers there. The aliases select native models and do not
-use host CLI subscriptions. Each entry must grant shared access and
+to the providers there. The `codex` alias accepts `openai/…` for an API
+profile or `chatgpt/…` for a Docker Agent ChatGPT login. For example,
+when the Agentfile and its private connection use `chatgpt/gpt-5.6`,
+set the `codex` entry to that exact model. The `claude` alias accepts
+`anthropic/…`. Manager never imports a host CLI login or switches
+between accounts on failure. Each entry must grant shared access and
 one must match the registered model. Without this map only the default
 model can run and the request must omit `engine`.
 
