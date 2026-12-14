@@ -1,0 +1,80 @@
+package shell
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// Verifies: F1.21.
+func TestDevelopment(t *testing.T) {
+	if runtime.GOOS != "darwin" {t.Skip("requires macOS")}
+	tmp,err:=filepath.EvalSymlinks(t.TempDir())
+	if err!=nil {t.Fatal(err)}
+	source:=filepath.Join(tmp,"source")
+	if err:=os.Mkdir(source,0700);err!=nil {t.Fatal(err)}
+	write:=func(name,value string){
+		if err:=os.WriteFile(filepath.Join(source,name),[]byte(value),0600);err!=nil{t.Fatal(err)}
+	}
+	write("hello","initial\n")
+	for _,args:=range [][]string{{"init","-b","feature/example"},{"add","hello"},{"-c","user.name=Test","-c","user.email=test@localhost","commit","-m","fixture"}} {
+		cmd:=exec.Command("/usr/bin/git",args...)
+		cmd.Dir=source
+		cmd.Env=[]string{"PATH=/usr/bin:/bin","HOME="+tmp,"GIT_CONFIG_NOSYSTEM=1"}
+		if out,err:=cmd.CombinedOutput();err!=nil{t.Fatal(err,string(out))}
+	}
+	write("private","excluded")
+	d:=Checkout{Root:source,Branch:"feature/example"}
+	testRoot:=filepath.Join(tmp,"startup")
+	for _,name:=range []string{"home","repo","tmp"}{
+		if err:=os.MkdirAll(filepath.Join(testRoot,name),0700);err!=nil {t.Fatal(err)}
+	}
+	if data,err:=d.command(t.Context(),testRoot,"echo started").CombinedOutput();err!=nil || string(data)!=".started\n"{t.Fatalf("startup %v %q",err,data)}
+	c:=Config{Persist:true,Checkout:d}.Bind(tmp,[32]byte{1})
+	var s,other Session
+	defer s.Close()
+	defer other.Close()
+	run:=func(session *Session,config Config,code,want string){
+		t.Helper()
+		got,err:=session.develop(t.Context(),config,code)
+		if err!=nil||got!=want{t.Fatalf("got %q %v, want %q",got,err,want)}
+	}
+	run(&s,c,"cat hello; git branch --show-current; git remote; test ! -e private", "exit=0\ninitial\nrunner/0100000000000000\n")
+	run(&s,c,fmt.Sprintf("ln -s %q outside; test ! -r outside && ! cat outside 2>/dev/null && ! (echo fail > outside) 2>/dev/null",source+"/private"),"exit=0\n")
+	run(&s,c,"echo changed >hello; git add hello && git commit -qm local && git show HEAD:hello","exit=0\nchanged\n")
+	run(&s,c,"test ! -r ../other/home && test ! -w ../../ && test ! -r "+source+"/hello","exit=0\n")
+	run(&s,c,"echo result >note; exit 7","exit=7\n")
+	if _,err:=other.develop(t.Context(),c,"false");err!=busyWorkspace{t.Fatalf("lock error: %v",err)}
+	s.Close()
+	run(&other,c,"cat note hello","exit=0\nresult\nchanged\n")
+	var next Session
+	defer next.Close()
+	run(&next,c.Bind(tmp,[32]byte{2}),"cat hello; test ! -e note","exit=0\ninitial\n")
+	for name,want:=range map[string]string{"private":"excluded","hello":"initial\n"} {
+		if b,err:=os.ReadFile(filepath.Join(source,name));err!=nil||string(b)!=want {t.Fatal("source changed")}
+	}
+	cancelled,cancel:=context.WithCancel(t.Context())
+	cancel()
+	if _,err:=next.develop(cancelled,c,"echo no");err==nil{t.Fatal("ran after cancellation")}
+}
+
+// Verifies: F1.21.
+// The optional application check only tests a disposable working copy.
+func TestDevelopmentTools(t *testing.T) {
+	source:=os.Getenv("MANAGER_TEST_SOURCE")
+	if source=="" {t.Skip("supply a local application and toolchain")}
+	tmp,err:=filepath.EvalSymlinks(t.TempDir())
+	if err!=nil{t.Fatal(err)}
+	d:=Checkout{Root:source,Branch:os.Getenv("MANAGER_TEST_BRANCH"),Go:runtime.GOROOT(),Modules:os.Getenv("GOMODCACHE"),Node:os.Getenv("MANAGER_TEST_NODE"),Dependencies:os.Getenv("MANAGER_TEST_DEPS")}
+	var s Session
+	defer s.Close()
+	c:=Config{Persist:true,Checkout:d}.Bind(tmp,[32]byte{3})
+	out,err:=s.develop(t.Context(),c,os.Getenv("MANAGER_TEST_SCRIPT"))
+	if err!=nil||!strings.HasPrefix(out,"exit=0\n"){t.Fatal(out,err)}
+	t.Log(out)
+}

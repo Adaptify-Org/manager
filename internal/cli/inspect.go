@@ -140,6 +140,9 @@ func (o options) inspect() error {
 		}
 		if workspace != "" {
 			report["shell_workspace"] = workspace
+			if names := driver.DevelopmentProjects(p.Dir, name, a); len(names) != 0 && workspace == "persistent" {
+				report["development_projects"] = names
+			}
 		}
 		if last != nil {
 			report["last_process_id"], report["last_connection"] = last.ID, last.Connection

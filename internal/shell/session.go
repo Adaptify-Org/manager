@@ -24,6 +24,7 @@ import (
 // Config belongs to a private connection. Never take Docker arguments,
 // environment variables or host paths from the model or the team.
 type Config struct {
+	Checkout   Checkout `yaml:"-" json:"-"`
 	Executable string `yaml:"executable"`
 	Socket     string `yaml:"socket"`
 	Image      string `yaml:"image"`
@@ -156,8 +157,11 @@ func (s *Session) Run(ctx context.Context, config Config, script string) (string
 		return "", errors.New("isolated shell busy")
 	}
 	defer s.mu.Unlock()
-	if s.closed || ctx.Err() != nil || !config.Valid() || s.owner != nil && config != s.config {
+	if s.closed || ctx.Err() != nil || !config.Valid() || (s.owner != nil || s.lock != nil) && config != s.config {
 		return "", unavailable
+	}
+	if config.Checkout != (Checkout{}) {
+		return s.develop(ctx, config, script)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

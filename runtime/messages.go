@@ -201,6 +201,10 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 // the host storage location nor the contents are part of tool discovery.
 func (m messenger) PersistentShell() bool { return m.binding.Persist }
 
+// DevelopmentShell identifies an authorized, scoped working copy.
+// Satisfies: F1.21.
+func (m messenger) DevelopmentShell() bool { return m.binding.Checkout.Root != "" }
+
 // Shell is available only to an active, directly invoked model Process.
 // Recheck grants before each command, even in an existing workspace.
 // Satisfies: F1.19.

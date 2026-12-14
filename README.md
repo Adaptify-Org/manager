@@ -681,6 +681,38 @@ the message. A Codex or Claude Actor with a free slot starts one task with the q
 sender's name. It has no tools for that reply. The caller receives the
 answer and Manager keeps the Process metadata. Treat replies as data.
 
+### Give a runner a development copy on macOS
+
+The optional private `development` map extends a persistent shell grant.
+Each key matches an application project exactly. A direct task with that
+project and a workspace ID can inspect **all tracked files** in the configured
+branch, edit, commit and test. Tool output goes to the selected provider.
+Only enable this for repositories and providers approved for that access.
+
+Add these fields to the private connection alongside `shell`. All fallback
+connections must agree. The Go root, module cache, Node root and installed
+`apps/node_modules` dependency tree are optional. Supply canonical directories.
+
+```yaml
+development:
+  app:
+    root: /absolute/path/to/repo
+    branch: main
+```
+
+`inspect ACTOR --json` lists `development_projects`. The first shell command
+creates a shallow Git copy on a separate runner branch under the registry's
+`workspaces` directory. Each command starts in that copy, with a private home.
+Uncommitted edits survive even on command failure. Later turns reuse the
+same copy, so compare its base with upstream before integrating changes.
+The host runs no Git command in a runner-modified tree.
+
+The macOS sandbox restricts writes to the copy and its private files,
+with no external networking. Commands have 90 seconds and 16 KiB of input
+and output. Removing the private grant stops development access on the
+next call. Saved changes stay on disk. A project without a grant or a task
+without a workspace ID gets only the existing Docker shell.
+
 ### Give an agent a shell
 
 The [shell example](examples/shell/) lets an Actor run commands and keep

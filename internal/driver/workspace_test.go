@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ import (
 
 // The same application project can use several Actors and private logins.
 // Only the same binding in the same registry may recover a prior save.
-// Verifies: F1.20.
+// Verifies: F1.20, F1.21.
 func TestWorkspaceScope(t *testing.T) {
 	// Keep the socket path below the macOS Unix socket length limit.
 	dir, err := os.MkdirTemp("/tmp", "mgr-scope-")
@@ -60,6 +61,18 @@ func TestWorkspaceScope(t *testing.T) {
 		return config
 	}
 	base := resolve(home, "app", "model", "primary", c)
+	if runtime.GOOS=="darwin" {
+		profile:=c
+		profile.Development=map[string]shell.Checkout{"app":{Root:home,Branch:"feature/example"}}
+		shared:=resolve(home,"app","model","primary",profile)
+		a:=agent.Actor{Identity:profile.Identity,Role:profile.Role,Connection:agent.Connections{"primary"},Networks:profile.Networks,Agent:agent.Agentfile{Driver:profile.Driver,Model:"model",MCP:profile.MCP}}
+		names:=DevelopmentProjects(home,"builder",a)
+		authorized,ok:=Shell(home,"builder","app",strings.Repeat("a",64),a)
+		other,otherOK:=Shell(home,"builder","other",strings.Repeat("a",64),a)
+		if !ok||!otherOK||len(names)!=1||names[0]!="app"||shared.Checkout.Root!=""||other.Checkout.Root!=""||authorized.Checkout.Root!=home {
+			t.Fatal("wrong project or workspace scope")
+		}
+	}
 	if base != resolve(home, "app", "model", "primary", c) {
 		t.Fatal("same binding cannot resume")
 	}

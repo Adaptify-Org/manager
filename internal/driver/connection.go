@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,6 +29,7 @@ import (
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
 type connection struct {
+	Development  map[string]shell.Checkout `yaml:"development" json:",omitempty"`
 	Shell        *shell.Config             `yaml:"shell" json:",omitempty"`
 	Volumes      map[string]volume.Storage `yaml:"volumes"`
 	Name         string                    `yaml:"-"`
@@ -86,7 +88,7 @@ func load(home, name string, a agent.Actor) ([]connection, error) {
 			return nil, err
 		}
 		if slices.Contains(a.Agent.MCP["manager"], "shell") && len(a.Networks) > 0 &&
-			(c.Shell == nil || len(profiles) > 0 && *c.Shell != *profiles[0].Shell) {
+			(c.Shell == nil || len(profiles) > 0 && (*c.Shell != *profiles[0].Shell || !maps.Equal(c.Development, profiles[0].Development))) {
 			return nil, errors.New("connection_denied")
 		}
 		c.Name = key
@@ -146,6 +148,11 @@ func connect(ctx context.Context, home, name string, a agent.Actor) ([]connectio
 var serviceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 func (c connection) validate() error {
+	for project, checkout := range c.Development {
+		if !volume.ValidName(project) || c.Shell == nil || !c.Shell.Persist || !checkout.Valid() {
+			return errors.New("connection_invalid")
+		}
+	}
 	if c.Shell != nil && (c.Driver != "codex" && c.Driver != "claude" || !c.Shell.Valid()) {
 		return errors.New("connection_invalid")
 	}
@@ -175,6 +182,16 @@ func (c connection) validate() error {
 	return nil
 }
 
+// DevelopmentProjects lists opt-in shell projects without their host paths.
+// Satisfies: F1.21.
+func DevelopmentProjects(home, name string, a agent.Actor) []string {
+	profiles, err := load(home, name, a)
+	if err != nil || len(profiles) == 0 || !slices.Contains(a.Agent.MCP["manager"], "shell") || len(a.Networks) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(profiles[0].Development))
+}
+
 // Shell requires the same private engine and image on every fallback.
 // Reload the binding for every command, including an existing session.
 // Satisfies: F1.19, F1.20, S1.20.1.
@@ -185,6 +202,9 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		return shell.Config{}, false
 	}
 	config := *profiles[0].Shell
+	if workspaceScope != "" && project != "" {
+		config.Checkout = profiles[0].Development[project]
+	}
 	if config.Persist {
 		// The validated profiles include Actor, Identity, Role, image and
 		// login paths. A different fallback set cannot inherit old notes.
