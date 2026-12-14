@@ -110,7 +110,7 @@ func (s sandbox) waitForActor(working bool) *runtime.Process {
 
 // Start only when selected, hold across turns, refuse busy shutdown,
 // distinguish request cancellation from release, and wake after expiry.
-// Verifies: S1.3.2.
+// Verifies: S1.3.2, F2.7, S2.7.1.
 func TestActorLifetime(t *testing.T) {
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent")
@@ -174,7 +174,11 @@ connections:
 		if i == 2 {
 			time.Sleep(500 * time.Millisecond)
 		}
-		contains(t, s.run("ps", "--filter", "status=working"), "online", "working", p.ID, worker.ID)
+		contains(t, s.run("ps", "--filter", "status=working"), "STATE", "ACTIVITY", "STRATEGY", "1 online", "1 working", "task="+p.ID, "agent="+worker.ID)
+		if got := s.run("ps", "-q", "--filter", "process="+worker.ID, "--filter", "status=idle"); got != "" {
+			t.Fatal("filtering by supervisor hid active work", got)
+		}
+		contains(t, s.run("inspect", "chat", "--json=false"), "Agent process", worker.ID, "Task process", p.ID, "Task timeout")
 		for _, args := range [][]string{{"stop", "chat"}, {"stop", worker.ID}, {"done", "chat"}} {
 			if s.command(t.Context(), args...).Run() == nil {
 				t.Fatal("interrupted active request", args)
@@ -200,6 +204,12 @@ connections:
 				t.Fatal(res)
 			}
 			s.run("restart", "chat")
+			next := s.registry().Live("chat")
+			if next == nil || next.ID == worker.ID {
+				t.Fatal("expected a replacement Agent")
+			}
+			contains(t, s.run("inspect", "chat", "--json"), `"last_process_id": "`+next.ID+`"`, `"last_task_id": "`+p.ID+`"`, `"last_status": "stopped"`, `"runs": 2`)
+			contains(t, s.run("inspect", "chat", "--json=false"), "Latest task", "stopped", "online / idle")
 			s.task("chat", residentRequest("refreshed"), true)
 			s.run("stop", "chat")
 		case 1:

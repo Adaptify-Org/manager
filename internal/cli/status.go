@@ -25,6 +25,7 @@ type actorStatus struct {
 	Activity     string   `json:"activity,omitempty"`
 	Strategy     string   `json:"strategy,omitempty"`
 	AgentProcess string   `json:"agent_process,omitempty"`
+	LastTaskID   string   `json:"last_task_id,omitempty"`
 	Pending      []string `json:"pending_permissions,omitempty"`
 
 	Project     string             `json:"project,omitempty"`
@@ -92,10 +93,13 @@ func (o viewOptions) matchesStatus(row actorStatus) bool {
 	return o.match("status", row.Status) || o.match("status", row.State) || o.match("status", row.Activity)
 }
 
-func (o viewOptions) matches(row actorStatus) bool {
+func (o viewOptions) matchesActor(row actorStatus) bool {
 	return (o.match("project", row.Project) || o.match("project", row.DisplayName)) && o.match("project_id", row.ProjectID) && o.match("actor", row.Actor) &&
-		o.match("role", row.Role) && o.match("identity", row.Identity) && o.matchesStatus(row) &&
-		(o.match("process", row.Process) || o.match("process", row.AgentProcess))
+		o.match("role", row.Role) && o.match("identity", row.Identity)
+}
+
+func (o viewOptions) matches(row actorStatus) bool {
+	return o.matchesActor(row) && o.matchesStatus(row) && o.match("process", row.Process)
 }
 
 func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[string][]string, archived bool) []actorStatus {
@@ -120,10 +124,16 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 	for _, name := range slices.Sorted(maps.Keys(r.Actors)) {
 		a := r.Actors[name]
 		row := actorStatus{Project: p.Name, DisplayName: p.Display(), ProjectID: p.ID, Actor: name, Identity: a.Identity, Role: a.Role, Status: "idle"}
+		if !o.matchesActor(row) || !o.match("driver", a.Agent.Driver) {
+			continue
+		}
 		row.Driver, row.Capacity, row.Sessions = a.Agent.Driver, a.Capacity(), sessions[name]
 		row.Kind, row.Archived, row.Runs = p.Kind(), archived, runs[name]
 		if proc, ok := last[name]; ok {
 			row.LastRun, row.Result = &proc.Started, proc.Status
+			if proc.Definition.Agent.ModelTask() {
+				row.LastTaskID = proc.ID
+			}
 		}
 		row.Active = len(active[name])
 		if a.Agent.ModelTask() {
@@ -144,9 +154,11 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 				row.Activity, row.State = "working", "online"
 			}
 		}
+		// A Process filter narrows the IDs shown, never the Actor's activity.
 		for _, proc := range active[name] {
+			row.Status = proc.Status
 			if o.match("process", proc.ID) {
-				row.Status, row.Process = proc.Status, proc.ID
+				row.Process = proc.ID
 				row.Processes = append(row.Processes, proc.ID)
 				for _, q := range proc.Permissions {
 					if q.State == "pending" {
@@ -155,7 +167,7 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 				}
 			}
 		}
-		if o.match("driver", row.Driver) && o.matches(row) {
+		if o.matchesStatus(row) && o.match("process", row.Process) {
 			if !o.global {
 				row.Project, row.ProjectID = "", "" // keep the project JSON envelope
 			}
@@ -292,20 +304,11 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 		return w.Flush()
 	}
 	names := projectNames{}
-	running, starting, ready, online := 0, 0, 0, 0
+	ready := 0
 	for _, row := range rows {
 		names.add(row.DisplayName, row.ProjectID)
 		if row.Readiness != nil && row.Readiness.State == "ready" {
 			ready++
-		}
-		if row.State == "online" {
-			online++
-		}
-		switch row.Status {
-		case "running":
-			running++
-		case "starting":
-			starting++
 		}
 	}
 	for i := 0; i < len(rows); {
@@ -337,14 +340,7 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 	if len(rows) == 0 && !o.global {
 		fmt.Fprintf(w, "PROJECT  %s\n", name)
 	}
-	fmt.Fprintf(w, "%d registered, %d running, %d idle", len(rows), running, len(rows)-running-starting)
-	if online != 0 {
-		fmt.Fprintf(w, ", %d online", online)
-	}
-	if starting != 0 {
-		fmt.Fprintf(w, ", %d starting", starting)
-	}
-	fmt.Fprintln(w)
+	printActorTotals(w, rows)
 	if o.check && len(rows) > 0 {
 		fmt.Fprintf(w, "%d of %d ready locally.", ready, len(rows))
 		if slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Driver == "docker-agent" }) {
@@ -363,7 +359,7 @@ func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 	sessions := slices.ContainsFunc(rows, func(row actorStatus) bool { return len(row.Sessions) > 0 })
 	models := slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Strategy != "" })
 	live := slices.ContainsFunc(rows, func(row actorStatus) bool { return len(row.Processes) > 0 })
-	fmt.Fprint(w, "  AGENT\tDRIVER\tSTATUS")
+	fmt.Fprint(w, "  ACTOR\tDRIVER\tSTATE")
 	if models {
 		fmt.Fprint(w, "\tACTIVITY\tSTRATEGY")
 	}
@@ -393,7 +389,11 @@ func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 		}
 		fmt.Fprintf(w, "  %s\t%s\t%s", row.Actor, row.Driver, state)
 		if models {
-			fmt.Fprintf(w, "\t%s\t%s", row.Activity, row.Strategy)
+			if row.Strategy == "" {
+				fmt.Fprint(w, "\t-\t-")
+			} else {
+				fmt.Fprintf(w, "\t%s\t%s", row.Activity, row.Strategy)
+			}
 		}
 		if o.details {
 			fmt.Fprintf(w, "\t%s\t%s", row.Identity, row.Role)
@@ -419,7 +419,7 @@ func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 			fmt.Fprintf(w, "\t%d\t%s\t%s", row.Runs, when, result)
 		}
 		if live {
-			fmt.Fprint(w, "\t", strings.Join(row.Processes, ","))
+			fmt.Fprint(w, "\t", row.processLabels())
 		}
 		fmt.Fprintln(w)
 	}

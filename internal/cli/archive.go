@@ -123,7 +123,10 @@ func (o options) archive() error {
 		}
 		for _, proc := range r.Processes {
 			if proc.Status == "running" || proc.Status == "starting" {
-				return fmt.Errorf("%s is active, wait for the project to become idle", proc.Actor)
+				if proc.Resident() {
+					return fmt.Errorf("%s is online, finish active tasks and run manager stop %s in this project", proc.Actor, proc.Actor)
+				}
+				return fmt.Errorf("%s is active, finish or stop Process %s before archiving", proc.Actor, proc.ID)
 			}
 		}
 		if !archived {

@@ -67,12 +67,13 @@ Definitions and tools
   manager mcp ACTOR
 
 Across this Manager home
-  ps groups agents by project. Filter by status=online for attached model
-  Actors or status=working for active turns. Use -q for live Process IDs
-  or --details for identities and roles.
+  ps groups Actors by project. Filter by status=online, ready, blocked or
+  starting for model state, working or idle for activity. Use -q for live
+  Process IDs or --details for identities and roles.
   --check verifies local readiness without sending a task or testing quota.
   rename sets a display name. Keep the original key for -p.
-  archive hides an idle project from ps. Use ps -a to include archived projects.
+  archive hides a project after you stop workers and close sessions.
+  Use ps -a to include archived projects.
   stats ranks Actors by reported tokens. Name an Actor for individual runs.
   Use --by actor, workflow, request, connection, model, identity, role or session.
   Use --since today for the UTC budget day or --since 24h for a rolling day.

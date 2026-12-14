@@ -16,8 +16,8 @@ type Limits struct {
 	Concurrency *int     `yaml:"concurrency,omitempty" json:"concurrency,omitempty"`
 }
 
-// Capacity is the number of simultaneous Processes this Actor can own.
-// Resident workers and external clients always have one slot.
+// Capacity counts concurrent tasks. A Docker Agent supervisor holds
+// a separate lease and leaves all task slots available.
 // Satisfies: F1.15.
 func (a Actor) Capacity() int {
 	if a.Limits != nil && a.Limits.Concurrency != nil {

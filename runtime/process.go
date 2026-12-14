@@ -292,6 +292,9 @@ func (h *Host) stop(r *Registry, name, id string) error {
 		return nil
 	}
 	if p.RequestID != "" {
+		if p.Stoppable {
+			return fmt.Errorf("foreground task %s is active, wait for it or run manager stop %s", p.ID, p.ID)
+		}
 		return fmt.Errorf("foreground task %s is active, interrupt its caller", p.ID)
 	}
 	return h.stopWorker(r, p, false)

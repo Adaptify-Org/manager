@@ -55,7 +55,7 @@ func TestSessions(t *testing.T) {
 	}
 	id := s.run("session", "chat", "--detach")
 	t.Cleanup(func() { s.command(context.Background(), "session", "chat", "--close", id).Run() })
-	contains(t, s.run("ps"), "SESSIONS", "1 registered, 0 running, 1 idle")
+	contains(t, s.run("ps"), "SESSIONS", "1 registered", "0 online, 1 ready, 0 blocked", "0 working, 1 idle")
 	contains(t, s.run("ps", "--json"), id, `"sessions"`)
 	if s.command(t.Context(), "archive", "team").Run() == nil {
 		t.Fatal("archived a live conversation")
@@ -176,7 +176,7 @@ connections:
 			if s.registry().Live("chat") == nil {
 				t.Fatal("message was buffered")
 			}
-			contains(t, s.run("ps"), "SESSIONS", "1 registered, 1 running, 0 idle")
+			contains(t, s.run("ps"), "SESSIONS", "1 registered", "1 online, 0 ready, 0 blocked", "1 working, 0 idle")
 			write(t, filepath.Join(dir, "continue"), "")
 		}
 	}

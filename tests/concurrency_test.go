@@ -80,7 +80,7 @@ connections:
 	}
 	first, releaseFirst := start("first", 0)
 	second, releaseSecond := start("second", 1)
-	contains(t, s.run("ps", "--filter", "driver=docker-agent"), "2/2", first, second, "1 registered, 1 running")
+	contains(t, s.run("ps", "--filter", "driver=docker-agent"), "2/2", first, second, "1 registered", "1 online, 0 ready, 0 blocked", "1 working, 0 idle")
 	contains(t, s.run("ps", "--json"), `"processes"`, first, second, `"capacity": 2`)
 	contains(t, s.run("inspect", "chat"), first, second)
 	contains(t, s.run("ps", "--filter", "process="+first), "2/2", first)
@@ -105,7 +105,7 @@ connections:
 	contains(t, s.run("ps"), "1/2", second)
 	releaseSecond()
 	s.run("compose", "apply")
-	contains(t, s.run("ps"), "1 registered, 0 running, 1 idle")
+	contains(t, s.run("ps"), "1 registered", "0 online, 1 ready, 0 blocked", "0 working, 1 idle")
 	if r := s.registry(); len(r.Processes) != 3 || r.Processes[2].Slot != 0 {
 		t.Fatal("did not reuse the free slot")
 	}

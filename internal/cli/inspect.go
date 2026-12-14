@@ -89,11 +89,14 @@ func (o options) inspect() error {
 	access := r.AccessFor(name)
 	brief := r.Roles[a.Role].Brief
 	active := []runtime.Process{}
-	var last *runtime.Process
+	var last, lastRun *runtime.Process
 	for i := range r.Processes {
 		proc := &r.Processes[i]
 		if proc.Actor == name {
 			last = proc
+			if !proc.Resident() {
+				lastRun = proc
+			}
 			if proc.Status == "running" || proc.Status == "starting" {
 				active = append(active, *proc)
 			}
@@ -162,7 +165,7 @@ func (o options) inspect() error {
 		}
 		return output(report)
 	}
-	return printInspection(p, r, row, access, last, workspace)
+	return printInspection(p, r, row, access, lastRun, workspace)
 }
 
 func checkText(check runtime.Readiness) string {
@@ -235,13 +238,20 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		field("Sessions", strings.Join(row.Sessions, ", "))
 	}
 	for _, id := range row.Processes {
-		field("Process", id)
+		switch {
+		case id == row.AgentProcess:
+			field("Agent process", id)
+		case row.State != "":
+			field("Task process", id)
+		default:
+			field("Process", id)
+		}
 	}
 	if len(a.Connection) > 0 {
 		if duration := r.Timeout(row.Actor); duration > 0 {
-			field("Timeout", duration)
+			field("Task timeout", duration)
 		} else {
-			field("Timeout", "unlimited")
+			field("Task timeout", "unlimited")
 		}
 	}
 	if s := limitsText(r.Limits); s != "" {
@@ -278,7 +288,11 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		if last.Connection != "" {
 			desc += " via " + last.Connection
 		}
-		field("Latest start", desc)
+		if row.State != "" {
+			field("Latest task", desc)
+		} else {
+			field("Latest start", desc)
+		}
 		if last.RequestID != "" && last.Usage != nil {
 			field("Trace", "manager trace "+last.ID)
 		}
