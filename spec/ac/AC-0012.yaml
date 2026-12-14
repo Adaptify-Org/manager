@@ -1,6 +1,7 @@
 id: AC-0012
 story: teams
 born: 42
+superseded_by: AC-0013
 title: Start each run on the Actor's own notes
 touches:
   - Manager.run

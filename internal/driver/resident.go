@@ -62,13 +62,28 @@ func (c connection) binding() string {
 
 func (t *Task) Binding() string { return t.profile.binding() }
 
+// An online Agent keeps the instruction its teams were written with at start,
+// so a changed instruction needs a restart, as a changed profile does.
+func (c connection) agentBinding() string { return teamsBinding(c.binding(), instruction) }
+
+func teamsBinding(binding, policy string) string {
+	if binding == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(binding + "\n" + policy))
+	return hex.EncodeToString(sum[:])
+}
+
+// AgentBinding is the binding an online Agent must have been started with.
+func (t *Task) AgentBinding() string { return t.profile.agentBinding() }
+
 // ResidentBinding checks private configuration without launching a model.
 func ResidentBinding(home, name string, a agent.Actor) string {
 	c, err := load(home, name, a)
 	if err != nil {
 		return ""
 	}
-	return c.binding()
+	return c.agentBinding()
 }
 
 // Docker Agent loads a fixed set of teams at startup. A delegated question
@@ -136,7 +151,7 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 	}
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
-	server := &Resident{Dir: dir, Binding: c.binding(), Done: done, cancel: cancel}
+	server := &Resident{Dir: dir, Binding: c.agentBinding(), Done: done, cancel: cancel}
 	ready := false
 	defer func() {
 		if !ready {

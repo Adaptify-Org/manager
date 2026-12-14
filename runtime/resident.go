@@ -83,7 +83,7 @@ func (h *Host) attachAgent(r *Registry, name string, t *driver.Task) error {
 		}
 		p = &next
 	}
-	dir, err := h.agentDir(p.ID, t.Binding())
+	dir, err := h.agentDir(p.ID, t.AgentBinding())
 	if err != nil {
 		return err
 	}

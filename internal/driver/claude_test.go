@@ -2,6 +2,7 @@ package driver
 
 import (
 	"encoding/json"
+	"os/user"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,10 +17,11 @@ func claudeRun(tools ...string) (*claudeEvents, *bool) {
 }
 
 const claudeStart = `{"type":"system","subtype":"init","session_id":"abc","tools":["mcp__manager__list"],` +
-	`"mcp_servers":[{"name":"manager","status":"connected"}],"permissionMode":"dontAsk","model":"claude-test"}` + "\n"
+	`"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],"permissionMode":"dontAsk","model":"claude-test",` +
+	`"plugins":[{"name":"p","path":"/private/p","source":"p@builtin"}],"skills":[],"slash_commands":[],"output_style":"default"}` + "\n"
 
 // The start event of a run without grants.
-var claudeFree = strings.NewReplacer(`["mcp__manager__list"]`, "[]", `[{"name":"manager","status":"connected"}]`, "[]").Replace(claudeStart)
+var claudeFree = strings.NewReplacer(`["mcp__manager__list"]`, "[]", `[{"name":"manager","status":"connected","source":"dynamic"}]`, "[]").Replace(claudeStart)
 
 // A transcript must open with a start event that matches the request, run
 // no hook, keep to the run's session and granted Manager tools, answer
@@ -36,7 +38,13 @@ func TestClaudeTranscript(t *testing.T) {
 		{strings.Replace(start, "__list", "__send", 1) + end, "init_tools"},
 		{strings.Replace(start, `"tools":["mcp__manager__list"],`, "", 1) + end, "init_tools"},
 		{strings.Replace(start, `"name":"manager"`, `"name":"other"`, 1) + end, "init_mcp_servers"},
-		{strings.Replace(start, `"mcp_servers":[{"name":"manager","status":"connected"}],`, "", 1) + end, "init_mcp_servers"},
+		{strings.Replace(start, `"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],`, "", 1) + end, "init_mcp_servers"},
+		{strings.Replace(start, `"p@builtin"`, `"p@market"`, 1) + end, "init_plugins"},
+		{strings.Replace(start, `"skills":[]`, `"skills":["review"]`, 1) + end, "init_skills"},
+		{strings.Replace(start, `"slash_commands":[]`, `"slash_commands":["deploy"]`, 1) + end, "init_slash_commands"},
+		{strings.Replace(start, `"output_style":"default"`, `"output_style":"explanatory"`, 1) + end, "init_output_style"},
+		{strings.Replace(start, `["mcp__manager__list"]`, "[]", 1) + end, "init_tools_missing"},
+		{strings.Replace(start, `"connected"`, `"failed"`, 1) + end, "init_mcp_disconnected"},
 		{strings.Replace(start, "dontAsk", "default", 1) + end, "init_permission_mode"},
 		{strings.Replace(start, "claude-test", "claude-other", 1) + end, "init_model"},
 		{strings.Replace(start, "abc", "def", 1) + end, "init_session"},
@@ -61,6 +69,9 @@ func TestClaudeTranscript(t *testing.T) {
 		{start + `{"type":"other","session_id":"abc"}` + "\n" + end, "invalid_response"},
 		{start + end + end, "invalid_response"},
 		{start + `{"type":"result","subtype":"error_max_turns","session_id":"abc","is_error":true}`, "driver_failed"},
+		{start + `{"type":"result","subtype":"success","session_id":"abc","is_error":true,"result":"Not logged in · Please run /login","total_cost_usd":0}`, "login_required"},
+		{start + `{"type":"result","subtype":"success","session_id":"abc","is_error":true,"result":"Failed: Not logged in"}`, "driver_failed"},
+		{start + `{"type":"assistant","session_id":"abc","error":"authentication_failed","message":{"id":"m1","content":[{"type":"text","text":"private"}]}}` + "\n" + end, "login_required"},
 	} {
 		w, stopped := claudeRun("list")
 		w.Write([]byte(tc.stream))
@@ -119,6 +130,13 @@ func TestClaudeCommand(t *testing.T) {
 	if err != nil || !slices.Equal(args, want) {
 		t.Fatal(args, err)
 	}
+	// The caller's HOME and USER never reach the CLI.
+	t.Setenv("HOME", "/caller/home")
+	t.Setenv("USER", "caller-user")
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd, err := task.profile.claude(t.Context(), dir, args...)
 	if err != nil {
 		t.Fatal(err)
@@ -128,8 +146,9 @@ func TestClaudeCommand(t *testing.T) {
 		name, _, _ := strings.Cut(v, "=")
 		names = append(names, name)
 	}
-	if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER"}) ||
-		cmd.Env[0] != "PATH=/opt/claude/bin:/usr/bin:/bin" || cmd.Env[3] != "CLAUDE_CONFIG_DIR="+dir || cmd.Dir != dir {
+	if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "USER"}) ||
+		cmd.Env[0] != "PATH=/opt/claude/bin:/usr/bin:/bin" || cmd.Env[1] != "HOME="+account.HomeDir || cmd.Env[3] != "CLAUDE_CONFIG_DIR="+dir ||
+		cmd.Env[6] != "USER="+account.Username || account.Username == "caller-user" || cmd.Dir != dir {
 		t.Fatal(cmd.Env)
 	}
 	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid || cmd.Cancel == nil {

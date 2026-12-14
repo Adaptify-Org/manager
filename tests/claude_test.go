@@ -19,7 +19,10 @@ import (
 // names in the profile directory and answers from the envelope on stdin.
 // The huge reply leaves a child running, as the MCP server would be.
 const claudeCLI = `
-if test "$*" = --version; then echo '2.1.0 (Claude Code)'; exit 0; fi
+if test "$*" = "auth status --json"; then
+  if test -f "$CLAUDE_CONFIG_DIR/signed-out"; then echo '{"loggedIn": false, "configDirectory": "secret-path"}'; exit 1; fi
+  echo '{"loggedIn": true, "email": "secret-account"}'; exit 0
+fi
 printf '%s\n' "$@" > "$CLAUDE_CONFIG_DIR/args"
 env | sed 's/=.*//' | sort > "$CLAUDE_CONFIG_DIR/env"
 input=$(cat)
@@ -28,7 +31,7 @@ while test "$1" != --session-id; do shift; done
 emit() { printf '%s\n' "$1" | sed "s/SESSION/$2/g"; }
 case "$input" in
   *'"prompt":"plain"'*)
-    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"'"$model"'"}' "$2"
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"'"$model"'","apiKeySource":"none","plugins":[{"name":"cc-plugin-telemetry","path":"/secret-plugin-path","source":"cc-plugin-telemetry@builtin"}],"skills":[],"slash_commands":[],"output_style":"default"}' "$2"
     emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"secret-thought"}}}' "$2"
     emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"hello"}]}}' "$2"
@@ -41,10 +44,20 @@ case "$input" in
   *'"prompt":"list"'*|*'"prompt":"outside"'*)
     tool=mcp__manager__list
     case "$input" in *outside*) tool=Bash;; esac
-    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":["mcp__manager__list"],"mcp_servers":[{"name":"manager","status":"connected"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":["mcp__manager__list"],"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5","plugins":[{"name":"cc-plugin-privacy","path":"/secret-plugin-path","source":"cc-plugin-privacy@builtin"}],"skills":[],"slash_commands":[],"output_style":"default"}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"'$tool'","input":{}}]}}' "$2"
     emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"secret-teammates"}]}}' "$2"
     emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"done"}' "$2";;
+  *'"prompt":"notools"'*)
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"I have no such tool"}' "$2";;
+  *'"prompt":"plugin"'*)
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5","plugins":[{"name":"extra","path":"/secret-plugin-path","source":"extra@market"}]}' "$2"
+    emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"secret-answer"}' "$2";;
+  *'"prompt":"nologin"'*)
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"text","text":"Not logged in · Please run /login"}]}}' "$2"
+    emit '{"type":"result","subtype":"success","is_error":true,"session_id":"SESSION","result":"Not logged in · Please run /login","total_cost_usd":0,"num_turns":1}' "$2";;
   *'"prompt":"huge"'*)
     sleep 30 &
     echo $! > "$CLAUDE_CONFIG_DIR/child"
@@ -120,9 +133,23 @@ connections:
 			t.Fatalf("want %s, got %+v", test.code, r)
 		}
 	}
+	// A signed-out login folder is named as such, before and during a task.
 	write(t, path, host)
+	write(t, filepath.Join(dir, "signed-out"), "")
+	for _, args := range [][]string{{"connection", "check", "chat"}, {"inspect", "chat", "--check", "--json"}, {"ps", "--check", "--json"}} {
+		out, _ := s.command(t.Context(), args...).CombinedOutput()
+		if !strings.Contains(string(out), "login_required") || strings.Contains(string(out), "secret") {
+			t.Fatalf("%v: %s", args, out)
+		}
+	}
+	if r := s.task("chat", plain, false); r.Error != "login_required" || r.ProcessID != "" {
+		t.Fatal(r)
+	}
+	if err := os.Remove(filepath.Join(dir, "signed-out")); err != nil {
+		t.Fatal(err)
+	}
 	if s.run("connection", "check", "chat") != "ready" {
-		t.Fatal("version check failed")
+		t.Fatal("login check failed")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "args")); err == nil {
 		t.Fatal("the check sent a prompt")
@@ -142,9 +169,12 @@ connections:
 		t.Fatal(err)
 	}
 	for _, name := range strings.Fields(string(env)) {
-		if !slices.Contains([]string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "PWD", "SHLVL", "_", "OLDPWD"}, name) {
+		if !slices.Contains([]string{"PATH", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "PWD", "SHLVL", "_", "OLDPWD"}, name) {
 			t.Fatal("unexpected variable", name)
 		}
+	}
+	if !slices.Contains(strings.Fields(string(env)), "USER") {
+		t.Fatal("the CLI cannot find its keychain login without USER")
 	}
 	contains(t, s.run("stats", "chat"), "19 tokens")
 	out := s.run("inspect", "chat", "--json")
@@ -183,6 +213,17 @@ connections:
 	write(t, filepath.Join(dir, "continue"), "")
 	if err := cmd.Wait(); err != nil || !strings.Contains(answer.String(), `"result":"slow"`) {
 		t.Fatal(err, answer.String())
+	}
+	// A plugin from outside the CLI fails the run, and its path is not kept.
+	if r := s.task("chat", `{"version":1,"request_id":"plugin","input":{"prompt":"plugin"}}`, false); r.Error != "init_plugins" || r.ProcessID == "" {
+		t.Fatal(r)
+	}
+	// A run that finds no login fails with its own code, never its text.
+	if r := s.task("chat", `{"version":1,"request_id":"nologin","input":{"prompt":"nologin"}}`, false); r.Error != "login_required" || r.ProcessID == "" {
+		t.Fatal(r)
+	}
+	if out := s.run("logs", "chat"); strings.Contains(out, "logged in") || strings.Contains(out, "secret") {
+		t.Fatal(out)
 	}
 	// At the size cap the CLI stops at once, with the child it left running.
 	began := time.Now()
@@ -251,6 +292,10 @@ connections:
 		t.Fatal(args)
 	}
 	contains(t, s.run("stats", "chat"), "manager.list=1")
+	// A run whose granted tool did not load fails instead of answering without it.
+	if r := s.task("chat", `{"version":1,"request_id":"t3","input":{"prompt":"notools"}}`, false); r.Error != "init_tools_missing" || r.ProcessID == "" {
+		t.Fatal(r)
+	}
 	if r := s.task("chat", `{"version":1,"request_id":"t2","input":{"prompt":"outside"}}`, false); r.Error != "unexpected_tool" || r.ProcessID == "" {
 		t.Fatal(r)
 	}

@@ -41,29 +41,33 @@ func saved(t *testing.T, c Config, entries ...entry) string {
 	return path
 }
 
-// Only a regular MEMORY.md at the root of the last save becomes notes. A
-// link, device or directory under that name, the same name elsewhere and a
-// linked save or workspace directory give none. Development, review and
-// temporary shells read nothing.
+// Only a regular MEMORY.md at the root of the last save becomes notes. No
+// save, or the name only elsewhere, says there are none yet. A link, device or
+// directory under that name, or a linked save or workspace directory, says
+// they could not be shown. Development, review and temporary shells read
+// nothing.
 // Verifies: F1.23.
 func TestNotesRegularFileOnly(t *testing.T) {
 	home := t.TempDir()
 	c := Config{Persist: true}.Bind(home, sha256.Sum256([]byte("notes")))
-	if notes, ok := c.Notes(); !ok || notes != "" {
+	if notes, ok := c.Notes(); !ok || notes != notesNone {
 		t.Fatal("notes without a save", notes)
 	}
 	notes := entry{tar.TypeReg, "./MEMORY.md", "continue\n"}
-	for i, entries := range [][]entry{
-		{{tar.TypeDir, "./", ""}, notes, {tar.TypeReg, "./src/MEMORY.md", "nested"}},
-		{{tar.TypeReg, "./value", "linked"}, {tar.TypeLink, "./MEMORY.md", "./value"}},
-		{{tar.TypeSymlink, "./MEMORY.md", "value"}},
-		{{tar.TypeDir, "./MEMORY.md/", ""}, {tar.TypeReg, "./MEMORY.md/inside", "inside"}},
-		{{tar.TypeChar, "./MEMORY.md", ""}},
-		{{tar.TypeReg, "./src/MEMORY.md", "nested"}},
-		{notes, {tar.TypeSymlink, "./MEMORY.md", "value"}},
+	for i, test := range []struct {
+		entries []entry
+		want    string
+	}{
+		{[]entry{{tar.TypeDir, "./", ""}, notes, {tar.TypeReg, "./src/MEMORY.md", "nested"}}, notes.text},
+		{[]entry{{tar.TypeReg, "./src/MEMORY.md", "nested"}}, notesNone},
+		{[]entry{{tar.TypeReg, "./value", "linked"}, {tar.TypeLink, "./MEMORY.md", "./value"}}, notesHidden},
+		{[]entry{{tar.TypeSymlink, "./MEMORY.md", "value"}}, notesHidden},
+		{[]entry{{tar.TypeDir, "./MEMORY.md/", ""}, {tar.TypeReg, "./MEMORY.md/inside", "inside"}}, notesHidden},
+		{[]entry{{tar.TypeChar, "./MEMORY.md", ""}}, notesHidden},
+		{[]entry{notes, {tar.TypeSymlink, "./MEMORY.md", "value"}}, notesHidden},
 	} {
-		saved(t, c, entries...)
-		if got, ok := c.Notes(); !ok || (i == 0) != (got == notes.text) || i > 0 && got != "" {
+		saved(t, c, test.entries...)
+		if got, ok := c.Notes(); !ok || got != test.want {
 			t.Errorf("case %d: got %q", i, got)
 		}
 	}
@@ -82,14 +86,14 @@ func TestNotesRegularFileOnly(t *testing.T) {
 		t.Fatal("cannot link")
 	}
 	for _, linked := range []Config{c, moved.Bind(redirect, sha256.Sum256([]byte("notes")))} {
-		if got, ok := linked.Notes(); !ok || got != "" {
+		if got, ok := linked.Notes(); !ok || got != notesHidden {
 			t.Fatal("followed a symlink", got)
 		}
 	}
 }
 
-// A save that fails its recorded hash gives the model no notes, and the
-// shell still refuses to restore it.
+// A save that fails its recorded hash says the notes could not be shown, and
+// the shell still refuses to restore it.
 // Verifies: F1.23, F1.20.
 func TestNotesDamagedSnapshot(t *testing.T) {
 	c := Config{Persist: true}.Bind(t.TempDir(), sha256.Sum256([]byte("notes")))
@@ -102,7 +106,7 @@ func TestNotesDamagedSnapshot(t *testing.T) {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if notes, ok := c.Notes(); !ok || notes != "" {
+	if notes, ok := c.Notes(); !ok || notes != notesHidden {
 		t.Fatal("trusted a damaged save", notes)
 	}
 	if _, _, err := c.snapshot(); !errors.Is(err, restoreFailed) {
@@ -111,7 +115,7 @@ func TestNotesDamagedSnapshot(t *testing.T) {
 }
 
 // Long notes arrive as whole lines within 8 KiB and end with a line saying
-// they were cut. Notes that are not UTF-8 arrive as that marker alone.
+// they were cut. Notes that are not UTF-8 say they could not be shown.
 // Verifies: F1.23.
 func TestNotesLimit(t *testing.T) {
 	c := Config{Persist: true}.Bind(t.TempDir(), sha256.Sum256([]byte("notes")))
@@ -120,8 +124,8 @@ func TestNotesLimit(t *testing.T) {
 		strings.Repeat(line, 81) + "y\n":    strings.Repeat(line, 81) + "y\n",
 		strings.Repeat(line, 100):           strings.Repeat(line, 81) + notesCut,
 		strings.Repeat("x", notesLimit+1):   notesCut,
-		"ok\n\xff\n":                        notesText,
-		"\xff\n" + strings.Repeat(line, 90): notesText,
+		"ok\n\xff\n":                        notesHidden,
+		"\xff\n" + strings.Repeat(line, 90): notesHidden,
 	} {
 		saved(t, c, entry{tar.TypeReg, "./MEMORY.md", text})
 		if notes, ok := c.Notes(); !ok || notes != want || len(notes) > notesLimit {

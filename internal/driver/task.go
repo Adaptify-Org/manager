@@ -127,7 +127,7 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			// Read the Actor's notes under the lease, from the save its shell
 			// restores. Only the model receives them.
 			if notes, ok := t.Workspace.Notes(); ok {
-				envelope.Memory = &notes
+				envelope.Memory, t.Usage.MemoryBytes = &notes, len(notes)
 			}
 			body, err := json.Marshal(envelope)
 			if err != nil {
