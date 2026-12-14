@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -89,14 +91,22 @@ connections:
 		t.Fatal(u)
 	}
 	contains(t, s.run("trace", "chain"), "model_runs=2")
-	// A session turn streams no new event type and ends on one result.
+	// A session turn streams no new event type and ends on one result. Text
+	// before continue stays a preview; the dropped reply is never streamed.
 	events := strings.Split(s.input(`{"version":1,"request_id":"talk","input":{"prompt":"continue fixture"}}`, "session", "builder", "--json"), "\n")
+	var preview strings.Builder
 	for i, line := range events[1:] {
-		var e struct{ Type, Result string }
+		var e struct{ Type, Result, Text string }
 		if json.Unmarshal([]byte(line), &e) != nil || !strings.Contains(" started tool delta message result ", " "+e.Type+" ") ||
 			(e.Type == "result") != (i == len(events)-2) || e.Type == "result" && e.Result != "final reply" {
 			t.Fatal(events)
 		}
+		if e.Type == "delta" {
+			preview.WriteString(e.Text)
+		}
+	}
+	if preview.String() != "Saving notes. Saving notes. final reply" {
+		t.Fatal("preview", events)
 	}
 	filepath.WalkDir(s.home, func(path string, d os.DirEntry, err error) error {
 		if data, _ := os.ReadFile(path); err == nil && d.Type().IsRegular() && strings.Contains(string(data), "discarded-reply") {
@@ -148,6 +158,47 @@ connections:
 	res = s.task("builder", `{"version":1,"request_id":"over","input":{"prompt":"continue fixture"}}`, false)
 	if over := process("over"); res.Error != "token_limit" || len(over) != 1 || over[0].Usage.Tokens.Input != 11 || over[0].Usage.ModelRuns > 1 {
 		t.Fatal("limit between runs", res)
+	}
+	// A stop in the middle of a chain ends the whole task, and its tool
+	// server lets go of the workspace.
+	write(t, filepath.Join(s.dir, "compose.yaml"), fmt.Sprintf("limits: {tokens: %d}\n", used+1000)+compose)
+	s.run("compose", "apply")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	run := s.command(ctx, "run", "builder", "--json")
+	run.Stdin = strings.NewReader(`{"version":1,"request_id":"halt","input":{"prompt":"continue fixture, stopped in run 2"}}`)
+	var out strings.Builder
+	run.Stdout = &out
+	if err := run.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for p := s.registry().Live("builder"); p == nil || p.Usage == nil || p.Usage.ModelRuns != 2; p = s.registry().Live("builder") {
+		if ctx.Err() != nil {
+			t.Fatal("no second run", out.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	contains(t, s.run("stop", s.registry().Live("builder").ID, "--request-id", "halt", "--json"), "stopped")
+	_ = run.Wait()
+	if halt := process("halt"); len(halt) != 1 || halt[0].Status != "stopped" || halt[0].Failure != "interrupted" || halt[0].Usage.ModelRuns != 2 {
+		t.Fatal("stop in a chain", halt)
+	}
+	locks, _ := filepath.Glob(filepath.Join(filepath.Dir(s.run("connection", "path")), "workspaces", "*.lock"))
+	for _, path := range locks {
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		for err == nil && syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+			if ctx.Err() != nil {
+				t.Fatal("the workspace stayed held", path)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	if len(locks) != 1 {
+		t.Fatal("workspace locks", locks)
 	}
 }
 

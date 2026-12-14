@@ -44,11 +44,26 @@ type Task struct {
 	timeout      time.Duration
 	run          func(context.Context, *os.File) (json.RawMessage, error)
 
-	// Next runs after a run that ended normally, before its reply is read.
-	// It tells whether the run recorded continue, so a fresh run of the
-	// same task starts, or fails the task with a safe error.
-	Next func() (bool, error)
+	// Chain links the runs of a task that may call continue.
+	Chain *Chain
 }
+
+// Chain reads and records a task's continue in the registry. Recorded
+// tells whether the current run recorded continue, so its later text is
+// never streamed. Next runs after a run that called continue ended
+// normally, before its reply is read: it tells whether a fresh run of the
+// same task starts, or fails the task with a safe error. Started records
+// that run n starts, once the workspace is free.
+type Chain struct {
+	Recorded func() bool
+	Next     func() (bool, error)
+	Started  func(run int) error
+}
+
+// handOver bounds the wait for the last run's tool server to let go of the
+// workspace. Closing takes it a few seconds; past this bound another
+// session holds it, and the next run's first command would fail.
+var handOver = 30 * time.Second
 
 // Meter receives a running task's deadline when its timer starts, and a
 // copy of its usage after each reported model call or broken usage event.
@@ -141,8 +156,10 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			for {
 				// Read the Actor's notes under the lease, from the save its shell
 				// restores. Only the model receives them.
+				envelope.Memory = nil
 				if notes, ok := t.Workspace.Notes(); ok {
-					envelope.Memory, t.Usage.MemoryBytes = &notes, len(notes)
+					envelope.Memory = &notes
+					t.Usage.notes(len(notes))
 				}
 				body, err := json.Marshal(envelope)
 				if err != nil {
@@ -162,13 +179,21 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 				}
 				// The same request goes on in a fresh engine run once the last
 				// one has let go of the workspace. The inbox came only once.
-				q.Prompt, t.Usage.InboxBytes, t.BackendID = prompt, 0, ""
+				q.Prompt, t.BackendID = prompt, ""
 				envelope.Request = q
-				envelope.Continued = fmt.Sprintf(continuedRun, t.Usage.ModelRuns)
-				t.Usage.rerun()
-				if t.Workspace.Released(ctx) != nil {
+				wait, cancel := context.WithTimeout(ctx, handOver)
+				err = t.Workspace.Released(wait)
+				cancel()
+				if err != nil {
 					return nil, errors.New("workspace_failed")
 				}
+				run := max(t.Usage.ModelRuns, 1) + 1
+				if t.Chain.Started(run) != nil {
+					return nil, errors.New("registry_unavailable")
+				}
+				t.Usage.rerun()
+				t.Usage.ModelRuns = run
+				envelope.Continued = fmt.Sprintf(continuedRun, run)
 			}
 		}
 	case "cortexos":

@@ -9,7 +9,7 @@ import "testing"
 func TestAgentBindingCoversInstruction(t *testing.T) {
 	c := connection{Model: "openai/gpt-5", ConfigDir: t.TempDir()}
 	profile := c.binding()
-	agent := c.agentBinding()
+	agent := c.agentBinding(nil)
 	if profile == "" || agent == profile || agent != teamsBinding(profile, instruction) ||
 		teamsBinding(profile, instruction+" Changed.") == agent || teamsBinding("", instruction) != "" {
 		t.Fatal("the online Agent's binding does not cover its instruction")

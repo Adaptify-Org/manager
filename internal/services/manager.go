@@ -1,10 +1,12 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -59,15 +61,48 @@ const (
 	continueLast    = "Not continued: this task has had its 8 runs. Nothing was recorded. Finish the work in this run and reply."
 	continueFailed  = "Not continued: Manager could not save /work. Nothing was recorded and this run goes on."
 	runEnding       = "Refused: this run is ending after continue. Reply in one short line now; a fresh run of this task starts from /work/MEMORY.md."
+	continueBusy    = "Refused: continue is saving /work. Wait for its answer before calling another tool."
 )
 
-// After a successful continue the run is ending. Refuse every later call,
-// so nothing changes the save the next run starts from.
-func endRun(ending *atomic.Bool) mcp.Middleware {
+// From the moment a continue call starts, every other call is refused and
+// the save waits for the calls already running, so nothing changes /work
+// after the save the next run starts from. Only a failed continue lets the
+// run go on; a successful one ends it for good.
+type ending struct {
+	calls sync.RWMutex // held for reading by each other call while it runs
+	state atomic.Int32
+}
+
+const (
+	running int32 = iota
+	saving
+	ended
+)
+
+func (e *ending) refusal() string {
+	switch e.state.Load() {
+	case saving:
+		return continueBusy
+	case ended:
+		return runEnding
+	}
+	return ""
+}
+
+func endRun(e *ending) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			if method == "tools/call" && ending.Load() {
-				return textResult(runEnding), nil
+			call, ok := req.(*mcp.CallToolRequest)
+			if method != "tools/call" || !ok || call.Params == nil || call.Params.Name == "continue" {
+				return next(ctx, method, req)
+			}
+			if text := e.refusal(); text != "" {
+				return textResult(text), nil
+			}
+			e.calls.RLock()
+			defer e.calls.RUnlock()
+			if text := e.refusal(); text != "" {
+				return textResult(text), nil
 			}
 			return next(ctx, method, req)
 		}
@@ -250,15 +285,24 @@ func managerServer(m Messenger, tools []string, observe func(string)) (*mcp.Serv
 			})
 	}
 	if slices.Contains(tools, "continue") {
-		ending := new(atomic.Bool)
-		server.AddReceivingMiddleware(endRun(ending))
+		e := new(ending)
+		server.AddReceivingMiddleware(endRun(e))
 		mcp.AddTool(server, &mcp.Tool{Name: "continue", Description: continueTool},
 			func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 				if observe != nil {
 					observe("manager.continue")
 				}
+				if !e.state.CompareAndSwap(running, saving) {
+					return textResult(cmp.Or(e.refusal(), continueBusy)), nil, nil
+				}
+				e.calls.Lock()
 				err := m.Continue(ctx)
-				ending.Store(err == nil)
+				if err == nil {
+					e.state.Store(ended)
+				} else {
+					e.state.Store(running)
+				}
+				e.calls.Unlock()
 				switch {
 				case err == nil:
 					return textResult(continued), nil, nil

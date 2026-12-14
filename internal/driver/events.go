@@ -26,6 +26,12 @@ type agentEvents struct {
 	answer   strings.Builder
 	stopped  bool
 	failure  error
+
+	// continued marks a run that called continue. ended marks one whose
+	// call Manager recorded: its later text is dropped unread, so it is
+	// never streamed.
+	continued bool
+	ended     bool
 }
 
 func (w *agentEvents) Write(p []byte) (int, error) {
@@ -111,7 +117,7 @@ func (w *agentEvents) consume(line []byte) {
 			return
 		}
 		w.answer.WriteString(e.Content)
-		if t.stream != nil && t.stream.preview && e.Content != "" {
+		if t.stream != nil && t.stream.preview && e.Content != "" && !w.ended {
 			t.stream.Emit("delta", e.Content)
 		}
 	case "tool_call":
@@ -125,6 +131,7 @@ func (w *agentEvents) consume(line []byte) {
 			return
 		}
 		w.pending[e.Call.ID] = name
+		w.continued = w.continued || name == "continue"
 		w.answer.Reset()
 		t.Usage.call(name)
 		if t.stream != nil {
@@ -135,6 +142,8 @@ func (w *agentEvents) consume(line []byte) {
 			w.failure = invalid
 		} else if e.Result.Error {
 			w.failure = errors.New("tool_failed")
+		} else if w.pending[e.CallID] == "continue" && t.Chain != nil {
+			w.ended = w.ended || t.Chain.Recorded()
 		}
 		delete(w.pending, e.CallID)
 	case "token_usage":
@@ -158,9 +167,10 @@ func (w *agentEvents) result(schema *jsonschema.Resolved) (json.RawMessage, erro
 	if w.failure != nil {
 		return nil, w.failure
 	}
-	// A run that recorded continue ends here. Its reply is never read.
-	if next := w.task.Next; w.stopped && next != nil {
-		if more, err := next(); err != nil || more {
+	// A run that recorded continue ends here. Its reply is never read. Only
+	// a run that called continue asks the registry.
+	if c := w.task.Chain; w.stopped && w.continued && c != nil {
+		if more, err := c.Next(); err != nil || more {
 			return nil, cmp.Or(err, errContinued)
 		}
 	}

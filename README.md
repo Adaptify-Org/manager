@@ -1127,9 +1127,12 @@ tool `continue`. The model calls it when the meter shows its context
 filling up or the work reaches a natural break, after it brings
 `MEMORY.md` up to date with what is done, decided and next. Manager saves
 `/work` at once, even after a failed command, and checks that the save
-holds non-empty notes. If not, the tool says so and the run goes on. After
-a successful call the run ends and a fresh run of the same task starts on
-the same request with the notes from the new save. Only `/work` and its
+holds non-empty notes. If not, the tool says so and the run goes on. While
+it saves, Manager refuses other tool calls and waits for the ones already
+running. After a successful call the run ends and a fresh run of the same
+task starts on the same request with the notes from the new save, once the
+last run has let go of the workspace. Manager waits 30 seconds for that,
+then fails the task with `workspace_failed`. Only `/work` and its
 `MEMORY.md` carry over: not the conversation, the inbox or earlier
 replies. The request keeps one Process, one reply and one deadline, so
 the deadline and the daily limits cover the whole chain. Usage adds up

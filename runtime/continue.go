@@ -44,40 +44,58 @@ func (m messenger) Continue(ctx context.Context) error {
 	})
 }
 
-// next runs between two runs of one task. Only a recorded continue starts
-// a fresh run. The daily limits are checked again as at admission, with
-// this task's usage so far counted as if it had completed.
-func (h *Host) next(name, id string, task *driver.Task) func() (bool, error) {
-	return func() (bool, error) {
-		more, failure := false, error(nil)
-		err := h.locked(func(r *Registry) error {
+// chain links the runs of one task in the registry. Only a recorded
+// continue starts a fresh run. The daily limits are checked again as at
+// admission, with this task's usage so far counted as if it had completed,
+// and a run counts once it starts.
+func (h *Host) chain(name, id string, task *driver.Task) *driver.Chain {
+	return &driver.Chain{
+		// A registry Manager cannot read counts as recorded, so no text the
+		// task may drop is streamed.
+		Recorded: func() bool {
+			r, err := h.Snapshot()
 			p := r.live(name, id)
-			if p == nil || !p.Continuing {
-				return nil
-			}
-			p.Continuing = false
-			own := *task.Usage
-			own.Partial = false
-			check := *r
-			check.Processes = slices.Clone(r.Processes)
-			for i := range check.Processes {
-				if check.Processes[i].ID == id {
-					check.Processes[i].Status, check.Processes[i].Usage = "succeeded", &own
+			return err != nil || p == nil || p.Continuing
+		},
+		Next: func() (bool, error) {
+			more, failure := false, error(nil)
+			err := h.locked(func(r *Registry) error {
+				p := r.live(name, id)
+				if p == nil || !p.Continuing {
+					return nil
 				}
-			}
-			if reason := check.limit(name, time.Now()); reason != "" {
-				failure = errors.New(reason)
-			} else {
-				more, task.Usage.ModelRuns = true, max(task.Usage.ModelRuns, 1)+1
-				if p.Usage != nil {
-					p.Usage.ModelRuns, p.Usage.ContextTokens = task.Usage.ModelRuns, nil
+				p.Continuing = false
+				own := *task.Usage
+				own.Partial = false
+				check := *r
+				check.Processes = slices.Clone(r.Processes)
+				for i := range check.Processes {
+					if check.Processes[i].ID == id {
+						check.Processes[i].Status, check.Processes[i].Usage = "succeeded", &own
+					}
 				}
+				if reason := check.limit(name, time.Now()); reason != "" {
+					failure = errors.New(reason)
+				} else {
+					more = true
+				}
+				return h.save(r)
+			})
+			if err != nil {
+				return false, errors.New("registry_unavailable")
 			}
-			return h.save(r)
-		})
-		if err != nil {
-			return false, errors.New("registry_unavailable")
-		}
-		return more, failure
+			return more, failure
+		},
+		// The next run's tool server reads the count for the cap.
+		Started: func(run int) error {
+			return h.locked(func(r *Registry) error {
+				p := r.live(name, id)
+				if p == nil || p.Usage == nil {
+					return unavailable
+				}
+				p.Usage.ModelRuns, p.Usage.ContextTokens = run, nil
+				return h.save(r)
+			})
+		},
 	}
 }

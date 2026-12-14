@@ -83,7 +83,7 @@ func (h *Host) attachAgent(r *Registry, name string, t *driver.Task) error {
 		}
 		p = &next
 	}
-	dir, err := h.agentDir(p.ID, t.AgentBinding())
+	dir, err := h.agentDir(p.ID, t.AgentBinding(p.Access.MCP["manager"]))
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func (h *Host) attachAgent(r *Registry, name string, t *driver.Task) error {
 }
 
 func (h *Host) checkAgent(p Process) error {
-	_, err := h.agentDir(p.ID, driver.ResidentBinding(h.home, p.Actor, p.Definition))
+	_, err := h.agentDir(p.ID, driver.ResidentBinding(h.home, p.Actor, p.Definition, p.Access.MCP["manager"]))
 	return err
 }
 

@@ -355,7 +355,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 				task.Workspace = config
 				// The same workspace lets the model carry on in a fresh run.
 				if config.Notebook() {
-					task.MCP.Tools, task.Next = append(slices.Clone(tools), "continue"), h.next(name, p.ID, task)
+					task.MCP.Tools, task.Chain = append(slices.Clone(tools), "continue"), h.chain(name, p.ID, task)
 				}
 			}
 		}

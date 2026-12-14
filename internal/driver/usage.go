@@ -36,19 +36,47 @@ type Usage struct {
 	Partial       bool   `json:"partial,omitempty"`
 
 	// ModelRuns counts the engine runs of a task that called continue,
-	// from 2. Tokens, cost, calls and tools add up across them, and the
-	// context is the current run's. The engine counts cost per run.
+	// from 2, each once it starts. Tokens, cost, calls, tools and the bytes
+	// sent add up across them, and the context is the current run's. The
+	// engine counts cost per run.
 	ModelRuns int `json:"model_runs,omitempty"`
 	spent     float64
+	earlier   sent
 }
 
-// rerun starts a fresh engine run of the same task.
+// sent counts the bytes of the requests before the current run.
+type sent struct{ prompt, system, schema, role, history, inbox, memory, framing int }
+
+func (b sent) parts() int {
+	return b.prompt + b.system + b.schema + b.role + b.history + b.inbox + b.memory
+}
+
+func (u *Usage) sent() sent {
+	b := sent{u.PromptBytes, u.SystemBytes, u.SchemaBytes, u.RoleBytes, u.HistoryBytes, u.InboxBytes, u.MemoryBytes, 0}
+	if u.FramingBytes != nil {
+		b.framing = *u.FramingBytes
+	}
+	return b
+}
+
+// rerun starts a fresh engine run of the same task. It carries the same
+// request again without the inbox, so the bytes count every run.
 func (u *Usage) rerun() {
 	if u.CostUSD != nil {
 		u.spent = *u.CostUSD
 	}
 	u.ContextTokens = nil
+	total, before := u.sent(), u.earlier
+	u.earlier = total
+	u.PromptBytes += total.prompt - before.prompt
+	u.SystemBytes += total.system - before.system
+	u.SchemaBytes += total.schema - before.schema
+	u.RoleBytes += total.role - before.role
+	u.HistoryBytes += total.history - before.history
 }
+
+// notes counts the notes the current run starts on.
+func (u *Usage) notes(size int) { u.MemoryBytes = u.earlier.memory + size }
 
 // MCPUsage measures what Manager served. A client decides which of those
 // bytes to put in the model context. Discovery and results are separate.
@@ -59,10 +87,12 @@ type MCPUsage struct {
 	Results           int  `json:"results"`
 }
 
-// Count the policy, separators and serialization overhead once per request.
+// Count the policy, separators and serialization overhead once per request,
+// from the current run's parts, on top of the runs before it.
 func (u *Usage) frame(size int) {
-	n := size - u.PromptBytes - u.InboxBytes - u.MemoryBytes - u.SystemBytes - u.SchemaBytes - u.RoleBytes - u.HistoryBytes
+	n := size - (u.sent().parts() - u.earlier.parts())
 	if n >= 0 {
+		n += u.earlier.framing
 		u.FramingBytes = &n
 	}
 }

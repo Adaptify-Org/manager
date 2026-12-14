@@ -48,9 +48,6 @@ type connection struct {
 	Model        string                     `yaml:"-"`
 	Socket       string                     `yaml:"socket"`
 	AnswerReader string                     `yaml:"answer_reader"`
-
-	// notes is set by load and stays out of every key: see notebook.
-	notes bool
 }
 
 // An account is one signed-in login or credential on the host, written
@@ -154,7 +151,6 @@ func load(home, name string, a agent.Actor) (connection, error) {
 		}
 	}
 	c.Name = a.Connection
-	c.notes = notebook(c, a)
 	return c, c.validate()
 }
 

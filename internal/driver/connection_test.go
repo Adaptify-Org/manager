@@ -90,7 +90,7 @@ connections:
 			t.Fatal(err)
 		}
 		approval, err := c.engineKey(engine)
-		resident := ResidentBinding(home, actor, builder(actor))
+		resident := ResidentBinding(home, actor, builder(actor), nil)
 		if err != nil || approval == "" || resident == "" {
 			t.Fatal("missing binding", err)
 		}
@@ -110,7 +110,7 @@ connections:
 		set(exe, login, "anthropic/claude-test")
 		_ = os.Remove(env)
 		for _, g := range grants {
-			if !EnginePermitted(home, g.actor, builder(g.actor), g.engine, g.approval) || ResidentBinding(home, g.actor, builder(g.actor)) != g.resident {
+			if !EnginePermitted(home, g.actor, builder(g.actor), g.engine, g.approval) || ResidentBinding(home, g.actor, builder(g.actor), nil) != g.resident {
 				t.Fatal("unchanged profile lost its binding", g.actor)
 			}
 		}
@@ -121,7 +121,7 @@ connections:
 				t.Fatalf("%s edit refused the profile of %s", change, g.actor)
 			}
 			if EnginePermitted(home, g.actor, builder(g.actor), g.engine, g.approval) != kept ||
-				(ResidentBinding(home, g.actor, builder(g.actor)) == g.resident) != kept {
+				(ResidentBinding(home, g.actor, builder(g.actor), nil) == g.resident) != kept {
 				t.Errorf("%s edit: binding of %s kept %t", change, g.actor, !kept)
 			}
 		}

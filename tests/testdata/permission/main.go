@@ -90,6 +90,10 @@ func main() {
 		os.Exit(3)
 	}
 	s := sets[0]
+	if tool == "continue" {
+		// Text before a continue call stays a preview.
+		fmt.Println(`{"type":"agent_choice","content":"Saving notes. "}`)
+	}
 	fmt.Printf(`{"type":"tool_call","tool_call":{"id":"a","function":{"name":"%s"}}}`+"\n", tool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -125,6 +129,9 @@ func main() {
 				os.Exit(21)
 			}
 			answer = "discarded-reply-8812"
+		case strings.Contains(string(data), "stopped in run 2"):
+			time.Sleep(time.Minute)
+			os.Exit(23)
 		case !strings.Contains(string(data), "private-notes-5150"):
 			os.Exit(22)
 		}
