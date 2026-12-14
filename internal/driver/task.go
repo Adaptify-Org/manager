@@ -16,8 +16,8 @@ import (
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
-	ResidentDir string
-	ProcessID string
+	ResidentDir  string
+	ProcessID    string
 	InboxBinding string
 	Inbox        string
 	remember     func(json.RawMessage)

@@ -35,9 +35,9 @@ type Network struct {
 }
 
 type Actor struct {
-	Strategy string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
-	Timeout string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
-	RunnerInstances bool `yaml:"runner_instances,omitempty" json:"runner_instances,omitempty"`
+	Strategy        string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
+	Timeout         string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	RunnerInstances bool   `yaml:"runner_instances,omitempty" json:"runner_instances,omitempty"`
 
 	Volumes    []string  `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 	Limits     *Limits   `yaml:"limits,omitempty" json:"limits,omitempty"`

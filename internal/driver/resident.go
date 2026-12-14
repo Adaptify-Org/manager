@@ -21,10 +21,10 @@ import (
 // of its own. Only the supervising worker can hand out its socket location.
 // Satisfies: S1.3.2, F1.9.
 type Resident struct {
-	Dir string
+	Dir     string
 	Binding string
-	Done <-chan struct{}
-	cancel context.CancelFunc
+	Done    <-chan struct{}
+	cancel  context.CancelFunc
 }
 
 var unavailable = errors.New("agent_unavailable")
@@ -65,9 +65,9 @@ func (t *Task) Binding() string { return t.profile.binding() }
 // Each team still launches Manager MCP in the request's own working directory.
 func teamName(tools []string) string {
 	switch {
-	case len(tools)==0:
+	case len(tools) == 0:
 		return "plain"
-	case len(tools)==1 && tools[0]=="shell":
+	case len(tools) == 1 && tools[0] == "shell":
 		return "review"
 	case slices.Contains(tools, "board"):
 		return "scoped"
@@ -76,77 +76,97 @@ func teamName(tools []string) string {
 	}
 }
 
-func (c connection) writeTeams(dir string, m MCP) ([]string,error) {
-	if err := os.Mkdir(dir,0700); err != nil {return nil,err}
+func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return nil, err
+	}
 	var names []string
 	variants := [][]string{nil, m.Tools}
-	if slices.Contains(m.Tools,"board") {
-		variants = append(variants, slices.DeleteFunc(slices.Clone(m.Tools),func(name string)bool{return name=="board"}))
+	if slices.Contains(m.Tools, "board") {
+		variants = append(variants, slices.DeleteFunc(slices.Clone(m.Tools), func(name string) bool { return name == "board" }))
 	}
-	if slices.Contains(m.Tools,"shell") {
+	if slices.Contains(m.Tools, "shell") {
 		variants = append(variants, []string{"shell"})
 	}
 	for _, tools := range variants {
 		name := teamName(tools)
-		if slices.Contains(names,name) { continue }
-		m.Tools=tools
-		data, err := (&Task{profile:c,MCP:m}).agentConfig()
-		if err!=nil || os.WriteFile(filepath.Join(dir,name+".yaml"),data,0600)!=nil {return nil,unavailable}
-		names=append(names,name)
+		if slices.Contains(names, name) {
+			continue
+		}
+		m.Tools = tools
+		data, err := (&Task{profile: c, MCP: m}).agentConfig()
+		if err != nil || os.WriteFile(filepath.Join(dir, name+".yaml"), data, 0600) != nil {
+			return nil, unavailable
+		}
+		names = append(names, name)
 	}
-	return names,nil
+	return names, nil
 }
 
 func Launch(home, name string, a agent.Actor, m MCP) (*Resident, error) {
-	c, err := load(home,name,a)
-	if err!=nil {return nil,err}
-	dir, err := os.MkdirTemp("","manager-agent-")
-	if err!=nil {return nil,unavailable}
+	c, err := load(home, name, a)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "manager-agent-")
+	if err != nil {
+		return nil, unavailable
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	server := &Resident{Dir:dir, Binding:c.binding(), Done:done,cancel:cancel}
+	server := &Resident{Dir: dir, Binding: c.binding(), Done: done, cancel: cancel}
 	ready := false
-	defer func(){
+	defer func() {
 		if !ready {
 			cancel()
 			os.RemoveAll(dir)
 		}
 	}()
-	teams := filepath.Join(dir,"teams")
-	names,err:=c.writeTeams(teams,m)
-	if err!=nil || server.Binding=="" {return nil,unavailable}
-	args := []string{"serve","api","--listen","unix://"+filepath.Join(dir,"agent.sock"),"--session-db",":memory:","--session-workingdir-root",dir}
-	env,err:=c.envFile()
-	if err!=nil {return nil,err}
-	if env!="" {args=append(args,"--env-from-file",env)}
-	cmd:=c.engine(ctx,dir,append(args,teams)...)
-	if cmd.Start()!=nil {return nil,unavailable}
-	go func(){
+	teams := filepath.Join(dir, "teams")
+	names, err := c.writeTeams(teams, m)
+	if err != nil || server.Binding == "" {
+		return nil, unavailable
+	}
+	args := []string{"serve", "api", "--listen", "unix://" + filepath.Join(dir, "agent.sock"), "--session-db", ":memory:", "--session-workingdir-root", dir}
+	env, err := c.envFile()
+	if err != nil {
+		return nil, err
+	}
+	if env != "" {
+		args = append(args, "--env-from-file", env)
+	}
+	cmd := c.engine(ctx, dir, append(args, teams)...)
+	if cmd.Start() != nil {
+		return nil, unavailable
+	}
+	go func() {
 		_ = cmd.Wait()
 		close(done)
 	}()
-	start,stop:=context.WithTimeout(ctx,3*time.Second)
+	start, stop := context.WithTimeout(ctx, 3*time.Second)
 	defer stop()
 	for {
-		var agents []struct{Name string}
-		if localJSON(start,dir,http.MethodGet,"/api/agents",nil,&agents)==nil && len(agents)==len(names) {
+		var agents []struct{ Name string }
+		if localJSON(start, dir, http.MethodGet, "/api/agents", nil, &agents) == nil && len(agents) == len(names) {
 			ready = true
-			for _, name:=range names {
-				if !slices.ContainsFunc(agents,func(item struct{Name string})bool{return item.Name==name}) {
-					ready=false
+			for _, name := range names {
+				if !slices.ContainsFunc(agents, func(item struct{ Name string }) bool { return item.Name == name }) {
+					ready = false
 					break
 				}
 			}
-			if ready {return server,nil}
+			if ready {
+				return server, nil
+			}
 		}
 		select {
 		case <-done:
-			return nil,unavailable
+			return nil, unavailable
 		case <-start.Done():
 			cancel()
 			<-done
-			return nil,unavailable
-		case <-time.After(25*time.Millisecond):
+			return nil, unavailable
+		case <-time.After(25 * time.Millisecond):
 		}
 	}
 }
@@ -158,20 +178,20 @@ func (s *Resident) Close() {
 }
 
 func (s *Resident) Healthy() bool {
-	ctx, cancel:=context.WithTimeout(context.Background(),time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	var result struct{Status string}
-	return localJSON(ctx,s.Dir,http.MethodGet,"/health",nil,&result)==nil && result.Status=="ok"
+	var result struct{ Status string }
+	return localJSON(ctx, s.Dir, http.MethodGet, "/health", nil, &result) == nil && result.Status == "ok"
 }
 
 func localClient(dir string) *http.Client {
 	return &http.Client{
-		Transport:&http.Transport{
-			DisableKeepAlives:true,DisableCompression:true,MaxResponseHeaderBytes: 16<<10,
-			DialContext:func(ctx context.Context,_,_ string)(net.Conn,error){
-				return (&net.Dialer{Timeout:time.Second}).DialContext(ctx,"unix",filepath.Join(dir,"agent.sock"))
+		Transport: &http.Transport{
+			DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 16 << 10,
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", filepath.Join(dir, "agent.sock"))
 			},
 		},
-		CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }

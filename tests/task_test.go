@@ -218,10 +218,14 @@ func TestEngineConnection(t *testing.T) {
 		t.Fatal(r)
 	}
 	// Each explicit launch records its failure. Rejected tasks must add none.
-	history:=s.registry().Processes
-	if len(history)!=3 {t.Fatal("unexpected startup history",history)}
-	for _,p:=range history {
-		if !p.Resident() || p.Status!="failed" {t.Fatal("unexpected process",p)}
+	history := s.registry().Processes
+	if len(history) != 3 {
+		t.Fatal("unexpected startup history", history)
+	}
+	for _, p := range history {
+		if !p.Resident() || p.Status != "failed" {
+			t.Fatal("unexpected process", p)
+		}
 	}
 	res := s.task("chat", body, true)
 	if res.Status != "succeeded" || res.BackendID == "" || string(res.Result) != `{"reply":"secret-answer"}` {

@@ -22,11 +22,11 @@ import (
 // Model state and activity distinguish an idle Agent from a cold Actor.
 // Satisfies: F2.5, F2.7, S1.3.2.
 type actorStatus struct {
-	State string `json:"state,omitempty"`
-	Activity string `json:"activity,omitempty"`
-	Strategy string `json:"strategy,omitempty"`
-	AgentProcess string `json:"agent_process,omitempty"`
-	Pending []string `json:"pending_permissions,omitempty"`
+	State        string   `json:"state,omitempty"`
+	Activity     string   `json:"activity,omitempty"`
+	Strategy     string   `json:"strategy,omitempty"`
+	AgentProcess string   `json:"agent_process,omitempty"`
+	Pending      []string `json:"pending_permissions,omitempty"`
 
 	Project     string             `json:"project,omitempty"`
 	DisplayName string             `json:"display_name,omitempty"`
@@ -107,7 +107,7 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 	for _, proc := range r.Processes {
 		if proc.Resident() {
 			if proc.Status == "running" || proc.Status == "starting" {
-				resident[proc.Actor]=proc
+				resident[proc.Actor] = proc
 			}
 			continue
 		}
@@ -131,15 +131,17 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 			row.Strategy, row.State, row.Activity = a.Lifetime(), "ready", "idle"
 			if worker, ok := resident[name]; ok {
 				row.AgentProcess, row.State = worker.ID, "online"
-				if worker.Status == "starting" {row.State = "starting"}
-				if o.match("process",worker.ID) {
-					row.Processes=append(row.Processes,worker.ID)
+				if worker.Status == "starting" {
+					row.State = "starting"
 				}
-			} else if row.Active==0 && !driver.Permits(p.Dir,name,a) {
+				if o.match("process", worker.ID) {
+					row.Processes = append(row.Processes, worker.ID)
+				}
+			} else if row.Active == 0 && !driver.Permits(p.Dir, name, a) {
 				row.State = "blocked"
 			}
-			if row.Active>0 {
-				row.Activity, row.State = "working","online"
+			if row.Active > 0 {
+				row.Activity, row.State = "working", "online"
 			}
 		}
 		for _, proc := range active[name] {
@@ -178,7 +180,9 @@ func checkAgents(ctx context.Context, dir string, r runtime.Registry, rows []act
 			defer func() { <-slots }()
 			result := r.CheckTask(ctx, dir, rows[i].Actor)
 			rows[i].Readiness = &result
-			if rows[i].State=="ready" && result.State=="blocked" {rows[i].State="blocked"}
+			if rows[i].State == "ready" && result.State == "blocked" {
+				rows[i].State = "blocked"
+			}
 		})
 	}
 	checks.Wait()
@@ -201,15 +205,15 @@ func (o options) ps() error {
 			hidden += len(r.Actors)
 			return
 		}
-		view:=o.viewOptions
-		if o.check && len(view.filters["status"])>0 {
-			view.filters=maps.Clone(view.filters)
-			delete(view.filters,"status")
+		view := o.viewOptions
+		if o.check && len(view.filters["status"]) > 0 {
+			view.filters = maps.Clone(view.filters)
+			delete(view.filters, "status")
 		}
 		selected := view.rows(p, r, sessions, archived)
 		if o.check {
 			checkAgents(ctx, p.Dir, r, selected)
-			selected = slices.DeleteFunc(selected,func(row actorStatus)bool{return !o.matchesStatus(row)})
+			selected = slices.DeleteFunc(selected, func(row actorStatus) bool { return !o.matchesStatus(row) })
 		}
 		rows = append(rows, selected...)
 	})
@@ -351,10 +355,12 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 	parallel := slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Capacity > 1 })
 	sessions := slices.ContainsFunc(rows, func(row actorStatus) bool { return len(row.Sessions) > 0 })
-	models := slices.ContainsFunc(rows, func(row actorStatus) bool {return row.Strategy!=""})
+	models := slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Strategy != "" })
 	live := slices.ContainsFunc(rows, func(row actorStatus) bool { return len(row.Processes) > 0 })
 	fmt.Fprint(w, "  AGENT\tDRIVER\tSTATUS")
-	if models {fmt.Fprint(w,"\tACTIVITY\tSTRATEGY")}
+	if models {
+		fmt.Fprint(w, "\tACTIVITY\tSTRATEGY")
+	}
 	if o.details {
 		fmt.Fprint(w, "\tIDENTITY\tROLE")
 	}
@@ -375,10 +381,14 @@ func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 	}
 	fmt.Fprintln(w)
 	for _, row := range rows {
-		state:=row.Status
-		if row.State!="" {state=row.State}
+		state := row.Status
+		if row.State != "" {
+			state = row.State
+		}
 		fmt.Fprintf(w, "  %s\t%s\t%s", row.Actor, row.Driver, state)
-		if models {fmt.Fprintf(w,"\t%s\t%s",row.Activity,row.Strategy)}
+		if models {
+			fmt.Fprintf(w, "\t%s\t%s", row.Activity, row.Strategy)
+		}
 		if o.details {
 			fmt.Fprintf(w, "\t%s\t%s", row.Identity, row.Role)
 		}

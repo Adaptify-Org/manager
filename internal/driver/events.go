@@ -18,13 +18,13 @@ var sessionID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 // Satisfies: F1.9, F1.13.
 type agentEvents struct {
 	expected string
-	task    *Task
-	buffer  bytes.Buffer
-	size    int
-	pending map[string]string
-	answer  strings.Builder
-	stopped bool
-	failure error
+	task     *Task
+	buffer   bytes.Buffer
+	size     int
+	pending  map[string]string
+	answer   strings.Builder
+	stopped  bool
+	failure  error
 }
 
 func (w *agentEvents) Write(p []byte) (int, error) {

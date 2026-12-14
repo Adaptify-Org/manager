@@ -344,8 +344,10 @@ func (h *Host) Down() ([]string, error) {
 	err := h.locked(func(r *Registry) error {
 		var problems []error
 		for name := range r.Wake {
-			if r.Live(name)==nil {
-				if err:=h.stop(r,name,""); err!=nil {problems=append(problems,err)}
+			if r.Live(name) == nil {
+				if err := h.stop(r, name, ""); err != nil {
+					problems = append(problems, err)
+				}
 			}
 		}
 		for i := range r.Processes {

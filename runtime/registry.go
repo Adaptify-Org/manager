@@ -44,8 +44,8 @@ func Open(home, executable string) (*Host, error) {
 
 // Registry describes one committed revision and all recorded starts.
 type Registry struct {
-	Wake map[string]bool `json:"wake,omitempty"`
-	Revision uint64 `json:"revision"`
+	Wake     map[string]bool `json:"wake,omitempty"`
+	Revision uint64          `json:"revision"`
 	agent.Team
 	Processes []Process `json:"processes"`
 }
