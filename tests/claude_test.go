@@ -19,7 +19,10 @@ import (
 // names in the profile directory and answers from the envelope on stdin.
 // The huge reply leaves a child running, as the MCP server would be.
 const claudeCLI = `
-if test "$*" = --version; then echo '2.1.0 (Claude Code)'; exit 0; fi
+if test "$*" = "auth status --json"; then
+  if test -f "$CLAUDE_CONFIG_DIR/signed-out"; then echo '{"loggedIn": false, "configDirectory": "secret-path"}'; exit 1; fi
+  echo '{"loggedIn": true, "email": "secret-account"}'; exit 0
+fi
 printf '%s\n' "$@" > "$CLAUDE_CONFIG_DIR/args"
 env | sed 's/=.*//' | sort > "$CLAUDE_CONFIG_DIR/env"
 input=$(cat)
@@ -44,6 +47,10 @@ case "$input" in
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"'$tool'","input":{}}]}}' "$2"
     emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"secret-teammates"}]}}' "$2"
     emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"done"}' "$2";;
+  *'"prompt":"nologin"'*)
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"text","text":"Not logged in · Please run /login"}]}}' "$2"
+    emit '{"type":"result","subtype":"success","is_error":true,"session_id":"SESSION","result":"Not logged in · Please run /login","total_cost_usd":0,"num_turns":1}' "$2";;
   *'"prompt":"huge"'*)
     sleep 30 &
     echo $! > "$CLAUDE_CONFIG_DIR/child"
@@ -118,9 +125,23 @@ connections:
 			t.Fatalf("want %s, got %+v", test.code, r)
 		}
 	}
+	// A signed-out login folder is named as such, before and during a task.
 	write(t, path, host)
+	write(t, filepath.Join(dir, "signed-out"), "")
+	for _, args := range [][]string{{"connection", "check", "chat"}, {"inspect", "chat", "--check", "--json"}, {"ps", "--check", "--json"}} {
+		out, _ := s.command(t.Context(), args...).CombinedOutput()
+		if !strings.Contains(string(out), "login_required") || strings.Contains(string(out), "secret") {
+			t.Fatalf("%v: %s", args, out)
+		}
+	}
+	if r := s.task("chat", plain, false); r.Error != "login_required" || r.ProcessID != "" {
+		t.Fatal(r)
+	}
+	if err := os.Remove(filepath.Join(dir, "signed-out")); err != nil {
+		t.Fatal(err)
+	}
 	if s.run("connection", "check", "chat") != "ready" {
-		t.Fatal("version check failed")
+		t.Fatal("login check failed")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "args")); err == nil {
 		t.Fatal("the check sent a prompt")
@@ -181,6 +202,13 @@ connections:
 	write(t, filepath.Join(dir, "continue"), "")
 	if err := cmd.Wait(); err != nil || !strings.Contains(answer.String(), `"result":"slow"`) {
 		t.Fatal(err, answer.String())
+	}
+	// A run that finds no login fails with its own code, never its text.
+	if r := s.task("chat", `{"version":1,"request_id":"nologin","input":{"prompt":"nologin"}}`, false); r.Error != "login_required" || r.ProcessID == "" {
+		t.Fatal(r)
+	}
+	if out := s.run("logs", "chat"); strings.Contains(out, "logged in") || strings.Contains(out, "secret") {
+		t.Fatal(out)
 	}
 	// At the size cap the CLI stops at once, with the child it left running.
 	began := time.Now()

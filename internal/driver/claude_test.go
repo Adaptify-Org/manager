@@ -61,6 +61,9 @@ func TestClaudeTranscript(t *testing.T) {
 		{start + `{"type":"other","session_id":"abc"}` + "\n" + end, "invalid_response"},
 		{start + end + end, "invalid_response"},
 		{start + `{"type":"result","subtype":"error_max_turns","session_id":"abc","is_error":true}`, "driver_failed"},
+		{start + `{"type":"result","subtype":"success","session_id":"abc","is_error":true,"result":"Not logged in · Please run /login","total_cost_usd":0}`, "login_required"},
+		{start + `{"type":"result","subtype":"success","session_id":"abc","is_error":true,"result":"Failed: Not logged in"}`, "driver_failed"},
+		{start + `{"type":"assistant","session_id":"abc","error":"authentication_failed","message":{"id":"m1","content":[{"type":"text","text":"private"}]}}` + "\n" + end, "login_required"},
 	} {
 		w, stopped := claudeRun("list")
 		w.Write([]byte(tc.stream))

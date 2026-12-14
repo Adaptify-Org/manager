@@ -32,6 +32,9 @@ const claudeDenied = "Agent,Task,TaskCreate,TaskGet,TaskList,TaskUpdate,TaskOutp
 	"ListMcpResourcesTool,ReadMcpResourceTool,CronCreate,CronDelete,CronList,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode," +
 	"AskUserQuestion,SendMessage,CrossSessionMessage,ListAgents"
 
+// errLogin names a signed-out config_dir, so the operator knows to sign in.
+var errLogin = errors.New("login_required")
+
 // ClaudeCLI reports whether the approved private profile runs this Actor
 // through the Claude CLI. It reveals no path or account detail.
 func ClaudeCLI(home, name string, a agent.Actor) bool {
@@ -59,6 +62,29 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 		"CLAUDE_CONFIG_DIR=" + c.ConfigDir, "ENABLE_TOOL_SEARCH=false", "DISABLE_AUTOUPDATER=1",
 	}
 	return cmd, nil
+}
+
+// claudeLogin asks the CLI whether config_dir is signed in, without a model
+// call. Only the loggedIn flag is read. The rest of the report names the
+// account and never leaves this function.
+func (c connection) claudeLogin(ctx context.Context, dir string) error {
+	cmd, err := c.claude(ctx, dir, "auth", "status", "--json")
+	if err != nil {
+		return err
+	}
+	var out limitedOutput
+	cmd.Stdout = &out
+	ran := cmd.Run()
+	var status struct {
+		LoggedIn *bool `json:"loggedIn"`
+	}
+	if out.overflow || json.Unmarshal(out.buf.Bytes(), &status) != nil || status.LoggedIn == nil {
+		return errEngine
+	}
+	if !*status.LoggedIn {
+		return errLogin
+	}
+	return ran
 }
 
 func (t *Task) claudeModel() string {
@@ -196,7 +222,8 @@ type claudeEvent struct {
 	Model          string
 	HookID         string `json:"hook_id"`
 	HookEvent      string `json:"hook_event"`
-	Failed         bool   `json:"is_error"`
+	Error          string
+	Failed         bool `json:"is_error"`
 	Result         string
 	Usage          json.RawMessage
 	Cost           float64 `json:"total_cost_usd"`
@@ -288,6 +315,10 @@ func (w *claudeEvents) consume(line []byte) {
 			t.stream.Emit("delta", text)
 		}
 	case "assistant", "user":
+		if e.Type == "assistant" && e.Error == "authentication_failed" {
+			w.failure = errLogin
+			return
+		}
 		// The CLI repeats a model call's message once per content block.
 		if id := e.Message.ID; e.Type == "assistant" && id != "" && !w.calls[id] {
 			w.calls[id] = true
@@ -345,6 +376,11 @@ func (w *claudeEvents) consume(line []byte) {
 		}
 		if e.Failed || e.Subtype != "success" {
 			w.failure = errors.New("driver_failed")
+			// A signed-out CLI reports success with an error and only this
+			// fixed text. The text itself is never kept.
+			if e.Failed && strings.HasPrefix(e.Result, "Not logged in") {
+				w.failure = errLogin
+			}
 		}
 		w.answer = e.Result
 	default:

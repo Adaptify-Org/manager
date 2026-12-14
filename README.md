@@ -1679,7 +1679,9 @@ arrives.
 This profile cannot hold an `engines` map, a `shell`, terminals or
 development checkouts, and the Actor cannot stay online with `manager
 up`. Sessions and live usage work as with Docker Agent; the context
-limit stays unknown. `connection check` runs `claude --version` only.
+limit stays unknown. `connection check` runs only `claude auth status`, reads its signed-in
+flag and reports `login_required` for a signed-out folder, with no model
+call. A task that finds no login fails with `login_required` too.
 `manager inspect` shows the engine without private paths. This engine
 is temporary and goes once Docker Agent offers a restricted Claude
 harness.
