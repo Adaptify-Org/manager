@@ -7,7 +7,7 @@ import (
 	"manager/internal/driver"
 )
 
-// Readiness describes admission at one instant. A local login check can
+// Readiness describes admission at one instant. A local engine check can
 // neither reserve a task slot nor establish remaining subscription quota.
 // Satisfies: F2.14.
 type Readiness struct {
@@ -17,7 +17,7 @@ type Readiness struct {
 }
 
 // CheckTask checks the same slot and daily limits as a new task before
-// asking the driver for the first approved, available profile.
+// asking the driver for the approved profile.
 func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
 	a, ok := r.Actors[name]
 	if !ok {

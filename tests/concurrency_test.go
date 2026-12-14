@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Two Codex calls occupy independent slots on one Actor. Completing the
+// Two model calls occupy independent slots on one Actor. Completing the
 // older one first releases its own slot and leaves the other call intact.
 // Verifies: F1.3, F1.7, F1.15, F2.7.
 func TestConcurrentTasks(t *testing.T) {

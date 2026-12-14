@@ -124,10 +124,10 @@ func (a Agentfile) validate() error {
 		}
 	}
 	if slices.Contains(a.MCP["manager"], "shell") && !a.ModelTask() {
-		return errors.New("manager.shell requires a Codex or Claude task")
+		return errors.New("manager.shell requires a Docker Agent task")
 	}
 	if slices.Contains(a.MCP["manager"], "inbox") && !a.ModelTask() {
-		return errors.New("manager.inbox requires a Codex or Claude task")
+		return errors.New("manager.inbox requires a Docker Agent task")
 	}
 	if tools := a.MCP["manager"]; slices.Contains(tools, "board") && !slices.Contains(tools, "inbox") {
 		return errors.New("manager.board requires manager.inbox")
