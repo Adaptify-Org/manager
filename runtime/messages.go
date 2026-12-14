@@ -27,6 +27,7 @@ type messenger struct {
 	scratch    *shell.Session
 	binding    shell.Config
 	review     bool
+	unlimited  bool
 }
 
 var unavailable = errors.New("Actor messaging unavailable")
@@ -207,6 +208,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 			return messenger{}, nil, unavailable
 		}
 		m.binding = config
+		m.unlimited = r.Timeout(name) == 0
 		m.review = p.Handoff != nil && p.Handoff.Source != ""
 		if m.review {
 			return m, r.modelTools(p), nil
@@ -241,7 +243,7 @@ func (m messenger) Shell(ctx context.Context, command string) (string, error) {
 		return "", unavailable
 	}
 	config, ok := p.shellBinding(m.host.home)
-	if !ok || config != m.binding {
+	if !ok || config != m.binding || m.unlimited != (r.Timeout(m.name) == 0) {
 		return "", unavailable
 	}
 	answer, err := m.scratch.Run(ctx, config, command)
@@ -270,7 +272,7 @@ func (h *Host) ServeMCP(ctx context.Context, name, id string) error {
 		return services.Serve(ctx, m, tools, nil)
 	}
 	if slices.Contains(tools, "shell") {
-		m.scratch = &shell.Session{}
+		m.scratch = shell.NewSession(m.unlimited)
 		defer m.scratch.Close()
 	}
 	return services.Serve(ctx, m, tools, m.observe)

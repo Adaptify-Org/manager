@@ -53,6 +53,8 @@ func (c Config) Valid() bool {
 // container's main process exits on stdin EOF, including a lost MCP process.
 // Commands use separate shells but share the same in-memory working tree.
 type Session struct {
+	unlimited bool
+
 	mu     sync.Mutex
 	lock   *os.File
 	config Config
@@ -61,6 +63,19 @@ type Session struct {
 	input  io.WriteCloser
 	cancel context.CancelFunc
 	closed bool
+}
+
+// NewSession binds the task duration policy once, before the first command.
+// Satisfies: F1.14.
+func NewSession(unlimited bool) *Session {
+	return &Session{unlimited: unlimited}
+}
+
+func (s *Session) commandContext(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	if s.unlimited {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, limit)
 }
 
 func (s *Session) docker(ctx context.Context, args ...string) *exec.Cmd {
@@ -166,7 +181,7 @@ func (s *Session) Run(ctx context.Context, config Config, script string) (string
 	if config.Checkout != (Checkout{}) {
 		return s.develop(ctx, config, script)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := s.commandContext(ctx, 20*time.Second)
 	defer cancel()
 	if s.owner == nil {
 		if err := s.start(ctx, config); err != nil {

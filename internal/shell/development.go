@@ -184,7 +184,7 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	if !config.Persist || !config.Checkout.Valid() || !filepath.IsAbs(config.store) {
 		return "", unavailable
 	}
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	ctx, cancel := s.commandContext(ctx, 90*time.Second)
 	defer cancel()
 	root := config.store + ".dev"
 	if s.lock == nil {

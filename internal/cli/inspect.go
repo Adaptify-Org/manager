@@ -226,7 +226,11 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		field("Process", id)
 	}
 	if len(a.Connection) > 0 {
-		field("Timeout", r.Timeout(row.Actor))
+		if duration := r.Timeout(row.Actor); duration > 0 {
+			field("Timeout", duration)
+		} else {
+			field("Timeout", "unlimited")
+		}
 	}
 	if s := limitsText(r.Limits); s != "" {
 		field("Project limits", s)
