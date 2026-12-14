@@ -34,7 +34,7 @@ func TestClosedByDefault(t *testing.T) {
 
 // An explicitly selected local Docker engine exercises real filesystem,
 // process and network boundaries without requiring a model login.
-// Verifies: F1.19.
+// Verifies: F1.19, S1.19.1.
 func TestLocalContainer(t *testing.T) {
 	c := Config{Executable: os.Getenv("MANAGER_TEST_DOCKER"), Socket: os.Getenv("MANAGER_TEST_SOCKET"), Image: os.Getenv("MANAGER_TEST_IMAGE")}
 	if c == (Config{}) {
@@ -66,6 +66,25 @@ grep -q '^NoNewPrivs:[[:space:]]*1' /proc/self/status
 printf remembered >note`, "exit=0\n")
 	run(&s, "cat note; exit 7", "exit=7\nremembered")
 	run(&other, "test ! -e note", "exit=0\n")
+	// A new tool can appear during the session. Publishing it does not run
+	// it, and its user and permissions come from the shell that invokes it.
+	publish := s.docker(t.Context(), "exec", "--user", "65533:65533", s.name,
+		"/bin/sh", "-ec", `mkdir /tmp/plan
+printf '%s\n' '#!/bin/sh' 'id -u' > /tmp/plan/layout
+chmod 0555 /tmp/plan/layout`)
+	if out, err := publish.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	run(&s, "/tmp/plan/layout", "exit=0\n65534\n")
+	run(&s, `set -e
+printf '%s\n' '#!/bin/sh' 'echo called >marker' > local-tool
+chmod 0600 local-tool
+if ./local-tool 2>/dev/null; then exit 1; fi
+test ! -e marker
+chmod 0700 local-tool
+./local-tool
+cat marker`, "exit=0\ncalled\n")
+	run(&other, "test ! -e /tmp/plan/layout && test ! -e local-tool", "exit=0\n")
 	if _, err := s.Run(t.Context(), c, "head -c 17000 /dev/zero"); err == nil {
 		t.Fatal("accepted oversized result")
 	}

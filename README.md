@@ -744,6 +744,14 @@ or output overflow closes the workspace. A nonzero script exit returns
 the status and output to the agent. A failed launch never falls back
 to the host terminal.
 
+An Actor can run executable scripts and compatible binaries in `/work`
+and `/tmp`. For example, it can create a script in `/work`, mark it
+executable with `chmod +x ./check`, then run `./check`. The interpreter
+must be available in the container. A new file runs only when invoked
+and uses the same user, limits and isolation as other shell commands.
+With persistence enabled, saved tools in `/work` keep their executable
+permissions across sessions. Files in `/tmp` disappear on close.
+
 Treat output as data. It goes to the model and can appear in the answer.
 Manager records tool counts and result sizes without saving command text
 or output. The real container tests run when `MANAGER_TEST_DOCKER`,

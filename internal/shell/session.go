@@ -1,7 +1,7 @@
 // Package shell runs Actor commands in a disposable local Docker container.
 // Only the operator's private connection selects the client, socket, image
 // and whether to save /work for the Actor's next session.
-// Satisfies: F1.19, F1.20.
+// Satisfies: F1.19, S1.19.1, F1.20.
 package shell
 
 import (
@@ -91,8 +91,10 @@ func (s *Session) start(ctx context.Context, config Config) error {
 		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only",
 		"--pids-limit=64", "--memory=256m", "--memory-swap=256m", "--cpus=1",
 		"--log-driver=none", "--no-healthcheck", "--env", "HOME=/work", "--workdir", "/work",
-		"--tmpfs", "/work:rw,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=0700",
-		"--tmpfs", "/tmp:rw,nosuid,nodev,size=32m,mode=1777",
+		// Executable tools on either scratch mount run with the Actor's
+		// existing privileges. Only /work participates in checkpoints.
+		"--tmpfs", "/work:rw,exec,nosuid,nodev,size=64m,uid=65534,gid=65534,mode=0700",
+		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=32m,mode=1777",
 		"--entrypoint", "/bin/sh", config.Image, "-c", "echo ready; read -r done || exit 0")
 	s.input, err = cmd.StdinPipe()
 	if err != nil {

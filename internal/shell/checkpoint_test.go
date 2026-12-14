@@ -50,7 +50,7 @@ func TestWorkspaceLease(t *testing.T) {
 
 // A fresh Docker process recovers the last successful command's handoff
 // and working files. Neither /tmp nor a failed change follows it.
-// Verifies: F1.20.
+// Verifies: F1.20, S1.19.1.
 func TestWorkspaceResume(t *testing.T) {
 	c := Config{Executable: os.Getenv("MANAGER_TEST_DOCKER"), Socket: os.Getenv("MANAGER_TEST_SOCKET"), Image: os.Getenv("MANAGER_TEST_IMAGE")}
 	if c == (Config{}) {
@@ -71,6 +71,7 @@ func TestWorkspaceResume(t *testing.T) {
 	defer second.Close()
 	defer damaged.Close()
 	run(&first, "mkdir src && echo 73 >src/value && echo continue >MEMORY.md && echo temp >/tmp/volatile", "exit=0\n")
+	run(&first, `printf '%s\n' '#!/bin/sh' 'cat MEMORY.md src/value' >handoff && chmod 0700 handoff`, "exit=0\n")
 	run(&first, "echo failed >MEMORY.md; exit 7", "exit=7\n")
 	first.Close()
 	path := c.store + ".snapshot"
@@ -78,7 +79,7 @@ func TestWorkspaceResume(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0600 || info.Size() > archiveLimit+sha256.Size {
 		t.Fatal("unsafe or missing checkpoint", err)
 	}
-	run(&second, "test ! -e /tmp/volatile && cat MEMORY.md src/value", "exit=0\ncontinue\n73\n")
+	run(&second, "test ! -e /tmp/volatile && ./handoff", "exit=0\ncontinue\n73\n")
 	run(&second, "echo done >MEMORY.md", "exit=0\n")
 	data, err := os.ReadFile(path)
 	if err != nil {
