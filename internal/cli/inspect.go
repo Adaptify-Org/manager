@@ -140,6 +140,9 @@ func (o options) inspect() error {
 			"supports_inbox":        inbox,
 			"supports_board":        inbox && slices.Contains(access.MCP["manager"], "board"),
 		}
+		if driver.ClaudeCLI(p.Dir, name, a) {
+			report["model_engine"] = "claude-cli"
+		}
 		if engines := driver.Engines(p.Dir, name, a); len(engines) > 0 {
 			report["engines"] = engines
 			if row.Readiness != nil {
@@ -226,6 +229,9 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		driverLabel += " / " + a.Agent.Model
 	}
 	field("Driver", driverLabel)
+	if driver.ClaudeCLI(p.Dir, row.Actor, a) {
+		field("Engine", "Claude CLI, one process per task")
+	}
 	terminals := driver.Terminals(p.Dir, row.Actor, a, access)
 	for _, name := range slices.Sorted(maps.Keys(terminals)) {
 		grant := terminals[name]

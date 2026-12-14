@@ -1,0 +1,247 @@
+package tests
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// A stand-in for the Claude CLI. It records its arguments and environment
+// names in the profile directory and answers from the envelope on stdin.
+// The huge reply leaves a child running, as the MCP server would be.
+const claudeCLI = `
+if test "$*" = --version; then echo '2.1.0 (Claude Code)'; exit 0; fi
+printf '%s\n' "$@" > "$CLAUDE_CONFIG_DIR/args"
+env | sed 's/=.*//' | sort > "$CLAUDE_CONFIG_DIR/env"
+input=$(cat)
+while test "$1" != --session-id; do shift; done
+emit() { printf '%s\n' "$1" | sed "s/SESSION/$2/g"; }
+case "$input" in
+  *'"prompt":"plain"'*)
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"secret-thought"}}}' "$2"
+    emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}}' "$2"
+    emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"hello"}]}}' "$2"
+    emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"hello","total_cost_usd":0.01,"usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":7}}' "$2";;
+  *'"prompt":"slow"'*)
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"slow"}]}}' "$2"
+    for i in $(seq 1 200); do test -f "$CLAUDE_CONFIG_DIR/continue" && break; sleep 0.05; done
+    emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"slow","usage":{"input_tokens":3,"output_tokens":1}}' "$2";;
+  *'"prompt":"list"'*|*'"prompt":"outside"'*)
+    tool=mcp__manager__list
+    case "$input" in *outside*) tool=Bash;; esac
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":["mcp__manager__list"],"mcp_servers":[{"name":"manager","status":"connected"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"'$tool'","input":{}}]}}' "$2"
+    emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"secret-teammates"}]}}' "$2"
+    emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"done"}' "$2";;
+  *'"prompt":"huge"'*)
+    sleep 30 &
+    echo $! > "$CLAUDE_CONFIG_DIR/child"
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    head -c 3000000 /dev/zero | tr '\0' x || true
+    sleep 30;;
+  *) echo secret-private-error >&2; exit 3;;
+esac
+`
+
+// realDir is a private temporary folder reached without a symlink, as a
+// claude config_dir must be.
+func realDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func claudeArgs(t *testing.T, dir string) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+}
+
+func after(args []string, flag string) string {
+	i := slices.Index(args, flag)
+	if i < 0 || i+1 >= len(args) {
+		return "missing"
+	}
+	return args[i+1]
+}
+
+// A private claude profile runs a docker-agent Actor through the Claude CLI
+// with no tools, settings or ambient credentials, and refuses what it
+// cannot support.
+// Verifies: S1.9.2.
+func TestClaudeEngine(t *testing.T) {
+	s := newSandbox(t)
+	path := s.register("chat", "docker-agent\nmodel: anthropic/claude-sonnet-4-5")
+	dir := realDir(t)
+	exe := script(t, dir, "claude", claudeCLI)
+	host := fmt.Sprintf(`version: 1
+connections:
+  approved: {actor: chat, identity: app, role: chat, driver: claude, model: anthropic/claude-sonnet-4-5, executable: %q, config_dir: %q}
+`, exe, dir)
+	// A login folder others can write, or one reached through a symlink.
+	loose, safe, link := filepath.Join(dir, "loose"), filepath.Join(dir, "safe"), filepath.Join(dir, "link")
+	if os.Mkdir(loose, 0700) != nil || os.Chmod(loose, 0770) != nil || os.Mkdir(safe, 0700) != nil || os.Symlink(dir, link) != nil {
+		t.Fatal("cannot prepare profile folders")
+	}
+	at := func(folder string) string {
+		return strings.Replace(host, fmt.Sprintf("config_dir: %q", dir), fmt.Sprintf("config_dir: %q", folder), 1)
+	}
+	plain := `{"version":1,"request_id":"r1","input":{"prompt":"plain"}}`
+	for _, test := range []struct{ profile, code string }{
+		{strings.Replace(host, fmt.Sprintf(", config_dir: %q", dir), "", 1), "connection_invalid"},
+		{strings.Replace(host, "}\n", ", engines: {claude: {model: anthropic/claude-sonnet-4-5, share_runner_access: true}}}\n", 1), "engines_unsupported"},
+		{strings.ReplaceAll(host, "anthropic/", "openai/"), "connection_denied"},
+		{at(loose), "connection_unsafe"},
+		{at(link), "connection_unsafe"},
+		{at(filepath.Join(link, "safe")), "connection_unsafe"},
+	} {
+		write(t, path, test.profile)
+		contains(t, s.run("ps", "--check", "--json"), test.code)
+		if r := s.task("chat", plain, false); r.Error != test.code || r.ProcessID != "" {
+			t.Fatalf("want %s, got %+v", test.code, r)
+		}
+	}
+	write(t, path, host)
+	if s.run("connection", "check", "chat") != "ready" {
+		t.Fatal("version check failed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "args")); err == nil {
+		t.Fatal("the check sent a prompt")
+	}
+	if r := s.task("chat", plain, true); string(r.Result) != `"hello"` || r.BackendID == "" {
+		t.Fatal(r)
+	}
+	args := claudeArgs(t, dir)
+	if args[0] != "-p" || after(args, "--model") != "claude-sonnet-4-5" || after(args, "--tools") != "" ||
+		after(args, "--mcp-config") != `{"mcpServers":{}}` || after(args, "--setting-sources") != "" || slices.Contains(args, "--allowedTools") ||
+		after(args, "--permission-prompts") != "none" || !slices.Contains(args, "--restricted") || !slices.Contains(args, "--no-chrome") ||
+		!slices.Contains(args, "--include-hook-events") {
+		t.Fatal(args)
+	}
+	env, err := os.ReadFile(filepath.Join(dir, "env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range strings.Fields(string(env)) {
+		if !slices.Contains([]string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "PWD", "SHLVL", "_", "OLDPWD"}, name) {
+			t.Fatal("unexpected variable", name)
+		}
+	}
+	contains(t, s.run("stats", "chat"), "19 tokens")
+	out := s.run("inspect", "chat", "--json")
+	contains(t, out, `"model_engine": "claude-cli"`)
+	if strings.Contains(out, dir) {
+		t.Fatal("inspect printed a private path")
+	}
+	if out, err := s.command(t.Context(), "up", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "one process per task") {
+		t.Fatalf("kept a CLI Actor online: %s", out)
+	}
+	session := s.input(strings.Replace(plain, "r1", "s1", 1), "session", "chat", "--json")
+	contains(t, session, `"type":"delta"`, `"text":"hello"`, `"result":"hello"`)
+	if strings.Contains(session, "secret") || !slices.Contains(claudeArgs(t, dir), "--include-partial-messages") {
+		t.Fatal(session)
+	}
+	// A running task shows its partial usage and the deadline its timer enforces.
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	var answer bytes.Buffer
+	cmd := s.command(ctx, "run", "chat", "--json")
+	cmd.Stdin, cmd.Stdout = strings.NewReader(`{"version":1,"request_id":"live","input":{"prompt":"slow"}}`), &answer
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p := s.registry().Live("chat")
+	for p == nil || p.Usage == nil || !p.Usage.Partial {
+		if ctx.Err() != nil {
+			t.Fatal(ctx.Err())
+		}
+		time.Sleep(10 * time.Millisecond)
+		p = s.registry().Live("chat")
+	}
+	if p.Usage.ModelCalls != 1 || p.Usage.Tokens.Input != 12 || p.Usage.ContextLimit != nil || p.Deadline == nil || !p.Deadline.After(p.Started) {
+		t.Fatal(p.Usage, p.Deadline)
+	}
+	write(t, filepath.Join(dir, "continue"), "")
+	if err := cmd.Wait(); err != nil || !strings.Contains(answer.String(), `"result":"slow"`) {
+		t.Fatal(err, answer.String())
+	}
+	// At the size cap the CLI stops at once, with the child it left running.
+	began := time.Now()
+	if r := s.task("chat", `{"version":1,"request_id":"huge","input":{"prompt":"huge"}}`, false); r.Error != "response_too_large" || r.ProcessID == "" {
+		t.Fatal(r)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "child"))
+	child, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || child <= 0 || time.Since(began) > 20*time.Second {
+		t.Fatal("the CLI ran past the size cap", err, time.Since(began))
+	}
+	for syscall.Kill(child, 0) == nil {
+		if time.Since(began) > 25*time.Second {
+			t.Fatal("a child of the CLI outlived the task")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := syscall.Kill(child, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\n")
+	s.run("compose", "apply")
+	write(t, path, strings.ReplaceAll(host, "anthropic/claude-sonnet-4-5", "openai/gpt-5"))
+	if r := s.task("chat", strings.Replace(plain, "r1", "r2", 1), false); r.Error != "connection_invalid" || r.ProcessID != "" {
+		t.Fatal(r)
+	}
+	s.checkPrivate()
+}
+
+// Granted Manager tools are the only tools. A call to any other tool
+// fails the task with a safe code.
+// Verifies: S1.9.2.
+func TestClaudeTools(t *testing.T) {
+	s := newSandbox(t)
+	dir := realDir(t)
+	exe := script(t, dir, "claude", claudeCLI)
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: anthropic/claude-sonnet-4-5\npermissions: [mcp.call]\nmcp: {manager: [list]}\n")
+	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
+identities: {app: {}}
+roles: {chat: {brief: Answer the question., permissions: [mcp.call]}}
+assignments: {app: [chat]}
+networks: {team: {services: [manager]}}
+actors:
+  chat: {identity: app, role: chat, connection: work, agentfile: Agentfile, networks: [team]}
+`)
+	s.run("compose", "apply")
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+connections:
+  work: {actor: chat, identity: app, role: chat, driver: claude, model: anthropic/claude-sonnet-4-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list]}}
+`, exe, dir))
+	if r := s.task("chat", `{"version":1,"request_id":"t1","input":{"prompt":"list"}}`, true); string(r.Result) != `"done"` {
+		t.Fatal(r)
+	}
+	args := claudeArgs(t, dir)
+	if !slices.Equal(args[len(args)-2:], []string{"--allowedTools", "mcp__manager__list"}) ||
+		!strings.Contains(after(args, "--mcp-config"), `"__mcp"`) || after(args, "--tools") != "" {
+		t.Fatal(args)
+	}
+	contains(t, s.run("stats", "chat"), "manager.list=1")
+	if r := s.task("chat", `{"version":1,"request_id":"t2","input":{"prompt":"outside"}}`, false); r.Error != "unexpected_tool" || r.ProcessID == "" {
+		t.Fatal(r)
+	}
+	s.checkPrivate()
+}

@@ -133,6 +133,9 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			if err != nil {
 				return nil, errors.New("invalid_input")
 			}
+			if t.profile.Driver == "claude" {
+				return t.runClaude(ctx, lease, body, schema)
+			}
 			if t.ResidentDir != "" {
 				return t.runResident(ctx, body, schema)
 			}

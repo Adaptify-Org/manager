@@ -56,6 +56,13 @@ func (c connection) probeEngine(ctx context.Context) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
+	if c.Driver == "claude" {
+		cmd, err := c.claude(ctx, dir, "--version")
+		if err != nil {
+			return err
+		}
+		return cmd.Run()
+	}
 	return c.engine(ctx, dir, "version").Run()
 }
 
