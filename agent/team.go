@@ -11,6 +11,8 @@ import (
 )
 
 // Agentfile defines one reusable agent without a deployment or an Identity.
+// Only Docker Agent may run a model. A native provider/model is mandatory.
+// Satisfies: S1.9.1.
 type Agentfile struct {
 	Volumes     []string            `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 	Version     int                 `yaml:"version" json:"version"`
