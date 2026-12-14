@@ -41,14 +41,15 @@ func TestEngineBinding(t *testing.T) {
 	dir, path, host := engineSetup(t, s, 30)
 	body := chatRequest("once", "fail")
 	write(t, filepath.Join(dir, "ready"), "")
-	for _, bad := range []string{
-		strings.Replace(host, "driver: docker-agent", "driver: claude", 1),
-		strings.Replace(host, "anthropic/claude-sonnet-4-5", "openai/gpt-5", 1),
-		host + "    keychain: legacy\n",
+	// A claude profile may change the engine but never the Actor's model.
+	for _, test := range []struct{ profile, code string }{
+		{strings.NewReplacer("driver: docker-agent", "driver: claude", "anthropic/claude-sonnet-4-5", "anthropic/claude-opus-4-1").Replace(host), "connection_denied"},
+		{strings.Replace(host, "anthropic/claude-sonnet-4-5", "openai/gpt-5", 1), "connection_denied"},
+		{host + "    keychain: legacy\n", "connection_invalid"},
 	} {
-		write(t, path, bad)
-		if r := s.task("chat", body, false); r.ProcessID != "" {
-			t.Fatal("unapproved engine started", r)
+		write(t, path, test.profile)
+		if r := s.task("chat", body, false); r.Error != test.code || r.ProcessID != "" {
+			t.Fatalf("unapproved engine: want %s, got %+v", test.code, r)
 		}
 	}
 	write(t, path, host)
