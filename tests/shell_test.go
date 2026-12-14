@@ -11,7 +11,7 @@ import (
 	"manager/agent"
 )
 
-// Verify both provider adapters, the actual MCP transport, and per-Process
+// Verify two model configurations, the actual MCP transport, and per-Process
 // disposal with a real local image. No external provider login is needed.
 // Verifies: F1.19, F1.20, S1.20.1, S2.6.1.
 func TestShellProvider(t *testing.T) {
@@ -27,7 +27,7 @@ func TestShellProvider(t *testing.T) {
 	for _, model := range []string{"openai/gpt-5", "anthropic/claude-sonnet-4-5"} {
 		t.Run(model, func(t *testing.T) {
 			s := newSandbox(t)
-			s.dir = filepath.Join(dir, driver)
+			s.dir = filepath.Join(dir, filepath.Base(model))
 			if err := os.CopyFS(s.dir, os.DirFS("../examples/shell")); err != nil {
 				t.Fatal(err)
 			}
@@ -36,7 +36,7 @@ func TestShellProvider(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			write(t, file, strings.Replace(string(data), "driver: docker-agent", "driver: "+driver, 1))
+			write(t, file, strings.Replace(string(data), "model: openai/gpt-5", "model: "+model, 1))
 			s.run("compose", "apply")
 			binding := fmt.Sprintf(`version: 1
 connections:
@@ -64,25 +64,6 @@ connections:
 				}
 			}
 			write(t, path, binding)
-			// A fallback cannot silently switch the Actor to another image.
-			compose := filepath.Join(s.dir, "compose.yaml")
-			definition, err := os.ReadFile(compose)
-			if err != nil {
-				t.Fatal(err)
-			}
-			write(t, compose, strings.Replace(string(definition), "connection: builder", "connection: [builder, backup]", 1))
-			s.run("compose", "apply")
-			alternate := "sha256:" + strings.Repeat("0", 64)
-			backup := strings.Replace(strings.SplitN(binding, "connections:\n", 2)[1], "  builder:", "  backup:", 1)
-			write(t, path, binding+strings.Replace(backup, image, alternate, 1))
-			if s.command(t.Context(), "connection", "check", "builder").Run() == nil {
-				t.Fatal("accepted conflicting fallback images")
-			}
-			write(t, path, binding+strings.Replace(backup, "shell: {", "shell: {persist: true, ", 1))
-			if s.command(t.Context(), "connection", "check", "builder").Run() == nil {
-				t.Fatal("accepted conflicting fallback persistence")
-			}
-			write(t, path, binding+backup)
 			contains(t, s.run("inspect", "builder", "--json=false"), "Shell workspace", "temporary")
 			for _, id := range []string{"one", "two"} {
 				out := s.task("builder", fmt.Sprintf(`{"version":1,"request_id":"%s","input":{"prompt":"run scratch check"}}`, id), true)
@@ -97,7 +78,7 @@ connections:
 					t.Fatal("private shell data leaked into history")
 				}
 			}
-			persistent := strings.ReplaceAll(binding+backup, "shell: {", "shell: {persist: true, ")
+			persistent := strings.ReplaceAll(binding, "shell: {", "shell: {persist: true, ")
 			write(t, path, persistent)
 			contains(t, s.run("inspect", "builder", "--json"), `"shell_workspace": "persistent"`, `"supports_workspace_id": true`)
 			for i, tc := range []struct{ project, action string }{
@@ -135,7 +116,7 @@ connections:
 					t.Fatal("private workspace data leaked into metadata")
 				}
 			}
-			write(t, path, binding+backup)
+			write(t, path, binding)
 			s.task("builder", `{"version":1,"request_id":"temporary","project":"alpha","input":{"prompt":"run scratch check"}}`, true)
 			write(t, path, persistent)
 			s.task("builder", `{"version":1,"request_id":"restored","project":"alpha","input":{"prompt":"run scratch check resume saved workspace"}}`, true)
@@ -164,7 +145,7 @@ func TestShellAccess(t *testing.T) {
 		t.Fatal("Role did not restrict tools")
 	}
 	for _, driver := range []string{"mcp", "echo"} {
-		write(t, filepath.Join(dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+		write(t, filepath.Join(dir, "Agentfile"), "version: 1\ndriver: "+driver+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 		if _, err := agent.Load(file); err == nil || !strings.Contains(err.Error(), "manager.shell") {
 			t.Fatal("wrong rejection", err)
 		}

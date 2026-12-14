@@ -71,6 +71,7 @@ connections:
     identity: team
     role: builder
     driver: docker-agent
+    model: openai/gpt-5
     executable: %q
     config_dir: %q
     networks: [local]

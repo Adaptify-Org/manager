@@ -206,7 +206,7 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 	}
 	field("Driver", driver)
 	if len(a.Connection) > 0 {
-		field("Profiles", strings.Join(a.Connection, " -> "))
+		field("Profile", a.Connection)
 	}
 	if check := row.Readiness; check != nil {
 		desc := checkText(*check)

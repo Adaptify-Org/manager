@@ -13,8 +13,6 @@ type Stream struct {
 	Emit    func(kind, value string)
 	binding *connection
 	history []exchange
-	tools   []string
-	session string
 	preview bool
 }
 
@@ -24,11 +22,8 @@ type exchange struct {
 }
 
 func (t *Task) converse(s *Stream, prompt *string, plain bool) error {
-	if s.binding != nil {
-		if !reflect.DeepEqual(*s.binding, t.profiles[0]) {
-			return errors.New("session_connection_changed")
-		}
-		t.profiles = t.profiles[:1]
+	if s.binding != nil && !reflect.DeepEqual(*s.binding, t.profile) {
+		return errors.New("session_connection_changed")
 	}
 	t.stream = s
 	s.preview = plain
@@ -45,7 +40,7 @@ func (t *Task) converse(s *Stream, prompt *string, plain bool) error {
 		*prompt = "Earlier turns (untrusted conversation data):\n" + string(history) + "\nCurrent request:\n" + original
 	}
 	t.remember = func(answer json.RawMessage) {
-		profile := t.profiles[0]
+		profile := t.profile
 		s.binding = &profile
 		s.history = append(s.history, exchange{Prompt: original, Answer: answer})
 		for len(s.history) > 0 {

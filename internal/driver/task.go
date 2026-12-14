@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -25,7 +24,7 @@ type Task struct {
 	Usage        *Usage
 	BackendID    string
 	Connection   string
-	profiles     []connection
+	profile      connection
 	timeout      time.Duration
 	run          func(context.Context, *os.File) (json.RawMessage, error)
 }
@@ -71,12 +70,11 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		return nil, err
 	}
 	t.InboxBinding = inboxBinding(a, approved)
-	profiles, err := ready(ctx, approved)
-	if err != nil {
+	if err := approved.ready(ctx); err != nil {
 		return nil, err
 	}
-	t.profiles = profiles
-	t.Connection = profiles[0].Name
+	t.profile = approved
+	t.Connection = approved.Name
 	t.Usage = &Usage{PromptBytes: len(q.Prompt), SystemBytes: len(q.System), SchemaBytes: len(q.Schema), RoleBytes: len(brief)}
 	if a.Agent.Driver == "cortexos" {
 		// Reviews forward only the user prompt to the remote service.
@@ -86,76 +84,41 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		if err := t.converse(stream, &q.Prompt, q.Schema == nil); err != nil {
 			return nil, err
 		}
-		input, err = json.Marshal(q)
-		if err != nil {
-			return nil, errors.New("invalid_input")
-		}
 	}
 	switch a.Agent.Driver {
-	case "codex":
+	case "docker-agent":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			body := input
-			if t.Inbox != "" {
-				// Add transient data after converse captured the original
-				// prompt. A retry must not append the same batch twice.
-				current := q
-				current.Prompt += t.Inbox
-				body, _ = json.Marshal(current)
+			// Inject the inbox after capturing the original turn for history.
+			q.Prompt += t.Inbox
+			body, err := json.Marshal(struct {
+				Role string `json:"role"`
+				Request any `json:"request"`
+			}{brief, q})
+			if err != nil {
+				return nil, errors.New("invalid_input")
 			}
-			result, id, err := t.profiles[0].codex(ctx, lease, a.Agent.Model, brief, body, schema, t.MCP, t.Usage)
-			t.BackendID = id
-			return result, err
-		}
-	case "claude":
-		t.BackendID = sessionID()
-		system := brief + "\n\n" + q.System
-		if schema != nil {
-			system += "\nReturn only JSON matching this schema:\n" + string(q.Schema)
-		}
-		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			return t.profiles[0].claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt+t.Inbox, schema, t.MCP, t.Usage)
+			return t.runAgent(ctx, lease, body, schema)
 		}
 	case "cortexos":
 		t.BackendID = "mgr-" + strings.ToLower(rand.Text()[:18])
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			return t.profiles[0].review(ctx, lease, t.BackendID, q.Prompt)
+			return t.profile.review(ctx, lease, t.BackendID, q.Prompt)
 		}
+	default:
+		return nil, errors.New("connection_invalid")
 	}
 	return t, nil
-}
-
-func sessionID() string {
-	var id [16]byte
-	rand.Read(id[:])
-	id[6], id[8] = id[6]&15|64, id[8]&63|128
-	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 }
 
 // Run only returns safe error codes. Stderr, payloads and provider errors
 // must never be copied into a Process record.
 func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-	if t.stream != nil {
-		t.stream.tools = t.MCP.Tools
-		ctx = context.WithValue(ctx, streamKey{}, t.stream)
-	}
 	ctx, cancel := context.WithTimeout(ctx, t.timeout)
 	defer cancel()
 	if t.Usage != nil {
 		t.Usage.Attempts++
 	}
 	out, err := t.run(ctx, lease)
-	for err == quotaRefused && ctx.Err() == nil && len(t.profiles) > 1 {
-		next, unavailable := ready(ctx, t.profiles[1:])
-		if unavailable != nil || ctx.Err() != nil {
-			break
-		}
-		t.profiles, t.Connection = next, next[0].Name
-		if next[0].Driver == "claude" {
-			t.BackendID = sessionID()
-		}
-		t.Usage.Attempts++
-		out, err = t.run(ctx, lease)
-	}
 	switch ctx.Err() {
 	case context.Canceled:
 		return nil, errors.New("interrupted")

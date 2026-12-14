@@ -11,21 +11,16 @@ import (
 	"time"
 )
 
-const chatCLI = `
-if test "$*" = "version"; then exit 0; fi
-case "$*" in *--ephemeral*"--sandbox read-only"*) ;; *) exit 5;; esac
-input=$(cat)
-echo '{"type":"thread.started","thread_id":"01234567-abcd-1234-dead-0123456789ab"}'
-echo '{"type":"turn.started"}'
+const chatCLI = engineStart + `
 case "$input" in
-  *"invalid request"*) echo '{"type":"item.completed","item":{"type":"shell"}}'; exit 0;;
+  *"invalid request"*) echo '{"type":"tool_call","tool_call":{"id":"a","function":{"name":"other"}}}'; exit 0;;
   *"secret-original"*"secret-response"*"Current request:"*) text=remembered;;
   *"secret-original"*) text=secret-response;;
   *) text=fresh;;
 esac
-printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$text"
-echo '{"type":"turn.completed","usage":{"input_tokens":60,"cached_input_tokens":30,"output_tokens":5}}'
-`
+printf '{"type":"agent_choice","content":"%s"}\n' "$text"
+echo '{"type":"token_usage","usage":{"last_message":{"input_tokens":30,"cached_input_tokens":30,"output_tokens":5}}}'
+` + engineStop
 
 func chatHost(t *testing.T, s sandbox) string {
 	path := s.register("chat", "docker-agent")
@@ -106,45 +101,39 @@ func TestSessions(t *testing.T) {
 	s.checkPrivate()
 }
 
-// A Codex session has a live start, visible completed messages and a final
+// A Docker Agent session has a live start, visible deltas and a final
 // response. Structured requests withhold all text until validation.
 // Verifies: F1.13, F2.9.
 func TestSessionEvents(t *testing.T) {
 	s := newSandbox(t)
 	chatHost(t, s)
 	out := s.input(`{"version":1,"request_id":"r1","input":{"prompt":"hello"}}`+"\n"+chatRequest("r2", "secret-original"), "session", "chat", "--json")
-	contains(t, out, `"type":"started"`, `"type":"message"`, `"type":"result"`, "invalid_result")
-	if strings.Contains(out, "secret") || strings.Count(out, `"type":"message"`) != 1 {
+	contains(t, out, `"type":"started"`, `"type":"delta"`, `"type":"result"`, "invalid_result")
+	if strings.Contains(out, "secret") || strings.Count(out, `"type":"delta"`) != 1 {
 		t.Fatal(out)
 	}
 	contains(t, s.run("trace", "r1"), "chat", "65 tokens", "cached=30", "docker-agent", "connection=approved")
 	s.checkPrivate()
 }
 
-// Claude previews expose only text deltas. A reasoning event remains
+// Engine previews expose only text deltas. A reasoning event remains
 // private and the validated answer supplies the next turn's context.
 // Verifies: F1.13.
-func TestClaudeSession(t *testing.T) {
+func TestReasoningPrivacy(t *testing.T) {
 	s := newSandbox(t)
 	dir, path, host := engineSetup(t, s, 30)
 	write(t, path, host)
-	script(t, dir, "docker-agent", `
-if test "$1" = auth; then echo '{"loggedIn":true}'; exit 0; fi
-case "$*" in *--no-session-persistence*"--output-format stream-json"*"--include-partial-messages"*) ;; *) exit 7;; esac
-while test "$1" != --session-id; do shift; done
-id=$2
-cat /dev/fd/4 >/dev/null
-cat >/dev/null
-printf '{"type":"stream_event","session_id":"%s","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","text":"secret-thought"}}}\n' "$id"
-printf '{"type":"stream_event","session_id":"%s","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}}\n' "$id"
-printf '{"type":"result","subtype":"success","session_id":"%s","result":"hello","usage":{"input_tokens":10,"output_tokens":5},"total_cost_usd":0.001}\n' "$id"
-`)
+	script(t, dir, "docker-agent", engineStart + `
+echo '{"type":"agent_choice_reasoning","content":"secret-thought"}'
+echo '{"type":"agent_choice","content":"hello"}'
+echo '{"type":"token_usage","usage":{"last_message":{"input_tokens":10,"output_tokens":5},"cost":0.001}}'
+` + engineStop)
 	out := s.input(`{"version":1,"request_id":"c1","input":{"prompt":"hi"}}`, "session", "chat", "--json")
 	contains(t, out, `"type":"delta"`, `"text":"hello"`, `"result":"hello"`)
 	if strings.Contains(out, "secret") {
 		t.Fatal("leaked internal reasoning")
 	}
-	contains(t, s.run("stats", "--by", "model"), "docker-agent/sonnet", "0.001")
+	contains(t, s.run("stats", "--by", "model"), "docker-agent/anthropic/claude-sonnet-4-5", "0.001")
 	s.checkPrivate()
 }
 
@@ -155,13 +144,13 @@ func TestSessionStreamsBeforeCompletion(t *testing.T) {
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
-	body := strings.Replace(chatCLI, `echo '{"type":"turn.completed"`, `count=0
+	body := strings.Replace(chatCLI, `echo '{"type":"token_usage"`, `count=0
 while ! test -f "$DOCKER_AGENT_DATA_DIR/continue"; do
   count=$((count+1))
   test "$count" -lt 150 || exit 9
   sleep 0.02
 done
-echo '{"type":"turn.completed"`, 1)
+echo '{"type":"token_usage"`, 1)
 	exe := script(t, dir, "docker-agent", body)
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
@@ -179,11 +168,11 @@ connections:
 		t.Fatal(err)
 	}
 	lines := bufio.NewScanner(stdout)
-	for _, kind := range []string{"session", "started", "message", "result"} {
+	for _, kind := range []string{"session", "started", "delta", "result"} {
 		if !lines.Scan() || !strings.Contains(lines.Text(), `"type":"`+kind+`"`) {
 			t.Fatal("expected", kind, lines.Text(), lines.Err())
 		}
-		if kind == "message" {
+		if kind == "delta" {
 			if s.registry().Live("chat") == nil {
 				t.Fatal("message was buffered")
 			}

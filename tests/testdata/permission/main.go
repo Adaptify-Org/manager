@@ -1,5 +1,5 @@
 // The protocol fixture launches the real Manager MCP server supplied on the
-// provider command line. It needs no credentials and never calls a model.
+// Docker Agent team document. It needs no credentials and never calls a model.
 package main
 
 import (
@@ -19,12 +19,12 @@ import (
 type server struct {
 	Command string
 	Args    []string
+	Tools   []string
 }
 
 func main() {
 	args := os.Args[1:]
-	if args[0] == "login" || args[0] == "auth" {
-		fmt.Println(`{"loggedIn":true}`)
+	if args[0] == "version" {
 		return
 	}
 	data, _ := io.ReadAll(os.Stdin)
@@ -37,49 +37,39 @@ func main() {
 	} else if strings.Contains(string(data), "read file") {
 		tool = "read"
 	}
-	claude := args[0] == "-p"
-	var s server
-	var id string
-	if claude {
-		var cfg struct{ MCPServers map[string]server }
-		json.Unmarshal([]byte(args[slices.Index(args, "--mcp-config")+1]), &cfg)
-		s = cfg.MCPServers["manager"]
-		id = args[slices.Index(args, "--session-id")+1]
-		if !slices.Contains(args, "mcp__manager__"+tool) || slices.Contains(args, "mcp__manager__send") {
-			os.Exit(3)
-		}
-		fmt.Printf(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__manager__%s"}]}}`+"\n", tool)
-	} else {
-		for _, arg := range args {
-			if cfg, ok := strings.CutPrefix(arg, "mcp_servers.manager={command="); ok {
-				cmd, tail, _ := strings.Cut(cfg, ",args=")
-				params, _, _ := strings.Cut(tail, ",required=")
-				json.Unmarshal([]byte(cmd), &s.Command)
-				json.Unmarshal([]byte(params), &s.Args)
-				if !strings.Contains(tail, "tools."+tool+".approval_mode") || strings.Contains(tail, "tools.send.") {
-					os.Exit(3)
-				}
-			}
-		}
-		fmt.Println(`{"type":"thread.started","thread_id":"01234567-abcd-1234-dead-0123456789ab"}`)
-		fmt.Println(`{"type":"turn.started"}`)
-		if strings.Contains(string(data), "skip handoff fixture") {
-			fmt.Println(`{"type":"item.completed","item":{"type":"agent_message","text":"looks good"}}`)
-			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}`)
-			return
-		}
-		if s.Command == "" && strings.Contains(string(data), "check direct review") {
-			fmt.Println(`{"type":"item.completed","item":{"type":"agent_message","text":"direct review"}}`)
-			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}`)
-			return
-		}
-		if s.Command == "" && strings.Contains(string(data), "from Actor project-runner.") {
-			fmt.Println(`{"type":"item.completed","item":{"type":"agent_message","text":"secret review"}}`)
-			fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}`)
-			return
-		}
-		fmt.Printf(`{"type":"item.started","item":{"id":"a","type":"mcp_tool_call","server":"manager","tool":"%s"}}`+"\n", tool)
+	cfg, err := os.ReadFile(args[len(args)-2])
+	var doc struct {
+		Agents map[string]struct{ Toolsets []server }
+		Permissions struct{ Allow []string }
 	}
+	if err != nil || json.Unmarshal(cfg, &doc) != nil {
+		os.Exit(2)
+	}
+	fmt.Println(`{"type":"stream_started","session_id":"01234567-abcd-1234-dead-0123456789ab"}`)
+	finish := func(answer string) {
+		fmt.Printf(`{"type":"agent_choice","content":%q}`+"\n", answer)
+		fmt.Println(`{"type":"token_usage","usage":{"last_message":{"input_tokens":11,"output_tokens":4}}}`)
+		fmt.Println(`{"type":"stream_stopped","reason":"normal","finish_reason":"stop","session_id":"01234567-abcd-1234-dead-0123456789ab"}`)
+	}
+	if strings.Contains(string(data), "skip handoff fixture") {
+		finish("looks good")
+		return
+	}
+	sets := doc.Agents["root"].Toolsets
+	if len(sets) == 0 && strings.Contains(string(data), "check direct review") {
+		finish("direct review")
+		return
+	}
+	if len(sets) == 0 && strings.Contains(string(data), "from Actor project-runner.") {
+		finish("secret review")
+		return
+	}
+	if len(sets) != 1 || !slices.Equal(doc.Permissions.Allow, sets[0].Tools) ||
+		!slices.Contains(sets[0].Tools, tool) || slices.Contains(sets[0].Tools, "send") {
+		os.Exit(3)
+	}
+	s := sets[0]
+	fmt.Printf(`{"type":"tool_call","tool_call":{"id":"a","function":{"name":"%s"}}}`+"\n", tool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
@@ -156,12 +146,6 @@ func main() {
 	} else {
 		os.Exit(6)
 	}
-	if claude {
-		fmt.Println(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}`)
-		fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"result":%q}`+"\n", id, answer)
-	} else {
-		fmt.Printf(`{"type":"item.completed","item":{"id":"a","type":"mcp_tool_call","server":"manager","tool":"%s","status":"completed"}}`+"\n", tool)
-		fmt.Printf(`{"type":"item.completed","item":{"type":"agent_message","text":%q}}`+"\n", answer)
-		fmt.Println(`{"type":"turn.completed","usage":{"input_tokens":11,"output_tokens":4}}`)
-	}
+	fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
+	finish(answer)
 }

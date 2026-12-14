@@ -35,7 +35,6 @@ type MCPUsage struct {
 }
 
 // Count the policy, separators and serialization overhead once per request.
-// Retries replace this view. The attempts counter tracks repeated dispatches.
 func (u *Usage) frame(size int) {
 	n := size - u.PromptBytes - u.InboxBytes - u.SystemBytes - u.SchemaBytes - u.RoleBytes - u.HistoryBytes
 	if n >= 0 {
@@ -70,51 +69,66 @@ func (u *Usage) call(tool string) {
 	u.Tools["manager."+tool]++
 }
 
-// Decode counters separately so bad or missing telemetry cannot change an
-// answer or a fallback decision. Only read the cumulative terminal event.
-func (u *Usage) report(provider string, usage, cost json.RawMessage) {
+// Docker Agent v1.171 emits one last_message per model call and may
+// refresh the session snapshot separately. The cost is already cumulative.
+// Cache buckets are disjoint from fresh input. Reasoning is part of output.
+func (u *Usage) report(raw json.RawMessage) {
+	var event struct {
+		Cost float64 `json:"cost"`
+		Snapshot bool `json:"snapshot_only"`
+		Last *struct {
+			Input *int64 `json:"input_tokens"`
+			Output *int64 `json:"output_tokens"`
+			Read *int64 `json:"cached_input_tokens"`
+			Write *int64 `json:"cached_write_tokens"`
+			Reasoning *int64 `json:"reasoning_tokens"`
+		} `json:"last_message"`
+	}
+	if json.Unmarshal(raw, &event) != nil {
+		u.InvalidCounters = true
+		u.Tokens = nil
+		return
+	}
+	if event.Cost > 0 && event.Cost < 1e9 {
+		u.CostUSD = &event.Cost
+	}
+	m := event.Last
+	if event.Snapshot || m == nil || u.InvalidCounters {
+		return
+	}
 	if u.Tools == nil {
 		u.Tools = make(map[string]int)
 	}
-	var usd *float64
-	if json.Unmarshal(cost, &usd) == nil && usd != nil && *usd >= 0 && *usd < 1e9 {
-		u.CostUSD = usd
-	}
-	if len(usage) == 0 || string(usage) == "null" {
-		return
-	}
-	u.InvalidCounters = true
-	var v struct {
-		Input     *int64 `json:"input_tokens"`
-		Output    *int64 `json:"output_tokens"`
-		Cached    *int64 `json:"cached_input_tokens"`
-		Read      *int64 `json:"cache_read_input_tokens"`
-		Write     *int64 `json:"cache_creation_input_tokens"`
-		Reasoning *int64 `json:"reasoning_output_tokens"`
-	}
-	if json.Unmarshal(usage, &v) != nil || v.Input == nil || v.Output == nil {
-		return
-	}
-	for _, n := range []*int64{v.Input, v.Output, v.Cached, v.Read, v.Write, v.Reasoning} {
+	for _, n := range []*int64{m.Input, m.Output, m.Read, m.Write, m.Reasoning} {
 		if n != nil && (*n < 0 || *n > 1<<40) {
-			return
+			u.InvalidCounters = true
 		}
 	}
-	t := Tokens{Input: *v.Input, Output: *v.Output, Reasoning: v.Reasoning}
-	if provider == "claude" {
-		t.CacheRead, t.CacheWrite = v.Read, v.Write
-		if v.Read != nil {
-			t.Input += *v.Read
-		}
-		if v.Write != nil {
-			t.Input += *v.Write
-		}
-	} else {
-		t.CacheRead = v.Cached
-	}
-	if (t.CacheRead != nil && *t.CacheRead > t.Input) || (t.Reasoning != nil && *t.Reasoning > t.Output) {
+	if u.InvalidCounters || m.Input == nil || m.Output == nil || m.Reasoning != nil && *m.Reasoning > *m.Output {
+		u.InvalidCounters = true
+		u.Tokens = nil
 		return
 	}
-	u.InvalidCounters = false
-	u.Tokens = &t
+	if u.Tokens == nil {
+		u.Tokens = &Tokens{CacheRead: new(int64), CacheWrite: new(int64), Reasoning: new(int64)}
+	}
+	t := u.Tokens
+	t.Input += *m.Input
+	t.Output += *m.Output
+	add := func(total **int64, n *int64) {
+		if n == nil {
+			*total = nil
+		} else if *total != nil {
+			**total += *n
+		}
+	}
+	add(&t.CacheRead, m.Read)
+	add(&t.CacheWrite, m.Write)
+	add(&t.Reasoning, m.Reasoning)
+	if m.Read != nil {
+		t.Input += *m.Read
+	}
+	if m.Write != nil {
+		t.Input += *m.Write
+	}
 }

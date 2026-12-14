@@ -10,17 +10,15 @@ import (
 	"manager/internal/usage"
 )
 
-// The two teams share their Actor name. Codex reports inclusive cache
-// reads and Claude reports separate cache tokens. Neither application
-// content nor an unreported price belongs in the usage report.
+// Two Actors share a name and use different models. Unknown prices stay unknown.
 // Verifies: F2.8, F2.16.
 func TestAgentUsage(t *testing.T) {
 	a := newSandbox(t)
 	dir, path, host := engineSetup(t, a, 30)
 	write(t, path, host)
 	write(t, filepath.Join(dir, "ready"), "")
-	script(t, dir, "docker-agent", strings.Replace(schemaEngine, `{"result":`,
-		`{"usage":{"input_tokens":10,"cache_read_input_tokens":80,"cache_creation_input_tokens":5,"output_tokens":5},"total_cost_usd":0.012,"result":`, 1))
+	script(t, dir, "docker-agent", strings.Replace(schemaEngine, `*'"prompt":"valid"'*)`,
+		`*'"prompt":"valid"'*) echo '{"type":"token_usage","usage":{"last_message":{"input_tokens":10,"cached_input_tokens":80,"cached_write_tokens":5,"output_tokens":5},"cost":0.012}}';`, 1))
 	a.task("chat", chatRequest("summary", "secret-prompt"), true)
 	a.task("chat", chatRequest("invalid", "bad"), false)
 
@@ -28,8 +26,9 @@ func TestAgentUsage(t *testing.T) {
 	b.dir = filepath.Join(filepath.Dir(a.home), "two", "team")
 	b.copyTeam()
 	path = b.register("chat", "docker-agent")
-	exe := script(t, dir, "docker-agent", strings.Replace(textEngine, `{"type":"turn.completed"}`,
-		`{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":40,"reasoning_output_tokens":30,"extra":"secret"}}`, 1))
+	exe := script(t, dir, "docker-agent", strings.Replace(schemaEngine, engineStop, `
+echo '{"type":"token_usage","usage":{"last_message":{"input_tokens":100,"cached_input_tokens":900,"output_tokens":40,"reasoning_tokens":30,"extra":"secret"}}}'
+`+engineStop, 1))
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
   approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
@@ -62,7 +61,7 @@ connections:
 		if run.Usage.FramingBytes == nil || *run.Usage.FramingBytes <= 0 || len(run.Context) != 6 {
 			t.Fatal("request components", run)
 		}
-		if run.Driver == "docker-agent" && run.Tokens != nil {
+		if run.RequestID == "summary" && run.Tokens != nil {
 			if *run.NonCached != 15 || *run.Tokens != 100 || run.Usage.AnswerBytes == nil {
 				t.Fatal("cache writes are part of non-read input", run)
 			}
@@ -81,15 +80,15 @@ connections:
 		t.Fatal(raw)
 	}
 	contains(t, observer.run("stats"), "team@p-", "3/4", "2180", "0.012", "1/4 runs")
-	contains(t, observer.run("stats", "chat"), "model=sonnet", "prompt=13", "cache_read=900", "driver=docker-agent", "reasoning=30")
+	contains(t, observer.run("stats", "chat"), "model=anthropic/claude-sonnet-4-5", "prompt=13", "cache_read=900", "driver=docker-agent", "reasoning=30")
 	only := b.run("-f", "compose.yaml", "stats", "chat")
 	if !strings.Contains(only, "2080") || strings.Contains(only, "sonnet") {
 		t.Fatal(only)
 	}
 	contains(t, b.run("stats", "--since", "1ns"), "No agent tasks")
 	contains(t, b.run("-p", "none", "stats"), "No agent tasks")
-	contains(t, observer.run("stats", "--filter", "identity=app", "--filter", "model=sonnet", "--filter", "connection=approved"), "1/2", "0.012")
-	contains(t, observer.run("stats", "--filter", "driver=docker-agent", "--filter", "status=failed", "--details"), "1/1", "1040", invalid.ProcessID)
+	contains(t, observer.run("stats", "--filter", "identity=app", "--filter", "model=anthropic/claude-sonnet-4-5", "--filter", "connection=approved"), "1/2", "0.012")
+	contains(t, observer.run("stats", "--filter", "model=openai/gpt-5", "--filter", "status=failed", "--details"), "1/1", "1040", invalid.ProcessID)
 	contains(t, observer.run("stats", "--filter", "process="+big.ProcessID, "--details"), "request=review-1")
 	contains(t, observer.run("stats", "--filter", "role=unknown"), "No agent tasks")
 	if b.command(t.Context(), "stats", "--since", "-1h").Run() == nil {

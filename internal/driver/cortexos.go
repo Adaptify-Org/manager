@@ -65,7 +65,7 @@ func (c connection) review(ctx context.Context, lease *os.File, id, prompt strin
 		}
 	}
 	path := "/answers/" + id
-	data, err := c.command(ctx, []*os.File{lease}, nil, c.AnswerReader, path)
+	data, err := c.answer(ctx, lease, path)
 	if err != nil {
 		return nil, errors.New("answer_unavailable")
 	}

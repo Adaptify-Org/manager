@@ -58,7 +58,7 @@ func TestDisplayAndInspect(t *testing.T) {
 	contains(t, s.run("ps"), "PROJECT  reviews-codex  (named)")
 }
 
-// A check probes the selected login only. Neither provider diagnostics
+// A check probes the selected engine only. Neither provider diagnostics
 // nor credentials, executable names or profile directories enter output.
 // Verifies: F2.13, F2.14, F2.15.
 func TestReadinessIsOptIn(t *testing.T) {
@@ -92,7 +92,7 @@ connections:
 		}
 	}
 	data, err := os.ReadFile(calls)
-	if err != nil || string(data) != "login status\nlogin status\n" || len(s.registry().Processes) != 0 {
+	if err != nil || string(data) != "version\nversion\n" || len(s.registry().Processes) != 0 {
 		t.Fatal("unexpected provider calls", string(data), err)
 	}
 	if s.command(t.Context(), "ps", "--check", "-q").Run() == nil {
