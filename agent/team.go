@@ -34,15 +34,15 @@ type Network struct {
 type Actor struct {
 	RunnerInstances bool `yaml:"runner_instances,omitempty" json:"runner_instances,omitempty"`
 
-	Volumes    []string    `yaml:"volumes,omitempty" json:"volumes,omitempty"`
-	Limits     *Limits     `yaml:"limits,omitempty" json:"limits,omitempty"`
-	Identity   string      `yaml:"identity" json:"identity"`
-	Role       string      `yaml:"role" json:"role"`
-	Connection string `yaml:"connection,omitempty" json:"connection,omitempty"`
-	Agentfile  string      `yaml:"agentfile" json:"agentfile,omitempty"`
-	Driver     string      `yaml:"driver" json:"driver,omitempty"`
-	Networks   []string    `yaml:"networks" json:"networks,omitempty"`
-	Agent      Agentfile   `yaml:"-" json:"agent"`
+	Volumes    []string  `yaml:"volumes,omitempty" json:"volumes,omitempty"`
+	Limits     *Limits   `yaml:"limits,omitempty" json:"limits,omitempty"`
+	Identity   string    `yaml:"identity" json:"identity"`
+	Role       string    `yaml:"role" json:"role"`
+	Connection string    `yaml:"connection,omitempty" json:"connection,omitempty"`
+	Agentfile  string    `yaml:"agentfile" json:"agentfile,omitempty"`
+	Driver     string    `yaml:"driver" json:"driver,omitempty"`
+	Networks   []string  `yaml:"networks" json:"networks,omitempty"`
+	Agent      Agentfile `yaml:"-" json:"agent"`
 }
 
 // Team holds registrations only. Start is a request for this invocation.

@@ -39,7 +39,7 @@ func main() {
 	}
 	cfg, err := os.ReadFile(args[len(args)-2])
 	var doc struct {
-		Agents map[string]struct{ Toolsets []server }
+		Agents      map[string]struct{ Toolsets []server }
 		Permissions struct{ Allow []string }
 	}
 	if err != nil || json.Unmarshal(cfg, &doc) != nil {

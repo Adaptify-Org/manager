@@ -26,7 +26,7 @@ func TestDockerAgentBinary(t *testing.T) {
 	var calls atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Tools []struct{ Function struct{ Name string } }
+			Tools    []struct{ Function struct{ Name string } }
 			Messages []struct{ Role string }
 		}
 		if r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&req) != nil ||

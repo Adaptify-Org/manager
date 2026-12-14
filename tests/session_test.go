@@ -123,11 +123,11 @@ func TestReasoningPrivacy(t *testing.T) {
 	s := newSandbox(t)
 	dir, path, host := engineSetup(t, s, 30)
 	write(t, path, host)
-	script(t, dir, "docker-agent", engineStart + `
+	script(t, dir, "docker-agent", engineStart+`
 echo '{"type":"agent_choice_reasoning","content":"secret-thought"}'
 echo '{"type":"agent_choice","content":"hello"}'
 echo '{"type":"token_usage","usage":{"last_message":{"input_tokens":10,"output_tokens":5},"cost":0.001}}'
-` + engineStop)
+`+engineStop)
 	out := s.input(`{"version":1,"request_id":"c1","input":{"prompt":"hi"}}`, "session", "chat", "--json")
 	contains(t, out, `"type":"delta"`, `"text":"hello"`, `"result":"hello"`)
 	if strings.Contains(out, "secret") {

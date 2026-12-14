@@ -117,10 +117,10 @@ actors:
 	write(t, filepath.Join(s.dir, "Reviewer"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [send]}\n")
 	s.run("compose", "apply")
 	dir := t.TempDir()
-	exe := script(t, dir, "docker-agent", engineStart + `
+	exe := script(t, dir, "docker-agent", engineStart+`
 case "$config" in *toolsets*) exit 7;; esac
 echo '{"type":"agent_choice","content":"reviewed"}'
-` + engineStop)
+`+engineStop)
 	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
 connections:
   approved: {actor: reviewer, identity: app, role: review, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [send]}}

@@ -32,13 +32,13 @@ func TestEngineTranscript(t *testing.T) {
 	const call = `{"type":"tool_call","tool_call":{"id":"a","function":{"name":"send"}}}` + "\n"
 	const reply = `{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}` + "\n"
 	for _, bad := range []string{
-		"", start+stop, answer+stop, start+answer, start+answer+stop+"\n"+answer,
-		start+answer+strings.Replace(stop, `"stop"`, `"length"`, 1),
-		start+answer+strings.Replace(stop, "dead", "beef", 1),
-		start+call+answer+stop, start+reply+answer+stop, start+call+call+reply+answer+stop,
-		start+strings.Replace(call, "send", "shell", 1)+reply+answer+stop,
-		start+call+strings.Replace(reply, `"output":"private"`, `"isError":true`, 1)+answer+stop,
-		start+"bad\n"+answer+stop, start+answer+stop+"\n{}",
+		"", start + stop, answer + stop, start + answer, start + answer + stop + "\n" + answer,
+		start + answer + strings.Replace(stop, `"stop"`, `"length"`, 1),
+		start + answer + strings.Replace(stop, "dead", "beef", 1),
+		start + call + answer + stop, start + reply + answer + stop, start + call + call + reply + answer + stop,
+		start + strings.Replace(call, "send", "shell", 1) + reply + answer + stop,
+		start + call + strings.Replace(reply, `"output":"private"`, `"isError":true`, 1) + answer + stop,
+		start + "bad\n" + answer + stop, start + answer + stop + "\n{}",
 	} {
 		w := newTranscript()
 		w.Write([]byte(bad))
@@ -51,7 +51,7 @@ func TestEngineTranscript(t *testing.T) {
 {"type":"mcp_init_finished"}
 {"type":"toolset_info","available_tools":1,"loading":false}
 `
-	for _, b := range []byte(startup+start+answer+call+reply+answer+answer+stop) {
+	for _, b := range []byte(startup + start + answer + call + reply + answer + answer + stop) {
 		w.Write([]byte{b})
 	}
 	if result, err := w.result(nil); err != nil || string(result) != `"hellohello"` || w.task.Usage.Tools["manager.send"] != 1 {

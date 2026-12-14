@@ -37,7 +37,7 @@ func (w *agentEvents) Write(p []byte) (int, error) {
 		if i < 0 {
 			break
 		}
-		w.consume(w.buffer.Next(i+1))
+		w.consume(w.buffer.Next(i + 1))
 	}
 	return len(p), nil
 }
@@ -47,21 +47,23 @@ func (w *agentEvents) consume(line []byte) {
 		return
 	}
 	var e struct {
-		Type         string
-		Agent        string `json:"agent_name"`
-		Session      string `json:"session_id"`
-		Content      string
-		Reason       string
-		Finish       string `json:"finish_reason"`
-		Loading bool
+		Type      string
+		Agent     string `json:"agent_name"`
+		Session   string `json:"session_id"`
+		Content   string
+		Reason    string
+		Finish    string `json:"finish_reason"`
+		Loading   bool
 		Available int `json:"available_tools"`
-		Usage        json.RawMessage
-		Call         struct {
-			ID string
+		Usage     json.RawMessage
+		Call      struct {
+			ID       string
 			Function struct{ Name string }
 		} `json:"tool_call"`
 		CallID string `json:"tool_call_id"`
-		Result *struct{ Error bool `json:"isError"` }
+		Result *struct {
+			Error bool `json:"isError"`
+		}
 	}
 	t := w.task
 	invalid := errors.New("invalid_response")

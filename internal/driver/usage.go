@@ -74,13 +74,13 @@ func (u *Usage) call(tool string) {
 // Cache buckets are disjoint from fresh input. Reasoning is part of output.
 func (u *Usage) report(raw json.RawMessage) {
 	var event struct {
-		Cost float64 `json:"cost"`
-		Snapshot bool `json:"snapshot_only"`
-		Last *struct {
-			Input *int64 `json:"input_tokens"`
-			Output *int64 `json:"output_tokens"`
-			Read *int64 `json:"cached_input_tokens"`
-			Write *int64 `json:"cached_write_tokens"`
+		Cost     float64 `json:"cost"`
+		Snapshot bool    `json:"snapshot_only"`
+		Last     *struct {
+			Input     *int64 `json:"input_tokens"`
+			Output    *int64 `json:"output_tokens"`
+			Read      *int64 `json:"cached_input_tokens"`
+			Write     *int64 `json:"cached_write_tokens"`
 			Reasoning *int64 `json:"reasoning_tokens"`
 		} `json:"last_message"`
 	}

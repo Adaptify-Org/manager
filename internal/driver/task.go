@@ -91,8 +91,8 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			// Inject the inbox after capturing the original turn for history.
 			q.Prompt += t.Inbox
 			body, err := json.Marshal(struct {
-				Role string `json:"role"`
-				Request any `json:"request"`
+				Role    string `json:"role"`
+				Request any    `json:"request"`
 			}{brief, q})
 			if err != nil {
 				return nil, errors.New("invalid_input")
