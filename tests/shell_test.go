@@ -38,20 +38,22 @@ func TestShellProvider(t *testing.T) {
 			}
 			write(t, file, strings.Replace(string(data), "model: openai/gpt-5", "model: "+model, 1))
 			s.run("compose", "apply")
-			binding := fmt.Sprintf(`version: 1
+			binding := fmt.Sprintf(`version: 2
+accounts:
+  main:
+    driver: docker-agent
+    executable: %q
+    config_dir: %q
 connections:
   builder:
     actor: builder
     identity: team
     role: builder
-    driver: docker-agent
-    model: %s
-    executable: %q
-    config_dir: %q
+    providers: [{name: default, account: main, model: %s}]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {executable: %q, socket: %q, image: %q}
-`, model, provider, dir, docker, socket, image)
+`, provider, dir, model, docker, socket, image)
 			path := s.run("connection", "path")
 			for _, bad := range []string{
 				strings.Replace(binding, "[shell]", "[]", 1),

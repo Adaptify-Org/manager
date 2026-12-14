@@ -31,22 +31,24 @@ func TestVolume(t *testing.T) {
 			doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n", 1)
 			write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [read, workspace]}\nvolumes: [/workspace]\n")
 			messageSetup(s, doc)
-			host := fmt.Sprintf(`version: 1
+			host := fmt.Sprintf(`version: 2
+accounts:
+  main:
+    driver: docker-agent
+    executable: %q
+    config_dir: %q
 connections:
   work:
     actor: runner
     identity: app
     role: builder
-    driver: docker-agent
-    model: %s
-    executable: %q
-    config_dir: %q
+    providers: [{name: default, account: main, model: %s}]
     networks: [team]
     mcp: {manager: [read, workspace]}
     volumes:
       blue: {root: %q, files: [README.md]}
       green: {root: %q, files: [README.md]}
-`, model, exe, dir, dir, dir)
+`, exe, dir, model, dir, dir)
 			path := s.run("connection", "path")
 			write(t, path, host)
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)

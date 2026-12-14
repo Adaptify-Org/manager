@@ -69,9 +69,11 @@ func TestReadinessIsOptIn(t *testing.T) {
 echo secret-provider-output
 echo secret-message >&2
 test "$*" = "version"`)
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
 `, exe, dir))
 	s.run("rename", "team", "Company")
 	calls := filepath.Join(dir, "calls")

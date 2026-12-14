@@ -29,7 +29,7 @@ echo '{"type":"agent_choice","content":"reply"}'
 echo '{"type":"token_usage","usage":{"cost":0.25,"context_length":900,"last_message":{"input_tokens":10,"output_tokens":5}}}'
 echo '{"type":"stream_stopped","reason":"normal","finish_reason":"stop","session_id":"01234567-abcd-1234-dead-0123456789ab"}'
 `
-	connections := "version: 1\nconnections:\n  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: " + exe + ", config_dir: " + dir + "}\n"
+	connections := "version: 2\naccounts:\n  main: {driver: docker-agent, executable: " + exe + ", config_dir: " + dir + "}\nconnections:\n  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}\n"
 	if os.WriteFile(exe, []byte(engine), 0700) != nil || os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(connections), 0600) != nil {
 		t.Fatal("cannot write the fixture")
 	}
@@ -66,17 +66,17 @@ func TestContinueTeams(t *testing.T) {
 		data, _ := os.ReadFile(filepath.Join(dir, name+".yaml"))
 		return string(data)
 	}
-	c := connection{Model: "openai/gpt-5", ConfigDir: t.TempDir(), Shell: &shell.Config{}}
+	c := connection{Model: "openai/gpt-5", ConfigDir: t.TempDir(), Shell: &shell.Config{}, Providers: []Provider{{Name: "codex", Account: "main", Model: "openai/gpt-5"}}}
 	for _, persist := range []bool{false, true} {
 		c.Shell.Persist = persist
 		dir := filepath.Join(t.TempDir(), "teams")
 		names, err := c.writeTeams(dir, MCP{Executable: "/manager", Tools: []string{"shell", "list"}})
-		want := []string{"plain", "tools", "review"}
+		want := []string{"codex-plain", "codex-tools", "codex-review"}
 		if persist {
-			want = []string{"plain", "tools", "tools-continue", "review"}
+			want = []string{"codex-plain", "codex-tools", "codex-tools-continue", "codex-review"}
 		}
-		if err != nil || !slices.Equal(names, want) || strings.Contains(read(dir, "tools")+read(dir, "review"), "session_compaction") ||
-			persist != strings.Contains(read(dir, "tools-continue"), `"session_compaction":false`) {
+		if err != nil || !slices.Equal(names, want) || strings.Contains(read(dir, "codex-tools")+read(dir, "codex-review"), "session_compaction") ||
+			persist != strings.Contains(read(dir, "codex-tools-continue"), `"session_compaction":false`) {
 			t.Fatal(persist, names, err)
 		}
 		if unchanged := c.agentBinding() == teamsBinding(c.binding(), instruction); unchanged == persist {

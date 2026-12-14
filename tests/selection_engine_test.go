@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-const modelGrants = "engines: {codex: {model: openai/gpt-5, share_runner_access: true}, claude: {model: anthropic/claude-test, share_runner_access: true}}"
+const modelGrants = "[{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: main, model: anthropic/claude-test}]"
 
 func engineHost(t *testing.T, s sandbox) func(bool) {
 	t.Helper()
@@ -29,7 +29,7 @@ func engineHost(t *testing.T, s sandbox) func(bool) {
 	return func(enabled bool) {
 		profile := base
 		if enabled {
-			profile = strings.Replace(base, "config_dir:", modelGrants+", config_dir:", 1)
+			profile = strings.Replace(base, "[{name: codex, account: main, model: openai/gpt-5}]", modelGrants, 1)
 		}
 		write(t, path, profile)
 	}
@@ -46,7 +46,7 @@ func TestEngineSelection(t *testing.T) {
 	s := newSandbox(t)
 	allow := engineHost(t, s)
 	turn := engineTurn("start", "one", "claude", "hi")
-	for _, raw := range []string{`null`, `""`, `"other"`, `"codex","engine":"claude"`} {
+	for _, raw := range []string{`null`, `""`, `"Other"`, `"codex","engine":"claude"`} {
 		if got := s.task("chat", strings.Replace(turn, `"claude"`, raw, 1), false); got.Error != "invalid_request" {
 			t.Fatal(got)
 		}
@@ -103,17 +103,22 @@ func TestEngineGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, invalid := range []string{
-		strings.Replace(modelGrants, "true", "false", 1),
-		strings.Replace(modelGrants, "codex:", "other:", 1),
-		strings.Replace(modelGrants, "openai/gpt-5", "openai/different", 1),
+		strings.Replace(modelGrants, "name: claude", "name: codex", 1),
+		strings.Replace(modelGrants, "name: claude", "name: Claude_1", 1),
+		strings.Replace(modelGrants, "name: claude, ", "", 1),
 		strings.Replace(modelGrants, "anthropic/claude-test", "openai/gpt-5", 1),
 		strings.Replace(modelGrants, "anthropic/claude-test", "anthropic/../bad", 1),
-		strings.Replace(modelGrants, "claude: {", "claude: {executable: /bin/sh, ", 1),
+		strings.Replace(modelGrants, "{name: claude, ", "{name: claude, executable: /bin/sh, ", 1),
 	} {
 		write(t, path, strings.Replace(string(base), modelGrants, invalid, 1))
 		if got := s.task("chat", engineTurn("invalid", "one", "claude", "hi"), false); got.Error != "connection_invalid" || got.ProcessID != "" {
 			t.Fatal("invalid grant accepted", got)
 		}
+	}
+	// A docker-agent default whose model differs from the Agentfile.
+	write(t, path, strings.Replace(string(base), "{name: codex, account: main, model: openai/gpt-5}", "{name: codex, account: main, model: openai/different}", 1))
+	if got := s.task("chat", engineTurn("other-default", "one", "codex", "hi"), false); got.Error != "connection_denied" || got.ProcessID != "" {
+		t.Fatal("mismatched default accepted", got)
 	}
 	if len(s.registry().Processes) != 0 {
 		t.Fatal("invalid grant created a Process")

@@ -30,10 +30,12 @@ func TestAgentApproval(t *testing.T) {
 			write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
 			messageSetup(s, doc)
 			path := s.run("connection", "path")
-			host := fmt.Sprintf(`version: 1
+			host := fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  work: {actor: runner, identity: app, role: builder, driver: docker-agent, model: %s, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [request]}}
-`, model, exe, dir)
+  work: {actor: runner, identity: app, role: builder, providers: [{name: default, account: main, model: %s}], networks: [team], mcp: {manager: [request]}}
+`, exe, dir, model)
 			write(t, path, strings.Replace(host, "[request]", "[send]", 1))
 			if res := s.task("runner", chatRequest("out-of-policy", "test"), false); res.Error != "connection_denied" {
 				t.Fatal(res)

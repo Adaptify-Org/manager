@@ -66,9 +66,11 @@ actors:
 	write(t, filepath.Join(s.dir, "compose.yaml"), compose)
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 	s.run("compose", "apply")
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: builder, identity: app, role: builder, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [local], mcp: {manager: [shell]}, shell: %s}
+  approved: {actor: builder, identity: app, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [local], mcp: {manager: [shell]}, shell: %s}
 `, exe, dir, shell))
 	process := func(request string) (found []runtime.Process) {
 		for _, p := range s.registry().Processes {
@@ -116,9 +118,11 @@ connections:
 		}
 		write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 		engine := script(t, dir, "online", fmt.Sprintf("if test \"$*\" = version; then exit 0; fi\nexec %q -test.run=^TestResidentEndpoint$ -- \"$@\"", test))
-		write(t, path, fmt.Sprintf(`version: 1
+		write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [shell]}, shell: %s}
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [shell]}, shell: %s}
 `, engine, t.TempDir(), shell))
 		write(t, filepath.Join(s.dir, "compose.yaml"), lifetimeTeam(""))
 		s.run("compose", "apply")
@@ -159,7 +163,7 @@ func residentContinue(ctx context.Context, teams, team, wd, content string) stri
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(teams, team+".yaml"))
-	if err != nil || json.Unmarshal(data, &doc) != nil || team != "tools-continue" || !strings.Contains(string(data), `"session_compaction":false`) {
+	if err != nil || json.Unmarshal(data, &doc) != nil || team != "codex-tools-continue" || !strings.Contains(string(data), `"session_compaction":false`) {
 		return "wrong team"
 	} else if strings.Contains(content, "This is run 2 of the same task") && strings.Contains(content, "private-notes-5150") {
 		return "final reply"

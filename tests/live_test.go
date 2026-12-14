@@ -27,9 +27,11 @@ func TestLiveStats(t *testing.T) {
 fi
 `
 	exe := script(t, dir, "docker-agent", strings.Replace(chatCLI, started, started+block, 1))
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
 `, exe, dir))
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

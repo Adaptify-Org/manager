@@ -29,6 +29,7 @@ func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
 type Process struct {
 	TerminalBinding string       `json:"terminal_binding,omitempty"`
 	Engine          string       `json:"engine,omitempty"`
+	Account         string       `json:"account,omitempty"`
 	EngineModel     string       `json:"model,omitempty"`
 	EngineBinding   string       `json:"engine_binding,omitempty"`
 	Handoff         *handoff     `json:"handoff,omitempty"`

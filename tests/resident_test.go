@@ -156,9 +156,11 @@ func TestActorLifetime(t *testing.T) {
 	}
 	exe := script(t, dir, "docker-agent", fmt.Sprintf(`if test "$*" = version; then exit 0; fi
 exec "%s" -test.run=^TestResidentEndpoint$ -- "$@"`, test))
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [read]}, volumes: {blue: {root: %q, files: [README.md]}}}
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [read]}, volumes: {blue: {root: %q, files: [README.md]}}}
 `, exe, dir, dir))
 	team := filepath.Join(s.dir, "compose.yaml")
 	for _, bad := range []string{"strategy: never", "strategy: idle", "strategy: idle\n    timeout: 0s", "strategy: idle\n    timeout: 10", "strategy: always\n    timeout: 1s", "timeout: 30m"} {

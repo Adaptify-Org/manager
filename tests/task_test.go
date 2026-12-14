@@ -150,16 +150,18 @@ func engineSetup(t *testing.T, s sandbox, timeout int) (string, string, string) 
 	dir := t.TempDir()
 	path := s.register("chat", fmt.Sprintf("docker-agent\nmodel: anthropic/claude-sonnet-4-5\ntimeout_seconds: %d", timeout))
 	exe := script(t, dir, "docker-agent", schemaEngine)
-	host := fmt.Sprintf(`version: 1
+	host := fmt.Sprintf(`version: 2
+accounts:
+  main:
+    driver: docker-agent
+    executable: %q
+    config_dir: %q
 connections:
   approved:
-    driver: docker-agent
-    model: anthropic/claude-sonnet-4-5
+    providers: [{name: claude, account: main, model: anthropic/claude-sonnet-4-5}]
     actor: chat
     identity: app
     role: chat
-    executable: %q
-    config_dir: %q
 `, exe, dir)
 	return dir, path, host
 }
@@ -327,10 +329,9 @@ func TestCortexReview(t *testing.T) {
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
 	reader := script(t, dir, "reader", `printf '{"path":"%s","kind":"answer","content_encoding":"utf-8","content":"secret-review"}' "$1"`)
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 2
 connections:
   approved:
-    driver: cortexos
     actor: goldfish
     identity: app
     role: goldfish

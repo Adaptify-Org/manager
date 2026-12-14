@@ -31,9 +31,11 @@ func chatHost(t *testing.T, s sandbox) string {
 	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
 	exe := script(t, dir, "docker-agent", chatCLI)
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
 `, exe, dir))
 	return path
 }
@@ -126,18 +128,18 @@ func TestSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, path, strings.Replace(string(original), "config_dir:", "networks: [changed], config_dir:", 1))
+	write(t, path, strings.Replace(string(original), "role: chat,", "role: chat, networks: [changed],", 1))
 	contains(t, ask("follow-up"), "session_connection_changed")
 	write(t, path, string(original))
 	var profile struct {
-		Connections map[string]struct {
+		Accounts map[string]struct {
 			ConfigDir string `yaml:"config_dir"`
 		}
 	}
 	if err := yaml.Unmarshal(original, &profile); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(profile.Connections["approved"].ConfigDir, "agent.env"), "TEST_ONLY=changed\n")
+	write(t, filepath.Join(profile.Accounts["main"].ConfigDir, "agent.env"), "TEST_ONLY=changed\n")
 	contains(t, ask("follow-up"), "session_connection_changed")
 	data, err := os.ReadFile(filepath.Join(s.dir, "compose.yaml"))
 	if err != nil {
@@ -226,9 +228,11 @@ while ! test -f "$DOCKER_AGENT_DATA_DIR/continue"; do
 done
 echo '{"type":"token_usage"`, 1)
 	exe := script(t, dir, "docker-agent", body)
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
 `, exe, dir))
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	defer cancel()

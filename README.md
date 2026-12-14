@@ -199,6 +199,7 @@ reported tokens. Only those runs contribute to the average.
 | Which workflows used the most tokens including delegated work? | `manager stats --by workflow --since today` |
 | Which individual request was the largest? | `manager stats --by request --since 24h` |
 | How much did each profile use? | `manager stats --by connection` |
+| How much did each account and model use? | `manager stats --by provider` |
 | How much context did this conversation replay? | `manager stats --filter session=ID --details` |
 | Which requests made `chat` expensive? | `manager stats chat --since 24h` |
 | What ran under a particular profile? | `manager stats --filter connection=work --details` |
@@ -215,7 +216,9 @@ Actor turns on details automatically. Filter by `project`, `project_id`,
 the same selection with totals and per-Actor measurements.
 
 `--by` groups each project's selected runs by `actor`, `identity`, `role`,
-`connection`, `model`, `session`, `workflow` or `request`. A workflow is
+`connection`, `provider`, `model`, `session`, `workflow` or `request`. A provider
+is one account with one model, shown as `account/model`; runs recorded
+without an account show `(unknown)`. A workflow is
 the Actor that started a chain of tasks. Grouping by request keeps each
 chain separate. The model column uses the configured model and shows
 `(default)` when the provider chose it. In JSON, grouped rows use `group`
@@ -1174,35 +1177,37 @@ while the existing Actor concurrency limit applies.
 
 ### Choose a model per turn
 
-Docker Agent runs every turn. To let a trusted application choose a model,
-add `engines` under the Actor's **private** connection in `connections.yaml`.
-For example, the [tasks Agentfile](examples/tasks/Agentfile) already sets
-`anthropic/claude-sonnet-4-5` as the default. Keep that model and add these
-fields alongside `model`, `executable` and `config_dir` on `company-chat`.
+Docker Agent runs every turn. A **provider** is one account with one model.
+Each connection in `connections.yaml` lists its providers by name, and the
+first is the default. To let a trusted application choose a model, add
+providers to the Actor's **private** connection. For example, the
+[tasks Agentfile](examples/tasks/Agentfile) sets
+`anthropic/claude-sonnet-4-5`. Keep that provider first on `company-chat`
+and add a second one on the same account.
 
 ```yaml
-engines:
-  claude: {model: anthropic/claude-sonnet-4-5, share_runner_access: true}
-  codex: {model: openai/gpt-5, share_runner_access: true}
+providers:
+  - {name: claude, account: main, model: anthropic/claude-sonnet-4-5}
+  - {name: codex, account: main, model: openai/gpt-5}
 ```
 
-**Enable sharing only when both providers may receive the runner's
-conversation and use its authorized files and tools.** Both aliases use
-the same Docker Agent executable and private profile. Configure access
-to the providers there. The `codex` alias accepts `openai/…` for an API
-profile or `chatgpt/…` for a Docker Agent ChatGPT login. For example,
-when the Agentfile and its private connection use `chatgpt/gpt-5.6`,
-set the `codex` entry to that exact model. The `claude` alias accepts
-`anthropic/…`. Manager never imports a host CLI login or switches
-between accounts on failure. Each entry must grant shared access and
-one must match the registered model. Without this map only the default
-model can run and the request must omit `engine`.
+**Add a provider only when it may receive the runner's
+conversation and use its authorized files and tools.** All providers of
+one Actor use the same account, so the same Docker Agent executable and
+private profile. Configure access to the model makers there. A model is
+`openai/…` for an API profile, `chatgpt/…` for a Docker Agent ChatGPT
+login or `anthropic/…`, for example. A name is a lowercase letter
+followed by up to 31 lowercase letters, digits or hyphens. Each name and
+each model appears once in the connection. Providers on two accounts are
+refused with `mixed_accounts_unsupported` before any engine starts.
+Manager never imports a host CLI login or switches between accounts on failure.
 
 Check `manager -p support inspect chat --check --json`. The `engines` list
-puts the default first. Each `engine_readiness` entry reports the same
+gives the provider names, default first, and `providers` adds each one's
+account and model, never a path. Each `engine_readiness` entry reports the same
 local check. Provider access and quota still require a real request.
 
-Pass `"engine":"codex"` or `"engine":"claude"` at the top level of a v1
+Pass a provider name as `"engine"` at the top level of a v1
 `run`, JSON session turn or API `run`. For example, this request selects
 the OpenAI model for one turn.
 
@@ -1210,14 +1215,16 @@ the OpenAI model for one turn.
 {"version":1,"request_id":"review-2","engine":"codex","input":{"prompt":"Summarize the proposed change."}}
 ```
 
-Omission selects the registered default. Keep the same project and
+Omission selects the default provider. Keep the same project and
 `workspace_id` and give each turn a fresh request ID. The runner keeps
-its identity, workspace and concurrency limit. With aliases enabled,
-results and history include the selected `engine` and `model`.
-`manager stats --by model` attributes usage to the selected model.
-Approvals stay separate by alias. A delegated question uses the
-recipient's default. Manager rejects unknown or unapproved choices
-before dispatch and never retries on another model.
+its identity, workspace and concurrency limit. Results and history include
+the selected `engine` and `model`, and the Process records the account name.
+`manager stats --by model` attributes usage to the selected model and
+`--by provider` to its account and model. Approvals stay separate by
+provider. A delegated question uses the recipient's default. Manager
+rejects a malformed name with `invalid_request` and a name the connection
+does not list with `engine_unavailable` before dispatch, and never
+retries on another model.
 
 Changing the private binding invalidates the session. Restart an online
 Agent after editing its profile. Start a fresh conversation after a change.
@@ -1582,8 +1589,8 @@ concurrent client. The client must use the same `MANAGER_HOME` as the operator.
 
 ## Logins and secrets
 
-Each model Actor uses one Docker Agent profile. Manager uses the approved
-executable for a [headless run](https://docs.docker.com/ai/docker-agent/guides/headless/)
+Each model Actor uses one account: a Docker Agent executable and its private
+profile. Manager uses the approved executable for a [headless run](https://docs.docker.com/ai/docker-agent/guides/headless/)
 or a private resident Agent. Docker Agent handles provider access and calls the tools
 Manager grants to that Process.
 
@@ -1592,7 +1599,7 @@ Manager grants to that Process.
    Use the path to `docker-agent` itself. The Docker CLI requires a
    subcommand and cannot be substituted for that binary.
 2. In your [Agentfile](examples/tasks/Agentfile), choose a native
-   `provider/model`. Use the same model in the private profile.
+   `provider/model`. Use the same model for the first provider of its private connection.
 3. Give the Actor a single `connection` name in [compose.yaml](examples/tasks/compose.yaml).
    Keep provider credentials on the host.
 
@@ -1612,20 +1619,27 @@ manager -p support connection path
 ```
 
 Create the [private file](examples/tasks/connections.example.yaml) with
-mode `0600` as its owner, or add this entry to its `connections` map.
-Use a dedicated private directory for each Docker Agent profile.
+mode `0600` as its owner, or add this account to its `accounts` map and
+this entry to its `connections` map. An account holds the `driver`,
+`executable` and `config_dir` once. Each provider of a connection names
+the account it runs on, and all of one connection's providers name the same
+account. Several connections may share an account. Use a dedicated private
+directory for each account.
 
 ```yaml
-version: 1
+version: 2
+accounts:
+  main:
+    driver: docker-agent
+    executable: /absolute/path/to/docker-agent
+    config_dir: /absolute/path/to/anthropic-profile
 connections:
   company-chat:
     actor: chat
     identity: assistant
     role: chat
-    driver: docker-agent
-    model: anthropic/claude-sonnet-4-5
-    executable: /absolute/path/to/docker-agent
-    config_dir: /absolute/path/to/anthropic-profile
+    providers:
+      - {name: claude, account: main, model: anthropic/claude-sonnet-4-5}
 ```
 
 Manager sets `DOCKER_AGENT_DATA_DIR` to `config_dir`. To supply a provider
@@ -1650,24 +1664,28 @@ provider account and can incur charges.
 Docker Agent's Anthropic provider takes only an API key. To use a Claude
 subscription login instead, keep the Agentfile as it is (`driver:
 docker-agent` with an `anthropic/…` model) and set `driver: claude` on
-its private profile. Only the host file can make this switch. An
+its private account. Only the host file can make this switch. An
 Agentfile with `driver: claude` is still rejected.
 
 ```yaml
-version: 1
+version: 2
+accounts:
+  claude-login:
+    driver: claude
+    executable: /absolute/path/to/claude
+    config_dir: /absolute/path/to/claude-profile
 connections:
   company-chat:
     actor: chat
     identity: assistant
     role: chat
-    driver: claude
-    model: anthropic/claude-sonnet-4-5
-    executable: /absolute/path/to/claude
-    config_dir: /absolute/path/to/claude-profile
+    providers:
+      - {name: sonnet, account: claude-login, model: anthropic/claude-sonnet-4-5}
+      - {name: opus, account: claude-login, model: anthropic/claude-opus-4-1}
 ```
 
 Sign the official `claude` CLI in once with `CLAUDE_CONFIG_DIR` set to
-that `config_dir`, and keep the directory for this Actor alone. It must
+that `config_dir`, and use the directory for nothing else. It must
 be a real directory you own that group and others cannot write, reached
 without a symlink; otherwise the task fails with `connection_unsafe`. Manager
 always sets `CLAUDE_CONFIG_DIR` to it and passes only `PATH` (the
@@ -1690,15 +1708,47 @@ still load hooks), the CLI reports any other tool, a result without a
 call or another session, its output passes 2 MiB, or no final result
 arrives.
 
-This profile cannot hold an `engines` map, a `shell`, terminals or
-development checkouts, and the Actor cannot stay online with `manager
-up`. Sessions and live usage work as with Docker Agent; the context
+Its providers may use only `anthropic/…` models, and a request selects
+one by name as with Docker Agent. A connection on this account cannot
+hold a `shell`, terminals or development checkouts, and the Actor cannot
+stay online with `manager up`. Sessions and live usage work as with Docker Agent; the context
 limit stays unknown. `connection check` runs only `claude auth status`, reads its signed-in
 flag and reports `login_required` for a signed-out folder, with no model
 call. A task that finds no login fails with `login_required` too.
 `manager inspect` shows the engine without private paths. This engine
 is temporary and goes once Docker Agent offers a restricted Claude
 harness.
+
+### Upgrade a version 1 connections.yaml
+
+Manager reads only `version: 2`. It refuses a version 1 file with
+`connection_requires_version_2` and converts nothing. Rewrite each
+connection by hand.
+
+| Version 1, on the connection | Version 2 |
+| --- | --- |
+| `driver`, `executable`, `config_dir` | One entry under `accounts`, written once and named by each provider |
+| `model` | The first entry of `providers`, the default: `{name, account, model}` |
+| `engines: {NAME: {model: M, share_runner_access: true}}` | One more `providers` entry: `{name: NAME, account: ACCOUNT, model: M}` |
+| `driver: cortexos` with `socket` and `answer_reader` | Drop `driver`; keep `socket` and `answer_reader`, with no `providers` |
+| `actor`, `identity`, `role`, `networks`, `mcp`, `shell`, `terminals`, `development`, `volumes` | Unchanged |
+
+A provider that names a missing account fails with `account_unknown`.
+A rewrite that keeps the same values keeps:
+
+- each saved workspace, including `MEMORY.md`;
+- queued inbox and board messages, when a connection without `engines`
+  becomes one provider, or an `engines` map becomes providers with the
+  same names and models. A one-entry `engines` map becomes one provider
+  and starts a new, empty queue;
+- usage history and Process records.
+
+The rewrite changes the private binding, so it does not keep:
+
+- remembered approvals of any scope, file decisions for volumes and
+  approved extra checkouts: approve them again;
+- an online Agent: restart it;
+- detached conversations and live terminals: start new ones.
 
 ### Moving an existing team to Docker Agent
 
@@ -1881,7 +1931,7 @@ handshake, call the following tools with JSON arguments.
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, [`engine`](#choose-a-model-per-turn), [board scope](#workspace-board), system instructions and schema rules apply. |
-| `inspect` | `{"request_id":"review-1"}` | Actor, Process and runner IDs, selected model and alias, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
+| `inspect` | `{"request_id":"review-1"}` | Actor, Process and runner IDs, selected model and provider, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
 | `stop` | `{"request_id":"review-1","process_id":"<exact ID>"}` | The Process's terminal status. Both IDs must match a live task on this Actor. |
 
 Pass a unique MCP progress token on `run` to receive
