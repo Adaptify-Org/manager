@@ -12,18 +12,21 @@ import (
 	"manager/internal/usage"
 )
 
-// A live reader starts partway through a task, sees the result, and later
-// finds another task that completed between polls. Each frame stands alone.
+// A live reader starts partway through a task, sees its partial counts and
+// the result, and later finds another task that completed between polls.
+// Each frame stands alone.
 // Verifies: F2.16, F2.17.
 func TestLiveStats(t *testing.T) {
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
+	started := `echo '{"type":"stream_started","session_id":"01234567-abcd-1234-dead-0123456789ab"}'` + "\n"
 	block := `if test ! -f "$DOCKER_AGENT_DATA_DIR/continue"; then
+  echo '{"type":"token_usage","usage":{"context_length":12,"context_limit":1000,"cost":0.001,"last_message":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":2}}}'
   for i in $(seq 1 200); do test -f "$DOCKER_AGENT_DATA_DIR/continue" && break; sleep 0.05; done
 fi
 `
-	exe := script(t, dir, "docker-agent", strings.Replace(chatCLI, "input=$(cat)", block+"input=$(cat)", 1))
+	exe := script(t, dir, "docker-agent", strings.Replace(chatCLI, started, started+block, 1))
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
   approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
@@ -54,12 +57,22 @@ connections:
 		return frame
 	}
 	initial := read()
-	if initial.Totals.Running != 1 || initial.Totals.Tokens != nil || len(initial.Runs) != 1 ||
-		initial.Runs[0].TokenStatus != "pending" || initial.Runs[0].ElapsedMS == nil ||
-		initial.Runs[0].Usage.PromptBytes != len("secret-original") {
-		t.Fatal(initial)
+	meter := initial
+	for len(meter.Runs) == 1 && meter.Runs[0].TokenStatus == "pending" {
+		meter = read()
 	}
-	contains(t, s.run("stats", "--live", "--count", "1"), "1 running", "pending", "long", "approved")
+	if meter.Totals.Running != 1 || meter.Totals.Tokens != nil || meter.Totals.Average != nil || meter.Totals.CostUSD != nil ||
+		len(meter.Runs) != 1 {
+		t.Fatal("a running task entered totals", meter)
+	}
+	running := meter.Runs[0]
+	if running.TokenStatus != "partial" || *running.Tokens != 12 || running.ElapsedMS == nil ||
+		running.Usage.PromptBytes != len("secret-original") || running.Usage.ModelCalls != 1 || *running.Usage.CostUSD != 0.001 ||
+		*running.Usage.ContextTokens != 12 || *running.Usage.ContextLimit != 1000 ||
+		running.Deadline == nil || running.Deadline.Sub(running.Started) != 2*time.Minute {
+		t.Fatal(running)
+	}
+	contains(t, s.run("stats", "--live", "--count", "1"), "1 running", "12 partial", "12/1000", "long", "approved")
 	write(t, filepath.Join(dir, "continue"), "")
 	if err := cmd.Wait(); err != nil {
 		t.Fatal(err)
@@ -69,8 +82,9 @@ connections:
 		frame = read()
 	}
 	first := frame.Runs[0]
-	if frame.Totals.Runs != 1 || *frame.Totals.Tokens != 65 || *first.NonCached != 30 || first.TokenStatus != "reported" ||
-		first.ElapsedMS != nil || first.DurationMS == nil || *first.Usage.AnswerBytes != len("secret-response") {
+	if frame.Totals.Runs != 1 || *frame.Totals.Tokens != 77 || *first.NonCached != 40 || first.TokenStatus != "reported" ||
+		first.ElapsedMS != nil || first.DurationMS == nil || *first.Usage.AnswerBytes != len("secret-response") ||
+		first.Usage.ModelCalls != 2 || first.Deadline != nil {
 		t.Fatal(frame)
 	}
 	s.task("chat", `{"version":1,"request_id":"short","input":{"prompt":"tiny"}}`, true)
@@ -78,11 +92,11 @@ connections:
 		frame = read()
 	}
 	for _, sample := range []usage.Report{frame, read()} {
-		if sample.Totals.Runs != 2 || *sample.Totals.Tokens != 130 || !sample.Window.Equal(*initial.Window) {
+		if sample.Totals.Runs != 2 || *sample.Totals.Tokens != 142 || !sample.Window.Equal(*initial.Window) {
 			t.Fatal("duplicate count or moving window", sample)
 		}
 	}
-	contains(t, s.run("logs", "chat"), "tokens=65")
+	contains(t, s.run("logs", "chat"), "tokens=77")
 	contains(t, s.run("stats", "--live", "--count", "1"), "Waiting for agent tasks")
 	out := s.run("stats", "--live", "--count", "2", "--interval", "100ms", "--since", "today", "--filter", "request_id=short", "--json")
 	lines := strings.Split(out, "\n")

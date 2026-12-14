@@ -275,7 +275,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		stream = &q.session.stream
 	}
-	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name), string(q.Engine))
+	timeout := before.Timeout(name)
+	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, timeout, string(q.Engine))
 	if err != nil {
 		res.Error = err.Error()
 		return res
@@ -314,6 +315,11 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			}
 		}
 		p := r.newProcess(name)
+		if timeout > 0 {
+			// A later team edit cannot move the deadline of this task.
+			deadline := p.Started.Add(timeout)
+			p.Deadline = &deadline
+		}
 		p.TerminalBinding = terminal
 		if task.Engine != "" {
 			p.Engine, p.EngineModel, p.EngineBinding = task.Engine, task.Model(), task.EngineBinding
@@ -375,10 +381,12 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if res.Error != "" {
 		return res
 	}
+	stopMeter := func() {}
 	if a.Agent.ModelTask() {
 		var release func()
 		ctx, release = h.watchStop(ctx, res.ProcessID)
 		defer release()
+		task.Meter, stopMeter = h.meter(name, res.ProcessID)
 	}
 	if q.started != nil {
 		q.started(res.ProcessID)
@@ -389,6 +397,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	result, runErr := taskWithHandoff(ctx, h, name, q, &res, func() (json.RawMessage, error) {
 		return task.Run(ctx, lease)
 	})
+	stopMeter()
 	err = h.locked(func(r *Registry) error {
 		p := r.live(name, res.ProcessID)
 		if p == nil {

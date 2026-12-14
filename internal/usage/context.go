@@ -30,6 +30,9 @@ func (r *Run) account() {
 	switch {
 	case u != nil && u.Tokens != nil:
 		r.TokenStatus = "reported"
+		if r.ElapsedMS != nil {
+			r.TokenStatus = "partial"
+		}
 		t := u.Tokens
 		r.Tokens = u.Total()
 		if t.CacheRead != nil {
@@ -38,12 +41,12 @@ func (r *Run) account() {
 		}
 	case r.Driver == "mcp" || r.Driver == "cortexos" || r.Driver == "echo":
 		r.TokenStatus = "unavailable"
+	case u != nil && u.InvalidCounters:
+		r.TokenStatus = "invalid"
 	case r.ElapsedMS != nil:
 		r.TokenStatus = "pending"
 	case u == nil:
 		r.TokenStatus = "no_record"
-	case u.InvalidCounters:
-		r.TokenStatus = "invalid"
 	default:
 		r.TokenStatus = "missing"
 	}

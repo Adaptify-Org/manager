@@ -71,7 +71,7 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.14 | Check capacity, budgets and the bound engine on visible agents without submitting work. | [Readiness](../tests/operator_test.go), [profiles](../tests/connections_test.go), [limits](../tests/limits_test.go) |
 | F2.15 | Inspect an agent by name or project, including its purpose, effective grants, connection and activity. | [Inspection](../tests/operator_test.go) |
 | F2.16 | Separate measured tokens and prices from visible context estimates, including missing counters and MCP response sizes. | [Coverage](../internal/usage/context_test.go), [MCP](../tests/client_test.go) |
-| F2.17 | Watch active tasks, tool calls and completed usage with bounded JSON snapshots and existing filters. | [Live usage](../tests/live_test.go), [tool counts](../runtime/observations_test.go) |
+| F2.17 | Watch active tasks, tool calls, partial and completed usage with bounded JSON snapshots and existing filters. | [Live usage](../tests/live_test.go), [tool counts](../runtime/observations_test.go) |
 | F2.18 | Show pending requests, decide their scope and preview a private Actor-specific override. | [Decisions](../tests/permissions_test.go), [interactive protocol](../tests/approval_test.go) |
 
 Run `make test` with Go. With the optional pinned Edda checkout, `make verify`

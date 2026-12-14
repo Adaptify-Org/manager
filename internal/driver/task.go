@@ -28,11 +28,14 @@ type Task struct {
 	stream       *Stream
 	MCP          MCP
 	Usage        *Usage
-	BackendID    string
-	Connection   string
-	profile      connection
-	timeout      time.Duration
-	run          func(context.Context, *os.File) (json.RawMessage, error)
+	// Meter receives a copy after each reported model call. It runs in the
+	// event reader, so it must return at once and never fail the task.
+	Meter      func(Usage)
+	BackendID  string
+	Connection string
+	profile    connection
+	timeout    time.Duration
+	run        func(context.Context, *os.File) (json.RawMessage, error)
 }
 
 // Prepare checks the request and host policy before reserving a Process.

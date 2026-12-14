@@ -66,7 +66,8 @@ Use `manager stats --by request` to include delegated work, then
 uses the same midnight UTC boundary as optional daily task budgets.
 Run `manager stats --live` to watch active tasks and completions. Ctrl-C
 stops the display. For five JSON snapshots use `manager stats --live
---count 5 --json`. Provider totals arrive at completion. The rough context
+--count 5 --json`. Running tasks show partial counts. Provider totals
+arrive at completion. The rough context
 sizes in `trace` never count toward a budget.
 
 ## Docker Agent model tasks

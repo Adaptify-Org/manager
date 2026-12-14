@@ -23,6 +23,12 @@ type Usage struct {
 	Tools       map[string]int `json:"tool_calls"`
 	Tokens      *Tokens        `json:"tokens,omitempty"`
 	CostUSD     *float64       `json:"estimated_cost_usd,omitempty"`
+
+	// ModelCalls counts reported model calls, even with invalid counters.
+	// The context size and limit are the provider's latest readings.
+	ModelCalls    int    `json:"model_calls,omitempty"`
+	ContextTokens *int64 `json:"context_tokens,omitempty"`
+	ContextLimit  *int64 `json:"context_limit,omitempty"`
 }
 
 // MCPUsage measures what Manager served. A client decides which of those
@@ -72,10 +78,13 @@ func (u *Usage) call(tool string) {
 // Docker Agent v1.171 emits one last_message per model call and may
 // refresh the session snapshot separately. The cost is already cumulative.
 // Cache buckets are disjoint from fresh input. Reasoning is part of output.
-func (u *Usage) report(raw json.RawMessage) {
+// Report whether the event counted a model call.
+func (u *Usage) report(raw json.RawMessage) bool {
 	var event struct {
 		Cost     float64 `json:"cost"`
 		Snapshot bool    `json:"snapshot_only"`
+		Length   *int64  `json:"context_length"`
+		Limit    *int64  `json:"context_limit"`
 		Last     *struct {
 			Input     *int64 `json:"input_tokens"`
 			Output    *int64 `json:"output_tokens"`
@@ -86,15 +95,20 @@ func (u *Usage) report(raw json.RawMessage) {
 	}
 	if json.Unmarshal(raw, &event) != nil {
 		u.InvalidCounters = true
-		u.Tokens = nil
-		return
+		u.Tokens, u.ContextTokens, u.ContextLimit = nil, nil, nil
+		return false
 	}
 	if event.Cost > 0 && event.Cost < 1e9 {
 		u.CostUSD = &event.Cost
 	}
+	u.ContextTokens, u.ContextLimit = reading(event.Length), reading(event.Limit)
 	m := event.Last
-	if event.Snapshot || m == nil || u.InvalidCounters {
-		return
+	if event.Snapshot || m == nil {
+		return false
+	}
+	u.ModelCalls++
+	if u.InvalidCounters {
+		return true
 	}
 	if u.Tools == nil {
 		u.Tools = make(map[string]int)
@@ -107,7 +121,7 @@ func (u *Usage) report(raw json.RawMessage) {
 	if u.InvalidCounters || m.Input == nil || m.Output == nil || m.Reasoning != nil && *m.Reasoning > *m.Output {
 		u.InvalidCounters = true
 		u.Tokens = nil
-		return
+		return true
 	}
 	if u.Tokens == nil {
 		u.Tokens = &Tokens{CacheRead: new(int64), CacheWrite: new(int64), Reasoning: new(int64)}
@@ -131,4 +145,31 @@ func (u *Usage) report(raw json.RawMessage) {
 	if m.Write != nil {
 		t.Input += *m.Write
 	}
+	return true
+}
+
+// A zero, negative or implausible reading is unknown, never a measurement.
+func reading(n *int64) *int64 {
+	if n == nil || *n <= 0 || *n > 1<<40 {
+		return nil
+	}
+	return n
+}
+
+// meter copies the running measurements for a slower reader. The stream
+// keeps adding to the token counters, so they are copied, never shared.
+func (u *Usage) meter() Usage {
+	m := Usage{ModelCalls: u.ModelCalls, InvalidCounters: u.InvalidCounters, CostUSD: u.CostUSD,
+		ContextTokens: u.ContextTokens, ContextLimit: u.ContextLimit}
+	if u.Tokens != nil {
+		t := *u.Tokens
+		for _, n := range []**int64{&t.CacheRead, &t.CacheWrite, &t.Reasoning} {
+			if *n != nil {
+				v := **n
+				*n = &v
+			}
+		}
+		m.Tokens = &t
+	}
+	return m
 }

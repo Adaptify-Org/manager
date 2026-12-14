@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"sync"
+
 	"manager/internal/driver"
 	"manager/internal/services"
 )
@@ -34,6 +36,57 @@ func (m messenger) observe(o services.Observation) {
 		}
 		return m.host.save(r)
 	})
+}
+
+// meter keeps the provider's running counts on a running Process. One
+// writer holds only the latest reading, so the event stream never waits on
+// the registry. A failed write is dropped: the final record carries all.
+// Satisfies: F2.17.
+func (h *Host) meter(name, id string) (record func(driver.Usage), stop func()) {
+	var mu sync.Mutex
+	var latest driver.Usage
+	ready, done, stopped := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-done:
+				return
+			case <-ready:
+			}
+			mu.Lock()
+			m := latest
+			mu.Unlock()
+			_ = h.locked(func(r *Registry) error {
+				p := r.live(name, id)
+				if p == nil || p.Status != "running" || !advance(p.Usage, m) {
+					return nil
+				}
+				return h.save(r)
+			})
+		}
+	}()
+	record = func(u driver.Usage) {
+		mu.Lock()
+		latest = u
+		mu.Unlock()
+		select {
+		case ready <- struct{}{}:
+		default:
+		}
+	}
+	return record, func() { close(done); <-stopped }
+}
+
+// Only a later model call replaces a reading. Tool and MCP counts stay
+// with the MCP server, which records them on the same Process.
+func advance(stored *driver.Usage, m driver.Usage) bool {
+	if stored == nil || m.ModelCalls <= stored.ModelCalls {
+		return false
+	}
+	stored.ModelCalls, stored.Tokens, stored.InvalidCounters, stored.CostUSD = m.ModelCalls, m.Tokens, m.InvalidCounters, m.CostUSD
+	stored.ContextTokens, stored.ContextLimit = m.ContextTokens, m.ContextLimit
+	return true
 }
 
 // The validated provider transcript and the MCP server describe the same

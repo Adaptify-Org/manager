@@ -30,6 +30,30 @@ func TestUsageCounters(t *testing.T) {
 	}
 }
 
+// Every reported model call counts, even when its counters are unusable.
+// Context readings are the latest values. Zero or absent readings are
+// unknown. A copy for the meter does not move with later events.
+// Verifies: F2.17.
+func TestUsageMeter(t *testing.T) {
+	var u Usage
+	first := u.report(json.RawMessage(`{"context_length":15,"context_limit":1000,"cost":0.001,"last_message":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5}}`))
+	m := u.meter()
+	snapshot := u.report(json.RawMessage(`{"snapshot_only":true,"context_length":20,"context_limit":0,"cost":0.002}`))
+	if !first || snapshot || u.ModelCalls != 1 || *u.ContextTokens != 20 || u.ContextLimit != nil || *u.CostUSD != 0.002 {
+		t.Fatal(u)
+	}
+	later := u.report(json.RawMessage(`{"last_message":{"input_tokens":1,"cached_input_tokens":4,"output_tokens":1}}`))
+	invalid := u.report(json.RawMessage(`{"last_message":{"input_tokens":-1,"output_tokens":1}}`))
+	broken := u.report(json.RawMessage(`{"last_message":"private"}`))
+	if !later || !invalid || broken || u.ModelCalls != 3 || u.Tokens != nil || !u.InvalidCounters || u.ContextTokens != nil {
+		t.Fatal(u)
+	}
+	if m.ModelCalls != 1 || m.Tokens.Input != 10 || *m.Tokens.CacheRead != 0 || *m.ContextTokens != 15 ||
+		*m.ContextLimit != 1000 || *m.CostUSD != 0.001 || m.InvalidCounters {
+		t.Fatal(m)
+	}
+}
+
 // Verifies: F2.8.
 func TestEngineUsage(t *testing.T) {
 	var u Usage

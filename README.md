@@ -240,7 +240,11 @@ Each line of live JSON is a complete snapshot. Read the latest totals
 directly. Adding successive snapshots would count the same tasks again.
 Live JSON includes active runs. Add `--details` for completed runs too.
 
-A running model task shows `pending` until its provider reports totals.
+A running model task shows `pending` until its provider reports its first
+model call. After that it shows `partial` tokens, estimated cost, model
+calls, context size and limit, and the time left before its deadline.
+Values the provider has not reported stay unknown. Totals, averages and
+peaks count only finished runs.
 An external MCP client owns its own model usage. Manager can observe
 its calls without seeing its tokens. In one project, `manager logs -f`
 shows the sender and parent when a delegated task starts. A `tool_calls`
@@ -310,8 +314,8 @@ records without putting sensitive information into an ID.
   events or an attached MCP client. Discovery during startup is excluded.
   Tool counts do not measure tokens per tool.
 - **Coverage** shows how many runs reported each measurement. In detailed
-  JSON, `token_status` distinguishes `reported` (including zero), `pending`,
-  `no_record`, `missing`, `invalid` and `unavailable`. When cache reads are
+  JSON, `token_status` distinguishes `reported` (including zero), `partial`,
+  `pending`, `no_record`, `missing`, `invalid` and `unavailable`. When cache reads are
   reported, `input_excluding_cache_reads` includes cache writes.
 - **Estimated USD** uses the latest positive Docker Agent `usage.cost` per run.
   A zero can mean missing pricing, so Manager displays a dash for it. This is a partial estimate when only some runs report cost.

@@ -19,3 +19,21 @@ func TestMergeToolObservations(t *testing.T) {
 		}
 	}
 }
+
+// A running reading lands only after a later model call. It keeps the
+// request sizes and the tool and MCP counts the MCP server recorded.
+// Verifies: F2.17.
+func TestAdvanceMeter(t *testing.T) {
+	cost, size := 0.5, int64(40)
+	stored := &driver.Usage{PromptBytes: 3, ModelCalls: 2, Tools: map[string]int{"manager.send": 1}, MCP: &driver.MCPUsage{Results: 1}}
+	if advance(stored, driver.Usage{ModelCalls: 2, Tokens: &driver.Tokens{Input: 9}}) || stored.Tokens != nil ||
+		advance(nil, driver.Usage{ModelCalls: 1}) {
+		t.Fatal("replaced a reading without a later model call")
+	}
+	later := driver.Usage{ModelCalls: 3, Tokens: &driver.Tokens{Input: 7, Output: 2}, CostUSD: &cost, ContextTokens: &size,
+		Tools: map[string]int{"manager.list": 5}}
+	if !advance(stored, later) || stored.Tokens.Input != 7 || *stored.CostUSD != cost || *stored.ContextTokens != size ||
+		stored.ContextLimit != nil || stored.PromptBytes != 3 || len(stored.Tools) != 1 || stored.MCP.Results != 1 {
+		t.Fatal(stored)
+	}
+}

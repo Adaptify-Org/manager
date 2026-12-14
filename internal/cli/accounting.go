@@ -21,8 +21,12 @@ func printAccounting(w io.Writer, run stats.Run, indent string, trace bool) {
 		if trace {
 			cache = "cached"
 		}
-		fmt.Fprintf(w, "%stokens  input=%d %s=%s cache_write=%s output=%d reasoning=%s\n",
-			indent, t.Input, cache, number(t.CacheRead), number(t.CacheWrite), t.Output, number(t.Reasoning))
+		label := "tokens "
+		if run.TokenStatus == "partial" {
+			label = "partial tokens "
+		}
+		fmt.Fprintf(w, "%s%s input=%d %s=%s cache_write=%s output=%d reasoning=%s\n",
+			indent, label, t.Input, cache, number(t.CacheRead), number(t.CacheWrite), t.Output, number(t.Reasoning))
 		if trace && *run.Tokens > 0 {
 			fmt.Fprintf(w, "%s%.1f%% of tokens were input", indent, 100*float64(t.Input)/float64(*run.Tokens))
 			if run.NonCached != nil && t.Input > 0 {
@@ -58,6 +62,12 @@ func printAccounting(w io.Writer, run stats.Run, indent string, trace bool) {
 		}
 		if u.Repeated {
 			fmt.Fprint(w, " repeated session prompt")
+		}
+		if u.ModelCalls > 0 {
+			fmt.Fprint(w, " model_calls=", u.ModelCalls)
+		}
+		if u.ContextTokens != nil || u.ContextLimit != nil {
+			fmt.Fprintf(w, " context=%s/%s", number(u.ContextTokens), number(u.ContextLimit))
 		}
 		fmt.Fprintln(w)
 	}

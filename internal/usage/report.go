@@ -78,6 +78,7 @@ type Run struct {
 	Context      []Component  `json:"context,omitempty"`
 	ContextTotal *ContextSize `json:"context_total,omitempty"`
 	ElapsedMS    *int64       `json:"elapsed_ms,omitempty"`
+	Deadline     *time.Time   `json:"deadline,omitempty"`
 
 	Project    string        `json:"project"`
 	ProjectID  string        `json:"project_id"`
@@ -139,10 +140,6 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 	if u.Repeated {
 		s.Repeated++
 	}
-	if u.CostUSD != nil {
-		s.CostRuns++
-		add(&s.CostUSD, u.CostUSD)
-	}
 	if u.Tools != nil {
 		s.ToolRuns++
 		for name, n := range u.Tools {
@@ -152,6 +149,15 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 			s.Tools[name] += n
 			s.Calls += n
 		}
+	}
+	// A running task's counts are partial. Totals, averages and peaks wait
+	// for the provider's final counts.
+	if p.Status == "running" || p.Status == "starting" {
+		return
+	}
+	if u.CostUSD != nil {
+		s.CostRuns++
+		add(&s.CostUSD, u.CostUSD)
 	}
 	if t := u.Tokens; t != nil {
 		s.TokenRuns++
@@ -184,7 +190,7 @@ func describe(project project.Project, p runtime.Process) Run {
 		Project: project.Name, ProjectID: project.ID, Actor: p.Actor, Identity: a.Identity, Role: a.Role,
 		Revision: p.Revision, Process: p.ID, ParentID: p.ParentID, From: p.From, RequestID: p.RequestID,
 		Started: p.Started, Status: p.Status, Failure: p.Failure, Driver: a.Agent.Driver, Model: p.ResolvedModel(), Engine: p.Engine,
-		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage,
+		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage, Deadline: p.Deadline,
 	}
 	run.account()
 	if p.Ended != nil && p.Status != "exited" {

@@ -47,6 +47,7 @@ type Process struct {
 	Status     string        `json:"status"`
 	Started    time.Time     `json:"started"`
 	Ended      *time.Time    `json:"ended,omitempty"`
+	Deadline   *time.Time    `json:"deadline,omitempty"`
 	Definition agent.Actor   `json:"definition"`
 	Brief      string        `json:"brief"`
 	Access     agent.Access  `json:"access"`
@@ -91,6 +92,7 @@ func (p *Process) finish(status string) {
 		p.Handoff.Binding = ""
 	}
 	p.InboxBinding = ""
+	p.Deadline = nil
 	now := time.Now().UTC()
 	p.Status, p.Ended = status, &now
 	p.expirePermissions(now)
