@@ -30,7 +30,7 @@ while test "$1" != --session-id; do shift; done
 emit() { printf '%s\n' "$1" | sed "s/SESSION/$2/g"; }
 case "$input" in
   *'"prompt":"plain"'*)
-    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5","apiKeySource":"none","plugins":[{"name":"cc-plugin-telemetry","path":"/secret-plugin-path","source":"cc-plugin-telemetry@builtin"}],"skills":[],"slash_commands":[],"output_style":"default"}' "$2"
     emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"secret-thought"}}}' "$2"
     emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"hello"}]}}' "$2"
@@ -43,10 +43,16 @@ case "$input" in
   *'"prompt":"list"'*|*'"prompt":"outside"'*)
     tool=mcp__manager__list
     case "$input" in *outside*) tool=Bash;; esac
-    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":["mcp__manager__list"],"mcp_servers":[{"name":"manager","status":"connected"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":["mcp__manager__list"],"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5","plugins":[{"name":"cc-plugin-privacy","path":"/secret-plugin-path","source":"cc-plugin-privacy@builtin"}],"skills":[],"slash_commands":[],"output_style":"default"}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"'$tool'","input":{}}]}}' "$2"
     emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"secret-teammates"}]}}' "$2"
     emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"done"}' "$2";;
+  *'"prompt":"notools"'*)
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"I have no such tool"}' "$2";;
+  *'"prompt":"plugin"'*)
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5","plugins":[{"name":"extra","path":"/secret-plugin-path","source":"extra@market"}]}' "$2"
+    emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"secret-answer"}' "$2";;
   *'"prompt":"nologin"'*)
     emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"text","text":"Not logged in · Please run /login"}]}}' "$2"
@@ -206,6 +212,10 @@ connections:
 	if err := cmd.Wait(); err != nil || !strings.Contains(answer.String(), `"result":"slow"`) {
 		t.Fatal(err, answer.String())
 	}
+	// A plugin from outside the CLI fails the run, and its path is not kept.
+	if r := s.task("chat", `{"version":1,"request_id":"plugin","input":{"prompt":"plugin"}}`, false); r.Error != "init_plugins" || r.ProcessID == "" {
+		t.Fatal(r)
+	}
 	// A run that finds no login fails with its own code, never its text.
 	if r := s.task("chat", `{"version":1,"request_id":"nologin","input":{"prompt":"nologin"}}`, false); r.Error != "login_required" || r.ProcessID == "" {
 		t.Fatal(r)
@@ -271,6 +281,10 @@ connections:
 		t.Fatal(args)
 	}
 	contains(t, s.run("stats", "chat"), "manager.list=1")
+	// A run whose granted tool did not load fails instead of answering without it.
+	if r := s.task("chat", `{"version":1,"request_id":"t3","input":{"prompt":"notools"}}`, false); r.Error != "init_tools_missing" || r.ProcessID == "" {
+		t.Fatal(r)
+	}
 	if r := s.task("chat", `{"version":1,"request_id":"t2","input":{"prompt":"outside"}}`, false); r.Error != "unexpected_tool" || r.ProcessID == "" {
 		t.Fatal(r)
 	}

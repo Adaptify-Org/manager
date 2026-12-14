@@ -217,11 +217,15 @@ type claudeEvent struct {
 	Session        string `json:"session_id"`
 	CallID         string `json:"tool_use_id"`
 	Tools          []string
-	MCPServers     []struct{ Name string } `json:"mcp_servers"`
-	PermissionMode string                  `json:"permissionMode"`
+	MCPServers     []struct{ Name, Status string } `json:"mcp_servers"`
+	PermissionMode string                          `json:"permissionMode"`
 	Model          string
-	HookID         string `json:"hook_id"`
-	HookEvent      string `json:"hook_event"`
+	Plugins        []struct{ Source string }
+	Skills         []json.RawMessage
+	SlashCommands  []json.RawMessage `json:"slash_commands"`
+	OutputStyle    *string           `json:"output_style"`
+	HookID         string            `json:"hook_id"`
+	HookEvent      string            `json:"hook_event"`
 	Error          string
 	Failed         bool `json:"is_error"`
 	Result         string
@@ -267,6 +271,33 @@ func (w *claudeEvents) checkInit(e claudeEvent) error {
 	}
 	if e.Model != t.claudeModel() {
 		return errors.New("init_model")
+	}
+	// Only the CLI's built-in plugins may load, and nothing that adds
+	// instructions or commands. An absent field passes. Paths are not read.
+	for _, plugin := range e.Plugins {
+		if !strings.HasSuffix(plugin.Source, "@builtin") {
+			return errors.New("init_plugins")
+		}
+	}
+	if len(e.Skills) != 0 {
+		return errors.New("init_skills")
+	}
+	if len(e.SlashCommands) != 0 {
+		return errors.New("init_slash_commands")
+	}
+	if e.OutputStyle != nil && *e.OutputStyle != "default" {
+		return errors.New("init_output_style")
+	}
+	// Without its granted tools the model would only say it has none.
+	for _, tool := range t.MCP.Tools {
+		if !slices.Contains(e.Tools, "mcp__manager__"+tool) {
+			return errors.New("init_tools_missing")
+		}
+	}
+	if len(t.MCP.Tools) > 0 && !slices.ContainsFunc(e.MCPServers, func(s struct{ Name, Status string }) bool {
+		return s.Name == "manager" && s.Status == "connected"
+	}) {
+		return errors.New("init_mcp_disconnected")
 	}
 	return nil
 }

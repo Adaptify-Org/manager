@@ -17,10 +17,11 @@ func claudeRun(tools ...string) (*claudeEvents, *bool) {
 }
 
 const claudeStart = `{"type":"system","subtype":"init","session_id":"abc","tools":["mcp__manager__list"],` +
-	`"mcp_servers":[{"name":"manager","status":"connected"}],"permissionMode":"dontAsk","model":"claude-test"}` + "\n"
+	`"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],"permissionMode":"dontAsk","model":"claude-test",` +
+	`"plugins":[{"name":"p","path":"/private/p","source":"p@builtin"}],"skills":[],"slash_commands":[],"output_style":"default"}` + "\n"
 
 // The start event of a run without grants.
-var claudeFree = strings.NewReplacer(`["mcp__manager__list"]`, "[]", `[{"name":"manager","status":"connected"}]`, "[]").Replace(claudeStart)
+var claudeFree = strings.NewReplacer(`["mcp__manager__list"]`, "[]", `[{"name":"manager","status":"connected","source":"dynamic"}]`, "[]").Replace(claudeStart)
 
 // A transcript must open with a start event that matches the request, run
 // no hook, keep to the run's session and granted Manager tools, answer
@@ -37,7 +38,13 @@ func TestClaudeTranscript(t *testing.T) {
 		{strings.Replace(start, "__list", "__send", 1) + end, "init_tools"},
 		{strings.Replace(start, `"tools":["mcp__manager__list"],`, "", 1) + end, "init_tools"},
 		{strings.Replace(start, `"name":"manager"`, `"name":"other"`, 1) + end, "init_mcp_servers"},
-		{strings.Replace(start, `"mcp_servers":[{"name":"manager","status":"connected"}],`, "", 1) + end, "init_mcp_servers"},
+		{strings.Replace(start, `"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],`, "", 1) + end, "init_mcp_servers"},
+		{strings.Replace(start, `"p@builtin"`, `"p@market"`, 1) + end, "init_plugins"},
+		{strings.Replace(start, `"skills":[]`, `"skills":["review"]`, 1) + end, "init_skills"},
+		{strings.Replace(start, `"slash_commands":[]`, `"slash_commands":["deploy"]`, 1) + end, "init_slash_commands"},
+		{strings.Replace(start, `"output_style":"default"`, `"output_style":"explanatory"`, 1) + end, "init_output_style"},
+		{strings.Replace(start, `["mcp__manager__list"]`, "[]", 1) + end, "init_tools_missing"},
+		{strings.Replace(start, `"connected"`, `"failed"`, 1) + end, "init_mcp_disconnected"},
 		{strings.Replace(start, "dontAsk", "default", 1) + end, "init_permission_mode"},
 		{strings.Replace(start, "claude-test", "claude-other", 1) + end, "init_model"},
 		{strings.Replace(start, "abc", "def", 1) + end, "init_session"},
