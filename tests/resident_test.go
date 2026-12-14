@@ -120,6 +120,7 @@ func (s sandbox) waitForActor(working bool) *runtime.Process {
 
 // Start only when selected, hold across turns, refuse busy shutdown,
 // distinguish request cancellation from release, and wake after expiry.
+// AC-0007 checks the online, idle supervisor before the first task.
 // Verifies: S1.3.2, F2.7, S2.7.1.
 func TestActorLifetime(t *testing.T) {
 	s := newSandbox(t)
@@ -182,7 +183,7 @@ connections:
 			t.Fatal("expected live Agent")
 		}
 		contains(t, s.run("start", "chat"), worker.ID)
-		contains(t, s.run("ps", "--json", "--filter", "status=online"), `"activity": "idle"`, `"active": 0`, worker.ID)
+		contains(t, s.run("ps", "--json", "--filter", "status=online"), `"state": "online"`, `"activity": "idle"`, `"active": 0`, `"agent_process": "`+worker.ID+`"`)
 		contains(t, s.run("inspect", "chat", "--json"), `"strategy": "`+worker.Definition.Lifetime()+`"`)
 		if s.command(t.Context(), "send", "chat", "no").Run() == nil {
 			t.Fatal("model accepted echo command")

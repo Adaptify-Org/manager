@@ -1,4 +1,6 @@
 // Command manager runs the CLI or serves a worker launched by the runtime.
+// The same executable starts the CLI, workers and Process-scoped MCP server.
+// Satisfies: F1.6, S1.3.2, S1.9.1.
 package main
 
 import (

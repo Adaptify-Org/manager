@@ -120,6 +120,7 @@ func TestPreviewSelection(t *testing.T) {
 
 // Two directories may share a basename. Named projects are an explicit
 // opt-in to sharing, and an old unscoped registry remains accessible.
+// AC-0006 compares host-wide and scoped reports from unrelated directories.
 // Verifies: F2.2, F2.4, F2.7.
 func TestProjectScope(t *testing.T) {
 	a := newSandbox(t)

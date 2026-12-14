@@ -40,7 +40,8 @@ func engineTurn(id, project, engine, prompt string) string {
 		id, project, strings.Repeat("a", 64), engine, prompt)
 }
 
-// Verifies: S1.20.3.
+// AC-0008 keeps a stable runner while a new Process uses another model.
+// Verifies: S1.20.2, S1.20.3.
 func TestEngineSelection(t *testing.T) {
 	s := newSandbox(t)
 	allow := engineHost(t, s)

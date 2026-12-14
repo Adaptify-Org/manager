@@ -1,4 +1,6 @@
 // Package privatejson reads Manager's owner-only state without following links.
+// It bounds the inbox and shared board input before decoding either one.
+// Satisfies: S1.7.2, S1.7.3.
 package privatejson
 
 import (

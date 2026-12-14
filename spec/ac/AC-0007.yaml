@@ -7,9 +7,6 @@ touches:
 checked_by: test
 tests:
   - tests/resident_test.go
-verifies:
-  - S1.3.2
-  - S2.7.1
 given: The chat Actor has a running Docker Agent supervisor and no tasks.
 when: Run manager ps --json --filter status=online.
 then: The chat row shows state online, activity idle, active 0 and the supervisor ID.
