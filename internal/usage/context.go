@@ -67,6 +67,9 @@ func (r *Run) account() {
 		if u.InboxBytes > 0 {
 			part("inbox", u.InboxBytes)
 		}
+		if u.MemoryBytes > 0 {
+			part("memory", u.MemoryBytes)
+		}
 		part("system", u.SystemBytes)
 		part("role", u.RoleBytes)
 		part("schema", u.SchemaBytes)

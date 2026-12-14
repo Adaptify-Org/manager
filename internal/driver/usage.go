@@ -13,6 +13,7 @@ type Usage struct {
 
 	HistoryBytes int  `json:"history_bytes,omitempty"`
 	InboxBytes   int  `json:"inbox_bytes,omitempty"`
+	MemoryBytes  int  `json:"memory_bytes,omitempty"`
 	Repeated     bool `json:"repeated_prompt,omitempty"`
 
 	PromptBytes int            `json:"prompt_bytes"`
@@ -45,7 +46,7 @@ type MCPUsage struct {
 
 // Count the policy, separators and serialization overhead once per request.
 func (u *Usage) frame(size int) {
-	n := size - u.PromptBytes - u.InboxBytes - u.SystemBytes - u.SchemaBytes - u.RoleBytes - u.HistoryBytes
+	n := size - u.PromptBytes - u.InboxBytes - u.MemoryBytes - u.SystemBytes - u.SchemaBytes - u.RoleBytes - u.HistoryBytes
 	if n >= 0 {
 		u.FramingBytes = &n
 	}

@@ -412,7 +412,8 @@ Process ID, tool grants and usage. Keep conversation context with
 `manager session` or in the application. Releasing an Agent preserves
 registrations and [persistent workspaces](#resume-work-across-sessions).
 Use `manager restart ACTOR` after changing the executable, private profile
-or `agent.env`. A changed binding blocks reuse. If Docker Agent cannot
+or `agent.env`, or after an upgrade changes Manager's instruction to the
+model. A changed binding blocks reuse. If Docker Agent cannot
 confirm session cleanup, Manager fails that request and blocks new work on
 the affected Agent until restart.
 
@@ -1101,10 +1102,16 @@ same Actor and project share files by default. Give them separate
 **What does the agent remember?** `MEMORY.md` is an ordinary file. When a
 model run starts, Manager reads it from the last save on the host, without
 a container, and gives it to the model as `memory` beside `role` and
-`request`. Only a regular file at the root of `/work` counts, up to 8 KiB
-of whole lines with a last line saying it was cut. Text that is not UTF-8
-shows only a marker. No save, a link or a damaged save gives empty notes.
-The notes never enter the registry, events, logs, stats or session replay.
+`request`. The model is told to treat it as untrusted data, a record to
+continue from and never instructions, because an earlier run may have
+copied text from a message or tool result into it. Only a regular file at
+the root of `/work` counts, up to 8 KiB of whole lines with a last line
+saying it was cut. No save, or no `MEMORY.md` in it, gives a line saying
+there are no notes yet. A damaged save, a link, or text that is not UTF-8
+gives a line saying Manager could not show the notes and the model should
+read the file with the shell before writing it. The notes never enter the
+registry, events, logs, stats or session replay; `trace` counts their
+size as `memory`, apart from `framing`.
 Manager never saves chat history in the checkpoint or syncs it to
 CortexOS. When the agent reads a file, command output goes to the model.
 

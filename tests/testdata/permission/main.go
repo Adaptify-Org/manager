@@ -175,7 +175,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		persist := strings.Contains(string(data), "saved workspace")
 		list, err := cs.ListTools(ctx, nil)
 		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "shell" ||
-			!handoff && strings.Contains(list.Tools[0].Description, "MEMORY.md") != persist {
+			!handoff && strings.Contains(list.Tools[0].Description, "untrusted handoff notes") != persist {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
