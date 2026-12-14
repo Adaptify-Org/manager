@@ -27,6 +27,16 @@ func TestResidentEndpoint(t *testing.T) {
 	if !strings.HasPrefix(os.Args[i+1], "unix://") || !slices.Contains(os.Args, ":memory:") || os.Getenv("ANTHROPIC_API_KEY") != "" {
 		t.Fatal("unsafe startup")
 	}
+	dir := os.Getenv("DOCKER_AGENT_DATA_DIR")
+	if _, err := os.Stat(filepath.Join(dir, "slow")); err == nil {
+		write(t, filepath.Join(dir, "launching"), "yes")
+		for {
+			if _, err := os.Stat(filepath.Join(dir, "release")); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	listener, err := net.Listen("unix", strings.TrimPrefix(os.Args[i+1], "unix://"))
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +152,31 @@ connections:
 		write(t, team, lifetimeTeam(mode))
 		s.run("compose", "apply")
 		contains(t, s.run("ps", "--filter", "status=ready"), "chat", "ready", "idle")
-		s.run("up")
+		if i == 0 {
+			write(t, filepath.Join(dir, "slow"), "yes")
+			start := s.command(t.Context(), "up")
+			if err := start.Start(); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(2 * time.Second)
+			for {
+				if _, err := os.Stat(filepath.Join(dir, "launching")); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("Agent launch did not begin")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			ps := s.run("ps", "--check", "--filter", "status=starting")
+			write(t, filepath.Join(dir, "release"), "yes")
+			if err := start.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			contains(t, ps, "chat", "agent starting", "1 starting", "0 working, 1 idle")
+		} else {
+			s.run("up")
+		}
 		worker := s.registry().Live("chat")
 		if worker == nil || !worker.Resident() {
 			t.Fatal("expected live Agent")

@@ -38,6 +38,9 @@ func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
 		return Readiness{State: "blocked", Reason: reason}
 	}
 	if p := r.worker(name); p != nil && p.Resident() {
+		if p.Status == "starting" {
+			return Readiness{State: "blocked", Reason: "agent_starting"}
+		}
 		if err := (&Host{home: home}).checkAgent(*p); err != nil {
 			return Readiness{State: "blocked", Reason: err.Error()}
 		}

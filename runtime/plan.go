@@ -35,6 +35,18 @@ type Change struct {
 // Read returns an atomic snapshot without creating the home, repairing the
 // registry, writing locks or contacting the worker. A free lease means exit.
 func Read(home string) (Registry, error) {
+	return readSnapshot(home, false)
+}
+
+// ReadStatus lets ps observe a slow Docker Agent launch. The launcher
+// holds the registry lock and has already saved the starting reservation
+// by atomic rename. Never probe leases while a writer owns that lock.
+// Satisfies: S2.7.1.
+func ReadStatus(home string) (Registry, error) {
+	return readSnapshot(home, true)
+}
+
+func readSnapshot(home string, showStarting bool) (Registry, error) {
 	if home == "" {
 		return Registry{}, errors.New("empty project directory")
 	}
@@ -45,16 +57,33 @@ func Read(home string) (Registry, error) {
 	}
 	// Serialize lease probes with starts and stops. A brief shared lease
 	// must never make a concurrent start think another worker owns it.
+	h := Host{home: home}
 	lock, err := os.Open(filepath.Join(home, "registry.lock"))
 	if err == nil {
 		defer lock.Close()
-		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_SH); err != nil {
+		if showStarting {
+			err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+			if errors.Is(err, syscall.EWOULDBLOCK) {
+				r, readErr := h.read()
+				if readErr != nil {
+					return Registry{}, readErr
+				}
+				for _, p := range r.Processes {
+					if p.Status == "starting" && p.Resident() {
+						return *r, nil
+					}
+				}
+			}
+		}
+		if !showStarting || errors.Is(err, syscall.EWOULDBLOCK) {
+			err = syscall.Flock(int(lock.Fd()), syscall.LOCK_SH)
+		}
+		if err != nil {
 			return Registry{}, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Registry{}, err
 	}
-	h := Host{home: home}
 	r, err := h.read()
 	if err != nil {
 		return Registry{}, err

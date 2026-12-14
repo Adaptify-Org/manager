@@ -19,7 +19,7 @@ import (
 // Status lists each visible Actor once. A host view also identifies
 // its project. Status preserves the original task view for API clients.
 // Model state and activity distinguish an idle Agent from a cold Actor.
-// Satisfies: F2.5, F2.7, S1.3.2.
+// Satisfies: F2.5, F2.7, S1.3.2, S2.7.1.
 type actorStatus struct {
 	State        string   `json:"state,omitempty"`
 	Activity     string   `json:"activity,omitempty"`
@@ -247,12 +247,16 @@ func (o options) ps() error {
 }
 
 func (o options) snapshots(visit func(project.Project, runtime.Registry)) error {
+	read := runtime.Read
+	if o.action == "ps" {
+		read = runtime.ReadStatus
+	}
 	if !o.global {
 		p, err := o.project()
 		if err != nil {
 			return err
 		}
-		r, err := runtime.Read(p.Dir)
+		r, err := read(p.Dir)
 		if err == nil {
 			visit(p, r)
 		}
@@ -265,7 +269,7 @@ func (o options) snapshots(visit func(project.Project, runtime.Registry)) error 
 	}
 	projects, problems := project.Discover(home)
 	for _, p := range projects {
-		r, err := runtime.Read(p.Dir)
+		r, err := read(p.Dir)
 		if err != nil {
 			problems = errors.Join(problems, fmt.Errorf("project %s: %w", p.ID, err))
 			continue
