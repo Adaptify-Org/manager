@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,7 +46,7 @@ func (m messenger) observe(o services.Observation) {
 // running Process. One writer holds only the latest values, so the task
 // never waits on the registry. A failed write is dropped: the next reading
 // or the final record carries it.
-// Satisfies: F2.17.
+// Satisfies: F2.17, F1.22.
 type meter struct {
 	mu       sync.Mutex
 	usage    *driver.Usage
@@ -95,6 +98,83 @@ func (h *Host) meter(name, id string) (*meter, func()) {
 		}
 	}()
 	return m, func() { close(done); <-stopped }
+}
+
+// gauge shows a model task its own record. Saves are atomic renames, so a
+// plain read never waits for the registry lock. A failed read leaves the
+// tool result without a meter.
+func (m messenger) gauge() string {
+	r, err := m.host.read()
+	if err != nil {
+		return ""
+	}
+	p := r.live(m.name, m.id)
+	if p == nil || p.Status != "running" || p.RequestID == "" || !p.Definition.Agent.ModelTask() {
+		return ""
+	}
+	return p.meterLine(time.Now())
+}
+
+// Leave out every value the provider has not reported. Elapsed time is
+// always known. One ASCII line stays under 160 bytes.
+func (p Process) meterLine(now time.Time) string {
+	var parts []string
+	if u := p.Usage; u != nil {
+		if u.ModelCalls == 1 {
+			parts = append(parts, "1 model call")
+		} else if u.ModelCalls > 1 {
+			parts = append(parts, fmt.Sprintf("%d model calls", u.ModelCalls))
+		}
+		switch {
+		case u.ContextTokens != nil && u.ContextLimit != nil:
+			parts = append(parts, "context "+compact(*u.ContextTokens)+" of "+compact(*u.ContextLimit))
+		case u.ContextTokens != nil:
+			parts = append(parts, "context "+compact(*u.ContextTokens))
+		case u.ContextLimit != nil:
+			parts = append(parts, "context limit "+compact(*u.ContextLimit))
+		}
+		if total := u.Total(); total != nil {
+			used := compact(*total) + " tokens"
+			if u.Tokens.CacheRead != nil {
+				used += " (" + compact(*u.Tokens.CacheRead) + " cached)"
+			}
+			parts = append(parts, used)
+		}
+		if c := u.CostUSD; c != nil && *c >= 1 {
+			parts = append(parts, fmt.Sprintf("est $%.2f", *c))
+		} else if c != nil {
+			parts = append(parts, fmt.Sprintf("est $%.4f", *c))
+		}
+	}
+	parts = append(parts, clock(now.Sub(p.Started))+" elapsed")
+	if p.Deadline != nil {
+		parts = append(parts, clock(p.Deadline.Sub(now))+" left")
+	}
+	return "Manager meter: " + strings.Join(parts, ", ")
+}
+
+// compact writes 18234 as 18.2K and 200000 as 200K.
+func compact(n int64) string {
+	v, unit := float64(n), ""
+	for _, next := range []string{"K", "M", "G"} {
+		if v < 999.95 {
+			break
+		}
+		v, unit = v/1000, next
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0") + unit
+}
+
+// clock writes whole seconds as 45s, 2m05s or 1h02m.
+func clock(d time.Duration) string {
+	s := int64(max(d, 0) / time.Second)
+	switch {
+	case s < 60:
+		return fmt.Sprintf("%ds", s)
+	case s < 3600:
+		return fmt.Sprintf("%dm%02ds", s/60, s%60)
+	}
+	return fmt.Sprintf("%dh%02dm", s/3600, s/60%60)
 }
 
 // Only a later model call, or counters that just broke, replace a reading.

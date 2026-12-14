@@ -116,6 +116,7 @@ Project names separate registries. They provide no OS isolation.
 | F1.20, S1.20.1, S1.20.2 | Persist workspace files by runner, isolate concurrent projects and enforce a single writer per runner. | [Workspace](../tests/runner_test.go), [instances](../tests/instances_test.go) |
 | S1.20.3 | [Choose an approved model per turn](../README.md#choose-a-model-per-turn) within the same private Docker Agent profile. Keep the runner and files while separating approvals. | [Runner selection](../tests/selection_engine_test.go), [team generation](../internal/driver/engine_test.go), [binding](../internal/driver/workspace_test.go), [API](../tests/api_test.go) |
 | F1.21, S1.21.1, S1.21.2 | Isolate a development copy, prepare a review handoff and check a candidate. | [Development](../internal/shell/development_test.go), [handoff](../tests/handoff_test.go) |
+| F1.22 | End each Manager tool result a model task receives with its own model calls, context, tokens, cost and time left. | [Meter](../tests/meter_test.go), [format](../runtime/observations_test.go) |
 
 ### First adapters
 
