@@ -57,18 +57,24 @@ echo '{"type":"stream_stopped","reason":"normal","finish_reason":"stop","session
 	}
 }
 
-// Only a task whose workspace is saved gets continue, on a team with the
-// engine's compaction off. Every other team stays as it was, and an online
-// Agent started before compaction was off must restart.
+// Only an Actor granted a saved shell gets continue, on a team with the
+// engine's compaction off. Every other team and binding stays as it was, and
+// an online Agent started before compaction was off must restart.
 // Verifies: F1.24.
 func TestContinueTeams(t *testing.T) {
 	read := func(dir, name string) string {
 		data, _ := os.ReadFile(filepath.Join(dir, name+".yaml"))
 		return string(data)
 	}
-	c := connection{Model: "openai/gpt-5", ConfigDir: t.TempDir(), Shell: &shell.Config{}, Providers: []Provider{{Name: "codex", Account: "main", Model: "openai/gpt-5"}}}
+	builder := agent.Actor{Networks: []string{"local"}, Agent: agent.Agentfile{Driver: "docker-agent", Model: "openai/gpt-5", MCP: map[string][]string{"manager": {"shell"}}}}
+	reader := builder
+	reader.Agent.MCP = map[string][]string{"manager": {"list"}}
+	c := connection{Model: "openai/gpt-5", ConfigDir: t.TempDir(), Shell: &shell.Config{Persist: true}, Providers: []Provider{{Name: "codex", Account: "main", Model: "openai/gpt-5"}}}
+	if !notebook(c, builder) || notebook(c, reader) || notebook(connection{Shell: &shell.Config{}}, builder) {
+		t.Fatal("continue reaches an Actor without notes")
+	}
 	for _, persist := range []bool{false, true} {
-		c.Shell.Persist = persist
+		c.notes = persist
 		dir := filepath.Join(t.TempDir(), "teams")
 		names, err := c.writeTeams(dir, MCP{Executable: "/manager", Tools: []string{"shell", "list"}})
 		want := []string{"codex-plain", "codex-tools", "codex-review"}

@@ -1118,6 +1118,24 @@ size as `memory`, apart from `framing`.
 Manager never saves chat history in the checkpoint or syncs it to
 CortexOS. When the agent reads a file, command output goes to the model.
 
+**How does a long task carry on?** The Actors that get `memory`, model
+tasks with a saved, non-development shell workspace, also get the Manager
+tool `continue`. The model calls it when the meter shows its context
+filling up or the work reaches a natural break, after it brings
+`MEMORY.md` up to date with what is done, decided and next. Manager saves
+`/work` at once, even after a failed command, and checks that the save
+holds non-empty notes. If not, the tool says so and the run goes on. After
+a successful call the run ends and a fresh run of the same task starts on
+the same request with the notes from the new save. Only `/work` and its
+`MEMORY.md` carry over: not the conversation, the inbox or earlier
+replies. The request keeps one Process, one reply and one deadline, so
+the deadline and the daily limits cover the whole chain. Usage adds up
+across the runs, and `stats --details` and `trace` show `model_runs`.
+Manager checks the daily limits again before each new run, and a task has
+at most 8 runs. Docker Agent's automatic session compaction is off for
+these Actors, so nothing summarises their context behind their back. An
+online Agent restarts once to pick that up.
+
 Manager keeps a private, unencrypted snapshot under `workspaces/` beside
 `connections.yaml`. The container never mounts that directory. Keep secrets
 and one-time disclosures out of `/work`, including copies from approved

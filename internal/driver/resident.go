@@ -73,9 +73,15 @@ func (c connection) agentBinding() string {
 	return teamsBinding(c.binding(), policy)
 }
 
-// continues reports whether a task with this profile's shell may carry on
-// through continue: its workspace is saved.
-func (c connection) continues() bool { return c.Shell != nil && c.Shell.Persist }
+// continues reports whether this Actor's tasks may carry on through
+// continue. Every other Actor keeps its teams and binding.
+func (c connection) continues() bool { return c.notes }
+
+// notebook holds for the Actors whose tasks start on notes: a model Actor
+// granted a saved shell, as Shell requires.
+func notebook(c connection, a agent.Actor) bool {
+	return c.Shell != nil && c.Shell.Persist && a.Agent.ModelTask() && len(a.Networks) != 0 && slices.Contains(a.Agent.MCP["manager"], "shell")
+}
 
 func teamsBinding(binding, policy string) string {
 	if binding == "" {
