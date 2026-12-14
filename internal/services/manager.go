@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"manager/internal/inbox"
 	"manager/internal/volume"
 )
 
@@ -21,6 +22,7 @@ type Peer struct {
 // Messenger binds tool calls to a Process. The client never supplies a
 // sender, a project path, a connection or a provider.
 type Messenger interface {
+	Inbox(manual bool, watch *inbox.Watch) (string, error)
 	PersistentShell() bool
 	Shell(ctx context.Context, command string) (string, error)
 	Workspace(ctx context.Context, query volume.Query) (string, error)
@@ -63,6 +65,9 @@ func managerServer(m Messenger, tools []string, observe func(string)) (*mcp.Serv
 		instructions = "Use list to find reachable teammates by Role."
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "manager", Version: "1.0.0"}, &mcp.ServerOptions{Instructions: instructions})
+	if slices.Contains(tools, "inbox") {
+		addInbox(server, m, observe)
+	}
 	if slices.Contains(tools, "list") {
 		mcp.AddTool(server, &mcp.Tool{Name: "list", Description: "List reachable teammates, optionally filtered by exact Role."},
 			func(_ context.Context, _ *mcp.CallToolRequest, in listInput) (*mcp.CallToolResult, any, error) {
@@ -185,11 +190,14 @@ func measure(observe func(Observation)) mcp.Middleware {
 						observe(Observation{Definitions: &n})
 					}
 				case *mcp.CallToolResult:
-					if !v.IsError && len(v.Content) == 1 {
-						if text, ok := v.Content[0].(*mcp.TextContent); ok {
-							n := len(text.Text)
-							observe(Observation{Result: &n})
+					if !v.IsError && len(v.Content) > 0 {
+						n := 0
+						for _, block := range v.Content {
+							if text, ok := block.(*mcp.TextContent); ok {
+								n += len(text.Text)
+							}
 						}
+						observe(Observation{Result: &n})
 					}
 				}
 			}

@@ -107,7 +107,7 @@ func (seen eventCursor) next(p *runtime.Process, permissionTargets bool) []event
 	// Exact invocation timestamps are not stored. Observe at poll time
 	// or use the completion time when a call finished between polls.
 	if u := p.Usage; u != nil {
-		for _, tool := range []string{"manager.list", "manager.send", "manager.request", "manager.read", "manager.workspace", "manager.shell"} {
+		for _, tool := range []string{"manager.list", "manager.send", "manager.request", "manager.read", "manager.workspace", "manager.shell", "manager.inbox"} {
 			key := p.ID + "/" + tool
 			if n := u.Tools[tool]; n > seen[key] {
 				call := event{At: time.Now().UTC(), Actor: p.Actor, ID: p.ID, Action: "tool_calls", RequestID: p.RequestID, Tool: tool, Count: n}

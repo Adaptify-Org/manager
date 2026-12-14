@@ -849,7 +849,41 @@ limits still apply. Completion frees capacity while the registration and
 any persistent workspace remain available. Scoped runners ask separately
 for lasting read, inspection and message permissions. Existing shared
 approvals stay with the original configuration. Without this setting
-the workspace ID continues to isolate saved files alone.
+the workspace ID separates saved files and [inboxes](#actor-inbox)
+while the existing Actor concurrency limit applies.
+
+### Share a workspace across Actors
+
+A project runner, executor and reviewer can read the same published
+workspace while keeping their own notes, permissions and inboxes.
+
+```mermaid
+C4Container
+    System_Ext(app, "Application", "Publishes the project index and results")
+    System_Boundary(manager, "Manager") {
+        Container(runner, "Project runner", "Actor", "Private inbox and /work")
+        Container(executor, "Executor", "Actor", "Private inbox and /work")
+        Container(reviewer, "Reviewer", "Actor", "Private inbox and /work")
+        ContainerDb(shared, "Shared workspace", "Read-only volume", "INDEX.md and published files")
+    }
+    Rel(app, shared, "Publishes revisions")
+    Rel(runner, shared, "Reads approved files")
+    Rel(executor, shared, "Reads approved files")
+    Rel(reviewer, shared, "Reads approved files")
+```
+
+Give each Actor the [same volume](#mount-storage-on-an-agent), for
+example `demo:/workspace:ro`. Bind `demo` to the same directory in each
+private connection and list the files that Actor may read. Pass the same
+trusted `project` and `workspace_id` to group their work. The volume
+selects the shared files. The ID alone grants no access. Each Actor
+still needs its own read approval. Its shell checkpoint and `MEMORY.md`
+remain private. Concurrent editing of one writable directory is unsupported.
+
+For an index change, publish the file once and send a short update to
+each interested Actor. Only those Actors spend context on the update.
+The [integration test](tests/inbox_test.go) exercises two concurrent
+Actors reading one index with separate approvals and inboxes.
 
 ### Mount storage on an agent
 
@@ -1372,6 +1406,59 @@ After a disconnect, inspect the original request before deciding how to
 proceed. Each connection is bound to the starting registration revision.
 If `run` returns `revision_changed`, check the registration again and
 reconnect. Use `manager trace` for history across revisions.
+
+### Actor inbox
+
+Manager can deliver a message with the next model request or alongside
+a successful Manager tool result. The Actor receives the message body
+as untrusted data and can act without a separate fetch. Queueing, timing
+and checking readiness use **zero model calls**. The message itself uses
+input tokens when the model sees it.
+
+Enable `inbox` in the Agentfile and every private connection under
+`mcp: {manager: [inbox]}`, keeping any other tools you use. Both the Role
+and Agentfile need `mcp.call` and the Actor needs a network serving
+`manager`. Check for `supports_inbox: true` in `manager inspect ACTOR --json`.
+Reconnect `manager api ACTOR` after changing its registration or binding.
+
+The application gets four additional MCP tools. Include the same
+`project` and `workspace_id` as the intended task in **every** call.
+The examples below show only the remaining arguments.
+
+| Tool | Example arguments | Effect |
+| --- | --- | --- |
+| `notify` | `{"id":"job-7","topic":"results","message":"Executor finished."}` | Queue for later, the default. |
+| `notify` | `{"id":"block-3","mode":"now","message":"Executor needs a decision."}` | Make this message ready immediately, even under a manual watch. |
+| `watch` | `{"watch":{"topic":"results","count":3,"after_seconds":900}}` | Deliver after three matching updates or 15 minutes from the oldest, whichever comes first. |
+| `watch` | `{"wait_seconds":60}` | Wait up to 60 seconds for readiness without changing the watch. |
+| `inbox` | `{}` | Read pending messages and status without consuming them. |
+| `ack` | `{"id":"job-7"}` | Clear one pending version handled by the application. |
+
+An Actor has one tool, `manager.inbox`, for its own inbox. An empty
+call reads pending messages manually. Pass `watch` to change the rule
+or `{"watch":{}}` to return to manual checks. A watch replaces the previous
+rule. Omit `topic` to match all later messages. Only the trusted application
+can publish. Use a fresh ID for every update and reuse it for a retry.
+A stable `key` such as `INDEX.md` replaces an older update on the same
+topic. Use one key per executor to count distinct pending reports.
+
+**When an Actor is idle**, a waiting application sees `ready` and
+`urgent` counts. It decides whether to start a paid turn with `run`.
+Manager never starts a turn automatically or interrupts a provider call
+already in progress. A running Actor can receive an update at its next
+tool result. Otherwise it stays queued for the next turn. A successful
+turn clears the versions delivered to it. A failed turn releases its
+messages for retry. Delivery does not prove that the Actor took action.
+
+Each private inbox survives restarts in an owner-only, unencrypted file
+beside `connections.yaml`. The registry, Actor, private profiles, project
+and workspace select it. Keep secrets out of messages. Manager accepts up
+to 64 updates, 1 KiB of text each and 8 KiB of encoded messages total.
+An overflow returns `inbox_full`. Manager remembers hashes for the last
+128 accepted IDs. A watch can wait up to seven days from the oldest
+matching message. `manager trace` reports inbox bytes added to a prompt.
+Messages delivered with tools count toward tool result bytes. Message
+bodies stay out of Process history and usage reports.
 
 ### Follow a Process
 

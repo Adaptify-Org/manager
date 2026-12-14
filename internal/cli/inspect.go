@@ -129,6 +129,7 @@ func (o options) inspect() error {
 			"revision": r.Revision, "process": r.Live(name), "processes": active, "activity": row,
 			"supports_workspace_id": true,
 			"supports_process_api":  a.Agent.ModelTask(),
+			"supports_inbox":        slices.Contains(access.MCP["manager"], "inbox") && driver.InboxBinding(p.Dir, name, a) != "",
 		}
 		if a.RunnerInstances {
 			capacity := a.Capacity()

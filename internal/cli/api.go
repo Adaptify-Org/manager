@@ -17,6 +17,7 @@ import (
 // Satisfies: S1.7.1.
 type processAPI struct {
 	host     *runtime.Host
+	inbox    *runtime.Inbox
 	dir      string
 	actor    string
 	revision uint64
@@ -58,10 +59,14 @@ func (o options) api() error {
 		return err
 	}
 	a := processAPI{host: h, dir: p.Dir, actor: o.args[0], revision: r.Revision}
+	a.inbox = h.OpenInbox(&r, a.actor)
 	server := mcp.NewServer(&mcp.Implementation{Name: "manager-api", Version: "1.0.0"}, nil)
 	mcp.AddTool(server, &mcp.Tool{Name: "run", Description: "Submit one version 1 Manager task. A progress token enables lifecycle events."}, a.run)
 	mcp.AddTool(server, &mcp.Tool{Name: "inspect", Description: "Read this Actor's Process status and metadata for a request."}, a.inspect)
 	mcp.AddTool(server, &mcp.Tool{Name: "stop", Description: "Stop one live task matching both IDs."}, a.stop)
+	if a.inbox != nil {
+		addInbox(server, a.inbox)
+	}
 	ctx, cancel := interrupt()
 	defer cancel()
 	return server.Run(ctx, &mcp.StdioTransport{})
@@ -109,9 +114,12 @@ func (a processAPI) stop(ctx context.Context, _ *mcp.CallToolRequest, in stopInp
 
 func (a processAPI) run(ctx context.Context, req *mcp.CallToolRequest, in runInput) (*mcp.CallToolResult, any, error) {
 	src := bytes.NewReader(req.Params.Arguments)
+	submit := func(started func(string)) runtime.TaskResponse {
+		return a.host.RunAPITask(ctx, a.actor, src, a.revision, a.inbox, started)
+	}
 	token := req.Params.GetProgressToken()
 	if token == nil {
-		return nil, a.host.RunTaskObserved(ctx, a.actor, src, &a.revision, nil), nil
+		return nil, submit(nil), nil
 	}
 
 	// Watch only the Process admitted by this call. A duplicate request
@@ -119,7 +127,7 @@ func (a processAPI) run(ctx context.Context, req *mcp.CallToolRequest, in runInp
 	started := make(chan string, 1)
 	done := make(chan runtime.TaskResponse, 1)
 	go func() {
-		done <- a.host.RunTaskObserved(ctx, a.actor, src, &a.revision, func(id string) { started <- id })
+		done <- submit(func(id string) { started <- id })
 	}()
 	id := ""
 	seen := eventCursor{}
