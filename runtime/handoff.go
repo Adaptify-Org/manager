@@ -2,8 +2,6 @@ package runtime
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -30,14 +28,6 @@ type handoff struct {
 }
 
 var handoffUnavailable = errors.New("handoff_unavailable")
-
-func (id workspaceID) scope() string {
-	if id == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(id))
-	return hex.EncodeToString(sum[:])
-}
 
 func (h *Host) authorizeHandoff(r Registry, name string, q taskRequest, from *messenger) (*handoff, bool) {
 	if q.VerifyChanges && q.Review == nil {

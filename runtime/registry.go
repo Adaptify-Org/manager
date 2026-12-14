@@ -140,12 +140,16 @@ func (h *Host) read() (*Registry, error) {
 // Commit under a stable lock file. Renaming a locked registry file itself
 // would let another client acquire a lock on the replacement inode.
 func (h *Host) save(r *Registry) error {
-	f, err := os.CreateTemp(h.home, ".registry-*")
+	return h.saveJSON("registry.json", r)
+}
+
+func (h *Host) saveJSON(name string, value any) error {
+	f, err := os.CreateTemp(h.home, "."+name+"-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if err = json.NewEncoder(f).Encode(r); err == nil {
+	if err = json.NewEncoder(f).Encode(value); err == nil {
 		err = f.Sync()
 	}
 	closeErr := f.Close()
@@ -155,7 +159,7 @@ func (h *Host) save(r *Registry) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = os.Rename(f.Name(), filepath.Join(h.home, "registry.json")); err != nil {
+	if err = os.Rename(f.Name(), filepath.Join(h.home, name)); err != nil {
 		return err
 	}
 	dir, err := os.Open(h.home)

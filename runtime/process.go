@@ -32,6 +32,7 @@ type Process struct {
 	Stoppable      bool         `json:"stoppable,omitempty"`
 	Project        string       `json:"project,omitempty"`
 	WorkspaceScope string       `json:"workspace_scope,omitempty"`
+	InboxBinding   string       `json:"inbox_binding,omitempty"`
 	Volumes        []string     `json:"volumes,omitempty"`
 	Permissions    []Permission `json:"permissions,omitempty"`
 
@@ -73,6 +74,7 @@ func (p *Process) finish(status string) {
 	if p.Handoff != nil {
 		p.Handoff.Binding = ""
 	}
+	p.InboxBinding = ""
 	now := time.Now().UTC()
 	p.Status, p.Ended = status, &now
 	p.expirePermissions(now)

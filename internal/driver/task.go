@@ -17,15 +17,17 @@ import (
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
-	remember   func(json.RawMessage)
-	stream     *Stream
-	MCP        MCP
-	Usage      *Usage
-	BackendID  string
-	Connection string
-	profiles   []connection
-	timeout    time.Duration
-	run        func(context.Context, *os.File) (json.RawMessage, error)
+	InboxBinding string
+	Inbox        string
+	remember     func(json.RawMessage)
+	stream       *Stream
+	MCP          MCP
+	Usage        *Usage
+	BackendID    string
+	Connection   string
+	profiles     []connection
+	timeout      time.Duration
+	run          func(context.Context, *os.File) (json.RawMessage, error)
 }
 
 // Prepare checks the request and host policy before reserving a Process.
@@ -64,7 +66,12 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			return nil, errors.New("invalid_schema")
 		}
 	}
-	profiles, err := connect(ctx, home, name, a)
+	approved, err := load(home, name, a)
+	if err != nil {
+		return nil, err
+	}
+	t.InboxBinding = inboxBinding(a, approved)
+	profiles, err := ready(ctx, approved)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +94,15 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	switch a.Agent.Driver {
 	case "codex":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			result, id, err := t.profiles[0].codex(ctx, lease, a.Agent.Model, brief, input, schema, t.MCP, t.Usage)
+			body := input
+			if t.Inbox != "" {
+				// Add transient data after converse captured the original
+				// prompt. A retry must not append the same batch twice.
+				current := q
+				current.Prompt += t.Inbox
+				body, _ = json.Marshal(current)
+			}
+			result, id, err := t.profiles[0].codex(ctx, lease, a.Agent.Model, brief, body, schema, t.MCP, t.Usage)
 			t.BackendID = id
 			return result, err
 		}
@@ -98,7 +113,7 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			system += "\nReturn only JSON matching this schema:\n" + string(q.Schema)
 		}
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-			return t.profiles[0].claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt, schema, t.MCP, t.Usage)
+			return t.profiles[0].claude(ctx, lease, t.BackendID, a.Agent.Model, system, q.Prompt+t.Inbox, schema, t.MCP, t.Usage)
 		}
 	case "cortexos":
 		t.BackendID = "mgr-" + strings.ToLower(rand.Text()[:18])

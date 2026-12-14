@@ -47,6 +47,7 @@ type Summary struct {
 	Failed       int   `json:"failed"`
 	Delegated    int   `json:"delegated"`
 	PromptBytes  int64 `json:"prompt_bytes"`
+	InboxBytes   int64 `json:"inbox_bytes,omitempty"`
 	SystemBytes  int64 `json:"system_bytes"`
 	SchemaBytes  int64 `json:"schema_bytes"`
 	RoleBytes    int64 `json:"role_bytes"`
@@ -129,6 +130,7 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 		s.Invalid++
 	}
 	s.PromptBytes += int64(u.PromptBytes)
+	s.InboxBytes += int64(u.InboxBytes)
 	s.SystemBytes += int64(u.SystemBytes)
 	s.SchemaBytes += int64(u.SchemaBytes)
 	s.RoleBytes += int64(u.RoleBytes)

@@ -143,6 +143,9 @@ func printStats(r stats.Report) error {
 		fmt.Fprintf(w, "Recorded bytes  prompt=%d system=%d schema=%d role=%d history=%d  repeated session prompts=%d\n",
 			s.PromptBytes, s.SystemBytes, s.SchemaBytes, s.RoleBytes, s.HistoryBytes, s.Repeated)
 	}
+	if s.InboxBytes > 0 {
+		fmt.Fprintf(w, "Inbox bytes added to prompts  %d\n", s.InboxBytes)
+	}
 	if s.PeakProcess != "" {
 		fmt.Fprintln(w, "Largest run  manager trace", s.PeakProcess)
 	}

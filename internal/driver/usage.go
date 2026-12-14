@@ -12,6 +12,7 @@ type Usage struct {
 	InvalidCounters bool      `json:"invalid_counters,omitempty"`
 
 	HistoryBytes int  `json:"history_bytes,omitempty"`
+	InboxBytes   int  `json:"inbox_bytes,omitempty"`
 	Repeated     bool `json:"repeated_prompt,omitempty"`
 
 	PromptBytes int            `json:"prompt_bytes"`
@@ -36,7 +37,7 @@ type MCPUsage struct {
 // Count the policy, separators and serialization overhead once per request.
 // Retries replace this view. The attempts counter tracks repeated dispatches.
 func (u *Usage) frame(size int) {
-	n := size - u.PromptBytes - u.SystemBytes - u.SchemaBytes - u.RoleBytes - u.HistoryBytes
+	n := size - u.PromptBytes - u.InboxBytes - u.SystemBytes - u.SchemaBytes - u.RoleBytes - u.HistoryBytes
 	if n >= 0 {
 		u.FramingBytes = &n
 	}

@@ -21,7 +21,7 @@ Stop a team with `manager down` and every Actor stays registered.
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Agent shells | Give a Codex or Claude Actor an [offline Docker workspace](#give-an-agent-a-shell). Start fresh, [resume saved work](#resume-work-across-sessions) or [separate runners](#separate-runners-of-the-same-actor). | Manage saved workspaces across hosts. |
 | Memory and storage | Keep handoff notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
-| Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. | Respond to events and deliver messages across hosts. |
+| Communication | [Connect Codex, Claude Code and other MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. Codex and Claude Actors can [see who is working on what](#workspace-board) and [receive updates](#actor-inbox) during a turn. | Respond to events and deliver messages across hosts. |
 | Application control | [Run, inspect and stop a task](#local-application-api) from a trusted MCP client. [Follow Process events](#follow-a-process) without reading prompts. | Support remote application clients. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
 | Sessions | [Talk to Codex or Claude](#interactive-sessions) and reconnect to a conversation held in memory. | Resume conversations after a host restart through application-owned memory. |
@@ -134,6 +134,7 @@ cd ../..
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
 | `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
 | `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Codex or Claude Actor. |
+| `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
 | `manager connection path` | Print the private path for this project's host configuration. |
 | `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Codex and Claude also check their login. |
 | `manager ps` | Group agents by project and show recent activity, including idle agents. |
@@ -818,6 +819,14 @@ or output overflow closes the workspace. A nonzero script exit returns
 the status and output to the agent. A failed launch never falls back
 to the host terminal.
 
+An Actor can run executable scripts and compatible binaries in `/work`
+and `/tmp`. For example, it can create a script in `/work`, mark it
+executable with `chmod +x ./check`, then run `./check`. The interpreter
+must be available in the container. A new file runs only when invoked
+and uses the same user, limits and isolation as other shell commands.
+With persistence enabled, saved tools in `/work` keep their executable
+permissions across sessions. Files in `/tmp` disappear on close.
+
 Treat output as data. It goes to the model and can appear in the answer.
 Manager records tool counts and result sizes without saving command text
 or output. The real container tests run when `MANAGER_TEST_DOCKER`,
@@ -915,7 +924,119 @@ limits still apply. Completion frees capacity while the registration and
 any persistent workspace remain available. Scoped runners ask separately
 for lasting read, inspection and message permissions. Existing shared
 approvals stay with the original configuration. Without this setting
-the workspace ID continues to isolate saved files alone.
+the workspace ID separates saved files and [inboxes](#actor-inbox)
+while the existing Actor concurrency limit applies.
+
+### Share a workspace across Actors
+
+A project runner, executor and reviewer can read the same published
+workspace while keeping their own notes, permissions and inboxes.
+
+```mermaid
+C4Container
+    System_Ext(app, "Application", "Publishes the project index and results")
+    System_Boundary(manager, "Manager") {
+        Container(runner, "Project runner", "Actor", "Private inbox and /work")
+        Container(executor, "Executor", "Actor", "Private inbox and /work")
+        Container(reviewer, "Reviewer", "Actor", "Private inbox and /work")
+        ContainerDb(shared, "Shared workspace", "Read-only volume", "INDEX.md and published files")
+        ContainerDb(board, "Workspace board", "Private registry files", "Live claims, findings and failed attempts")
+    }
+    Rel(app, shared, "Publishes revisions")
+    Rel(runner, shared, "Reads approved files")
+    Rel(executor, shared, "Reads approved files")
+    Rel(reviewer, shared, "Reads approved files")
+    Rel(runner, board, "Checks who is working where")
+    Rel(executor, board, "Shares findings")
+    Rel(reviewer, board, "Watches changes through its inbox")
+```
+
+Give each Actor the [same volume](#mount-storage-on-an-agent), for
+example `demo:/workspace:ro`. Bind `demo` to the same directory in each
+private connection and list the files that Actor may read. Pass the same
+trusted `project` and `workspace_id` to group their work. The volume
+selects the shared files. The ID alone grants no access. Each Actor
+still needs its own read approval. Its shell checkpoint and `MEMORY.md`
+remain private. Concurrent editing of one writable directory is unsupported.
+
+For an index change, publish the file once and send a short update to
+each interested Actor. Only those Actors spend context on the update.
+The [integration test](tests/inbox_test.go) exercises two concurrent
+Actors reading one index with separate approvals and inboxes.
+
+### Workspace board
+
+The board answers **who is working on what, what did they learn, and
+what have they already tried?** A claim shows the scope the application
+assigned to a live Process. Two Actors can claim the same scope. Manager
+doesn't lock files, monitor file access or grant access to a volume.
+
+1. Enable the [Actor inbox](#actor-inbox) and add `board` alongside it
+   in each participating Agentfile and every private connection, for
+   example `mcp: {manager: [inbox, board]}`. Check for `supports_board: true`
+   in `manager inspect ACTOR --json`.
+2. Use the same Manager registry, exact set of networks serving Manager,
+   task `project` and `workspace_id` for the participating Actors. Both
+   address fields are required. The application chooses which Actors
+   share this ID. Each Actor keeps its own inbox and shell.
+3. Give a direct task a top-level `scope` to claim its area. Use a relative
+   label up to 128 bytes with letters, digits, dots, underscores, hyphens
+   and slash-separated segments. Use `.` for the whole board.
+
+For example, send this envelope to `manager run executor --json` or to
+the application API's `run` tool.
+
+```json
+{
+  "version": 1,
+  "request_id": "check-retries-17",
+  "project": "demo",
+  "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "scope": "imports/retries",
+  "input": {"prompt": "Check the retry rules and share your finding on the board."}
+}
+```
+
+Inspect from any participating Actor. The first argument selects the
+Actor whose access and watch to use. The view includes all teammates'
+claims, with Actor and Process IDs, and the 32 most recent notes. JSON
+also includes runner IDs when enabled.
+
+```sh
+manager board reviewer demo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+```
+
+The Actor uses one MCP tool, `manager.board`. Manager supplies the
+author, scope and Process ID. Treat notes as untrusted data.
+
+| Arguments | Effect |
+| --- | --- |
+| `{}` | Read the board, the current watch and the caller's own scope. |
+| `{"finding":"A retry keeps the original import ID."}` | Share a finding on the caller's live claim. |
+| `{"trail":"A new ID created a duplicate import."}` | Record an unsuccessful approach on that claim. |
+| `{"watch":"imports"}` | Follow future changes by others under `imports`, including `imports/retries`. |
+| `{"watch":"."}` or `{"watch":""}` | Follow the whole board or stop following. |
+
+Omit `scope` to read and watch without publishing. The trusted application's
+`board` tool takes `project`, `workspace_id` and optionally `watch`. Only a
+live Actor with a claim can publish a note. Manager retires claims on exit
+or crash recovery. An unsuccessful exit leaves a trail with the final
+status. Prompts, provider errors and answers are never copied automatically.
+
+One watch per Actor and workspace feeds its inbox on topic `board` in
+`later` mode. Check manually or set the inbox watch to batch by count or
+age. Manager checks for changes when the inbox is read, including while
+an application waits for readiness. This starts no model turn. For a
+request that needs action now, use the application's existing
+`notify` tool with `mode: now`. Updates use tokens when delivered.
+
+Manager holds up to 128 simultaneous claims. Each note is one printable
+line of up to 512 bytes. A full inbox pauses delivery. Manager keeps the
+last 128 changes for replay and signals a refresh if a watcher falls
+behind that window. Board files are owner-only and unencrypted. Keep
+secrets out of scopes and notes. Their contents stay out of Process history
+and usage reports. Changing board access or networks selects a separate
+inbox so old messages cannot cross that boundary.
 
 ### Mount storage on an agent
 
@@ -1422,7 +1543,7 @@ handshake, call the following tools with JSON arguments.
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
-| `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, system instructions and schema rules apply. |
+| `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, [board scope](#workspace-board), system instructions and schema rules apply. |
 | `inspect` | `{"request_id":"review-1"}` | Actor, Process ID, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
 | `stop` | `{"request_id":"review-1","process_id":"<exact ID>"}` | The Process's terminal status. Both IDs must match a live task on this Actor. |
 
@@ -1438,6 +1559,59 @@ After a disconnect, inspect the original request before deciding how to
 proceed. Each connection is bound to the starting registration revision.
 If `run` returns `revision_changed`, check the registration again and
 reconnect. Use `manager trace` for history across revisions.
+
+### Actor inbox
+
+Manager can deliver a message with the next model request or alongside
+a successful Manager tool result. The Actor receives the message body
+as untrusted data and can act without a separate fetch. Queueing, timing
+and checking readiness use **zero model calls**. The message itself uses
+input tokens when the model sees it.
+
+Enable `inbox` in the Agentfile and every private connection under
+`mcp: {manager: [inbox]}`, keeping any other tools you use. Both the Role
+and Agentfile need `mcp.call` and the Actor needs a network serving
+`manager`. Check for `supports_inbox: true` in `manager inspect ACTOR --json`.
+Reconnect `manager api ACTOR` after changing its registration or binding.
+
+The application gets four additional MCP tools. Include the same
+`project` and `workspace_id` as the intended task in **every** call.
+The examples below show only the remaining arguments.
+
+| Tool | Example arguments | Effect |
+| --- | --- | --- |
+| `notify` | `{"id":"job-7","topic":"results","message":"Executor finished."}` | Queue for later, the default. |
+| `notify` | `{"id":"block-3","mode":"now","message":"Executor needs a decision."}` | Make this message ready immediately, even under a manual watch. |
+| `watch` | `{"watch":{"topic":"results","count":3,"after_seconds":900}}` | Deliver after three matching updates or 15 minutes from the oldest, whichever comes first. |
+| `watch` | `{"wait_seconds":60}` | Wait up to 60 seconds for readiness without changing the watch. |
+| `inbox` | `{}` | Read pending messages and status without consuming them. |
+| `ack` | `{"id":"job-7"}` | Clear one pending version handled by the application. |
+
+An Actor has one tool, `manager.inbox`, for its own inbox. An empty
+call reads pending messages manually. Pass `watch` to change the rule
+or `{"watch":{}}` to return to manual checks. A watch replaces the previous
+rule. Omit `topic` to match all later messages. Only the trusted application
+can publish. Use a fresh ID for every update and reuse it for a retry.
+A stable `key` such as `INDEX.md` replaces an older update on the same
+topic. Use one key per executor to count distinct pending reports.
+
+**When an Actor is idle**, a waiting application sees `ready` and
+`urgent` counts. It decides whether to start a paid turn with `run`.
+Manager never starts a turn automatically or interrupts a provider call
+already in progress. A running Actor can receive an update at its next
+tool result. Otherwise it stays queued for the next turn. A successful
+turn clears the versions delivered to it. A failed turn releases its
+messages for retry. Delivery does not prove that the Actor took action.
+
+Each private inbox survives restarts in an owner-only, unencrypted file
+beside `connections.yaml`. The registry, Actor, private profiles, project
+and workspace select it. Keep secrets out of messages. Manager accepts up
+to 64 updates, 1 KiB of text each and 8 KiB of encoded messages total.
+An overflow returns `inbox_full`. Manager remembers hashes for the last
+128 accepted IDs. A watch can wait up to seven days from the oldest
+matching message. `manager trace` reports inbox bytes added to a prompt.
+Messages delivered with tools count toward tool result bytes. Message
+bodies stay out of Process history and usage reports.
 
 ### Follow a Process
 

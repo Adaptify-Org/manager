@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -65,19 +67,42 @@ type taskRequest struct {
 	Review         *review     `json:"-"`
 	Project        string      `json:"project,omitempty"`
 	WorkspaceID    workspaceID `json:"workspace_id,omitempty"`
+	Scope          workScope   `json:"scope,omitempty"`
 	session        *Session
 	started        func(string)
 	expected       *uint64
+	apiBinding     *string
 	Version        int             `json:"version"`
 	RequestID      string          `json:"request_id"`
 	Input          json.RawMessage `json:"input"`
+}
+
+// UniqueFields checks the original envelope before Go or the MCP SDK can
+// collapse duplicate project, workspace or message selectors.
+func UniqueFields(data []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if first, err := d.Token(); err != nil || first != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		key, err := d.Token()
+		name, ok := key.(string)
+		name = strings.ToLower(name)
+		if err != nil || !ok || seen[name] || d.Decode(new(json.RawMessage)) != nil {
+			return false
+		}
+		seen[name] = true
+	}
+	last, err := d.Token()
+	return err == nil && last == json.Delim('}') && d.Decode(new(any)) == io.EOF
 }
 
 func readTask(src io.Reader) (taskRequest, bool) {
 	const limit = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(src, limit+1))
 	var q taskRequest
-	if err != nil || len(data) > limit || !utf8.Valid(data) {
+	if err != nil || len(data) > limit || !utf8.Valid(data) || !UniqueFields(data) {
 		return q, false
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -171,11 +196,25 @@ func (h *Host) RunTask(ctx context.Context, name string, src io.Reader) TaskResp
 // RunTaskObserved optionally pins a registration revision and reports the
 // committed Process ID before dispatch. Refusals have no callback.
 func (h *Host) RunTaskObserved(ctx context.Context, name string, src io.Reader, expected *uint64, started func(string)) TaskResponse {
+	return h.submit(ctx, name, src, expected, nil, started)
+}
+
+// RunAPITask also pins inbox access to the profile available at handshake.
+// A stale application connection must not consume a new binding's updates.
+func (h *Host) RunAPITask(ctx context.Context, name string, src io.Reader, revision uint64, box *Inbox, started func(string)) TaskResponse {
+	var binding string
+	if box != nil && box.host == h && box.name == name && box.revision == revision {
+		binding = box.binding
+	}
+	return h.submit(ctx, name, src, &revision, &binding, started)
+}
+
+func (h *Host) submit(ctx context.Context, name string, src io.Reader, expected *uint64, binding *string, started func(string)) TaskResponse {
 	q, valid := readTask(src)
 	if !valid {
 		return TaskResponse{Status: "refused", Error: "invalid_request"}
 	}
-	q.started, q.expected = started, expected
+	q.started, q.expected, q.apiBinding = started, expected, binding
 	return h.runTask(ctx, name, q, nil)
 }
 
@@ -206,6 +245,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	transfer, ok := h.authorizeHandoff(before, name, q, from)
 	if !ok {
 		res.Error = "handoff_unavailable"
+		return res
+	}
+	if q.Scope != "" && (from != nil || q.Review != nil || q.Project == "" || q.WorkspaceID == "" || !h.OpenInbox(&before, name).SupportsBoard()) {
+		res.Error = "board_unavailable"
 		return res
 	}
 	var stream *driver.Stream
@@ -244,11 +287,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		p.RunnerID = runner
 		p.Stoppable = a.Agent.ModelTask()
 		p.Project = q.Project
-		if q.WorkspaceID != "" {
-			// Only the derived scope crosses into the MCP process. Volume
-			// grants continue to use Project alone.
-			p.WorkspaceScope = q.WorkspaceID.scope()
-		}
+		// Volume grants continue to use Project alone.
+		p.WorkspaceScope = q.WorkspaceID.scope()
 		p.Slot = slot
 		var err error
 		lease, err = h.lease(p.leaseName())
@@ -268,10 +308,20 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 				from.recordSend(r)
 			}
 		} else if tools := r.modelTools(&p); a.Agent.ModelTask() && len(tools) > 0 {
+			if slices.Contains(tools, "inbox") && h.claimInbox(r, &p, task, q.apiBinding) != nil {
+				res.Error = "inbox_unavailable"
+				return nil
+			}
 			task.MCP = driver.MCP{Executable: h.executable, Args: []string{"__mcp", h.home, name, p.ID}, Tools: tools}
 		}
 		p.Connection, p.Usage = task.Connection, task.Usage
 		p.RequestID, p.BackendID, p.Status = q.RequestID, task.BackendID, "running"
+		if q.Scope != "" {
+			if err := h.startBoard(r, &p, string(q.Scope)); err != nil {
+				res.Error = err.Error()
+				return nil
+			}
+		}
 		r.Processes = append(r.Processes, p)
 		if err := h.save(r); err != nil {
 			return err
@@ -317,6 +367,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		mergeObservations(task.Usage, p.Usage)
 		p.Usage = task.Usage
+		var box mailbox
+		if p.InboxBinding != "" {
+			box = p.mailbox()
+		}
 		if runErr != nil && context.Cause(ctx) == errStopped && runErr.Error() == "interrupted" {
 			p.Failure = "interrupted"
 			p.finish("stopped")
@@ -331,6 +385,14 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		if err := h.save(r); err != nil {
 			return err
+		}
+		if box.file != "" {
+			// A failed cleanup is retried on the next access using the
+			// committed status. Never rerun a successful provider call.
+			if q.Scope != "" {
+				_, _ = h.loadBoard(r, box.board)
+			}
+			_ = h.withQueue(r, box, nil)
 		}
 		res.bind(*p)
 		res.Error, res.Result = p.Failure, result

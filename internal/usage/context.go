@@ -61,6 +61,9 @@ func (r *Run) account() {
 	}
 	if r.Driver != "mcp" {
 		part("prompt", u.PromptBytes)
+		if u.InboxBytes > 0 {
+			part("inbox", u.InboxBytes)
+		}
 		part("system", u.SystemBytes)
 		part("role", u.RoleBytes)
 		part("schema", u.SchemaBytes)

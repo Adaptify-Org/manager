@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -106,6 +107,29 @@ func executable(path string) bool {
 func Permits(home, name string, a agent.Actor) bool {
 	_, err := load(home, name, a)
 	return err == nil
+}
+
+// InboxBinding pins every approved fallback, including profiles that are
+// temporarily logged out. Reading a mailbox must never probe the provider.
+// Satisfies: S1.7.2.
+func InboxBinding(home, name string, a agent.Actor) string {
+	profiles, err := load(home, name, a)
+	if err != nil {
+		return ""
+	}
+	return inboxBinding(a, profiles)
+}
+
+func inboxBinding(a agent.Actor, profiles []connection) string {
+	if !a.Agent.ModelTask() || len(profiles) == 0 || len(a.Networks) == 0 || !slices.Contains(a.Agent.MCP["manager"], "inbox") {
+		return ""
+	}
+	data, err := json.Marshal([]any{"inbox-v1", a.Agent.Model, profiles})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // Check resolves the exact binding and verifies the provider login without

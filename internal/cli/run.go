@@ -28,6 +28,7 @@ Everyday
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
   manager api ACTOR
+  manager board ACTOR PROJECT WORKSPACE_ID [--json]
   manager session ACTOR [--detach | --resume ID | --close ID] [--json]
   manager down
   manager ps [-a] [--check] [--details] [-q | --json] [--filter FIELD=VALUE]
@@ -194,6 +195,8 @@ func Run(args []string) error {
 	switch o.action {
 	case "api":
 		return o.api()
+	case "board":
+		return o.board()
 	case "mount", "unmount":
 		return o.mount()
 	case "permissions", "approve", "deny", "revoke":
