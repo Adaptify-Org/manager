@@ -6,8 +6,8 @@ import (
 )
 
 // Stream belongs to one open conversation. Keep earlier messages out of
-// the system field and the registry. Only engines on the same unchanged,
-// explicitly shared connection may see prior turns. Satisfies: F1.13, S1.20.3.
+// the system field and the registry. Only providers of the same unchanged
+// connection may see prior turns. Satisfies: F1.13, S1.20.3.
 type Stream struct {
 	Emit    func(kind, value string)
 	binding string

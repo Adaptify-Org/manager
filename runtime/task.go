@@ -39,12 +39,13 @@ func (id *workspaceID) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Only an omitted selector may use the registered default implicitly.
+// Only an omitted selector may use the registered default implicitly. The
+// Actor's private connection decides which well-formed names exist.
 type engineName string
 
 func (e *engineName) UnmarshalJSON(data []byte) error {
 	var value string
-	if *e != "" || json.Unmarshal(data, &value) != nil || value != "codex" && value != "claude" {
+	if *e != "" || json.Unmarshal(data, &value) != nil || !driver.ValidName(value) {
 		return errors.New("invalid engine")
 	}
 	*e = engineName(value)
@@ -316,7 +317,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		p := r.newProcess(name)
 		p.TerminalBinding = terminal
 		if task.Engine != "" {
-			p.Engine, p.EngineModel, p.EngineBinding = task.Engine, task.Model(), task.EngineBinding
+			p.Engine, p.Account, p.EngineModel, p.EngineBinding = task.Engine, task.Account(), task.Model(), task.EngineBinding
 		}
 		task.ProcessID, p.RequestID = p.ID, q.RequestID
 		p.Handoff = transfer

@@ -143,8 +143,12 @@ func (o options) inspect() error {
 		if driver.ClaudeCLI(p.Dir, name, a) {
 			report["model_engine"] = "claude-cli"
 		}
-		if engines := driver.Engines(p.Dir, name, a); len(engines) > 0 {
-			report["engines"] = engines
+		if providers := driver.Providers(p.Dir, name, a); len(providers) > 0 {
+			var engines []string
+			for _, provider := range providers {
+				engines = append(engines, provider.Name)
+			}
+			report["engines"], report["providers"] = engines, providers
 			if row.Readiness != nil {
 				// Every selector uses the same local Docker Agent and slots.
 				checks := make(map[string]runtime.Readiness)
@@ -241,8 +245,12 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		}
 		field("Terminal", fmt.Sprintf("%s (live=%t, network=%t, memory=%s)", name, grant.Live, grant.Network, memory))
 	}
-	if engines := driver.Engines(p.Dir, row.Actor, a); len(engines) > 0 {
-		field("Engines", strings.Join(engines, ", ")+" (default first)")
+	if providers := driver.Providers(p.Dir, row.Actor, a); len(providers) > 0 {
+		var engines []string
+		for _, provider := range providers {
+			engines = append(engines, fmt.Sprintf("%s (%s, %s)", provider.Name, provider.Account, provider.Model))
+		}
+		field("Engines", strings.Join(engines, ", ")+", default first")
 	}
 	if len(a.Connection) > 0 {
 		field("Profile", a.Connection)

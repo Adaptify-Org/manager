@@ -44,10 +44,12 @@ actors:
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [list, inbox]}\n")
 	s.run("compose", "apply")
 	path = s.run("connection", "path")
-	binding = fmt.Sprintf(`version: 1
+	binding = fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: %s, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list, inbox]}}
-`, model, exe, dir)
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: default, account: main, model: %s}], networks: [team], mcp: {manager: [list, inbox]}}
+`, exe, dir, model)
 	write(t, path, binding)
 	return
 }

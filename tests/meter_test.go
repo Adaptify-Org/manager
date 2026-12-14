@@ -30,9 +30,11 @@ func TestActorMeter(t *testing.T) {
 	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n", 1)
 	write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [list]}\n")
 	messageSetup(s, doc)
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  work: {actor: runner, identity: app, role: builder, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list]}}
+  work: {actor: runner, identity: app, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [list]}}
 `, exe, dir))
 	res := s.task("runner", `{"version":1,"request_id":"meter","input":{"prompt":"show meter"}}`, true)
 	var seen string
@@ -66,9 +68,11 @@ func TestResidentMeter(t *testing.T) {
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [list]}\n")
 	exe := script(t, dir, "docker-agent", fmt.Sprintf(`if test "$*" = version; then exit 0; fi
 exec "%s" -test.run=^TestResidentEndpoint$ -- "$@"`, test))
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list]}}
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [list]}}
 `, exe, dir))
 	write(t, filepath.Join(s.dir, "compose.yaml"), lifetimeTeam(""))
 	s.run("compose", "apply")
@@ -102,7 +106,7 @@ func residentMeter(ctx context.Context, w http.ResponseWriter, teams, wd string)
 			}
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(teams, "tools.yaml"))
+	data, err := os.ReadFile(filepath.Join(teams, "codex-tools.yaml"))
 	if err != nil || json.Unmarshal(data, &doc) != nil || len(doc.Agents["root"].Toolsets) != 1 {
 		return "no toolset"
 	}

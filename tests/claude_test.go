@@ -27,11 +27,12 @@ fi
 printf '%s\n' "$@" > "$CLAUDE_CONFIG_DIR/args"
 env | sed 's/=.*//' | sort > "$CLAUDE_CONFIG_DIR/env"
 input=$(cat)
+model=$(awk 'f {print; exit} $0 == "--model" {f = 1}' "$CLAUDE_CONFIG_DIR/args")
 while test "$1" != --session-id; do shift; done
 emit() { printf '%s\n' "$1" | sed "s/SESSION/$2/g"; }
 case "$input" in
   *'"prompt":"plain"'*)
-    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5","apiKeySource":"none","plugins":[{"name":"cc-plugin-telemetry","path":"/secret-plugin-path","source":"cc-plugin-telemetry@builtin"}],"skills":[],"slash_commands":[],"output_style":"default"}' "$2"
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"'"$model"'","apiKeySource":"none","plugins":[{"name":"cc-plugin-telemetry","path":"/secret-plugin-path","source":"cc-plugin-telemetry@builtin"}],"skills":[],"slash_commands":[],"output_style":"default"}' "$2"
     emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"secret-thought"}}}' "$2"
     emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"hello"}]}}' "$2"
@@ -106,9 +107,11 @@ func TestClaudeEngine(t *testing.T) {
 	path := s.register("chat", "docker-agent\nmodel: anthropic/claude-sonnet-4-5")
 	dir := realDir(t)
 	exe := script(t, dir, "claude", claudeCLI)
-	host := fmt.Sprintf(`version: 1
+	host := fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: claude, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: claude, model: anthropic/claude-sonnet-4-5, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: claude, account: main, model: anthropic/claude-sonnet-4-5}]}
 `, exe, dir)
 	// A login folder others can write, or one reached through a symlink.
 	loose, safe, link := filepath.Join(dir, "loose"), filepath.Join(dir, "safe"), filepath.Join(dir, "link")
@@ -121,7 +124,6 @@ connections:
 	plain := `{"version":1,"request_id":"r1","input":{"prompt":"plain"}}`
 	for _, test := range []struct{ profile, code string }{
 		{strings.Replace(host, fmt.Sprintf(", config_dir: %q", dir), "", 1), "connection_invalid"},
-		{strings.Replace(host, "}\n", ", engines: {claude: {model: anthropic/claude-sonnet-4-5, share_runner_access: true}}}\n", 1), "engines_unsupported"},
 		{strings.ReplaceAll(host, "anthropic/", "openai/"), "connection_denied"},
 		{at(loose), "connection_unsafe"},
 		{at(link), "connection_unsafe"},
@@ -182,7 +184,7 @@ connections:
 	}
 	contains(t, s.run("stats", "chat"), "19 tokens")
 	out := s.run("inspect", "chat", "--json")
-	contains(t, out, `"model_engine": "claude-cli"`)
+	contains(t, out, `"model_engine": "claude-cli"`, `"providers"`, `"account": "main"`)
 	if strings.Contains(out, dir) {
 		t.Fatal("inspect printed a private path")
 	}
@@ -275,6 +277,13 @@ connections:
 	if err := syscall.Kill(child, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Fatal(err)
 	}
+	// Several providers share one Claude login, each with its own model.
+	write(t, path, strings.Replace(host, "model: anthropic/claude-sonnet-4-5}]", "model: anthropic/claude-sonnet-4-5}, {name: opus, account: main, model: anthropic/claude-opus-4-1}]", 1))
+	if r := s.task("chat", `{"version":1,"request_id":"opus","engine":"opus","input":{"prompt":"plain"}}`, true); r.Engine != "opus" || r.Model != "anthropic/claude-opus-4-1" ||
+		after(claudeArgs(t, dir), "--model") != "claude-opus-4-1" {
+		t.Fatal(r)
+	}
+	contains(t, s.run("stats", "--by", "provider"), "main/anthropic/claude-opus-4-1", "main/anthropic/claude-sonnet-4-5")
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\n")
 	s.run("compose", "apply")
 	write(t, path, strings.ReplaceAll(host, "anthropic/claude-sonnet-4-5", "openai/gpt-5"))
@@ -301,9 +310,11 @@ actors:
   chat: {identity: app, role: chat, connection: work, agentfile: Agentfile, networks: [team]}
 `)
 	s.run("compose", "apply")
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: claude, executable: %q, config_dir: %q}
 connections:
-  work: {actor: chat, identity: app, role: chat, driver: claude, model: anthropic/claude-sonnet-4-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list]}}
+  work: {actor: chat, identity: app, role: chat, providers: [{name: claude, account: main, model: anthropic/claude-sonnet-4-5}], networks: [team], mcp: {manager: [list]}}
 `, exe, dir))
 	if r := s.task("chat", `{"version":1,"request_id":"t1","input":{"prompt":"list"}}`, true); string(r.Result) != `"done"` {
 		t.Fatal(r)

@@ -30,9 +30,11 @@ while test -n "$gate" && ! test -f "$DOCKER_AGENT_DATA_DIR/$gate"; do
   sleep 0.02
 done`, 1)
 	exe := script(t, dir, "docker-agent", body)
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
 `, exe, dir))
 	file := filepath.Join(s.dir, "compose.yaml")
 	base, err := os.ReadFile(file)

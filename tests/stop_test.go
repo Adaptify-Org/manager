@@ -63,16 +63,18 @@ func TestStopDevelopment(t *testing.T) {
 	write(t, filepath.Join(s.dir, "compose.yaml"), string(team)+"    runner_instances: true\n")
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main:
+    driver: docker-agent
+    executable: %q
+    config_dir: %q
 connections:
   builder:
     actor: builder
     identity: team
     role: builder
-    driver: docker-agent
-    model: openai/gpt-5
-    executable: %q
-    config_dir: %q
+    providers: [{name: codex, account: main, model: openai/gpt-5}]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}
