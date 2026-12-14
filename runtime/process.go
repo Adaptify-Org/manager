@@ -83,6 +83,9 @@ func (p *Process) finish(status string) {
 // Slot zero keeps the original lease name. Actor names cannot contain dots.
 // Satisfies: F1.15.
 func (p Process) leaseName() string {
+	if p.Resident() {
+		return p.Actor + ".agent"
+	}
 	if p.Slot == 0 {
 		return p.Actor
 	}
@@ -128,7 +131,7 @@ func (h *Host) recover(r *Registry) error {
 			changed = true
 		} else if p.Status == "starting" {
 			if _, err := h.exchange(p.ID, request{Op: "ping"}); err == nil {
-				p.Status = "running"
+				r.markRunning(p)
 				changed = true
 			}
 		}
@@ -188,29 +191,38 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 	if !ok {
 		return Process{}, fmt.Errorf("unknown actor %q", name)
 	}
-	if a.Agent.Driver != "echo" {
+	if a.Agent.Driver != "echo" && !a.Agent.ModelTask() {
 		if a.Agent.Driver == "mcp" {
 			return Process{}, fmt.Errorf("use manager mcp for %s", name)
 		}
 		return Process{}, fmt.Errorf("use manager run for %s", name)
 	}
-	if p := r.Live(name); p != nil {
-		if p.RequestID != "" {
-			return *p, errors.New("actor is running a task")
+	if p := r.worker(name); p != nil {
+		if p.Resident() {
+			if err := h.checkAgent(*p); err != nil {
+				return *p, err
+			}
+			return *p, nil
 		}
 		if _, err := h.exchange(p.ID, request{Op: "ping"}); err != nil {
 			return *p, fmt.Errorf("worker holds its lease but is unreachable: %w", err)
 		}
 		return *p, nil
 	}
-	lease, err := h.lease(name)
+	if r.Live(name) != nil {
+		return Process{}, errors.New("actor is running a task")
+	}
+	if a.Agent.ModelTask() && !driver.Permits(h.home, name, a) {
+		return Process{}, errors.New("model connection unavailable, check manager ps --check")
+	}
+	p := r.newProcess(name)
+	lease, err := h.lease(p.leaseName())
 	if err != nil {
 		return Process{}, err
 	}
 	if lease == nil {
 		return Process{}, errors.New("worker holds a lease, refusing duplicate start")
 	}
-	p := r.newProcess(name)
 	if len(h.socket(p.ID)) >= 104 {
 		lease.Close()
 		return Process{}, errors.New("socket path too long, choose a shorter MANAGER_HOME")
@@ -237,7 +249,7 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 		deadline := time.Now().Add(4 * time.Second)
 		for {
 			if _, e := h.exchange(p.ID, request{Op: "ping"}); e == nil {
-				current.Status = "running"
+				r.markRunning(current)
 				return *current, h.save(r)
 			}
 			if time.Now().After(deadline) {
@@ -272,24 +284,38 @@ func (h *Host) stop(r *Registry, name, id string) error {
 		return fmt.Errorf("unknown actor %q", name)
 	}
 	p := r.live(name, id)
+	if p == nil && id == "" && r.Wake[name] {
+		delete(r.Wake, name)
+		return h.save(r)
+	}
 	if p == nil {
 		return nil
 	}
 	if p.RequestID != "" {
 		return fmt.Errorf("foreground task %s is active, interrupt its caller", p.ID)
 	}
+	return h.stopWorker(r, p, false)
+}
+
+func (h *Host) stopWorker(r *Registry, p *Process, wake bool) error {
+	if r.busy(p.Actor) {
+		return errors.New("actor is working, stop its active request first")
+	}
 	if _, err := h.exchange(p.ID, request{Op: "stop"}); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
-		f, err := h.lease(name)
+		f, err := h.lease(p.leaseName())
 		if err != nil {
 			return err
 		}
 		if f != nil {
 			f.Close()
 			p.finish("stopped")
+			if !wake {
+				delete(r.Wake, p.Actor)
+			}
 			return h.save(r)
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -317,6 +343,13 @@ func (h *Host) Down() ([]string, error) {
 	var stopped []string
 	err := h.locked(func(r *Registry) error {
 		var problems []error
+		for name := range r.Wake {
+			if r.Live(name) == nil {
+				if err := h.stop(r, name, ""); err != nil {
+					problems = append(problems, err)
+				}
+			}
+		}
 		for i := range r.Processes {
 			p := &r.Processes[i]
 			if !p.active() {

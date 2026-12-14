@@ -39,20 +39,27 @@ func (l *Limits) validate() error {
 	if l.Concurrency != nil && *l.Concurrency <= 0 {
 		return errors.New("limits.concurrency must be positive")
 	}
-	if l.Duration != "" {
+	if l.Duration != "" && l.Duration != "unlimited" {
 		d, err := time.ParseDuration(l.Duration)
 		if err != nil || d <= 0 || d > 10*time.Minute {
-			return errors.New("limits.duration must be positive and at most 10m")
+			return errors.New("limits.duration must be unlimited or positive and at most 10m")
 		}
 	}
 	return nil
 }
 
-// Timeout returns the shortest explicit deadline, defaulting to two minutes.
+// Timeout returns the shortest explicit deadline. Zero means the operator
+// chose unlimited and no other layer imposed a finite limit.
+// Satisfies: F1.14.
 func (t Team) Timeout(name string) time.Duration {
 	a := t.Actors[name]
 	timeout := time.Duration(a.Agent.Timeout) * time.Second
+	unlimited := false
 	for _, limits := range []*Limits{t.Limits, a.Limits} {
+		if limits != nil && limits.Duration == "unlimited" {
+			unlimited = true
+			continue
+		}
 		if limits != nil && limits.Duration != "" {
 			d, _ := time.ParseDuration(limits.Duration)
 			if timeout == 0 || d < timeout {
@@ -60,7 +67,7 @@ func (t Team) Timeout(name string) time.Duration {
 			}
 		}
 	}
-	if timeout == 0 {
+	if timeout == 0 && !unlimited {
 		return 2 * time.Minute
 	}
 	return timeout

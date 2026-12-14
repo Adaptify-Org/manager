@@ -17,13 +17,14 @@ var sessionID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 // deltas are visible to a client before the terminal event.
 // Satisfies: F1.9, F1.13.
 type agentEvents struct {
-	task    *Task
-	buffer  bytes.Buffer
-	size    int
-	pending map[string]string
-	answer  strings.Builder
-	stopped bool
-	failure error
+	expected string
+	task     *Task
+	buffer   bytes.Buffer
+	size     int
+	pending  map[string]string
+	answer   strings.Builder
+	stopped  bool
+	failure  error
 }
 
 func (w *agentEvents) Write(p []byte) (int, error) {
@@ -68,11 +69,17 @@ func (w *agentEvents) consume(line []byte) {
 	t := w.task
 	invalid := errors.New("invalid_response")
 	if w.stopped || json.Unmarshal(line, &e) != nil || e.Type == "" || e.Agent != "" && e.Agent != "root" ||
+		w.expected != "" && e.Session != "" && e.Session != w.expected ||
 		t.BackendID != "" && e.Session != "" && t.BackendID != e.Session {
 		w.failure = invalid
 		return
 	}
 	switch e.Type {
+	case "session_title":
+		if w.expected == "" || e.Session != w.expected {
+			w.failure = invalid
+		}
+		return
 	case "toolset_info":
 		if !e.Loading && e.Available != len(t.MCP.Tools) {
 			w.failure = errors.New("unexpected_tool")

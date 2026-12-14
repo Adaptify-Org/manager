@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"manager/internal/services"
 )
@@ -34,7 +35,9 @@ type Network struct {
 }
 
 type Actor struct {
-	RunnerInstances bool `yaml:"runner_instances,omitempty" json:"runner_instances,omitempty"`
+	Strategy        string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
+	Timeout         string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	RunnerInstances bool   `yaml:"runner_instances,omitempty" json:"runner_instances,omitempty"`
 
 	Volumes    []string  `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 	Limits     *Limits   `yaml:"limits,omitempty" json:"limits,omitempty"`
@@ -45,6 +48,35 @@ type Actor struct {
 	Driver     string    `yaml:"driver" json:"driver,omitempty"`
 	Networks   []string  `yaml:"networks" json:"networks,omitempty"`
 	Agent      Agentfile `yaml:"-" json:"agent"`
+}
+
+// Lifetime governs an attached Docker Agent between requests. The Agentfile
+// and limits independently control the duration of a request.
+// Satisfies: S1.3.2.
+func (a Actor) Lifetime() string {
+	if a.Strategy == "" {
+		return "always"
+	}
+	return a.Strategy
+}
+
+func (a Actor) validateLifetime() error {
+	if !a.Agent.ModelTask() && (a.Strategy != "" || a.Timeout != "") {
+		return errors.New("strategy and timeout require docker-agent")
+	}
+	switch a.Lifetime() {
+	case "always", "on-demand":
+		if a.Timeout != "" {
+			return errors.New("timeout requires strategy idle")
+		}
+	case "idle":
+		if d, err := time.ParseDuration(a.Timeout); err != nil || d <= 0 {
+			return errors.New("idle requires a positive timeout such as 30m")
+		}
+	default:
+		return errors.New("expected strategy always, on-demand or idle")
+	}
+	return nil
 }
 
 // Team holds registrations only. Start is a request for this invocation.
@@ -192,6 +224,9 @@ func (c Compose) Validate() error {
 		}
 	}
 	for name, a := range c.Actors {
+		if err := a.validateLifetime(); err != nil {
+			return fmt.Errorf("actor %s: %w", name, err)
+		}
 		if a.RunnerInstances && !a.Agent.ModelTask() {
 			return fmt.Errorf("actor %s: runner_instances requires a model driver", name)
 		}
@@ -234,7 +269,7 @@ func (c Compose) Validate() error {
 			return fmt.Errorf("cannot start unknown actor %q", name)
 		} else if a.Agent.Driver == "mcp" {
 			return fmt.Errorf("use manager mcp %s from the client, remove it from start", name)
-		} else if a.Agent.Driver != "echo" {
+		} else if a.Agent.Driver != "echo" && !a.Agent.ModelTask() {
 			return fmt.Errorf("actor %s takes tasks with manager run, remove it from start", name)
 		}
 	}

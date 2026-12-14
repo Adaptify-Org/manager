@@ -16,6 +16,9 @@ import (
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
+	ResidentDir  string
+	OpenTurn     func() (*Turn, error)
+	ProcessID    string
 	InboxBinding string
 	Inbox        string
 	remember     func(json.RawMessage)
@@ -97,6 +100,9 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			if err != nil {
 				return nil, errors.New("invalid_input")
 			}
+			if t.ResidentDir != "" {
+				return t.runResident(ctx, body, schema)
+			}
 			return t.runAgent(ctx, lease, body, schema)
 		}
 	case "cortexos":
@@ -113,12 +119,18 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 // Run only returns safe error codes. Stderr, payloads and provider errors
 // must never be copied into a Process record.
 func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(ctx, t.timeout)
-	defer cancel()
+	if t.timeout > 0 {
+		timed, cancel := context.WithTimeout(ctx, t.timeout)
+		defer cancel()
+		ctx = timed
+	}
 	if t.Usage != nil {
 		t.Usage.Attempts++
 	}
 	out, err := t.run(ctx, lease)
+	if errors.Is(err, errCleanup) {
+		return nil, err
+	}
 	switch ctx.Err() {
 	case context.Canceled:
 		return nil, errors.New("interrupted")

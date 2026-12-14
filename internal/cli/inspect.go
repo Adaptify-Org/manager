@@ -121,6 +121,9 @@ func (o options) inspect() error {
 			return ctx.Err()
 		}
 		row.Readiness = &check
+		if row.State == "ready" && check.State == "blocked" {
+			row.State = "blocked"
+		}
 	}
 	if o.json {
 		inbox := slices.Contains(access.MCP["manager"], "inbox") && driver.InboxBinding(p.Dir, name, a) != ""
@@ -218,7 +221,16 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		}
 		field("Check", desc)
 	}
-	field("Status", fmt.Sprintf("%s  (%d/%d slots in use)", row.Status, row.Active, row.Capacity))
+	status := row.Status
+	if row.State != "" {
+		status = row.State + " / " + row.Activity
+		strategy := row.Strategy
+		if a.Timeout != "" {
+			strategy += " (" + a.Timeout + ")"
+		}
+		field("Strategy", strategy)
+	}
+	field("Status", fmt.Sprintf("%s  (%d/%d slots in use)", status, row.Active, row.Capacity))
 	if len(row.Sessions) > 0 {
 		field("Sessions", strings.Join(row.Sessions, ", "))
 	}
@@ -226,7 +238,11 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		field("Process", id)
 	}
 	if len(a.Connection) > 0 {
-		field("Timeout", r.Timeout(row.Actor))
+		if duration := r.Timeout(row.Actor); duration > 0 {
+			field("Timeout", duration)
+		} else {
+			field("Timeout", "unlimited")
+		}
 	}
 	if s := limitsText(r.Limits); s != "" {
 		field("Project limits", s)

@@ -1,0 +1,211 @@
+package driver
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"manager/agent"
+)
+
+// Resident owns a private Docker Agent API. It has no history or task grants
+// of its own. Only the supervising worker can hand out its socket location.
+// Satisfies: S1.3.2, F1.9.
+type Resident struct {
+	Dir     string
+	Binding string
+	Done    <-chan struct{}
+	cancel  context.CancelFunc
+	failed  atomic.Bool
+}
+
+var unavailable = errors.New("agent_unavailable")
+
+// Bind the endpoint to the approved profile. Detect executable replacement or
+// env-file rotation without reading provider secrets into Manager.
+func (c connection) binding() string {
+	env, err := c.envFile()
+	if err != nil {
+		return ""
+	}
+	material, err := json.Marshal(c)
+	if err != nil {
+		return ""
+	}
+	hash := sha256.New()
+	hash.Write(material)
+	for _, path := range []string{c.Executable, env} {
+		if path == "" {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return ""
+		}
+		stat := info.Sys().(*syscall.Stat_t)
+		if json.NewEncoder(hash).Encode([]any{stat.Dev, stat.Ino, info.Size(), info.ModTime().UnixNano()}) != nil {
+			return ""
+		}
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+func (t *Task) Binding() string { return t.profile.binding() }
+
+// ResidentBinding checks private configuration without launching a model.
+func ResidentBinding(home, name string, a agent.Actor) string {
+	c, err := load(home, name, a)
+	if err != nil {
+		return ""
+	}
+	return c.binding()
+}
+
+// Docker Agent loads a fixed set of teams at startup. A delegated question
+// has no tools, a review only shell, and board needs a scoped workspace.
+// Each team still launches Manager MCP in the request's own working directory.
+func teamName(tools []string) string {
+	switch {
+	case len(tools) == 0:
+		return "plain"
+	case len(tools) == 1 && tools[0] == "shell":
+		return "review"
+	case slices.Contains(tools, "board"):
+		return "scoped"
+	default:
+		return "tools"
+	}
+}
+
+func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return nil, err
+	}
+	var names []string
+	variants := [][]string{nil, m.Tools}
+	if slices.Contains(m.Tools, "board") {
+		variants = append(variants, slices.DeleteFunc(slices.Clone(m.Tools), func(name string) bool { return name == "board" }))
+	}
+	if slices.Contains(m.Tools, "shell") {
+		variants = append(variants, []string{"shell"})
+	}
+	for _, tools := range variants {
+		name := teamName(tools)
+		if slices.Contains(names, name) {
+			continue
+		}
+		m.Tools = tools
+		data, err := (&Task{profile: c, MCP: m}).agentConfig()
+		if err != nil || os.WriteFile(filepath.Join(dir, name+".yaml"), data, 0600) != nil {
+			return nil, unavailable
+		}
+		names = append(names, name)
+	}
+	return names, nil
+}
+
+func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*Resident, error) {
+	c, err := load(home, name, a)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "manager-agent-")
+	if err != nil {
+		return nil, unavailable
+	}
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	server := &Resident{Dir: dir, Binding: c.binding(), Done: done, cancel: cancel}
+	ready := false
+	defer func() {
+		if !ready {
+			cancel()
+			os.RemoveAll(dir)
+		}
+	}()
+	teams := filepath.Join(dir, "teams")
+	names, err := c.writeTeams(teams, m)
+	if err != nil || server.Binding == "" {
+		return nil, unavailable
+	}
+	args := []string{"serve", "api", "--listen", "unix://" + filepath.Join(dir, "agent.sock"), "--session-db", ":memory:", "--session-workingdir-root", dir}
+	env, err := c.envFile()
+	if err != nil {
+		return nil, err
+	}
+	if env != "" {
+		args = append(args, "--env-from-file", env)
+	}
+	cmd := c.engine(ctx, dir, append(args, teams)...)
+	if cmd.Start() != nil {
+		return nil, unavailable
+	}
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	start, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	for {
+		var agents []struct{ Name string }
+		if localJSON(start, dir, http.MethodGet, "/api/agents", nil, &agents) == nil && len(agents) == len(names) {
+			ready = true
+			for _, name := range names {
+				if !slices.ContainsFunc(agents, func(item struct{ Name string }) bool { return item.Name == name }) {
+					ready = false
+					break
+				}
+			}
+			if ready {
+				return server, nil
+			}
+		}
+		select {
+		case <-done:
+			return nil, unavailable
+		case <-start.Done():
+			cancel()
+			<-done
+			return nil, unavailable
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+func (s *Resident) Close() {
+	s.cancel()
+	<-s.Done
+	_ = os.RemoveAll(s.Dir)
+}
+
+func (s *Resident) Healthy() bool {
+	if s.failed.Load() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var result struct{ Status string }
+	return localJSON(ctx, s.Dir, http.MethodGet, "/health", nil, &result) == nil && result.Status == "ok"
+}
+
+func localClient(dir string) *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 16 << 10,
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", filepath.Join(dir, "agent.sock"))
+			},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}

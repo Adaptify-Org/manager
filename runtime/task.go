@@ -282,7 +282,14 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			res.Error = "message_denied"
 			return nil
 		}
+		if a.Agent.ModelTask() {
+			if err := h.attachAgent(r, name, task); err != nil {
+				res.Error = err.Error()
+				return nil
+			}
+		}
 		p := r.newProcess(name)
+		task.ProcessID, p.RequestID = p.ID, q.RequestID
 		p.Handoff = transfer
 		p.RunnerID = runner
 		p.Stoppable = a.Agent.ModelTask()
@@ -315,7 +322,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			task.MCP = driver.MCP{Executable: h.executable, Args: []string{"__mcp", h.home, name, p.ID}, Tools: tools}
 		}
 		p.Connection, p.Usage = task.Connection, task.Usage
-		p.RequestID, p.BackendID, p.Status = q.RequestID, task.BackendID, "running"
+		p.BackendID, p.Status = task.BackendID, "running"
 		if q.Scope != "" {
 			if err := h.startBoard(r, &p, string(q.Scope)); err != nil {
 				res.Error = err.Error()

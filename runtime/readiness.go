@@ -16,6 +16,11 @@ type Readiness struct {
 	Connection string `json:"connection,omitempty"`
 }
 
+// ReadyLocally checks the saved policy and limits without probing a provider.
+func (r Registry) ReadyLocally(home, name string) bool {
+	return r.limit(name, time.Now()) == "" && driver.Permits(home, name, r.Actors[name])
+}
+
 // CheckTask checks the same slot and daily limits as a new task before
 // asking the driver for the approved profile.
 func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
@@ -31,6 +36,11 @@ func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
 	}
 	if reason := r.limit(name, time.Now()); reason != "" {
 		return Readiness{State: "blocked", Reason: reason}
+	}
+	if p := r.worker(name); p != nil && p.Resident() {
+		if err := (&Host{home: home}).checkAgent(*p); err != nil {
+			return Readiness{State: "blocked", Reason: err.Error()}
+		}
 	}
 	profile, err := driver.Probe(ctx, home, name, a)
 	if err != nil {
