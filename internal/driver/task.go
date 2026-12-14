@@ -16,6 +16,8 @@ import (
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
+	ResidentDir string
+	ProcessID string
 	InboxBinding string
 	Inbox        string
 	remember     func(json.RawMessage)
@@ -96,6 +98,9 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			}{brief, q})
 			if err != nil {
 				return nil, errors.New("invalid_input")
+			}
+			if t.ResidentDir != "" {
+				return t.runResident(ctx, body, schema)
 			}
 			return t.runAgent(ctx, lease, body, schema)
 		}

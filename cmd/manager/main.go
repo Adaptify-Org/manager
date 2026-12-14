@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"manager/internal/cli"
 	"manager/runtime"
@@ -16,6 +17,16 @@ func main() {
 	if len(args) == 2 && args[0] == "__worker" {
 		err = runtime.ServeWorker(args[1])
 	} else if len(args) == 4 && args[0] == "__mcp" {
+		// Docker Agent starts stdio MCP in the private per-session directory.
+		// Resolve its immutable Process ID once, never the latest Actor task.
+		if args[3] == "." {
+			wd, problem := os.Getwd()
+			if problem != nil || !runtime.ValidProcessID(filepath.Base(wd)) {
+				fmt.Fprintln(os.Stderr, "missing task scope")
+				os.Exit(1)
+			}
+			args[3] = filepath.Base(wd)
+		}
 		var exe string
 		if exe, err = os.Executable(); err == nil {
 			var host *runtime.Host

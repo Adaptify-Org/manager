@@ -14,7 +14,8 @@ import (
 
 // Exercise the actual Docker Agent binary, Manager's private stdio MCP
 // server and a two-call exchange using a loopback-only protocol fixture.
-// Verifies: F1.9, S1.9.1, F1.12, F2.8.
+// Then repeat on the same live Agent with two separate MCP clients.
+// Verifies: F1.9, S1.9.1, F1.12, F2.8, S1.3.2.
 func TestDockerAgentBinary(t *testing.T) {
 	binary := os.Getenv("MANAGER_TEST_AGENT")
 	if binary == "" {
@@ -81,5 +82,18 @@ connections:
 		t.Fatal(got, calls.Load())
 	}
 	contains(t, s.run("stats", "chat"), "manager.list=1", "28 tokens")
+	calls.Store(0)
+	s.run("up","chat")
+	defer s.run("down")
+	agent := s.registry().Live("chat")
+	if agent==nil || !agent.Resident() || calls.Load()!=0 {t.Fatal("expected an idle Agent")}
+	for _,id:=range []string{"first","second"} {
+		calls.Store(0)
+		response:=s.task("chat", fmt.Sprintf(`{"version":1,"request_id":"%s","input":{"prompt":"List teammates."}}`, id), true)
+		if string(response.Result)!=`"done"` || response.BackendID=="" || response.BackendID==got.BackendID || calls.Load()!=2 || s.registry().Live("chat").ID!=agent.ID {
+			t.Fatal("expected separate sessions on the same Agent", response, calls.Load())
+		}
+		got=response
+	}
 	s.checkPrivate()
 }

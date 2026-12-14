@@ -208,7 +208,7 @@ func TestEngineConnection(t *testing.T) {
 	}
 	for _, command := range []string{"up", "start", "restart"} {
 		if err := s.command(t.Context(), command, "chat").Run(); err == nil {
-			t.Fatal(command, "started a resident model process")
+			t.Fatal(command, "started an engine without serve api support")
 		}
 	}
 	if r := s.task("chat", strings.Replace(body, `"prompt"`, `"tools":["shell"],"prompt"`, 1), false); r.Error != "invalid_input" {
@@ -217,8 +217,11 @@ func TestEngineConnection(t *testing.T) {
 	if r := s.task("chat", strings.Replace(body, `"type":"object"`, `"$ref":"#"`, 1), false); r.Error != "invalid_schema" {
 		t.Fatal(r)
 	}
-	if len(s.registry().Processes) != 0 {
-		t.Fatal("preflight started a process")
+	// Each explicit launch records its failure. Rejected tasks must add none.
+	history:=s.registry().Processes
+	if len(history)!=3 {t.Fatal("unexpected startup history",history)}
+	for _,p:=range history {
+		if !p.Resident() || p.Status!="failed" {t.Fatal("unexpected process",p)}
 	}
 	res := s.task("chat", body, true)
 	if res.Status != "succeeded" || res.BackendID == "" || string(res.Result) != `{"reply":"secret-answer"}` {

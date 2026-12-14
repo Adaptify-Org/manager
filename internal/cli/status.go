@@ -12,14 +12,20 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"manager/internal/driver"
 	"manager/internal/project"
 	"manager/runtime"
 )
 
 // Status lists each visible Actor once. A host view also identifies
-// its project. Idle agents have no active Process.
-// Satisfies: F2.5, F2.7.
+// its project. Status preserves the original task view for API clients.
+// Model state and activity distinguish an idle Agent from a cold Actor.
+// Satisfies: F2.5, F2.7, S1.3.2.
 type actorStatus struct {
+	State string `json:"state,omitempty"`
+	Activity string `json:"activity,omitempty"`
+	Strategy string `json:"strategy,omitempty"`
+	AgentProcess string `json:"agent_process,omitempty"`
 	Pending []string `json:"pending_permissions,omitempty"`
 
 	Project     string             `json:"project,omitempty"`
@@ -60,7 +66,7 @@ func (o *options) addFilter(expr string) error {
 			return fmt.Errorf("%s is a stats filter", key)
 		}
 	case "status":
-		allowed := []string{"running", "starting", "idle"}
+		allowed := []string{"running", "starting", "idle", "online", "ready", "blocked", "working"}
 		if o.action == "stats" {
 			allowed = []string{"running", "starting", "succeeded", "failed", "exited", "stopped"}
 		}
@@ -83,16 +89,28 @@ func (o viewOptions) match(key, value string) bool {
 	return len(o.filters[key]) == 0 || slices.Contains(o.filters[key], value)
 }
 
+func (o viewOptions) matchesStatus(row actorStatus) bool {
+	return o.match("status", row.Status) || o.match("status", row.State) || o.match("status", row.Activity)
+}
+
 func (o viewOptions) matches(row actorStatus) bool {
 	return (o.match("project", row.Project) || o.match("project", row.DisplayName)) && o.match("project_id", row.ProjectID) && o.match("actor", row.Actor) &&
-		o.match("role", row.Role) && o.match("identity", row.Identity) && o.match("status", row.Status) && o.match("process", row.Process)
+		o.match("role", row.Role) && o.match("identity", row.Identity) && o.matchesStatus(row) &&
+		(o.match("process", row.Process) || o.match("process", row.AgentProcess))
 }
 
 func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[string][]string, archived bool) []actorStatus {
 	active := make(map[string][]runtime.Process)
+	resident := make(map[string]runtime.Process)
 	runs := make(map[string]int)
 	last := make(map[string]runtime.Process)
 	for _, proc := range r.Processes {
+		if proc.Resident() {
+			if proc.Status == "running" || proc.Status == "starting" {
+				resident[proc.Actor]=proc
+			}
+			continue
+		}
 		runs[proc.Actor]++
 		last[proc.Actor] = proc
 		if proc.Status == "running" || proc.Status == "starting" {
@@ -109,6 +127,21 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 			row.LastRun, row.Result = &proc.Started, proc.Status
 		}
 		row.Active = len(active[name])
+		if a.Agent.ModelTask() {
+			row.Strategy, row.State, row.Activity = a.Lifetime(), "ready", "idle"
+			if worker, ok := resident[name]; ok {
+				row.AgentProcess, row.State = worker.ID, "online"
+				if worker.Status == "starting" {row.State = "starting"}
+				if o.match("process",worker.ID) {
+					row.Processes=append(row.Processes,worker.ID)
+				}
+			} else if row.Active==0 && !driver.Permits(p.Dir,name,a) {
+				row.State = "blocked"
+			}
+			if row.Active>0 {
+				row.Activity, row.State = "working","online"
+			}
+		}
 		for _, proc := range active[name] {
 			if o.match("process", proc.ID) {
 				row.Status, row.Process = proc.Status, proc.ID
@@ -145,6 +178,7 @@ func checkAgents(ctx context.Context, dir string, r runtime.Registry, rows []act
 			defer func() { <-slots }()
 			result := r.CheckTask(ctx, dir, rows[i].Actor)
 			rows[i].Readiness = &result
+			if rows[i].State=="ready" && result.State=="blocked" {rows[i].State="blocked"}
 		})
 	}
 	checks.Wait()
@@ -167,9 +201,15 @@ func (o options) ps() error {
 			hidden += len(r.Actors)
 			return
 		}
-		selected := o.rows(p, r, sessions, archived)
+		view:=o.viewOptions
+		if o.check && len(view.filters["status"])>0 {
+			view.filters=maps.Clone(view.filters)
+			delete(view.filters,"status")
+		}
+		selected := view.rows(p, r, sessions, archived)
 		if o.check {
 			checkAgents(ctx, p.Dir, r, selected)
+			selected = slices.DeleteFunc(selected,func(row actorStatus)bool{return !o.matchesStatus(row)})
 		}
 		rows = append(rows, selected...)
 	})
@@ -311,8 +351,10 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 	parallel := slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Capacity > 1 })
 	sessions := slices.ContainsFunc(rows, func(row actorStatus) bool { return len(row.Sessions) > 0 })
-	live := slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Active > 0 })
+	models := slices.ContainsFunc(rows, func(row actorStatus) bool {return row.Strategy!=""})
+	live := slices.ContainsFunc(rows, func(row actorStatus) bool { return len(row.Processes) > 0 })
 	fmt.Fprint(w, "  AGENT\tDRIVER\tSTATUS")
+	if models {fmt.Fprint(w,"\tACTIVITY\tSTRATEGY")}
 	if o.details {
 		fmt.Fprint(w, "\tIDENTITY\tROLE")
 	}
@@ -333,7 +375,10 @@ func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 	}
 	fmt.Fprintln(w)
 	for _, row := range rows {
-		fmt.Fprintf(w, "  %s\t%s\t%s", row.Actor, row.Driver, row.Status)
+		state:=row.Status
+		if row.State!="" {state=row.State}
+		fmt.Fprintf(w, "  %s\t%s\t%s", row.Actor, row.Driver, state)
+		if models {fmt.Fprintf(w,"\t%s\t%s",row.Activity,row.Strategy)}
 		if o.details {
 			fmt.Fprintf(w, "\t%s\t%s", row.Identity, row.Role)
 		}

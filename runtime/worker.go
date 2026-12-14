@@ -140,7 +140,7 @@ func ServeWorker(id string) error {
 		if p.ID != id || p.Status != "starting" {
 			continue
 		}
-		bound, err := os.Stat(p.Actor + ".lease")
+		bound, err := os.Stat(p.leaseName() + ".lease")
 		if err != nil {
 			return err
 		}
@@ -153,6 +153,9 @@ func ServeWorker(id string) error {
 			return err
 		}
 		defer listener.Close()
+		if p.Resident() {
+			return h.serveAgent(listener.(*net.UnixListener), p, lease)
+		}
 		for {
 			conn, err := listener.Accept()
 			if err != nil {

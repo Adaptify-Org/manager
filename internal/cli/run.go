@@ -44,7 +44,7 @@ Everyday
   manager permissions [--all] [--request-id ID] [--json]
   manager approve ID [--run | --always [--confirm HASH]]
   manager deny|revoke ID
-  manager start|stop|restart ACTOR
+  manager start|stop|restart|done ACTOR
   manager stop PROCESS_ID [--request-id ID] [--json]
 
 Preview and inspect
@@ -226,7 +226,7 @@ func Run(args []string) error {
 	case "list", "history", "actor", "role", "identity", "network", "process":
 		return o.show()
 	}
-	count, ok := map[string]int{"start": 1, "restart": 1, "stop": 1, "down": 0, "send": 2, "skill": 2, "call": 3, "mcp": 1}[o.action]
+	count, ok := map[string]int{"start": 1, "restart": 1, "done": 1, "stop": 1, "down": 0, "send": 2, "skill": 2, "call": 3, "mcp": 1}[o.action]
 	if !ok || len(o.args) < count || (len(o.args) > count && o.action != "send" && o.action != "call") {
 		return errors.New(usage)
 	}
@@ -266,6 +266,8 @@ func Run(args []string) error {
 		}
 		fmt.Println(proc.Actor, proc.ID, proc.Status)
 		return nil
+	case "done":
+		return host.Done(name)
 	case "stop":
 		return host.Stop(name)
 	case "mcp":

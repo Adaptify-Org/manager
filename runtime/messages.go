@@ -34,7 +34,7 @@ var unavailable = errors.New("Actor messaging unavailable")
 
 func (m messenger) sender(r *Registry) *Process {
 	p := r.live(m.name, m.id)
-	if p == nil || p.Status != "running" || p.From != "" ||
+	if p == nil || p.Resident() || p.Status != "running" || p.From != "" ||
 		len(p.Access.MCP["manager"]) == 0 || !same(p.Access, r.AccessFor(m.name)) {
 		return nil
 	}
@@ -152,7 +152,7 @@ func (m messenger) Send(ctx context.Context, actor, message string) (string, err
 	if err != nil || !m.allowed(&r, actor) {
 		return "", unavailable
 	}
-	if target := r.Live(actor); target != nil && target.RequestID == "" {
+	if target := r.Live(actor); target != nil && target.RequestID == "" && !target.Resident() {
 		if m.permission != "" {
 			err = m.host.locked(func(r *Registry) error {
 				current := r.Live(actor)

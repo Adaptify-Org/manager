@@ -44,6 +44,7 @@ func Open(home, executable string) (*Host, error) {
 
 // Registry describes one committed revision and all recorded starts.
 type Registry struct {
+	Wake map[string]bool `json:"wake,omitempty"`
 	Revision uint64 `json:"revision"`
 	agent.Team
 	Processes []Process `json:"processes"`
@@ -69,7 +70,7 @@ func (r Registry) live(name, id string) *Process {
 func (r Registry) nextSlot(name string) (int, bool) {
 	used := make(map[int]bool)
 	for _, p := range r.Processes {
-		if p.Actor == name && p.active() {
+		if p.Actor == name && p.active() && !p.Resident() {
 			used[p.Slot] = true
 		}
 	}
@@ -285,6 +286,9 @@ func (r Registry) prepare(c agent.Compose, expected *uint64) (Registry, error) {
 		if p.Slot >= a.Capacity() {
 			conflicts = append(conflicts, fmt.Errorf("wait for %s to finish before reducing concurrency for %s", p.ID, p.Actor))
 			continue
+		}
+		if p.Resident() && (a.Lifetime() != p.Definition.Lifetime() || a.Timeout != p.Definition.Timeout) {
+			conflicts = append(conflicts, fmt.Errorf("stop %s before changing its strategy", p.Actor))
 		}
 		if a.Identity != p.Definition.Identity || a.Role != p.Definition.Role ||
 			!same(a.Volumes, p.Definition.Volumes) || !same(a.Agent.Volumes, p.Definition.Agent.Volumes) ||
