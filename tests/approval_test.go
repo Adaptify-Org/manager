@@ -16,7 +16,7 @@ import (
 
 // The provider initiates the request. The session reports the real Process
 // and permission IDs, and the original model turn continues after a decision.
-// Verifies: F1.16, F2.18, S1.3.1, S2.6.1.
+// Verifies: F1.13, F1.16, F2.18, S1.3.1, S2.6.1.
 func TestAgentApproval(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "provider")

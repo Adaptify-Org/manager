@@ -92,7 +92,7 @@ connections:
       app: {root: %q, branch: feature/example}
       other: {root: %q, branch: feature/example}
 `, provider, root, sock, strings.Repeat("a", 64), strings.Repeat("c", 64), root, root))
-	for _, check := range []string{"--json", "--check"} {
+	for _, check := range [][]string{{"--json"}, {"--check", "--json"}} {
 		var report struct {
 			Project     string
 			Actor       struct{ Role string }
@@ -103,7 +103,7 @@ connections:
 			Development []string `json:"development_projects"`
 			Handoff     bool     `json:"supports_review_handoff"`
 		}
-		raw := s.run("inspect", "builder", check, "--json")
+		raw := s.run(append([]string{"inspect", "builder"}, check...)...)
 		if json.Unmarshal([]byte(raw), &report) != nil || report.Project != "cortexos" || report.Actor.Role != "builder" || report.Activity.Role != "builder" ||
 			strings.Join(report.Engines, ",") != "codex" || len(report.Terminals) != 1 || report.Terminals["scratch"].Live ||
 			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff ||
@@ -137,7 +137,12 @@ connections:
 	defer cancel()
 	progress := make(chan string, 16)
 	client := mcp.NewClient(&mcp.Implementation{Name: "application", Version: "1"}, &mcp.ClientOptions{
-		ProgressNotificationHandler: func(_ context.Context, req *mcp.ProgressNotificationClientRequest) { progress <- req.Params.Message },
+		ProgressNotificationHandler: func(_ context.Context, req *mcp.ProgressNotificationClientRequest) {
+			select {
+			case progress <- req.Params.Message:
+			default: // A burst must never stall the client.
+			}
+		},
 	})
 	api, err := client.Connect(ctx, &mcp.CommandTransport{Command: s.command(ctx, "api", "builder"), TerminateDuration: time.Second}, nil)
 	if err != nil {
@@ -161,18 +166,24 @@ connections:
 		return reply
 	}
 	reply := submit(strings.Replace(verify, `"checked"`, `"api-checked"`, 1), "application")
-	var start struct {
+	type lifecycle struct {
 		Actor, Process, Event string
 		RequestID             string `json:"request_id"`
 		RunnerID              string `json:"runner_id"`
 	}
-	var message string
-	select {
-	case message = <-progress:
-	case <-ctx.Done():
-		t.Fatal("no progress", reply)
+	var start lifecycle
+	for start.Event != "start" { // Notifications may be handled out of order.
+		select {
+		case message := <-progress:
+			start = lifecycle{}
+			if err := json.Unmarshal([]byte(message), &start); err != nil {
+				t.Fatal(message, err)
+			}
+		case <-ctx.Done():
+			t.Fatal("no start progress", reply)
+		}
 	}
-	if json.Unmarshal([]byte(message), &start) != nil || start.Event != "start" || start.Actor != "builder" ||
+	if start.Actor != "builder" ||
 		start.Process != reply.ProcessID || start.RequestID != "api-checked" || start.RunnerID == "" || start.RunnerID != reply.RunnerID ||
 		reply.Status != "succeeded" || string(reply.Result) != `"isolated"` || reply.Error != "" || reply.ChangeID != first.ChangeID ||
 		len(reply.Candidate) != 40 || reply.Checks != "passed" || reply.BackendID != backendID || reply.Engine != "codex" {
