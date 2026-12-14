@@ -3,10 +3,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY agent/ agent/
-COPY internal/cli/ internal/cli/
-COPY internal/driver/ internal/driver/
-COPY internal/project/ internal/project/
-COPY internal/services/ internal/services/
+COPY internal/ internal/
 COPY runtime/ runtime/
 COPY cmd/ cmd/
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/manager ./cmd/manager \
