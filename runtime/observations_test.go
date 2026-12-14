@@ -54,6 +54,8 @@ func TestAdvanceMeter(t *testing.T) {
 func TestMeterLine(t *testing.T) {
 	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 	n := func(v int64) *int64 { return &v }
+	// Usage.report counts cache reads and writes inside Input, never beside it.
+	fresh, read, written := int64(4000), int64(36000), int64(1000)
 	cost, large := 0.0412, 12.5
 	left, gone := now.Add(7*time.Minute+55*time.Second), now.Add(-time.Second)
 	for _, tc := range []struct {
@@ -61,7 +63,7 @@ func TestMeterLine(t *testing.T) {
 		want string
 	}{
 		{Process{Started: now.Add(-125 * time.Second), Deadline: &left, Usage: &driver.Usage{ModelCalls: 3, CostUSD: &cost,
-			ContextTokens: n(18234), ContextLimit: n(200000), Tokens: &driver.Tokens{Input: 41000, Output: 500, CacheRead: n(36000)}}},
+			ContextTokens: n(18234), ContextLimit: n(200000), Tokens: &driver.Tokens{Input: fresh + read + written, Output: 500, CacheRead: &read, CacheWrite: &written}}},
 			"Manager meter: 3 model calls, context 18.2K of 200K, 41.5K tokens (36K cached), est $0.0412, 2m05s elapsed, 7m55s left"},
 		{Process{Started: now.Add(-5 * time.Second), Usage: &driver.Usage{}}, "Manager meter: 5s elapsed"},
 		{Process{Started: now.Add(-61 * time.Minute), Deadline: &gone, Usage: &driver.Usage{ModelCalls: 1, InvalidCounters: true,
