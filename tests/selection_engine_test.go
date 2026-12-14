@@ -41,7 +41,7 @@ func engineTurn(id, project, engine, prompt string) string {
 }
 
 // AC-0008 keeps a stable runner while a new Process uses another model.
-// Verifies: S1.20.2, S1.20.3.
+// Verifies: F1.13, S1.20.2, S1.20.3.
 func TestEngineSelection(t *testing.T) {
 	s := newSandbox(t)
 	allow := engineHost(t, s)
@@ -77,12 +77,15 @@ func TestEngineSelection(t *testing.T) {
 		a.RunnerID == "" || a.RunnerID != b.RunnerID || a.ProcessID == b.ProcessID {
 		t.Fatal(a, b)
 	}
-	session := engineTurn("ask", "one", "codex", "secret-original") + "\n" +
-		engineTurn("continue", "one", "claude", "continue") + "\n" + engineTurn("back", "one", "codex", "again")
-	out := s.input(session, "session", "chat", "--json")
-	contains(t, out, a.RunnerID, `"engine":"claude"`, `"result":"remembered"`, `"engine":"codex"`)
-	if strings.Contains(out, "refused") || strings.Count(out, `"status":"succeeded"`) != 3 {
-		t.Fatal(out)
+	turns := s.converse("chat", engineTurn("ask", "one", "codex", "secret-original"),
+		engineTurn("continue", "one", "claude", "continue"), engineTurn("back", "one", "codex", "again"))
+	for i, engine := range []string{"codex", "claude", "codex"} {
+		if r := turns[i]; r.Status != "succeeded" || r.Engine != engine || r.RunnerID != a.RunnerID || r.ProcessID == "" || r.BackendID != backendID {
+			t.Fatal(r)
+		}
+	}
+	if string(turns[1].Result) != `"remembered"` || turns[1].Text != "remembered" {
+		t.Fatal(turns[1])
 	}
 	contains(t, s.run("stats", "--details", "--json"), `"driver": "docker-agent"`, `"engine": "claude"`, `"engine": "codex"`, `"model": "anthropic/claude-test"`)
 	contains(t, s.run("stats", "--by", "model", "--json"), "docker-agent/anthropic/claude-test", "docker-agent/openai/gpt-5")

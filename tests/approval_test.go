@@ -10,11 +10,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"manager/runtime"
 )
 
 // The provider initiates the request. The session reports the real Process
 // and permission IDs, and the original model turn continues after a decision.
-// Verifies: F1.16, F2.18, S1.3.1, S2.6.1.
+// Verifies: F1.13, F1.16, F2.18, S1.3.1, S2.6.1.
 func TestAgentApproval(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "provider")
@@ -41,12 +43,14 @@ connections:
 			defer cancel()
 			cmd := s.command(ctx, "session", "runner", "--json")
 			cmd.Stdin = strings.NewReader(`{"version":1,"request_id":"allow","input":{"prompt":"check"}}` + "\n" +
-				`{"version":1,"request_id":"deny","input":{"prompt":"deny this"}}` + "\n")
+				`{"version":1,"request_id":"deny","input":{"prompt":"deny this"}}` + "\n" +
+				`{"version":1,"request_id":"always","input":{"prompt":"check"}}` + "\n")
 			out, err := cmd.StdoutPipe()
 			if err != nil || cmd.Start() != nil {
 				t.Fatal("session start", err)
 			}
 			var events []string
+			var always string
 			lines := bufio.NewScanner(out)
 			for lines.Scan() {
 				var event struct {
@@ -62,27 +66,45 @@ connections:
 					if q.Actor != "runner" || q.Target != "reviewer" || q.State != "pending" {
 						t.Fatal(q)
 					}
-					action := "approve"
-					if q.RequestID == "deny" {
+					// The application lists only its own turn's requests.
+					var rows []approval
+					if json.Unmarshal([]byte(s.run("permissions", "--request-id", q.RequestID, "--json")), &rows) != nil ||
+						len(rows) != 1 || rows[0].ID != q.ID || rows[0].Preview.Confirm == "" ||
+						s.run("permissions", "--request-id", "other", "--json") != "[]" {
+						t.Fatal(rows)
+					}
+					decide := []string{"approve", q.ID, "--request-id", q.RequestID, "--json"}
+					switch q.RequestID {
+					case "allow":
+						decide = append(decide, "--run")
+					case "always":
+						decide = append(decide, "--always", "--confirm", rows[0].Preview.Confirm)
+						always = q.ID
+					case "deny":
 						// A pending request must not outlive host authorization.
 						write(t, path, strings.Replace(host, "[request]", "[send]", 1))
 						if s.command(ctx, "approve", q.ID).Run() == nil {
 							t.Fatal("ignored revoked request tool")
 						}
 						write(t, path, host)
-						action = "deny"
+						decide[0] = "deny"
 					}
-					s.run(action, q.ID, "--request-id", q.RequestID, "--json")
-					events = append(events, action)
+					var decided runtime.Permission
+					if json.Unmarshal([]byte(s.run(decide...)), &decided) != nil || decided.ID != q.ID || decided.RequestID != q.RequestID {
+						t.Fatal("decision", decided)
+					}
+					events = append(events, decided.State+":"+decided.Scope)
 				}
 				if event.Type == "result" {
 					events = append(events, event.Result)
 				}
 			}
-			if err := cmd.Wait(); err != nil || strings.Join(events, "/") != "approve/received/deny/declined" {
+			if err := cmd.Wait(); err != nil ||
+				strings.Join(events, "/") != "approved:run/received/denied:/declined/approved:always/received" {
 				t.Fatal(events, err)
 			}
-			contains(t, s.run("stats", "runner"), "manager.request=2")
+			contains(t, s.run("stats", "runner"), "manager.request=3")
+			s.run("revoke", always)
 			// A stopped turn cannot leave a usable permission behind.
 			waiting := s.command(ctx, "session", "runner", "--json")
 			waiting.Stdin = strings.NewReader(`{"version":1,"request_id":"waiting","input":{"prompt":"check"}}`)

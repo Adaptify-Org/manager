@@ -17,9 +17,10 @@ import (
 )
 
 // Every invocation uses a separate CLI process, just as a shell would.
+// A named project is passed to every command, as an application does.
 type sandbox struct {
-	t              *testing.T
-	exe, home, dir string
+	t                       *testing.T
+	exe, home, dir, project string
 }
 
 func newSandbox(t *testing.T) sandbox {
@@ -29,7 +30,7 @@ func newSandbox(t *testing.T) sandbox {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(root) })
-	s := sandbox{t, filepath.Join(root, "manager"), filepath.Join(root, "state"), filepath.Join(root, "one", "team")}
+	s := sandbox{t, filepath.Join(root, "manager"), filepath.Join(root, "state"), filepath.Join(root, "one", "team"), ""}
 	if out, err := exec.Command("go", "build", "-o", s.exe, "../cmd/manager").CombinedOutput(); err != nil {
 		t.Fatalf("build: %s %v", out, err)
 	}
@@ -53,6 +54,9 @@ func (s sandbox) copyTeam() {
 }
 
 func (s sandbox) command(ctx context.Context, args ...string) *exec.Cmd {
+	if s.project != "" {
+		args = append([]string{"-p", s.project}, args...)
+	}
 	cmd := exec.CommandContext(ctx, s.exe, args...)
 	cmd.Dir = s.dir
 	cmd.Env = []string{"MANAGER_HOME=" + s.home}
