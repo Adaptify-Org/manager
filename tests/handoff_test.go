@@ -205,11 +205,20 @@ connections:
 			t.Fatal(got)
 		}
 	}
+	// An unknown previous change is refused before admission. The refusal is
+	// no turn of the runner, so the source change stays reviewable.
+	processes := len(s.registry().Processes)
 	wrong := strings.Replace(capture, `"build"`, `"mismatch","previous_change":"`+red+`"`, 1)
-	if result := s.task("builder", wrong, false); result.Error != "handoff_unavailable" {
-		t.Fatal(result)
+	if result := s.task("builder", wrong, false); result.Error != "handoff_unavailable" || result.Status != "refused" || result.ProcessID != "" {
+		t.Error("run admitted a wrong previous change", result)
 	}
-	if got := submit(strings.Replace(wrong, "mismatch", "api-mismatch", 1), ""); got.Error != "handoff_unavailable" {
+	if got := submit(strings.Replace(wrong, "mismatch", "api-mismatch", 1), ""); got.Error != "handoff_unavailable" || got.Status != "refused" || got.ProcessID != "" {
+		t.Error("api admitted a wrong previous change", got)
+	}
+	if n := len(s.registry().Processes); n != processes {
+		t.Error("refused captures reserved", n-processes, "Processes")
+	}
+	if got := s.task("builder", strings.Replace(check, `"review","project"`, `"reviewable","project"`, 1), true); got.ChangeID != first.ChangeID {
 		t.Fatal(got)
 	}
 	later := strings.Replace(capture, `"build"`, `"later","previous_change":"`+first.ChangeID+`"`, 1)

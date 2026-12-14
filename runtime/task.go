@@ -258,7 +258,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		return res
 	}
 	a := before.Actors[name]
-	transfer, ok := h.authorizeHandoff(before, name, q, from)
+	transfer, ok := h.authorizeHandoff(ctx, before, name, q, from)
 	if !ok {
 		res.Error = "handoff_unavailable"
 		return res

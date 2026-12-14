@@ -29,7 +29,7 @@ type handoff struct {
 
 var handoffUnavailable = errors.New("handoff_unavailable")
 
-func (h *Host) authorizeHandoff(r Registry, name string, q taskRequest, from *messenger) (*handoff, bool) {
+func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q taskRequest, from *messenger) (*handoff, bool) {
 	if q.VerifyChanges && q.Review == nil {
 		return nil, false
 	}
@@ -47,6 +47,14 @@ func (h *Host) authorizeHandoff(r Registry, name string, q taskRequest, from *me
 	c, ok := driver.Shell(h.home, name, q.Project, q.WorkspaceID.scope(), a)
 	if !ok || c.Binding() == "" {
 		return nil, false
+	}
+	// Refuse a wrong previous change before reserving a Process: a failed
+	// turn would make the runner's last change stale for its reviewers.
+	// The new lease confirms the change again before the provider starts.
+	if q.Previous != "" {
+		if change, err := c.Capture(ctx); err != nil || change.ID != q.Previous {
+			return nil, false
+		}
 	}
 	state := &handoff{Binding: c.Binding()}
 	if q.Review != nil {
