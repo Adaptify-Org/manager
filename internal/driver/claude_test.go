@@ -83,13 +83,27 @@ func TestClaudeTranscript(t *testing.T) {
 			t.Fatalf("want %s, got %v for %s", tc.code, err, tc.stream)
 		}
 	}
+	// One line over the limit stops the CLI, whether or not it has ended.
+	for _, line := range []string{strings.Repeat("x", maxOutput+1), strings.Repeat(" ", maxOutput+1) + "\n"} {
+		w, stopped := claudeRun("list")
+		w.Write([]byte(start))
+		if _, err := w.Write([]byte(line)); err == nil || !*stopped {
+			t.Fatal("kept the CLI running past the line limit")
+		}
+		if _, err := w.result(nil); err == nil || err.Error() != "response_too_large" {
+			t.Fatal(err)
+		}
+	}
+	// The verbose stream repeats each tool result. Only a line is limited.
 	w, stopped := claudeRun("list")
 	w.Write([]byte(start))
-	if _, err := w.Write(make([]byte, maxOutput)); err == nil || !*stopped {
-		t.Fatal("kept the CLI running past the size cap")
+	big := strings.Replace(reply, "private", strings.Repeat("x", maxOutput-200), 1)
+	for _, id := range []string{"a", "b", "c"} {
+		w.Write([]byte(strings.Replace(use, `"id":"a"`, `"id":"`+id+`"`, 1) + strings.Replace(big, `"tool_use_id":"a"`, `"tool_use_id":"`+id+`"`, 1)))
 	}
-	if _, err := w.result(nil); err == nil || err.Error() != "response_too_large" {
-		t.Fatal(err)
+	w.Write([]byte(end))
+	if result, err := w.result(nil); err != nil || string(result) != `"93"` || *stopped || len(big) > maxOutput {
+		t.Fatal("refused a long run of short lines", err)
 	}
 	w, _ = claudeRun("list")
 	progress := `{"type":"tool_progress","session_id":"abc","tool_use_id":"a"}` + "\n"
@@ -123,9 +137,10 @@ func TestClaudeCommand(t *testing.T) {
 	if args, err := task.claudeArgs("abc"); err != nil || !slices.Equal(args, want) {
 		t.Fatal(args, err)
 	}
+	// With tools no turn limit applies, as with Docker Agent.
 	task.MCP = MCP{Executable: "/private/manager", Args: []string{"__mcp", "/private/home", "chat", "id"}, Tools: []string{"list"}}
-	want[len(want)-1], want[14] = claudeTurns, `{"mcpServers":{"manager":{"args":["__mcp","/private/home","chat","id"],"command":"/private/manager"}}}`
-	want = append(want, "--allowedTools", "mcp__manager__list")
+	want[14] = `{"mcpServers":{"manager":{"args":["__mcp","/private/home","chat","id"],"command":"/private/manager"}}}`
+	want = append(want[:len(want)-2], "--allowedTools", "mcp__manager__list")
 	args, err := task.claudeArgs("abc")
 	if err != nil || !slices.Equal(args, want) {
 		t.Fatal(args, err)
@@ -146,7 +161,8 @@ func TestClaudeCommand(t *testing.T) {
 		name, _, _ := strings.Cut(v, "=")
 		names = append(names, name)
 	}
-	if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "USER"}) ||
+	if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "USER", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT"}) ||
+		cmd.Env[7] != "MCP_TOOL_TIMEOUT=2147483647" || cmd.Env[8] != "MCP_TIMEOUT=60000" ||
 		cmd.Env[0] != "PATH=/opt/claude/bin:/usr/bin:/bin" || cmd.Env[1] != "HOME="+account.HomeDir || cmd.Env[3] != "CLAUDE_CONFIG_DIR="+dir ||
 		cmd.Env[6] != "USER="+account.Username || account.Username == "caller-user" || cmd.Dir != dir {
 		t.Fatal(cmd.Env)

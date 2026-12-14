@@ -353,6 +353,20 @@ func metered(meter Meter) mcp.Middleware {
 	}
 }
 
+// bounded ends the calls still running once the server's own context
+// ends, as on SIGTERM. The SDK would otherwise wait for each to finish, and
+// a shell or development command would outlive a stopped task.
+func bounded(serve context.Context) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			defer context.AfterFunc(serve, cancel)()
+			return next(ctx, method, req)
+		}
+	}
+}
+
 // Serve runs tools over stdio. Observe calls before waiting for a teammate.
 // Only a model task passes a meter. Its bytes count as served results.
 func Serve(ctx context.Context, m Messenger, tools []string, observe func(Observation), meter Meter) error {
@@ -370,6 +384,7 @@ func Serve(ctx context.Context, m Messenger, tools []string, observe func(Observ
 	if observe != nil {
 		server.AddReceivingMiddleware(measure(observe))
 	}
+	server.AddReceivingMiddleware(bounded(ctx))
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
 

@@ -1,0 +1,146 @@
+package tests
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	goruntime "runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// A run stopped during a long command in its development copy leaves
+// nothing running and frees the workspace for the next turn. Docker Agent's
+// stop kills only the provider, so Manager's tool server sees its input
+// end. The Claude engine's stop sends the server SIGTERM with the CLI's
+// group. Either way the server ends the command's own group, then exits.
+// Verifies: F1.21, S1.9.2.
+func TestStopDevelopment(t *testing.T) {
+	if goruntime.GOOS != "darwin" {
+		t.Skip("macOS development sandbox")
+	}
+	s := newSandbox(t)
+	parent, err := filepath.EvalSymlinks(filepath.Dir(s.home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.home = filepath.Join(parent, "state")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-b", "feature/example"}, {"-c", "user.name=Tester", "-c", "user.email=t@localhost", "commit", "--allow-empty", "-m", "example"}} {
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = root
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + root, "GIT_CONFIG_NOSYSTEM=1"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(string(out), err)
+		}
+	}
+	provider := filepath.Join(root, "fixture")
+	if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	listener, err := net.Listen("unix", s.exe+".sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	s.dir = filepath.Join(root, "team")
+	if err := os.CopyFS(s.dir, os.DirFS("../examples/shell")); err != nil {
+		t.Fatal(err)
+	}
+	team, err := os.ReadFile(filepath.Join(s.dir, "compose.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(s.dir, "compose.yaml"), string(team)+"    runner_instances: true\n")
+	s.run("compose", "apply")
+	path := s.run("connection", "path")
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main:
+    driver: docker-agent
+    executable: %q
+    config_dir: %q
+connections:
+  builder:
+    actor: builder
+    identity: team
+    role: builder
+    providers: [{name: codex, account: main, model: openai/gpt-5}]
+    networks: [local]
+    mcp: {manager: [shell]}
+    shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}
+    development:
+      app: {root: %q, branch: feature/example}
+`, provider, root, s.exe+".sock", strings.Repeat("a", 64), root))
+	pid := func(file string) int {
+		data, err := os.ReadFile(file)
+		n, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil {
+			return 0
+		}
+		return n
+	}
+	serverFile := filepath.Join(root, "server")
+	commandFiles := filepath.Join(filepath.Dir(path), "workspaces", "*.dev", "home", "command")
+	// The same workspace each time: a lock left behind would refuse the next.
+	body := `{"version":1,"request_id":%q,"project":"app","workspace_id":"` + strings.Repeat("b", 64) + `","input":{"prompt":"stop long command"}}`
+	stop := func(how string) {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		run := s.command(ctx, "run", "builder", "--json")
+		run.Stdin = strings.NewReader(fmt.Sprintf(body, how))
+		if err := run.Start(); err != nil {
+			t.Fatal(err)
+		}
+		var server, command int
+		for server <= 0 || command <= 0 {
+			if ctx.Err() != nil {
+				t.Fatal(how, "the long command did not start")
+			}
+			time.Sleep(20 * time.Millisecond)
+			server = pid(serverFile)
+			if files, _ := filepath.Glob(commandFiles); len(files) == 1 {
+				command = pid(files[0])
+			}
+		}
+		t.Cleanup(func() {
+			if t.Failed() {
+				_ = syscall.Kill(-command, syscall.SIGKILL)
+			}
+		})
+		if how == "signal" {
+			if err := syscall.Kill(server, syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			contains(t, s.run("stop", s.registry().Live("builder").ID, "--request-id", how, "--json"), "stopped")
+		}
+		_ = run.Wait()
+		for _, p := range []int{command, server} {
+			for syscall.Kill(p, 0) == nil {
+				if ctx.Err() != nil {
+					t.Fatal(how, "left process", p, "running")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		files, _ := filepath.Glob(commandFiles)
+		for _, file := range append(files, serverFile) {
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	stop("stop")
+	stop("signal")
+	stop("again")
+}

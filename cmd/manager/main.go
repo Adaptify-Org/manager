@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"manager/internal/cli"
 	"manager/runtime"
@@ -33,7 +35,13 @@ func main() {
 		if exe, err = os.Executable(); err == nil {
 			var host *runtime.Host
 			if host, err = runtime.Open(args[1], exe); err == nil {
-				err = host.ServeMCP(context.Background(), args[2], args[3])
+				// The Claude engine stops its CLI's group with SIGTERM, and a
+				// terminal signals its foreground group. Each ends the running
+				// shell or development command, then the shell closes as it
+				// does at the end of input.
+				ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+				err = host.ServeMCP(ctx, args[2], args[3])
+				stop()
 			}
 		}
 	} else {

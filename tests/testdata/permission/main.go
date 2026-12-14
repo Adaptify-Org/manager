@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +46,8 @@ func main() {
 	data, _ := io.ReadAll(os.Stdin)
 	tool := "request"
 	handoff := strings.Contains(string(data), "handoff fixture")
-	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff {
+	long := strings.Contains(string(data), "stop long command")
+	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff || long {
 		tool = "shell"
 	} else if strings.Contains(string(data), "inspect workspace") {
 		tool = "workspace"
@@ -91,7 +94,8 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: exec.CommandContext(ctx, s.Command, s.Args...)}, nil)
+	manager := exec.CommandContext(ctx, s.Command, s.Args...)
+	cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: manager}, nil)
 	if err != nil {
 		os.Exit(4)
 	}
@@ -128,6 +132,16 @@ func main() {
 		fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
 		finish(answer)
 		return
+	}
+	if long {
+		// Name Manager's tool server for the test, then start a development
+		// command that only a stop ends. Its pid leads its process group.
+		pid := []byte(strconv.Itoa(manager.Process.Pid))
+		if os.WriteFile(filepath.Join(os.Getenv("DOCKER_AGENT_DATA_DIR"), "server"), pid, 0600) != nil {
+			os.Exit(17)
+		}
+		cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "echo $$ >$HOME/command; exec sleep 600"}})
+		os.Exit(18)
 	}
 	if tool == "list" {
 		// Report what the model saw before and after one model call.
