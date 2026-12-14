@@ -215,6 +215,8 @@ func TestInboxNativeModel(t *testing.T) {
 	s.checkPrivate()
 }
 
+// actorTool returns a model task's tool result without the meter line
+// Manager adds as its last item, or with a marker when that line is missing.
 func actorTool(ctx context.Context, cs *mcp.ClientSession, tool string, args map[string]any) []string {
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil || res.IsError {
@@ -224,7 +226,10 @@ func actorTool(ctx context.Context, cs *mcp.ClientSession, tool string, args map
 	for _, block := range res.Content {
 		result = append(result, block.(*mcp.TextContent).Text)
 	}
-	return result
+	if n := len(result); n > 1 && strings.HasPrefix(result[n-1], "Manager meter: ") {
+		return result[:n-1]
+	}
+	return append(result, "missing meter")
 }
 
 // Two concurrent Actors use one project, workspace ID and published volume.

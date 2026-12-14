@@ -42,8 +42,9 @@ func messageSetup(s sandbox, compose string) {
 }
 
 // A real stdio client sees the same grants as the CLI. Sharing a network
-// without the Manager service cannot bridge two unrelated teams.
-// Verifies: F1.11, F1.4.
+// without the Manager service cannot bridge two unrelated teams. Neither
+// an attached client nor manager call gets a meter line.
+// Verifies: F1.11, F1.4, F1.22.
 func TestActorMessaging(t *testing.T) {
 	s := newSandbox(t)
 	messageSetup(s, messageTeam)

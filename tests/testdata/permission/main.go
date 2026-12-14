@@ -16,6 +16,20 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// served returns the tool's own answer. Manager ends every result it
+// serves to a model task with one separate meter line.
+func served(res *mcp.CallToolResult) (string, bool) {
+	if res == nil || res.IsError || len(res.Content) != 2 {
+		return "", false
+	}
+	answer, ok := res.Content[0].(*mcp.TextContent)
+	meter, metered := res.Content[1].(*mcp.TextContent)
+	if !ok || !metered || !strings.HasPrefix(meter.Text, "Manager meter: ") {
+		return "", false
+	}
+	return answer.Text, true
+}
+
 type server struct {
 	Command string
 	Args    []string
@@ -36,6 +50,8 @@ func main() {
 		tool = "workspace"
 	} else if strings.Contains(string(data), "read file") {
 		tool = "read"
+	} else if strings.Contains(string(data), "show meter") {
+		tool = "list"
 	}
 	cfg, err := os.ReadFile(args[len(args)-2])
 	var doc struct {
@@ -77,14 +93,39 @@ func main() {
 	if err != nil {
 		os.Exit(4)
 	}
+	if tool == "list" {
+		// Report what the model saw before and after one model call.
+		wait := func(want string) string {
+			for ctx.Err() == nil {
+				res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list", Arguments: map[string]string{}})
+				if _, ok := served(res); err != nil || !ok {
+					os.Exit(15)
+				}
+				if line := res.Content[1].(*mcp.TextContent).Text; strings.Contains(line, want) {
+					return line
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			os.Exit(16)
+			return ""
+		}
+		before := wait(" left")
+		fmt.Println(`{"type":"token_usage","usage":{"context_length":18234,"context_limit":200000,"cost":0.0412,"last_message":{"input_tokens":5000,"cached_input_tokens":36000,"output_tokens":500}}}`)
+		after := wait("model call")
+		cs.Close()
+		fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
+		finish(before + "\n" + after)
+		return
+	}
 	input := map[string]string{"actor": "reviewer", "reason": "review", "message": "secret review"}
 	if tool == "shell" && strings.Contains(string(data), "attach sdk") {
 		call := func(in map[string]string) string {
 			got, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: in})
-			if err != nil || got.IsError || len(got.Content) != 1 {
+			answer, ok := served(got)
+			if err != nil || !ok {
 				os.Exit(10)
 			}
-			return got.Content[0].(*mcp.TextContent).Text
+			return answer
 		}
 		ordinary := map[string]string{"command": `test "$PWD" = /repo && test ! -e /mnt/sdk && echo primary >from-runner`}
 		if call(ordinary) != "exit=0\n" {
@@ -161,7 +202,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{
 			"command": command,
 		}})
-		if err != nil || first.IsError || first.Content[0].(*mcp.TextContent).Text != "exit=0\n" {
+		if answer, ok := served(first); err != nil || !ok || answer != "exit=0\n" {
 			os.Exit(7)
 		}
 		input = map[string]string{"command": "cat note"}
@@ -178,10 +219,10 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		}
 	}
 	cs.Close()
-	if err != nil || res.IsError || len(res.Content) != 1 {
+	answer, ok := served(res)
+	if err != nil || !ok {
 		os.Exit(5)
 	}
-	answer := res.Content[0].(*mcp.TextContent).Text
 	if tool == "shell" && answer == "exit=0\nprivate-shell-result" {
 		answer = "isolated"
 		if strings.Contains(string(data), "Return pass only on evidence") {

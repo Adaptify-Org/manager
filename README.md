@@ -254,6 +254,21 @@ shows the sender and parent when a delegated task starts. A `tool_calls`
 entry gives the cumulative count per Process and tool at observation
 or completion. It cannot reconstruct exact invocation times.
 
+### The Actor's own meter
+
+A model task sees its own live reading too. Every Manager tool result it
+receives ends with one separate line built from its Process record:
+
+```text
+Manager meter: 3 model calls, context 18.2K of 200K, 41.5K tokens (36K cached), est $0.0412, 2m05s elapsed, 7m55s left
+```
+
+Values its provider has not reported are left out, so before the first
+model call the line shows only the elapsed time and the time left. The
+line is informational and only for the model. Manager never reads it back
+and writes it to no event, log or history. External MCP clients and
+`manager call` do not get it.
+
 ### Trace one request
 
 Take a request ID from `manager stats --by request` or the Process ID
@@ -310,7 +325,8 @@ records without putting sensitive information into an ID.
   inject local worker skills into model tasks. Missing components
   on older records cannot be reconstructed.
 - **MCP sizes** cover the latest teammate instructions, the latest tool
-  definitions as JSON and the combined text of observed successful results.
+  definitions as JSON and the combined text of observed successful results,
+  including a model task's meter line.
   The client decides what to pass to the model. Manager records sizes and
   counts without saving task bodies, tool arguments or answers.
 - **Tools** count observed Manager MCP calls by name in Docker Agent

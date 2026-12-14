@@ -1,7 +1,10 @@
 package runtime
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"manager/internal/driver"
 )
@@ -42,5 +45,39 @@ func TestAdvanceMeter(t *testing.T) {
 	if !advance(stored, broken) || stored.Tokens != nil || !stored.InvalidCounters || advance(stored, broken) ||
 		advance(stored, later) {
 		t.Fatal("stale counters after a broken usage event", stored)
+	}
+}
+
+// A model task sees only measured values, in compact units, and always
+// its elapsed time. An unreadable record gives no meter.
+// Verifies: F1.22.
+func TestMeterLine(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	n := func(v int64) *int64 { return &v }
+	cost, large := 0.0412, 12.5
+	left, gone := now.Add(7*time.Minute+55*time.Second), now.Add(-time.Second)
+	for _, tc := range []struct {
+		p    Process
+		want string
+	}{
+		{Process{Started: now.Add(-125 * time.Second), Deadline: &left, Usage: &driver.Usage{ModelCalls: 3, CostUSD: &cost,
+			ContextTokens: n(18234), ContextLimit: n(200000), Tokens: &driver.Tokens{Input: 41000, Output: 500, CacheRead: n(36000)}}},
+			"Manager meter: 3 model calls, context 18.2K of 200K, 41.5K tokens (36K cached), est $0.0412, 2m05s elapsed, 7m55s left"},
+		{Process{Started: now.Add(-5 * time.Second), Usage: &driver.Usage{}}, "Manager meter: 5s elapsed"},
+		{Process{Started: now.Add(-61 * time.Minute), Deadline: &gone, Usage: &driver.Usage{ModelCalls: 1, InvalidCounters: true,
+			ContextLimit: n(1_000_000)}}, "Manager meter: 1 model call, context limit 1M, 1h01m elapsed, 0s left"},
+		{Process{Started: now, Usage: &driver.Usage{ModelCalls: 1234, ContextTokens: n(999_960), CostUSD: &large,
+			Tokens: &driver.Tokens{Input: 2_500_000_000, Output: 10}}}, "Manager meter: 1234 model calls, context 1M, 2.5G tokens, est $12.50, 0s elapsed"},
+	} {
+		if got := tc.p.meterLine(now); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "registry.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if line := (messenger{host: &Host{home: home}, name: "runner", id: "X"}).gauge(); line != "" {
+		t.Fatal("meter from an unreadable registry", line)
 	}
 }

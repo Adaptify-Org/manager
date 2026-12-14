@@ -272,8 +272,30 @@ func measure(observe func(Observation)) mcp.Middleware {
 	}
 }
 
+// Meter returns one line of the calling model task's own measured usage
+// and time, or nothing. It is informational: nothing reads it back.
+// Satisfies: F1.22.
+type Meter func() string
+
+// End each tool result, inbox delivery included, with the meter as its own
+// text item. A missing line leaves the result as the tool returned it.
+func metered(meter Meter) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			result, err := next(ctx, method, req)
+			if out, ok := result.(*mcp.CallToolResult); ok && err == nil {
+				if line := meter(); line != "" {
+					out.Content = append(out.Content, &mcp.TextContent{Text: line})
+				}
+			}
+			return result, err
+		}
+	}
+}
+
 // Serve runs tools over stdio. Observe calls before waiting for a teammate.
-func Serve(ctx context.Context, m Messenger, tools []string, observe func(Observation)) error {
+// Only a model task passes a meter. Its bytes count as served results.
+func Serve(ctx context.Context, m Messenger, tools []string, observe func(Observation), meter Meter) error {
 	var called func(string)
 	if observe != nil {
 		called = func(tool string) { observe(Observation{Tool: tool}) }
@@ -281,6 +303,9 @@ func Serve(ctx context.Context, m Messenger, tools []string, observe func(Observ
 	server, err := managerServer(m, tools, called)
 	if err != nil {
 		return err
+	}
+	if meter != nil {
+		server.AddReceivingMiddleware(metered(meter))
 	}
 	if observe != nil {
 		server.AddReceivingMiddleware(measure(observe))

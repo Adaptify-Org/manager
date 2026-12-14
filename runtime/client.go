@@ -51,7 +51,7 @@ func (h *Host) attach(ctx context.Context, name string) error {
 			mu.Unlock()
 		}
 		m.observe(o)
-	})
+	}, nil)
 	saveErr := h.locked(func(r *Registry) error {
 		current := r.Live(name)
 		if current == nil || current.ID != p.ID {

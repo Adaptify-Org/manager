@@ -276,11 +276,11 @@ func (h *Host) ServeMCP(ctx context.Context, name, id string) error {
 		return err
 	}
 	if id == "" {
-		return services.Serve(ctx, m, tools, nil)
+		return services.Serve(ctx, m, tools, nil, nil)
 	}
 	if slices.Contains(tools, "shell") {
 		m.scratch = shell.NewSession(m.unlimited)
 		defer m.scratch.Close()
 	}
-	return services.Serve(ctx, m, tools, m.observe)
+	return services.Serve(ctx, m, tools, m.observe, m.gauge)
 }
