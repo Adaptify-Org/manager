@@ -52,7 +52,7 @@ func TestStandaloneInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(root) })
-	s := sandbox{t, filepath.Join(root, "manager"), filepath.Join(root, "state"), filepath.Join(base, "examples", "team")}
+	s := sandbox{t, filepath.Join(root, "manager"), filepath.Join(root, "state"), filepath.Join(base, "examples", "team"), ""}
 	if out, err := exec.Command("install", "-m", "755", filepath.Join(base, "manager"), s.exe).CombinedOutput(); err != nil {
 		t.Fatalf("install: %v %s", err, out)
 	}

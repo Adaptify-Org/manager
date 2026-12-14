@@ -1,21 +1,29 @@
 package tests
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	goruntime "runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"manager/runtime"
 )
 
-// Verifies: S1.21.1, S1.21.2.
+// Verifies: S1.21.1, S1.21.2, S1.7.1, F1.21, F2.15.
 // Two distinct runners exercise the real CLI, provider adapter, MCP server
-// and private shells. No real Docker or provider account is used.
+// and private shells. No real Docker or provider account is used. The
+// application names its project and reaches the handoff through run and api.
 func TestReviewHandoff(t *testing.T) {
-	if runtime.GOOS != "darwin" {
+	if goruntime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
 	}
 	s := newSandbox(t)
@@ -24,6 +32,7 @@ func TestReviewHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.home = filepath.Join(parent, "state")
+	s.project = "cortexos"
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -76,16 +85,36 @@ connections:
     config_dir: %q
     networks: [local]
     mcp: {manager: [shell]}
+    engines: {codex: {model: openai/gpt-5, share_runner_access: true}}
     shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}
+    terminals: {scratch: {workspace_id: %q}}
     development:
       app: {root: %q, branch: feature/example}
       other: {root: %q, branch: feature/example}
-`, provider, root, sock, strings.Repeat("a", 64), root, root))
-	contains(t, s.run("inspect", "builder", "--json"), `"supports_review_handoff": true`)
+`, provider, root, sock, strings.Repeat("a", 64), strings.Repeat("c", 64), root, root))
+	for _, check := range []string{"--json", "--check"} {
+		var report struct {
+			Project     string
+			Actor       struct{ Role string }
+			Activity    struct{ Role string }
+			Engines     []string
+			Terminals   map[string]struct{ Live, Network bool }
+			Workspace   string   `json:"shell_workspace"`
+			Development []string `json:"development_projects"`
+			Handoff     bool     `json:"supports_review_handoff"`
+		}
+		raw := s.run("inspect", "builder", check, "--json")
+		if json.Unmarshal([]byte(raw), &report) != nil || report.Project != "cortexos" || report.Actor.Role != "builder" || report.Activity.Role != "builder" ||
+			strings.Join(report.Engines, ",") != "codex" || len(report.Terminals) != 1 || report.Terminals["scratch"].Live ||
+			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff ||
+			strings.Contains(raw, root) {
+			t.Fatal(raw)
+		}
+	}
 	red, blue := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	capture := fmt.Sprintf(`{"version":1,"request_id":"build","project":"app","workspace_id":%q,"capture_changes":true,"input":{"prompt":"handoff fixture"}}`, red)
 	first := s.task("builder", capture, true)
-	if len(first.ChangeID) != 64 {
+	if len(first.ChangeID) != 64 || first.BackendID != backendID || first.Engine != "codex" {
 		t.Fatalf("capture: %+v", first)
 	}
 	commit() // The upstream branch can move without changing the review.
@@ -103,6 +132,52 @@ connections:
 	git("fetch", bundle, "refs/heads/candidate")
 	git("cat-file", "-e", got.Candidate+":untracked")
 	git("diff", "--exit-code", "HEAD")
+	// And through the MCP control API, with lifecycle progress.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	progress := make(chan string, 16)
+	client := mcp.NewClient(&mcp.Implementation{Name: "application", Version: "1"}, &mcp.ClientOptions{
+		ProgressNotificationHandler: func(_ context.Context, req *mcp.ProgressNotificationClientRequest) { progress <- req.Params.Message },
+	})
+	api, err := client.Connect(ctx, &mcp.CommandTransport{Command: s.command(ctx, "api", "builder"), TerminateDuration: time.Second}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer api.Close()
+	submit := func(body, token string) (reply runtime.TaskResponse) {
+		t.Helper()
+		params := &mcp.CallToolParams{Name: "run", Arguments: json.RawMessage(body)}
+		if token != "" {
+			params.SetProgressToken(token)
+		}
+		res, err := api.CallTool(ctx, params)
+		if err != nil || res.IsError {
+			t.Fatal(res, err)
+		}
+		data, _ := json.Marshal(res.StructuredContent)
+		if err := json.Unmarshal(data, &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply
+	}
+	reply := submit(strings.Replace(verify, `"checked"`, `"api-checked"`, 1), "application")
+	var start struct {
+		Actor, Process, Event string
+		RequestID             string `json:"request_id"`
+		RunnerID              string `json:"runner_id"`
+	}
+	var message string
+	select {
+	case message = <-progress:
+	case <-ctx.Done():
+		t.Fatal("no progress", reply)
+	}
+	if json.Unmarshal([]byte(message), &start) != nil || start.Event != "start" || start.Actor != "builder" ||
+		start.Process != reply.ProcessID || start.RequestID != "api-checked" || start.RunnerID == "" || start.RunnerID != reply.RunnerID ||
+		reply.Status != "succeeded" || string(reply.Result) != `"isolated"` || reply.Error != "" || reply.ChangeID != first.ChangeID ||
+		len(reply.Candidate) != 40 || reply.Checks != "passed" || reply.BackendID != backendID || reply.Engine != "codex" {
+		t.Fatal(start, reply)
+	}
 	bad := strings.Replace(capture, `"build"`, `"invalid","verify_changes":true`, 1)
 	if result := s.task("builder", bad, false); result.ProcessID != "" || result.Candidate != "" {
 		t.Fatal(result)
@@ -122,6 +197,9 @@ connections:
 	wrong := strings.Replace(capture, `"build"`, `"mismatch","previous_change":"`+red+`"`, 1)
 	if result := s.task("builder", wrong, false); result.Error != "handoff_unavailable" {
 		t.Fatal(result)
+	}
+	if got := submit(strings.Replace(wrong, "mismatch", "api-mismatch", 1), ""); got.Error != "handoff_unavailable" {
+		t.Fatal(got)
 	}
 	later := strings.Replace(capture, `"build"`, `"later","previous_change":"`+first.ChangeID+`"`, 1)
 	s.task("builder", strings.Replace(later, "handoff fixture", "skip handoff fixture", 1), true)
