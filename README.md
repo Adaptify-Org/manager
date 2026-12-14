@@ -711,8 +711,9 @@ same copy, so compare its base with upstream before integrating changes.
 The host runs no Git command in a runner-modified tree.
 
 The macOS sandbox restricts writes to the copy and its private files,
-with no external networking. Commands have 90 seconds and 16 KiB of input
-and output. Removing the private grant stops development access on the
+with no external networking. Commands have a 90-second deadline unless
+the effective duration is unlimited. Input and output are each limited
+to 16 KiB. Removing the private grant stops development access on the
 next call. Saved changes stay on disk. A project without a grant or a task
 without a workspace ID gets only the existing Docker shell.
 
@@ -815,8 +816,9 @@ access](#mount-storage-on-an-agent) still needs its own grants.
 Manager uses [Docker run](https://docs.docker.com/reference/cli/docker/container/run/)
 with a read-only root, user 65534, all capabilities dropped, one CPU,
 256 MiB of memory and 64 processes. Temporary storage is 64 MiB in
-`/work` and 32 MiB in `/tmp`. Each command has 20 seconds including
-startup and a 16 KiB limit each on input and combined output. Timeout
+`/work` and 32 MiB in `/tmp`. Unless the effective duration is unlimited,
+each command has 20 seconds including startup. Input and combined
+output each have a 16 KiB limit. Timeout
 or output overflow closes the workspace. A nonzero script exit returns
 the status and output to the agent. A failed launch never falls back
 to the host terminal.
