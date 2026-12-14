@@ -57,16 +57,16 @@ func (res *TaskResponse) bind(p Process) {
 }
 
 type taskRequest struct {
-	CaptureChanges bool    `json:"capture_changes,omitempty"`
-	Review         *review `json:"-"`
-	Project     string      `json:"project,omitempty"`
-	WorkspaceID workspaceID `json:"workspace_id,omitempty"`
-	session     *Session
-	started     func(string)
-	expected    *uint64
-	Version     int             `json:"version"`
-	RequestID   string          `json:"request_id"`
-	Input       json.RawMessage `json:"input"`
+	CaptureChanges bool        `json:"capture_changes,omitempty"`
+	Review         *review     `json:"-"`
+	Project        string      `json:"project,omitempty"`
+	WorkspaceID    workspaceID `json:"workspace_id,omitempty"`
+	session        *Session
+	started        func(string)
+	expected       *uint64
+	Version        int             `json:"version"`
+	RequestID      string          `json:"request_id"`
+	Input          json.RawMessage `json:"input"`
 }
 
 func readTask(src io.Reader) (taskRequest, bool) {

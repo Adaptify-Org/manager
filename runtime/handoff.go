@@ -17,16 +17,16 @@ import (
 // never enter model input or the tools offered to a peer.
 // Satisfies: S1.21.1.
 type review struct {
-	ProcessID string `json:"process_id"`
+	ProcessID   string      `json:"process_id"`
 	WorkspaceID workspaceID `json:"workspace_id"`
-	ChangeID string `json:"change_id"`
+	ChangeID    string      `json:"change_id"`
 }
 
 type handoff struct {
-	Binding string `json:"binding,omitempty"`
-	Source string `json:"source,omitempty"`
+	Binding  string `json:"binding,omitempty"`
+	Source   string `json:"source,omitempty"`
 	ChangeID string `json:"change_id,omitempty"`
-	Opened bool `json:"opened,omitempty"`
+	Opened   bool   `json:"opened,omitempty"`
 }
 
 var handoffUnavailable = errors.New("handoff_unavailable")
@@ -52,7 +52,7 @@ func (h *Host) authorizeHandoff(r Registry, name string, q taskRequest, from *me
 	if !ok || c.Binding() == "" {
 		return nil, false
 	}
-	state := &handoff{Binding:c.Binding()}
+	state := &handoff{Binding: c.Binding()}
 	if q.Review != nil {
 		if q.CaptureChanges || q.source(r, name) == nil {
 			return nil, false
@@ -70,8 +70,8 @@ func (q taskRequest) source(r Registry, target string) *Process {
 		return nil
 	}
 	dst := r.Actors[target]
-	src := taskRequest{Project:q.Project, WorkspaceID:ref.WorkspaceID}
-	for i := len(r.Processes)-1; i >= 0; i-- {
+	src := taskRequest{Project: q.Project, WorkspaceID: ref.WorkspaceID}
+	for i := len(r.Processes) - 1; i >= 0; i-- {
 		p := &r.Processes[i]
 		if p.ID != ref.ProcessID {
 			continue
@@ -142,7 +142,7 @@ func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest) 
 // lease. Never start the recipient on a fallback copy. A failed export
 // preserves the sender's answer and signals an incomplete handoff.
 // Satisfies: S1.21.1.
-func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, res *TaskResponse, run func() (json.RawMessage,error)) (json.RawMessage,error) {
+func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, res *TaskResponse, run func() (json.RawMessage, error)) (json.RawMessage, error) {
 	if q.Review != nil {
 		cleanup, err := h.stageReview(ctx, name, res.ProcessID, q)
 		if err != nil {

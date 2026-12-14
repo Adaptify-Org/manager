@@ -22,9 +22,9 @@ var gitObject = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // the wire. Neither the patch nor either agent's home enters the registry.
 // Satisfies: S1.21.1.
 type Change struct {
-	ID string
+	ID         string
 	base, tree string
-	patch []byte
+	patch      []byte
 }
 
 // Binding identifies a private checkout without exposing its location.
@@ -108,7 +108,7 @@ func (c Config) Capture(ctx context.Context) (Change, error) {
 		return Change{}, unavailable
 	}
 	if len(patch) == 0 {
-		return Change{ID:"none"}, nil
+		return Change{ID: "none"}, nil
 	}
 	sum := sha256.New()
 	fmt.Fprintf(sum, "%s\n%s\n%s\n", c.Binding(), base, tree)

@@ -27,11 +27,11 @@ type processAPI struct {
 type runInput struct {
 	CaptureChanges bool              `json:"capture_changes,omitempty"`
 	Review         map[string]string `json:"review,omitempty"`
-	Version     int            `json:"version"`
-	RequestID   string         `json:"request_id"`
-	Project     string         `json:"project,omitempty"`
-	WorkspaceID string         `json:"workspace_id,omitempty"`
-	Input       map[string]any `json:"input"`
+	Version        int               `json:"version"`
+	RequestID      string            `json:"request_id"`
+	Project        string            `json:"project,omitempty"`
+	WorkspaceID    string            `json:"workspace_id,omitempty"`
+	Input          map[string]any    `json:"input"`
 }
 
 type inspectInput struct {
