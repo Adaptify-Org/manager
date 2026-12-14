@@ -10,6 +10,12 @@ Use a separate `MANAGER_HOME` for the new build and its clients, then
 register the converted teams. Old connection lists and driver definitions
 are incompatible. Saved workspaces and approvals stay in the old home.
 
+**Upgrading from a version 1 `connections.yaml`**: Manager reads only
+`version: 2` and refuses the old form with `connection_requires_version_2`.
+Nothing is converted. Rewrite the file by hand as the README section
+"Upgrade a version 1 connections.yaml" shows. Saved workspaces keep their
+keys. Restart online Agents and approve remembered requests again.
+
 ```sh
 mkdir -p "$HOME/.local/bin"
 install -m 755 ./manager "$HOME/.local/bin/manager"
@@ -76,10 +82,11 @@ Install a standalone [Docker Agent binary](https://github.com/docker/docker-agen
 The `examples/tasks` directory binds an Actor to one native model.
 From that directory, register with `manager -p support compose apply`.
 Use `manager -p support connection path` to locate the private host file.
-Use `connections.example.yaml` as its template, set mode `0600` and
-set `executable` to the absolute path of `docker-agent`. Use the same
-`driver: docker-agent` and `model: provider/model` in the Agentfile and
-private connection. Choose a dedicated private directory for `config_dir`.
+Use `connections.example.yaml` as its template and set mode `0600`.
+Under `accounts`, set `executable` to the absolute path of `docker-agent`
+and choose a dedicated private directory for `config_dir`. Use
+`driver: docker-agent` in the Agentfile and the account, and the
+Agentfile's `model: provider/model` as the first provider's model.
 If using an API key, put its assignment in `agent.env` there with mode
 `0600`. Manager passes this file to Docker Agent, which can also consult
 its own credential sources. Each Docker Agent instance gets a temporary
@@ -110,20 +117,20 @@ offline. The registration and persistent workspace remain available.
 
 ### Allow model selection
 
-The private `company-chat` connection can optionally approve models on
-the same Docker Agent profile. Only grant this if both providers may
+The private `company-chat` connection can list more providers on the
+same account, so the same Docker Agent profile. Only add one if it may
 use the runner's conversation, working files and permitted tools.
-Add these fields under the existing connection in the private file.
+Replace the connection's `providers` list in the private file.
 
 ```yaml
-engines:
-  claude: {model: anthropic/claude-sonnet-4-5, share_runner_access: true}
-  codex: {model: openai/gpt-5, share_runner_access: true}
+providers:
+  - {name: claude, account: main, model: anthropic/claude-sonnet-4-5}
+  - {name: codex, account: main, model: openai/gpt-5}
 ```
 
-Keep the registered `model` as the default. Restart an online Agent
+Keep the Agentfile's model first: it is the default. Restart an online Agent
 after changing the binding. Check `manager -p support inspect chat --check --json`.
-Choose an approved alias with a top-level `engine` field in a JSON
+Choose a provider by name with a top-level `engine` field in a JSON
 request. Omit it for the default. A failed turn never switches providers.
 
 ## Attach a read-only volume
@@ -143,7 +150,7 @@ listed files. Git inspection requires a repository with a commit and
 
 From `examples/providers`, run `manager -p providers compose apply`.
 Use `manager -p providers connection path` to locate the private file.
-Adapt `connections.example.yaml` for your two Docker Agent profiles,
+Adapt `connections.example.yaml` for your two Docker Agent accounts,
 then protect the file with mode `0600`. The sample grants both providers
 permission to exchange questions, which can incur usage charges.
 

@@ -136,15 +136,15 @@ of the migrated application profiles remain open.
 The review Actor uses Role `goldfish` and an Agentfile with `version: 1`
 and `driver: cortexos`. The private file at `manager -p cortexos connection path`
 binds its connection to the operator socket and an application-owned reader.
+This connection lists no providers: a socket makes it a CortexOS binding.
 
 ```yaml
-version: 1
+version: 2
 connections:
   reviews:
     actor: goldfish
     identity: cortexos
     role: goldfish
-    driver: cortexos
     socket: /absolute/path/to/operator.sock
     answer_reader: /absolute/path/to/authorized-reader
 ```
