@@ -1634,6 +1634,56 @@ out of the environment. The private profile can optionally allow
 runs `docker-agent version` locally. A model call is needed to verify the
 provider account and can incur charges.
 
+### Claude subscription through the Claude CLI
+
+Docker Agent's Anthropic provider takes only an API key. To use a Claude
+subscription login instead, keep the Agentfile as it is (`driver:
+docker-agent` with an `anthropic/…` model) and set `driver: claude` on
+its private profile. Only the host file can make this switch. An
+Agentfile with `driver: claude` is still rejected.
+
+```yaml
+version: 1
+connections:
+  company-chat:
+    actor: chat
+    identity: assistant
+    role: chat
+    driver: claude
+    model: anthropic/claude-sonnet-4-5
+    executable: /absolute/path/to/claude
+    config_dir: /absolute/path/to/claude-profile
+```
+
+Sign the official `claude` CLI in once with `CLAUDE_CONFIG_DIR` set to
+that `config_dir`, and keep the directory for this Actor alone. It must
+be a real directory you own that group and others cannot write, reached
+without a symlink; otherwise the task fails with `connection_unsafe`. Manager
+always sets `CLAUDE_CONFIG_DIR` to it and passes only `PATH` (the
+executable's folder, `/usr/bin` and `/bin`), your account's `HOME`, a
+temporary `TMPDIR` and two switches that turn off tool search and
+self-update. No API key or `CLAUDE_CODE_*` variable is passed. Each task
+runs one CLI process, in its own process group, in an empty temporary
+folder with `--model` set to the name after `anthropic/`, `--restricted`,
+built-in tools off and denied by name, no user, project or local settings,
+no slash commands, no Chrome, no permission prompts, no stored session and
+no MCP server except Manager's, which offers only the tools granted to
+that Process. The CLI's first event must name this session, only granted
+tools, only Manager's MCP server, the `dontAsk` permission mode and the
+requested model. Manager fails the task, and kills the CLI with every
+child it started, if that check fails, a hook runs (managed settings can
+still load hooks), the CLI reports any other tool, a result without a
+call or another session, its output passes 2 MiB, or no final result
+arrives.
+
+This profile cannot hold an `engines` map, a `shell`, terminals or
+development checkouts, and the Actor cannot stay online with `manager
+up`. Sessions and live usage work as with Docker Agent; the context
+limit stays unknown. `connection check` runs `claude --version` only.
+`manager inspect` shows the engine without private paths. This engine
+is temporary and goes once Docker Agent offers a restricted Claude
+harness.
+
 ### Moving an existing team to Docker Agent
 
 This is a breaking change. Manager rejects the former `codex` and `claude`
