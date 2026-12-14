@@ -9,6 +9,21 @@ import (
 	"time"
 )
 
+// Verifies: F1.14.
+func TestUnlimitedDuration(t *testing.T) {
+	s := newSandbox(t)
+	chatHost(t, s)
+	path := filepath.Join(s.dir, "compose.yaml")
+	base, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, "limits: {duration: unlimited}\n"+string(base))
+	s.run("compose", "apply")
+	contains(t, s.run("inspect", "chat"), "unlimited")
+	s.task("chat", `{"version":1,"request_id":"long","input":{"prompt":"hello"}}`, true)
+}
+
 // Invalid policies fail before registration. A spent budget preserves
 // request deduplication and refuses both ordinary and interactive turns.
 // Verifies: F1.14.

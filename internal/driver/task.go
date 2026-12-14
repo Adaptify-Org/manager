@@ -123,8 +123,11 @@ func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error)
 		t.stream.tools = t.MCP.Tools
 		ctx = context.WithValue(ctx, streamKey{}, t.stream)
 	}
-	ctx, cancel := context.WithTimeout(ctx, t.timeout)
-	defer cancel()
+	if t.timeout > 0 {
+		timed, cancel := context.WithTimeout(ctx, t.timeout)
+		defer cancel()
+		ctx = timed
+	}
 	if t.Usage != nil {
 		t.Usage.Attempts++
 	}
