@@ -28,7 +28,8 @@ type Usage struct {
 	// ModelCalls counts reported model calls, even with invalid counters.
 	// The context size and limit are the provider's latest readings.
 	// Partial marks a reading written while the task ran. The final write
-	// replaces it, so a task that ended without one has no final counts.
+	// replaces it, so a task that ended without one has no final counts. A
+	// Claude CLI run that ends before the CLI's own total keeps it too.
 	ModelCalls    int    `json:"model_calls,omitempty"`
 	ContextTokens *int64 `json:"context_tokens,omitempty"`
 	ContextLimit  *int64 `json:"context_limit,omitempty"`

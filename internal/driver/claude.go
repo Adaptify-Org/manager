@@ -21,9 +21,16 @@ import (
 	"manager/agent"
 )
 
-// A tool-free task gets one model call. With Manager tools the run is
-// also bounded by the Actor's timeout.
-const claudeTurns = "50"
+// The CLI's own MCP timeouts in milliseconds, kept in this one place. A
+// Manager tool call may run as long as its task, so the CLI must never end
+// one first: the task's deadline and stop bound it. 2^31-1 is the longest
+// a Node timer waits. MCP_TIMEOUT bounds the tool server's start.
+var claudeTimeouts = []string{"MCP_TOOL_TIMEOUT=2147483647", "MCP_TIMEOUT=60000"}
+
+// claudeGrace is how long the CLI's process group has after SIGTERM.
+// Manager's tool server uses it to end a running shell or development
+// command and release its workspace. SIGKILL ends what is left.
+const claudeGrace = 3 * time.Second
 
 // --tools "" removes the CLI's built-in tools. Deny them by name again in
 // case a release ignores that flag, which is when this list must be whole.
@@ -53,15 +60,29 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 	cmd := exec.CommandContext(ctx, c.Executable, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
-	// Stopping, a timeout or the size cap ends the CLI's whole group,
-	// including the manager __mcp server it started.
+	// Stopping, a timeout or a line over the limit sends SIGTERM to the
+	// CLI's whole group, including the manager __mcp server it started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.Env = []string{
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.Env = append([]string{
 		"PATH=" + filepath.Dir(c.Executable) + ":/usr/bin:/bin", "HOME=" + account.HomeDir, "TMPDIR=" + dir,
 		"CLAUDE_CONFIG_DIR=" + c.ConfigDir, "ENABLE_TOOL_SEARCH=false", "DISABLE_AUTOUPDATER=1", "USER=" + account.Username,
-	}
+	}, claudeTimeouts...)
 	return cmd, nil
+}
+
+// endGroup sends SIGTERM to a process group, then SIGKILL to whatever is
+// left of it after the grace period. An empty group returns at once.
+func endGroup(pgid int, grace time.Duration) {
+	if syscall.Kill(-pgid, syscall.SIGTERM) != nil {
+		return
+	}
+	for end := time.Now().Add(grace); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if syscall.Kill(-pgid, 0) != nil {
+			return
+		}
+	}
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
 }
 
 // claudeLogin asks the CLI whether config_dir is signed in, without a model
@@ -95,10 +116,9 @@ func (t *Task) claudeModel() string {
 // Process grants. Settings, slash commands, other MCP servers, Chrome,
 // permission prompts and session storage stay off with or without tools.
 func (t *Task) claudeArgs(session string) ([]string, error) {
-	servers, turns := map[string]any{}, "1"
+	servers := map[string]any{}
 	if m := t.MCP; len(m.Tools) > 0 {
 		servers["manager"] = map[string]any{"command": m.Executable, "args": m.Args}
-		turns = claudeTurns
 	}
 	config, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
@@ -109,9 +129,12 @@ func (t *Task) claudeArgs(session string) ([]string, error) {
 		"--strict-mcp-config", "--mcp-config", string(config), "--setting-sources", "", "--no-session-persistence",
 		"--session-id", session, "--permission-mode", "dontAsk", "--permission-prompts", "none",
 		"--output-format", "stream-json", "--verbose", "--include-hook-events"}
-	// The 2.1.328 help no longer lists --max-turns. Delete this line if a
-	// release refuses it; the Actor's timeout still bounds the run.
-	args = append(args, "--max-turns", turns)
+	// A tool-free task gets one model call. With Manager tools, as with
+	// Docker Agent, only the Actor's timeout and a stop bound the run. The
+	// 2.1.328 help no longer lists --max-turns; drop it if a release refuses.
+	if len(t.MCP.Tools) == 0 {
+		args = append(args, "--max-turns", "1")
+	}
 	if t.stream != nil && t.stream.preview {
 		args = append(args, "--include-partial-messages")
 	}
@@ -155,9 +178,15 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]bool), calls: make(map[string]bool)}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
 	err = cmd.Run()
-	// A child the CLI left behind dies with its group.
+	// What the CLI left running, its tool server included, gets the grace
+	// period to finish, so no command outlives the task.
 	if cmd.Process != nil {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		endGroup(cmd.Process.Pid, claudeGrace)
+	}
+	// Without the CLI's final total the running sum lacks most output
+	// tokens and any cost, so it stays marked partial.
+	if !events.done && t.Usage != nil && t.Usage.ModelCalls > 0 {
+		t.Usage.Partial = true
 	}
 	if err != nil && events.failure == nil {
 		return nil, errors.New("driver_failed")
@@ -169,14 +198,15 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 // first event describes this run as requested, no hook runs, every event
 // belongs to this run's session, every tool is a granted Manager tool,
 // every result answers a pending call and one final result closes the run.
-// A violation or the size cap stops the CLI at once. Only tool names, text
-// deltas and numeric usage leave this reader.
+// A violation or a line over the size limit stops the CLI at once. The
+// run's total output is bounded only by its deadline, as the verbose stream
+// repeats each tool result. Only tool names, text deltas and numeric usage
+// leave this reader.
 // Satisfies: S1.9.2.
 type claudeEvents struct {
 	task    *Task
 	stop    func()
 	buffer  bytes.Buffer
-	size    int
 	pending map[string]bool
 	calls   map[string]bool
 	answer  string
@@ -186,19 +216,18 @@ type claudeEvents struct {
 }
 
 func (w *claudeEvents) Write(p []byte) (int, error) {
-	if w.failure == nil && len(p) > maxOutput-w.size {
-		w.failure = errors.New("response_too_large")
-	}
 	if w.failure == nil {
-		w.size += len(p)
 		w.buffer.Write(p)
 	}
 	for w.failure == nil {
 		i := bytes.IndexByte(w.buffer.Bytes(), '\n')
-		if i < 0 {
+		if i > maxOutput || i < 0 && w.buffer.Len() > maxOutput {
+			w.failure = errors.New("response_too_large")
+		} else if i < 0 {
 			break
+		} else {
+			w.consume(w.buffer.Next(i + 1))
 		}
-		w.consume(w.buffer.Next(i + 1))
 	}
 	if w.failure != nil {
 		w.stop()

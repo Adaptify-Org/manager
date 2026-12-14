@@ -17,7 +17,8 @@ import (
 
 // A stand-in for the Claude CLI. It records its arguments and environment
 // names in the profile directory and answers from the envelope on stdin.
-// The huge reply leaves a child running, as the MCP server would be.
+// The huge reply leaves two children running: one ends cleanly on SIGTERM,
+// as Manager's tool server does, and one ignores it.
 const claudeCLI = `
 if test "$*" = "auth status --json"; then
   if test -f "$CLAUDE_CONFIG_DIR/signed-out"; then echo '{"loggedIn": false, "configDirectory": "secret-path"}'; exit 1; fi
@@ -58,7 +59,8 @@ case "$input" in
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"text","text":"Not logged in · Please run /login"}]}}' "$2"
     emit '{"type":"result","subtype":"success","is_error":true,"session_id":"SESSION","result":"Not logged in · Please run /login","total_cost_usd":0,"num_turns":1}' "$2";;
   *'"prompt":"huge"'*)
-    sleep 30 &
+    (trap 'sleep 0.2; touch "$CLAUDE_CONFIG_DIR/cleaned"; exit' TERM; while :; do sleep 0.05; done) &
+    (trap '' TERM; exec sleep 30) &
     echo $! > "$CLAUDE_CONFIG_DIR/child"
     emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
     head -c 3000000 /dev/zero | tr '\0' x || true
@@ -167,12 +169,16 @@ connections:
 		t.Fatal(err)
 	}
 	for _, name := range strings.Fields(string(env)) {
-		if !slices.Contains([]string{"PATH", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "PWD", "SHLVL", "_", "OLDPWD"}, name) {
+		if !slices.Contains([]string{"PATH", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT", "PWD", "SHLVL", "_", "OLDPWD"}, name) {
 			t.Fatal("unexpected variable", name)
 		}
 	}
-	if !slices.Contains(strings.Fields(string(env)), "USER") {
-		t.Fatal("the CLI cannot find its keychain login without USER")
+	// The CLI finds its keychain login by USER and keeps its MCP timeouts
+	// out of the way of Manager's own limits.
+	for _, name := range []string{"USER", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT"} {
+		if !slices.Contains(strings.Fields(string(env)), name) {
+			t.Fatal("missing variable", name)
+		}
 	}
 	contains(t, s.run("stats", "chat"), "19 tokens")
 	out := s.run("inspect", "chat", "--json")
@@ -189,7 +195,7 @@ connections:
 		t.Fatal(session)
 	}
 	// A running task shows its partial usage and the deadline its timer enforces.
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	var answer bytes.Buffer
 	cmd := s.command(ctx, "run", "chat", "--json")
@@ -212,6 +218,29 @@ connections:
 	if err := cmd.Wait(); err != nil || !strings.Contains(answer.String(), `"result":"slow"`) {
 		t.Fatal(err, answer.String())
 	}
+	// A stopped run never gets the CLI's final total, so its counts stay
+	// marked partial.
+	if err := os.Remove(filepath.Join(dir, "continue")); err != nil {
+		t.Fatal(err)
+	}
+	halt := s.command(ctx, "run", "chat", "--json")
+	halt.Stdin = strings.NewReader(`{"version":1,"request_id":"halt","input":{"prompt":"slow"}}`)
+	if err := halt.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for p = s.registry().Live("chat"); p == nil || p.Usage == nil || !p.Usage.Partial; p = s.registry().Live("chat") {
+		if ctx.Err() != nil {
+			t.Fatal(ctx.Err())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	contains(t, s.run("stop", p.ID, "--request-id", "halt", "--json"), "stopped")
+	_ = halt.Wait()
+	for _, q := range s.registry().Processes {
+		if q.ID == p.ID && (q.Status != "stopped" || q.Usage == nil || !q.Usage.Partial || q.Usage.ModelCalls != 1) {
+			t.Fatal(q.Status, q.Usage)
+		}
+	}
 	// A plugin from outside the CLI fails the run, and its path is not kept.
 	if r := s.task("chat", `{"version":1,"request_id":"plugin","input":{"prompt":"plugin"}}`, false); r.Error != "init_plugins" || r.ProcessID == "" {
 		t.Fatal(r)
@@ -223,7 +252,8 @@ connections:
 	if out := s.run("logs", "chat"); strings.Contains(out, "logged in") || strings.Contains(out, "secret") {
 		t.Fatal(out)
 	}
-	// At the size cap the CLI stops at once, with the child it left running.
+	// A line over the limit stops the CLI. Its group gets SIGTERM and a
+	// grace period, as Manager's tool server needs, then SIGKILL.
 	began := time.Now()
 	if r := s.task("chat", `{"version":1,"request_id":"huge","input":{"prompt":"huge"}}`, false); r.Error != "response_too_large" || r.ProcessID == "" {
 		t.Fatal(r)
@@ -231,7 +261,10 @@ connections:
 	data, err := os.ReadFile(filepath.Join(dir, "child"))
 	child, _ := strconv.Atoi(strings.TrimSpace(string(data)))
 	if err != nil || child <= 0 || time.Since(began) > 20*time.Second {
-		t.Fatal("the CLI ran past the size cap", err, time.Since(began))
+		t.Fatal("the CLI ran past the line limit", err, time.Since(began))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cleaned")); err != nil {
+		t.Fatal("the CLI's group had no grace period", err)
 	}
 	for syscall.Kill(child, 0) == nil {
 		if time.Since(began) > 25*time.Second {
