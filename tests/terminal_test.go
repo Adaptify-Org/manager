@@ -11,9 +11,16 @@ import (
 	"testing"
 )
 
-// Verify the operator and model path against the same disposable checkout.
-// Verifies: S1.19.2, S1.19.3, F1.20.
+// Verify the operator and model path against the same disposable checkout,
+// through Docker Agent and through a claude account's Claude CLI.
+// Verifies: S1.19.2, S1.19.3, F1.20, S1.9.2.
 func TestActorTerminal(t *testing.T) {
+	for _, account := range []string{"docker-agent", "claude"} {
+		t.Run(account, func(t *testing.T) { actorTerminal(t, account) })
+	}
+}
+
+func actorTerminal(t *testing.T, account string) {
 	dir := os.Getenv("MANAGER_TEST_BIND")
 	if dir == "" {
 		t.Skip("set MANAGER_TEST_BIND to a local Docker-shared temporary directory")
@@ -31,7 +38,11 @@ func TestActorTerminal(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: chatgpt/gpt-5.6\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+	model, login := "chatgpt/gpt-5.6", s.dir
+	if account == "claude" {
+		model, login = "anthropic/claude-sonnet-4-5", realDir(t)
+	}
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
 identities: {team: {}}
 roles: {builder: {brief: Build., permissions: [mcp.call]}}
@@ -45,7 +56,7 @@ actors:
 	profile := fmt.Sprintf(`version: 2
 accounts:
   main:
-    driver: docker-agent
+    driver: %s
     executable: %q
     config_dir: %q
 connections:
@@ -53,13 +64,13 @@ connections:
     actor: builder
     identity: team
     role: builder
-    providers: [{name: codex, account: main, model: chatgpt/gpt-5.6}]
+    providers: [{name: codex, account: main, model: %s}]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {persist: true, executable: %q, socket: %q, image: %q}
     terminals:
       red: {workspace_id: %q, root: %q, branch: feature/test}
-`, provider, s.dir, os.Getenv("MANAGER_TEST_DOCKER"), os.Getenv("MANAGER_TEST_SOCKET"), os.Getenv("MANAGER_TEST_IMAGE"), id, root)
+`, account, provider, login, model, os.Getenv("MANAGER_TEST_DOCKER"), os.Getenv("MANAGER_TEST_SOCKET"), os.Getenv("MANAGER_TEST_IMAGE"), id, root)
 	path := s.run("connection", "path")
 	write(t, path, profile)
 	report := s.run("inspect", "builder", "--json")
@@ -189,7 +200,7 @@ func checkAdditional(t *testing.T, s sandbox, path, profile, root, id string) {
 	run("revoked", "ro", "deny")
 	write(t, path, strings.Replace(config, "mode: rw", "mode: ro", 1))
 	s.task("builder", fmt.Sprintf(`{"version":1,"request_id":"ceiling","project":"red","workspace_id":%q,"input":{"prompt":"attach sdk rw"}}`, id), false)
-	if binary := os.Getenv("MANAGER_TEST_AGENT"); binary != "" {
+	if binary := os.Getenv("MANAGER_TEST_AGENT"); binary != "" && strings.Contains(profile, "driver: docker-agent") {
 		testAgentMount(t, s, config, root, id, binary)
 	}
 }

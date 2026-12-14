@@ -18,11 +18,18 @@ import (
 	"manager/runtime"
 )
 
-// Verifies: S1.21.1, S1.21.2, S1.7.1, F1.21, F2.15.
+// Verifies: S1.21.1, S1.21.2, S1.7.1, F1.21, F2.15, S1.9.2.
 // Two distinct runners exercise the real CLI, provider adapter, MCP server
 // and private shells. No real Docker or provider account is used. The
-// application names its project and reaches the handoff through run and api.
+// application names its project and reaches the handoff through run and api,
+// once through Docker Agent and once through a claude account's Claude CLI.
 func TestReviewHandoff(t *testing.T) {
+	for _, account := range []string{"docker-agent", "claude"} {
+		t.Run(account, func(t *testing.T) { reviewHandoff(t, account) })
+	}
+}
+
+func reviewHandoff(t *testing.T, account string) {
 	if goruntime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
 	}
@@ -71,12 +78,17 @@ func TestReviewHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, file, string(team)+"    runner_instances: true\n")
+	model, agentfile := "openai/gpt-5", filepath.Join(s.dir, "Agentfile")
+	if account == "claude" {
+		model = "anthropic/claude-sonnet-4-5"
+		write(t, agentfile, "version: 1\ndriver: docker-agent\nmodel: "+model+"\ntimeout_seconds: 90\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+	}
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
 	write(t, path, fmt.Sprintf(`version: 2
 accounts:
   main:
-    driver: docker-agent
+    driver: %s
     executable: %q
     config_dir: %q
 connections:
@@ -84,7 +96,7 @@ connections:
     actor: builder
     identity: team
     role: builder
-    providers: [{name: codex, account: main, model: openai/gpt-5}]
+    providers: [{name: codex, account: main, model: %s}]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}
@@ -92,7 +104,9 @@ connections:
     development:
       app: {root: %q, branch: feature/example}
       other: {root: %q, branch: feature/example}
-`, provider, root, sock, strings.Repeat("a", 64), strings.Repeat("c", 64), root, root))
+`, account, provider, root, model, sock, strings.Repeat("a", 64), strings.Repeat("c", 64), root, root))
+	// The Claude CLI's session is new on each run.
+	backend := func(id string) bool { return id == backendID || account == "claude" && len(id) == 36 }
 	for _, check := range [][]string{{"--json"}, {"--check", "--json"}} {
 		var report struct {
 			Project     string
@@ -112,10 +126,15 @@ connections:
 			t.Fatal(raw)
 		}
 	}
+	// A terminal admits only its own runner, before any engine starts.
+	elsewhere := fmt.Sprintf(`{"version":1,"request_id":"elsewhere","project":"scratch","workspace_id":%q,"input":{"prompt":"run scratch check"}}`, strings.Repeat("d", 64))
+	if got := s.task("builder", elsewhere, false); got.Error != "terminal_unavailable" || got.ProcessID != "" {
+		t.Fatal(got)
+	}
 	red, blue := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	capture := fmt.Sprintf(`{"version":1,"request_id":"build","project":"app","workspace_id":%q,"capture_changes":true,"input":{"prompt":"handoff fixture"}}`, red)
 	first := s.task("builder", capture, true)
-	if len(first.ChangeID) != 64 || first.BackendID != backendID || first.Engine != "codex" {
+	if len(first.ChangeID) != 64 || !backend(first.BackendID) || first.Engine != "codex" {
 		t.Fatalf("capture: %+v", first)
 	}
 	commit() // The upstream branch can move without changing the review.
@@ -187,7 +206,7 @@ connections:
 	if start.Actor != "builder" ||
 		start.Process != reply.ProcessID || start.RequestID != "api-checked" || start.RunnerID == "" || start.RunnerID != reply.RunnerID ||
 		reply.Status != "succeeded" || string(reply.Result) != `"isolated"` || reply.Error != "" || reply.ChangeID != first.ChangeID ||
-		len(reply.Candidate) != 40 || reply.Checks != "passed" || reply.BackendID != backendID || reply.Engine != "codex" {
+		len(reply.Candidate) != 40 || reply.Checks != "passed" || !backend(reply.BackendID) || reply.Engine != "codex" {
 		t.Fatal(start, reply)
 	}
 	bad := strings.Replace(capture, `"build"`, `"invalid","verify_changes":true`, 1)

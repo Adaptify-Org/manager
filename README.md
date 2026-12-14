@@ -1721,9 +1721,20 @@ group, waits up to 3 seconds while Manager's tool server ends any running
 command and releases its workspace, then sends SIGKILL to what is left.
 
 Its providers may use only `anthropic/…` models, and a request selects
-one by name as with Docker Agent. A connection on this account cannot
-hold a `shell`, terminals or development checkouts, and the Actor cannot
-stay online with `manager up`. Sessions and live usage work as with Docker Agent; the context
+one by name as with Docker Agent. A connection on this account may hold a
+`shell`, terminals and development checkouts as a Docker Agent connection
+does. The CLI sees them only as the Manager tool `mcp__manager__shell` in
+`--allowedTools`. Manager's tool server runs the container or the macOS
+development sandbox from your connection and approvals, as for Docker
+Agent, and neither gets `config_dir`, the CLI's `HOME` or this host file
+unless you approve one of them as a checkout, volume or toolchain. The
+saved workspace belongs to the account: the same Actor on a Docker Agent
+account and on a claude account has two separate `/work` saves and
+development copies. Each run is bound to the account's executable file as
+it was at the start, so if `claude` is updated during a run, that run's
+next Manager tool call fails, a terminal's shell included; the next run
+uses the new file. The Actor cannot stay online with `manager up`.
+Sessions and live usage work as with Docker Agent; the context
 limit stays unknown. A run that ends before the CLI's final total, such
 as a stopped one, keeps its counts marked partial: reports and budgets
 treat its tokens and cost as unknown. `connection check` runs only `claude auth status`, reads its signed-in

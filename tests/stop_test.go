@@ -18,8 +18,9 @@ import (
 // A run stopped during a long command in its development copy leaves
 // nothing running and frees the workspace for the next turn. Docker Agent's
 // stop kills only the provider, so Manager's tool server sees its input
-// end. The Claude engine's stop sends the server SIGTERM with the CLI's
-// group. Either way the server ends the command's own group, then exits.
+// end. The Claude engine's stop or timeout sends the server SIGTERM with the
+// CLI's group. Either way the server ends the command's own group, then
+// exits. Neither engine's login folder, HOME or host file is readable there.
 // Verifies: F1.21, S1.9.2.
 func TestStopDevelopment(t *testing.T) {
 	if goruntime.GOOS != "darwin" {
@@ -63,7 +64,7 @@ func TestStopDevelopment(t *testing.T) {
 	write(t, filepath.Join(s.dir, "compose.yaml"), string(team)+"    runner_instances: true\n")
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
-	write(t, path, fmt.Sprintf(`version: 2
+	host := fmt.Sprintf(`version: 2
 accounts:
   main:
     driver: docker-agent
@@ -80,7 +81,8 @@ connections:
     shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}
     development:
       app: {root: %q, branch: feature/example}
-`, provider, root, s.exe+".sock", strings.Repeat("a", 64), root))
+`, provider, root, s.exe+".sock", strings.Repeat("a", 64), root)
+	write(t, path, host)
 	pid := func(file string) int {
 		data, err := os.ReadFile(file)
 		n, _ := strconv.Atoi(strings.TrimSpace(string(data)))
@@ -121,7 +123,7 @@ connections:
 			if err := syscall.Kill(server, syscall.SIGTERM); err != nil {
 				t.Fatal(err)
 			}
-		} else {
+		} else if how != "timeout" {
 			contains(t, s.run("stop", s.registry().Live("builder").ID, "--request-id", how, "--json"), "stopped")
 		}
 		_ = run.Wait()
@@ -143,4 +145,23 @@ connections:
 	stop("stop")
 	stop("signal")
 	stop("again")
+	// The same Actor on a claude account, stopped, then timed out.
+	claude := func(timeout string) {
+		write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: anthropic/claude-sonnet-4-5\ntimeout_seconds: "+timeout+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+		s.run("compose", "apply")
+	}
+	login := realDir(t)
+	serverFile = filepath.Join(login, "server")
+	claude("90")
+	write(t, path, strings.NewReplacer("driver: docker-agent", "driver: claude", fmt.Sprintf("config_dir: %q", root), fmt.Sprintf("config_dir: %q", login),
+		"openai/gpt-5", "anthropic/claude-sonnet-4-5").Replace(host))
+	stop("claude-stop")
+	claude("5")
+	stop("timeout")
+	stop("claude-again")
+	for _, p := range s.registry().Processes {
+		if p.RequestID == "claude-stop" && p.Status != "stopped" || p.RequestID == "timeout" && p.Failure != "timeout" {
+			t.Fatal(p.RequestID, p.Status, p.Failure)
+		}
+	}
 }

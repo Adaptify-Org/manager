@@ -1,5 +1,7 @@
 // The protocol fixture launches the real Manager MCP server supplied on the
-// Docker Agent team document. It needs no credentials and never calls a model.
+// Docker Agent team document, or in the Claude CLI's flags when Manager
+// starts it on a claude account. It needs no credentials and never calls a
+// model.
 package main
 
 import (
@@ -38,9 +40,51 @@ type server struct {
 	Tools   []string
 }
 
+// claude reads the flags Manager gives the Claude CLI: one Manager server in
+// --mcp-config and its tools after --allowedTools. It returns the CLI's
+// stream-json lines: the first event lists exactly those tools.
+func claude(args []string) (sets []server, start, call, answered string, finish func(string)) {
+	flag := func(name string) string {
+		i := slices.Index(args, name)
+		if i < 0 || i+1 >= len(args) {
+			os.Exit(2)
+		}
+		return args[i+1]
+	}
+	var config struct{ MCPServers map[string]server }
+	if json.Unmarshal([]byte(flag("--mcp-config")), &config) != nil {
+		os.Exit(2)
+	}
+	names, servers := []string{}, []map[string]string{}
+	if s, ok := config.MCPServers["manager"]; ok {
+		i := slices.Index(args, "--allowedTools")
+		if i < 0 {
+			os.Exit(2)
+		}
+		names = args[i+1:]
+		for _, name := range names {
+			s.Tools = append(s.Tools, strings.TrimPrefix(name, "mcp__manager__"))
+		}
+		sets, servers = []server{s}, []map[string]string{{"name": "manager", "status": "connected"}}
+	}
+	session := flag("--session-id")
+	first, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": names,
+		"mcp_servers": servers, "permissionMode": "dontAsk", "model": flag("--model")})
+	return sets, string(first),
+		`{"type":"assistant","session_id":"` + session + `","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__%s","input":{}}]}}`,
+		`{"type":"user","session_id":"` + session + `","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}`,
+		func(answer string) {
+			fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"result":%q,"usage":{"input_tokens":11,"output_tokens":4}}`+"\n", session, answer)
+		}
+}
+
 func main() {
 	args := os.Args[1:]
 	if args[0] == "version" {
+		return
+	}
+	if args[0] == "auth" {
+		fmt.Println(`{"loggedIn": true}`)
 		return
 	}
 	data, _ := io.ReadAll(os.Stdin)
@@ -56,25 +100,37 @@ func main() {
 	} else if strings.Contains(string(data), "show meter") {
 		tool = "list"
 	}
-	cfg, err := os.ReadFile(args[len(args)-2])
-	var doc struct {
-		Agents      map[string]struct{ Toolsets []server }
-		Permissions struct{ Allow []string }
-	}
-	if err != nil || json.Unmarshal(cfg, &doc) != nil {
-		os.Exit(2)
-	}
-	fmt.Println(`{"type":"stream_started","session_id":"01234567-abcd-1234-dead-0123456789ab"}`)
+	start, call, answered := `{"type":"stream_started","session_id":"01234567-abcd-1234-dead-0123456789ab"}`,
+		`{"type":"tool_call","tool_call":{"id":"a","function":{"name":"%s"}}}`,
+		`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`
 	finish := func(answer string) {
 		fmt.Printf(`{"type":"agent_choice","content":%q}`+"\n", answer)
 		fmt.Println(`{"type":"token_usage","usage":{"last_message":{"input_tokens":11,"output_tokens":4}}}`)
 		fmt.Println(`{"type":"stream_stopped","reason":"normal","finish_reason":"stop","session_id":"01234567-abcd-1234-dead-0123456789ab"}`)
 	}
+	var sets []server
+	var allow []string
+	if args[0] == "-p" {
+		sets, start, call, answered, finish = claude(args)
+		if len(sets) == 1 {
+			allow = sets[0].Tools
+		}
+	} else {
+		cfg, err := os.ReadFile(args[len(args)-2])
+		var doc struct {
+			Agents      map[string]struct{ Toolsets []server }
+			Permissions struct{ Allow []string }
+		}
+		if err != nil || json.Unmarshal(cfg, &doc) != nil {
+			os.Exit(2)
+		}
+		sets, allow = doc.Agents["root"].Toolsets, doc.Permissions.Allow
+	}
+	fmt.Println(start)
 	if strings.Contains(string(data), "skip handoff fixture") {
 		finish("looks good")
 		return
 	}
-	sets := doc.Agents["root"].Toolsets
 	if len(sets) == 0 && strings.Contains(string(data), "check direct review") {
 		finish("direct review")
 		return
@@ -83,12 +139,12 @@ func main() {
 		finish("secret review")
 		return
 	}
-	if len(sets) != 1 || !slices.Equal(doc.Permissions.Allow, sets[0].Tools) ||
+	if len(sets) != 1 || !slices.Equal(allow, sets[0].Tools) ||
 		!slices.Contains(sets[0].Tools, tool) || slices.Contains(sets[0].Tools, "send") {
 		os.Exit(3)
 	}
 	s := sets[0]
-	fmt.Printf(`{"type":"tool_call","tool_call":{"id":"a","function":{"name":"%s"}}}`+"\n", tool)
+	fmt.Printf(call+"\n", tool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
@@ -101,8 +157,17 @@ func main() {
 		// Name Manager's tool server for the test, then start a development
 		// command that only a stop ends. Its pid leads its process group.
 		pid := []byte(strconv.Itoa(manager.Process.Pid))
-		if os.WriteFile(filepath.Join(os.Getenv("DOCKER_AGENT_DATA_DIR"), "server"), pid, 0600) != nil {
+		login := os.Getenv("DOCKER_AGENT_DATA_DIR") + os.Getenv("CLAUDE_CONFIG_DIR")
+		if os.WriteFile(filepath.Join(login, "server"), pid, 0600) != nil {
 			os.Exit(17)
+		}
+		// The sandbox reads neither the engine's login folder and HOME nor
+		// Manager's private host file.
+		probe := fmt.Sprintf("{ ! cat %q && ! ls %q && ! ls %q && ! cat %q; } 2>/dev/null", filepath.Join(login, "server"), login,
+			os.Getenv("HOME"), filepath.Join(s.Args[1], "connections.yaml"))
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": probe}})
+		if answer, ok := served(res); err != nil || !ok || answer != "exit=0\n" {
+			os.Exit(19)
 		}
 		cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "echo $$ >$HOME/command; exec sleep 600"}})
 		os.Exit(18)
@@ -127,7 +192,7 @@ func main() {
 		fmt.Println(`{"type":"token_usage","usage":{"context_length":18234,"context_limit":200000,"cost":0.0412,"last_message":{"input_tokens":5000,"cached_input_tokens":36000,"output_tokens":500}}}`)
 		after := wait("model call")
 		cs.Close()
-		fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
+		fmt.Println(answered)
 		finish(before + "\n" + after)
 		return
 	}
@@ -175,7 +240,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			os.Exit(13)
 		}
 		cs.Close()
-		fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
+		fmt.Println(answered)
 		if strings.Contains(result, "denied") {
 			finish("declined")
 		} else if result == "exit=0\n" {
@@ -253,6 +318,6 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 	} else {
 		os.Exit(6)
 	}
-	fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
+	fmt.Println(answered)
 	finish(answer)
 }

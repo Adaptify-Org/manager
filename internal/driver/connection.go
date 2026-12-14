@@ -288,7 +288,9 @@ func (c connection) validate() error {
 			return errors.New("connection_invalid")
 		}
 	}
-	if c.Shell != nil && (c.Driver != "docker-agent" || !c.Shell.Valid()) {
+	// Manager's own tool server runs the shell, sandbox and approvals for
+	// either model engine, which reaches them only as Manager tools.
+	if c.Shell != nil && (c.Driver != "docker-agent" && c.Driver != "claude" || !c.Shell.Valid()) {
 		return errors.New("connection_invalid")
 	}
 	for name, storage := range c.Volumes {
