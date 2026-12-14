@@ -161,9 +161,12 @@ connections:
 		t.Fatal(err)
 	}
 	for _, name := range strings.Fields(string(env)) {
-		if !slices.Contains([]string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "PWD", "SHLVL", "_", "OLDPWD"}, name) {
+		if !slices.Contains([]string{"PATH", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "PWD", "SHLVL", "_", "OLDPWD"}, name) {
 			t.Fatal("unexpected variable", name)
 		}
+	}
+	if !slices.Contains(strings.Fields(string(env)), "USER") {
+		t.Fatal("the CLI cannot find its keychain login without USER")
 	}
 	contains(t, s.run("stats", "chat"), "19 tokens")
 	out := s.run("inspect", "chat", "--json")

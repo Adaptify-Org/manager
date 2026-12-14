@@ -43,11 +43,11 @@ func ClaudeCLI(home, name string, a agent.Actor) bool {
 }
 
 // claude starts the profile's CLI with a fixed, short environment. The
-// login comes only from config_dir. HOME is the account's own, never the
-// caller's, so a macOS login can still reach the user's keychain.
+// login comes only from config_dir. HOME and USER are the account's own,
+// never the caller's: the CLI finds its macOS keychain entry by USER.
 func (c connection) claude(ctx context.Context, dir string, args ...string) (*exec.Cmd, error) {
 	account, err := user.Current()
-	if err != nil || !filepath.IsAbs(account.HomeDir) {
+	if err != nil || !filepath.IsAbs(account.HomeDir) || account.Username == "" {
 		return nil, errors.New("driver_failed")
 	}
 	cmd := exec.CommandContext(ctx, c.Executable, args...)
@@ -59,7 +59,7 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.Env = []string{
 		"PATH=" + filepath.Dir(c.Executable) + ":/usr/bin:/bin", "HOME=" + account.HomeDir, "TMPDIR=" + dir,
-		"CLAUDE_CONFIG_DIR=" + c.ConfigDir, "ENABLE_TOOL_SEARCH=false", "DISABLE_AUTOUPDATER=1",
+		"CLAUDE_CONFIG_DIR=" + c.ConfigDir, "ENABLE_TOOL_SEARCH=false", "DISABLE_AUTOUPDATER=1", "USER=" + account.Username,
 	}
 	return cmd, nil
 }

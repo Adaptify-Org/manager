@@ -1664,8 +1664,9 @@ that `config_dir`, and keep the directory for this Actor alone. It must
 be a real directory you own that group and others cannot write, reached
 without a symlink; otherwise the task fails with `connection_unsafe`. Manager
 always sets `CLAUDE_CONFIG_DIR` to it and passes only `PATH` (the
-executable's folder, `/usr/bin` and `/bin`), your account's `HOME`, a
-temporary `TMPDIR` and two switches that turn off tool search and
+executable's folder, `/usr/bin` and `/bin`), your account's `HOME` and
+`USER` (the CLI finds its macOS keychain login by `USER`), a temporary
+`TMPDIR` and two switches that turn off tool search and
 self-update. No API key or `CLAUDE_CODE_*` variable is passed. Each task
 runs one CLI process, in its own process group, in an empty temporary
 folder with `--model` set to the name after `anthropic/`, `--restricted`,

@@ -2,6 +2,7 @@ package driver
 
 import (
 	"encoding/json"
+	"os/user"
 	"reflect"
 	"slices"
 	"strings"
@@ -122,6 +123,13 @@ func TestClaudeCommand(t *testing.T) {
 	if err != nil || !slices.Equal(args, want) {
 		t.Fatal(args, err)
 	}
+	// The caller's HOME and USER never reach the CLI.
+	t.Setenv("HOME", "/caller/home")
+	t.Setenv("USER", "caller-user")
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd, err := task.profile.claude(t.Context(), dir, args...)
 	if err != nil {
 		t.Fatal(err)
@@ -131,8 +139,9 @@ func TestClaudeCommand(t *testing.T) {
 		name, _, _ := strings.Cut(v, "=")
 		names = append(names, name)
 	}
-	if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER"}) ||
-		cmd.Env[0] != "PATH=/opt/claude/bin:/usr/bin:/bin" || cmd.Env[3] != "CLAUDE_CONFIG_DIR="+dir || cmd.Dir != dir {
+	if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "USER"}) ||
+		cmd.Env[0] != "PATH=/opt/claude/bin:/usr/bin:/bin" || cmd.Env[1] != "HOME="+account.HomeDir || cmd.Env[3] != "CLAUDE_CONFIG_DIR="+dir ||
+		cmd.Env[6] != "USER="+account.Username || account.Username == "caller-user" || cmd.Dir != dir {
 		t.Fatal(cmd.Env)
 	}
 	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid || cmd.Cancel == nil {
