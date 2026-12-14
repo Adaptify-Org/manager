@@ -201,9 +201,17 @@ func (c connection) validate() error {
 			return errors.New("connection_invalid")
 		}
 	case "claude":
-		info, err := os.Stat(c.ConfigDir)
-		if !strings.HasPrefix(c.Model, "anthropic/") || !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
+		info, err := os.Lstat(c.ConfigDir)
+		if !strings.HasPrefix(c.Model, "anthropic/") || !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || c.Socket != "" || c.AnswerReader != "" {
 			return errors.New("connection_invalid")
+		}
+		// The login lives here, so it gets the rules of the private files:
+		// the user's own real directory, reached without a symlink, that no
+		// one else can write.
+		real, err := filepath.EvalSymlinks(c.ConfigDir)
+		if err != nil || real != filepath.Clean(c.ConfigDir) || !info.IsDir() || info.Mode().Perm()&0022 != 0 ||
+			info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+			return errors.New("connection_unsafe")
 		}
 	case "cortexos":
 		info, err := os.Lstat(c.Socket)

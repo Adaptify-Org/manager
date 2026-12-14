@@ -11,21 +11,42 @@ import (
 
 func claudeRun(tools ...string) (*claudeEvents, *bool) {
 	stopped := new(bool)
-	t := &Task{BackendID: "abc", MCP: MCP{Tools: tools}, Usage: &Usage{}}
+	t := &Task{BackendID: "abc", MCP: MCP{Tools: tools}, Usage: &Usage{}, profile: connection{Model: "anthropic/claude-test"}}
 	return &claudeEvents{task: t, stop: func() { *stopped = true }, pending: map[string]bool{}, calls: map[string]bool{}}, stopped
 }
 
-// A transcript must keep to the run's session and granted Manager tools,
-// answer every call and end with one successful result.
+const claudeStart = `{"type":"system","subtype":"init","session_id":"abc","tools":["mcp__manager__list"],` +
+	`"mcp_servers":[{"name":"manager","status":"connected"}],"permissionMode":"dontAsk","model":"claude-test"}` + "\n"
+
+// The start event of a run without grants.
+var claudeFree = strings.NewReplacer(`["mcp__manager__list"]`, "[]", `[{"name":"manager","status":"connected"}]`, "[]").Replace(claudeStart)
+
+// A transcript must open with a start event that matches the request, run
+// no hook, keep to the run's session and granted Manager tools, answer
+// every call and end with one successful result.
 // Verifies: S1.9.2.
 func TestClaudeTranscript(t *testing.T) {
-	const start = `{"type":"system","subtype":"init","session_id":"abc","tools":["mcp__manager__list"]}` + "\n"
+	const start = claudeStart
+	const hook = `{"type":"system","subtype":"hook_started","session_id":"abc","hook_id":"h1","hook_event":"SessionStart"}` + "\n"
 	const use = `{"type":"assistant","session_id":"abc","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__list","input":{"q":"private"}}]}}` + "\n"
 	const reply = `{"type":"user","session_id":"abc","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}` + "\n"
 	const end = `{"type":"result","subtype":"success","session_id":"abc","result":"93"}` + "\n"
 	for _, tc := range []struct{ stream, code string }{
-		{strings.Replace(start, "mcp__manager__list", "Bash", 1) + end, "unexpected_tool"},
-		{strings.Replace(start, "__list", "__send", 1) + end, "unexpected_tool"},
+		{strings.Replace(start, "mcp__manager__list", "Bash", 1) + end, "init_tools"},
+		{strings.Replace(start, "__list", "__send", 1) + end, "init_tools"},
+		{strings.Replace(start, `"tools":["mcp__manager__list"],`, "", 1) + end, "init_tools"},
+		{strings.Replace(start, `"name":"manager"`, `"name":"other"`, 1) + end, "init_mcp_servers"},
+		{strings.Replace(start, `"mcp_servers":[{"name":"manager","status":"connected"}],`, "", 1) + end, "init_mcp_servers"},
+		{strings.Replace(start, "dontAsk", "default", 1) + end, "init_permission_mode"},
+		{strings.Replace(start, "claude-test", "claude-other", 1) + end, "init_model"},
+		{strings.Replace(start, "abc", "def", 1) + end, "init_session"},
+		{start + strings.Replace(start, "dontAsk", "bypassPermissions", 1) + end, "init_permission_mode"},
+		{use + reply + end, "init_missing"},
+		{end, "init_missing"},
+		{"", "init_missing"},
+		{hook + start + end, "hook_event"},
+		{start + hook + end, "hook_event"},
+		{start + `{"type":"system","subtype":"hook_response","session_id":"abc"}` + "\n" + end, "hook_event"},
 		{start + strings.Replace(use, "__list", "__send", 1) + reply + end, "unexpected_tool"},
 		{start + strings.Replace(use, "mcp__manager__list", "Bash", 1) + reply + end, "unexpected_tool"},
 		{start + strings.Replace(use, "__manager__", "__outside__", 1) + reply + end, "unexpected_tool"},
@@ -43,15 +64,23 @@ func TestClaudeTranscript(t *testing.T) {
 	} {
 		w, stopped := claudeRun("list")
 		w.Write([]byte(tc.stream))
+		if w.failure != nil && !*stopped {
+			t.Fatal("left the CLI running after", w.failure)
+		}
 		result, err := w.result(nil)
 		if err == nil || err.Error() != tc.code || result != nil {
 			t.Fatalf("want %s, got %v for %s", tc.code, err, tc.stream)
 		}
-		if tc.code != "driver_failed" && tc.code != "invalid_response" && !*stopped {
-			t.Fatal("left the CLI running after", tc.code)
-		}
 	}
-	w, _ := claudeRun("list")
+	w, stopped := claudeRun("list")
+	w.Write([]byte(start))
+	if _, err := w.Write(make([]byte, maxOutput)); err == nil || !*stopped {
+		t.Fatal("kept the CLI running past the size cap")
+	}
+	if _, err := w.result(nil); err == nil || err.Error() != "response_too_large" {
+		t.Fatal(err)
+	}
+	w, _ = claudeRun("list")
 	progress := `{"type":"tool_progress","session_id":"abc","tool_use_id":"a"}` + "\n"
 	for _, b := range []byte(start + use + progress + reply + end) {
 		w.Write([]byte{b})
@@ -60,8 +89,12 @@ func TestClaudeTranscript(t *testing.T) {
 		t.Fatal(string(result), err)
 	}
 	w, _ = claudeRun()
-	if w.Write([]byte(strings.Replace(start, `["mcp__manager__list"]`, "[]", 1) + end)); w.failure != nil {
+	if w.Write([]byte(claudeFree + end)); w.failure != nil {
 		t.Fatal("refused a tool-free run", w.failure)
+	}
+	w, _ = claudeRun()
+	if w.Write([]byte(strings.Replace(start, `["mcp__manager__list"]`, "[]", 1) + end)); w.failure == nil || w.failure.Error() != "init_mcp_servers" {
+		t.Fatal("a run without grants reached an MCP server", w.failure)
 	}
 }
 
@@ -71,15 +104,16 @@ func TestClaudeTranscript(t *testing.T) {
 func TestClaudeCommand(t *testing.T) {
 	dir := t.TempDir()
 	task := &Task{profile: connection{Driver: "claude", Model: "anthropic/claude-sonnet-4-5", Executable: "/opt/claude/bin/claude", ConfigDir: dir}}
-	want := []string{"-p", "--model", "claude-sonnet-4-5", "--max-turns", "1", "--system-prompt", instruction,
-		"--tools", "", "--disallowedTools", claudeDenied, "--disable-slash-commands", "--strict-mcp-config",
-		"--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--no-session-persistence", "--session-id", "abc",
-		"--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"}
+	want := []string{"-p", "--model", "claude-sonnet-4-5", "--system-prompt", instruction,
+		"--restricted", "--tools", "", "--disallowedTools", claudeDenied, "--disable-slash-commands", "--no-chrome",
+		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--no-session-persistence",
+		"--session-id", "abc", "--permission-mode", "dontAsk", "--permission-prompts", "none",
+		"--output-format", "stream-json", "--verbose", "--include-hook-events", "--max-turns", "1"}
 	if args, err := task.claudeArgs("abc"); err != nil || !slices.Equal(args, want) {
 		t.Fatal(args, err)
 	}
 	task.MCP = MCP{Executable: "/private/manager", Args: []string{"__mcp", "/private/home", "chat", "id"}, Tools: []string{"list"}}
-	want[4], want[14] = claudeTurns, `{"mcpServers":{"manager":{"args":["__mcp","/private/home","chat","id"],"command":"/private/manager"}}}`
+	want[len(want)-1], want[14] = claudeTurns, `{"mcpServers":{"manager":{"args":["__mcp","/private/home","chat","id"],"command":"/private/manager"}}}`
 	want = append(want, "--allowedTools", "mcp__manager__list")
 	args, err := task.claudeArgs("abc")
 	if err != nil || !slices.Equal(args, want) {
@@ -97,6 +131,14 @@ func TestClaudeCommand(t *testing.T) {
 	if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER"}) ||
 		cmd.Env[0] != "PATH=/opt/claude/bin:/usr/bin:/bin" || cmd.Env[3] != "CLAUDE_CONFIG_DIR="+dir || cmd.Dir != dir {
 		t.Fatal(cmd.Env)
+	}
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid || cmd.Cancel == nil {
+		t.Fatal("the CLI does not run in its own process group")
+	}
+	for _, name := range []string{"Bash", "REPL", "Monitor", "CronCreate", "EnterWorktree", "TaskStop", "SendMessage"} {
+		if !slices.Contains(strings.Split(claudeDenied, ","), name) {
+			t.Fatal("not denied by name:", name)
+		}
 	}
 	body := []byte(`{"role":"r","request":{"prompt":"read @/etc/passwd","schema":{"@id":"x"}}}`)
 	var before, after any
@@ -117,7 +159,7 @@ func TestClaudeUsage(t *testing.T) {
 		return `{"type":"assistant","session_id":"abc","message":{"id":"` + id + `","usage":{"input_tokens":` + input +
 			`,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1},"content":[{"type":"text","text":"private"}]}}` + "\n"
 	}
-	w.Write([]byte(call("m1", "3") + call("m1", "3") + call("m2", "2") +
+	w.Write([]byte(claudeFree + call("m1", "3") + call("m1", "3") + call("m2", "2") +
 		`{"type":"result","subtype":"success","session_id":"abc","result":"ok","total_cost_usd":0.02,"usage":{"input_tokens":5,"cache_read_input_tokens":8,"cache_creation_input_tokens":10,"output_tokens":9}}` + "\n"))
 	if _, err := w.result(nil); err != nil || len(m.readings) != 2 {
 		t.Fatal(err, m.readings)

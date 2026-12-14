@@ -1640,17 +1640,25 @@ connections:
 ```
 
 Sign the official `claude` CLI in once with `CLAUDE_CONFIG_DIR` set to
-that `config_dir`, and keep the directory for this Actor alone. Manager
+that `config_dir`, and keep the directory for this Actor alone. It must
+be a real directory you own that group and others cannot write, reached
+without a symlink; otherwise the task fails with `connection_unsafe`. Manager
 always sets `CLAUDE_CONFIG_DIR` to it and passes only `PATH` (the
 executable's folder, `/usr/bin` and `/bin`), your account's `HOME`, a
 temporary `TMPDIR` and two switches that turn off tool search and
 self-update. No API key or `CLAUDE_CODE_*` variable is passed. Each task
-runs one CLI process in an empty temporary folder with `--model` set to
-the name after `anthropic/`, built-in tools off and denied by name, no
-user, project or local settings, no slash commands, no stored session and
+runs one CLI process, in its own process group, in an empty temporary
+folder with `--model` set to the name after `anthropic/`, `--restricted`,
+built-in tools off and denied by name, no user, project or local settings,
+no slash commands, no Chrome, no permission prompts, no stored session and
 no MCP server except Manager's, which offers only the tools granted to
-that Process. Manager fails the task if the CLI reports any other tool,
-a result without a call, another session or no final result.
+that Process. The CLI's first event must name this session, only granted
+tools, only Manager's MCP server, the `dontAsk` permission mode and the
+requested model. Manager fails the task, and kills the CLI with every
+child it started, if that check fails, a hook runs (managed settings can
+still load hooks), the CLI reports any other tool, a result without a
+call or another session, its output passes 2 MiB, or no final result
+arrives.
 
 This profile cannot hold an `engines` map, a `shell`, terminals or
 development checkouts, and the Actor cannot stay online with `manager

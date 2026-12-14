@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -25,8 +26,11 @@ import (
 const claudeTurns = "50"
 
 // --tools "" removes the CLI's built-in tools. Deny them by name again in
-// case a release ignores that flag.
-const claudeDenied = "Agent,Task,Bash,BashOutput,KillShell,PowerShell,Read,Write,Edit,MultiEdit,NotebookEdit,Glob,Grep,LS,WebFetch,WebSearch,Skill,TodoWrite,ToolSearch,ListMcpResourcesTool,ReadMcpResourceTool"
+// case a release ignores that flag, which is when this list must be whole.
+const claudeDenied = "Agent,Task,TaskCreate,TaskGet,TaskList,TaskUpdate,TaskOutput,TaskStop,Bash,BashOutput,KillShell,PowerShell,REPL,Monitor," +
+	"Read,Write,Edit,MultiEdit,NotebookEdit,NotebookRead,Glob,Grep,LS,LSP,WebFetch,WebSearch,Skill,SlashCommand,TodoWrite,ToolSearch," +
+	"ListMcpResourcesTool,ReadMcpResourceTool,CronCreate,CronDelete,CronList,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode," +
+	"AskUserQuestion,SendMessage,CrossSessionMessage,ListAgents"
 
 // ClaudeCLI reports whether the approved private profile runs this Actor
 // through the Claude CLI. It reveals no path or account detail.
@@ -46,6 +50,10 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 	cmd := exec.CommandContext(ctx, c.Executable, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
+	// Stopping, a timeout or the size cap ends the CLI's whole group,
+	// including the manager __mcp server it started.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.Env = []string{
 		"PATH=" + filepath.Dir(c.Executable) + ":/usr/bin:/bin", "HOME=" + account.HomeDir, "TMPDIR=" + dir,
 		"CLAUDE_CONFIG_DIR=" + c.ConfigDir, "ENABLE_TOOL_SEARCH=false", "DISABLE_AUTOUPDATER=1",
@@ -53,9 +61,13 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 	return cmd, nil
 }
 
+func (t *Task) claudeModel() string {
+	return strings.TrimPrefix(t.Model(), "anthropic/")
+}
+
 // claudeArgs uses only Manager constants, the profile's model and the
-// Process grants. Settings, slash commands, other MCP servers and session
-// storage stay off with or without tools.
+// Process grants. Settings, slash commands, other MCP servers, Chrome,
+// permission prompts and session storage stay off with or without tools.
 func (t *Task) claudeArgs(session string) ([]string, error) {
 	servers, turns := map[string]any{}, "1"
 	if m := t.MCP; len(m.Tools) > 0 {
@@ -66,11 +78,14 @@ func (t *Task) claudeArgs(session string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"-p", "--model", strings.TrimPrefix(t.Model(), "anthropic/"), "--max-turns", turns,
-		"--system-prompt", instruction, "--tools", "", "--disallowedTools", claudeDenied,
-		"--disable-slash-commands", "--strict-mcp-config", "--mcp-config", string(config),
-		"--setting-sources", "", "--no-session-persistence", "--session-id", session,
-		"--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"}
+	args := []string{"-p", "--model", t.claudeModel(), "--system-prompt", instruction,
+		"--restricted", "--tools", "", "--disallowedTools", claudeDenied, "--disable-slash-commands", "--no-chrome",
+		"--strict-mcp-config", "--mcp-config", string(config), "--setting-sources", "", "--no-session-persistence",
+		"--session-id", session, "--permission-mode", "dontAsk", "--permission-prompts", "none",
+		"--output-format", "stream-json", "--verbose", "--include-hook-events"}
+	// The 2.1.328 help no longer lists --max-turns. Delete this line if a
+	// release refuses it; the Actor's timeout still bounds the run.
+	args = append(args, "--max-turns", turns)
 	if t.stream != nil && t.stream.preview {
 		args = append(args, "--include-partial-messages")
 	}
@@ -113,17 +128,23 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	t.Usage.frame(len(instruction) + len(body))
 	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]bool), calls: make(map[string]bool)}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
-	if cmd.Run() != nil && events.failure == nil {
+	err = cmd.Run()
+	// A child the CLI left behind dies with its group.
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	if err != nil && events.failure == nil {
 		return nil, errors.New("driver_failed")
 	}
 	return events.result(schema)
 }
 
-// claudeEvents checks the CLI's stream-json transcript line by line. Every
-// event belongs to this run's session, every tool is a granted Manager tool,
+// claudeEvents checks the CLI's stream-json transcript line by line. The
+// first event describes this run as requested, no hook runs, every event
+// belongs to this run's session, every tool is a granted Manager tool,
 // every result answers a pending call and one final result closes the run.
-// A violation stops the CLI at once. Only tool names, text deltas and
-// numeric usage leave this reader.
+// A violation or the size cap stops the CLI at once. Only tool names, text
+// deltas and numeric usage leave this reader.
 // Satisfies: S1.9.2.
 type claudeEvents struct {
 	task    *Task
@@ -133,16 +154,19 @@ type claudeEvents struct {
 	pending map[string]bool
 	calls   map[string]bool
 	answer  string
+	started bool
 	done    bool
 	failure error
 }
 
 func (w *claudeEvents) Write(p []byte) (int, error) {
-	if len(p) > maxOutput-w.size {
-		return 0, errors.New("response_too_large")
+	if w.failure == nil && len(p) > maxOutput-w.size {
+		w.failure = errors.New("response_too_large")
 	}
-	w.size += len(p)
-	w.buffer.Write(p)
+	if w.failure == nil {
+		w.size += len(p)
+		w.buffer.Write(p)
+	}
 	for w.failure == nil {
 		i := bytes.IndexByte(w.buffer.Bytes(), '\n')
 		if i < 0 {
@@ -162,43 +186,97 @@ func (w *claudeEvents) tool(name string) (string, bool) {
 	return tool, ok && slices.Contains(w.task.MCP.Tools, tool)
 }
 
+type claudeEvent struct {
+	Type, Subtype  string
+	Session        string `json:"session_id"`
+	CallID         string `json:"tool_use_id"`
+	Tools          []string
+	MCPServers     []struct{ Name string } `json:"mcp_servers"`
+	PermissionMode string                  `json:"permissionMode"`
+	Model          string
+	HookID         string `json:"hook_id"`
+	HookEvent      string `json:"hook_event"`
+	Failed         bool   `json:"is_error"`
+	Result         string
+	Usage          json.RawMessage
+	Cost           float64 `json:"total_cost_usd"`
+	Event          struct{ Delta struct{ Type, Text string } }
+	Message        struct {
+		ID      string
+		Usage   json.RawMessage
+		Content []struct {
+			Type, ID, Name string
+			CallID         string `json:"tool_use_id"`
+			Failed         bool   `json:"is_error"`
+		}
+	}
+}
+
+// checkInit compares the CLI's own account of the run with the request.
+// Each field has its own code, so a live run names the one that differs.
+func (w *claudeEvents) checkInit(e claudeEvent) error {
+	t := w.task
+	if e.Session != t.BackendID {
+		return errors.New("init_session")
+	}
+	if e.Tools == nil {
+		return errors.New("init_tools")
+	}
+	for _, name := range e.Tools {
+		if _, ok := w.tool(name); !ok {
+			return errors.New("init_tools")
+		}
+	}
+	if e.MCPServers == nil {
+		return errors.New("init_mcp_servers")
+	}
+	for _, server := range e.MCPServers {
+		if server.Name != "manager" || len(t.MCP.Tools) == 0 {
+			return errors.New("init_mcp_servers")
+		}
+	}
+	if e.PermissionMode != "dontAsk" {
+		return errors.New("init_permission_mode")
+	}
+	if e.Model != t.claudeModel() {
+		return errors.New("init_model")
+	}
+	return nil
+}
+
 func (w *claudeEvents) consume(line []byte) {
 	if len(bytes.TrimSpace(line)) == 0 {
 		return
 	}
-	var e struct {
-		Type, Subtype string
-		Session       string `json:"session_id"`
-		CallID        string `json:"tool_use_id"`
-		Tools         []string
-		Failed        bool `json:"is_error"`
-		Result        string
-		Usage         json.RawMessage
-		Cost          float64 `json:"total_cost_usd"`
-		Event         struct{ Delta struct{ Type, Text string } }
-		Message       struct {
-			ID      string
-			Usage   json.RawMessage
-			Content []struct {
-				Type, ID, Name string
-				CallID         string `json:"tool_use_id"`
-				Failed         bool   `json:"is_error"`
-			}
-		}
-	}
+	var e claudeEvent
 	t := w.task
 	invalid := errors.New("invalid_response")
-	if w.done || json.Unmarshal(line, &e) != nil || e.Session != "" && e.Session != t.BackendID {
+	if w.done || json.Unmarshal(line, &e) != nil {
+		w.failure = invalid
+		return
+	}
+	// Managed settings still load hooks, which would see the prompt.
+	if strings.HasPrefix(e.Subtype, "hook_") || e.HookID != "" || e.HookEvent != "" {
+		w.failure = errors.New("hook_event")
+		return
+	}
+	if !w.started {
+		w.started = true
+		if e.Type != "system" || e.Subtype != "init" {
+			w.failure = errors.New("init_missing")
+		} else {
+			w.failure = w.checkInit(e)
+		}
+		return
+	}
+	if e.Session != "" && e.Session != t.BackendID {
 		w.failure = invalid
 		return
 	}
 	switch e.Type {
 	case "system":
-		for _, name := range e.Tools {
-			if _, ok := w.tool(name); !ok {
-				w.failure = errors.New("unexpected_tool")
-				return
-			}
+		if e.Subtype == "init" {
+			w.failure = w.checkInit(e)
 		}
 	case "rate_limit_event":
 	case "tool_progress":
@@ -280,6 +358,9 @@ func (w *claudeEvents) result(schema *jsonschema.Resolved) (json.RawMessage, err
 	}
 	if w.failure != nil {
 		return nil, w.failure
+	}
+	if !w.started {
+		return nil, errors.New("init_missing")
 	}
 	if !w.done || strings.TrimSpace(w.answer) == "" {
 		return nil, errors.New("invalid_response")
