@@ -71,7 +71,7 @@ func TestBudgetAdmission(t *testing.T) {
 // Verifies: F1.14.
 func TestTeamSlots(t *testing.T) {
 	s := newSandbox(t)
-	dir, config, host := claudeSetup(t, s, 30)
+	dir, config, host := engineSetup(t, s, 30)
 	write(t, config, host)
 	write(t, filepath.Join(dir, "ready"), "")
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1

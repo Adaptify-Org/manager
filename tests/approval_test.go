@@ -21,17 +21,17 @@ func TestAgentApproval(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", exe, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
-	for _, driver := range []string{"codex", "claude"} {
-		t.Run(driver, func(t *testing.T) {
+	for _, model := range []string{"openai/gpt-5", "anthropic/claude-sonnet-4-5"} {
+		t.Run(model, func(t *testing.T) {
 			s := newSandbox(t)
 			doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n", 1)
-			write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: "+driver+"\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
+			write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
 			messageSetup(s, doc)
 			path := s.run("connection", "path")
 			host := fmt.Sprintf(`version: 1
 connections:
-  work: {actor: runner, identity: app, role: builder, driver: %s, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [request]}}
-`, driver, exe, dir)
+  work: {actor: runner, identity: app, role: builder, driver: docker-agent, model: %s, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [request]}}
+`, model, exe, dir)
 			write(t, path, strings.Replace(host, "[request]", "[send]", 1))
 			if res := s.task("runner", chatRequest("out-of-policy", "test"), false); res.Error != "connection_denied" {
 				t.Fatal(res)

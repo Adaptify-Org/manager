@@ -1,5 +1,6 @@
 version: 1
-driver: codex
+driver: docker-agent
+model: openai/gpt-5
 volumes: [/workspace]
 permissions: [mcp.call]
 mcp: {manager: [read, workspace]}

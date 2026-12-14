@@ -58,20 +58,20 @@ func TestDisplayAndInspect(t *testing.T) {
 	contains(t, s.run("ps"), "PROJECT  reviews-codex  (named)")
 }
 
-// A check probes the selected login only. Neither provider diagnostics
+// A check probes the selected engine only. Neither provider diagnostics
 // nor credentials, executable names or profile directories enter output.
 // Verifies: F2.13, F2.14, F2.15.
 func TestReadinessIsOptIn(t *testing.T) {
 	s := newSandbox(t)
-	path := s.register("chat", "codex")
+	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
-	exe := script(t, dir, "private-cli", `echo "$*" >> "$CODEX_HOME/calls"
+	exe := script(t, dir, "private-cli", `echo "$*" >> "$DOCKER_AGENT_DATA_DIR/calls"
 echo secret-provider-output
 echo secret-message >&2
-test "$*" = "login status"`)
+test "$*" = "version"`)
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
 `, exe, dir))
 	s.run("rename", "team", "Company")
 	calls := filepath.Join(dir, "calls")
@@ -92,7 +92,7 @@ connections:
 		}
 	}
 	data, err := os.ReadFile(calls)
-	if err != nil || string(data) != "login status\nlogin status\n" || len(s.registry().Processes) != 0 {
+	if err != nil || string(data) != "version\nversion\n" || len(s.registry().Processes) != 0 {
 		t.Fatal("unexpected provider calls", string(data), err)
 	}
 	if s.command(t.Context(), "ps", "--check", "-q").Run() == nil {

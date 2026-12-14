@@ -81,7 +81,7 @@ func (o *options) flags(f *flag.FlagSet) {
 		f.Func("close", "close a detached session", required(&o.closeID))
 	}
 	if o.action == "ps" || o.action == "inspect" {
-		f.BoolVar(&o.check, "check", false, "check capacity, budget and provider login")
+		f.BoolVar(&o.check, "check", false, "check capacity, budget and local engine")
 	}
 	if o.action == "ps" || o.action == "stats" {
 		f.Func("filter", "select rows by field=value", o.addFilter)

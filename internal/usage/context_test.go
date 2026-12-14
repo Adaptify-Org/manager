@@ -25,7 +25,7 @@ func TestContextCoverage(t *testing.T) {
 		"partial": {PromptBytes: 5, HistoryBytes: 800, Tokens: &driver.Tokens{Input: 2, Output: 1}},
 	} {
 		reg.Processes = append(reg.Processes, runtime.Process{ID: id, Actor: "chat", RequestID: id, Status: "succeeded",
-			Definition: agent.Actor{Agent: agent.Agentfile{Driver: "codex"}}, Usage: u})
+			Definition: agent.Actor{Agent: agent.Agentfile{Driver: "docker-agent"}}, Usage: u})
 	}
 	var report Report
 	report.Include(project.Project{}, reg, time.Time{}, true, func(runtime.Process) bool { return true })
@@ -67,7 +67,7 @@ func TestContextCoverage(t *testing.T) {
 // Verifies: F2.16.
 func TestContextTotal(t *testing.T) {
 	frame, definitions, cache := 3, 5, int64(900)
-	run := Run{Driver: "codex", Usage: &driver.Usage{
+	run := Run{Driver: "docker-agent", Usage: &driver.Usage{
 		Attempts: 2, PromptBytes: 1, FramingBytes: &frame,
 		MCP:    &driver.MCPUsage{DefinitionsBytes: &definitions, Results: 2, ResultBytes: 9},
 		Tokens: &driver.Tokens{Input: 1000, Output: 40, CacheRead: &cache},

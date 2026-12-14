@@ -17,16 +17,16 @@ import (
 // Verifies: F2.16, F2.17.
 func TestLiveStats(t *testing.T) {
 	s := newSandbox(t)
-	path := s.register("chat", "codex")
+	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
-	block := `if test ! -f "$CODEX_HOME/continue"; then
-  for i in $(seq 1 200); do test -f "$CODEX_HOME/continue" && break; sleep 0.05; done
+	block := `if test ! -f "$DOCKER_AGENT_DATA_DIR/continue"; then
+  for i in $(seq 1 200); do test -f "$DOCKER_AGENT_DATA_DIR/continue" && break; sleep 0.05; done
 fi
 `
-	exe := script(t, dir, "codex", strings.Replace(chatCLI, "input=$(cat)", block+"input=$(cat)", 1))
+	exe := script(t, dir, "docker-agent", strings.Replace(chatCLI, "input=$(cat)", block+"input=$(cat)", 1))
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
 `, exe, dir))
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -41,7 +41,7 @@ connections:
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	line, stop := s.watch("stats", "--live", "--json", "--details", "--interval", "150ms", "--by", "connection", "--filter", "driver=codex")
+	line, stop := s.watch("stats", "--live", "--json", "--details", "--interval", "150ms", "--by", "connection", "--filter", "driver=docker-agent")
 	defer stop()
 	read := func() usage.Report {
 		t.Helper()

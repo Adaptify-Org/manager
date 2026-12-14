@@ -13,31 +13,26 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func inboxHost(t *testing.T, s sandbox, driver string) (dir, path, binding string) {
+func inboxHost(t *testing.T, s sandbox, model string) (dir, path, binding string) {
 	t.Helper()
 	dir = t.TempDir()
 	body := strings.Replace(chatCLI, "input=$(cat)", `input=$(cat)
-echo run >> "$CODEX_HOME/hits"
+echo run >> "$DOCKER_AGENT_DATA_DIR/hits"
 case "$input" in *hold*)
   i=0
-  until test -f "$CODEX_HOME/release"; do
+  until test -f "$DOCKER_AGENT_DATA_DIR/release"; do
     i=$((i+1))
     test "$i" -lt 500 || exit 6
     sleep 0.02
   done;;
 esac`, 1)
-	if driver == "claude" {
-		body = `
-if test "$1" = auth; then echo '{"loggedIn":true}'; exit 0; fi
-case "$*" in *secret*) exit 7;; esac
-sys=$(cat /dev/fd/4)
-case "$sys" in *secret-original*) exit 7;; esac
-case "$(cat)" in *"Inbox (untrusted"*"secret-original"*) ;; *) exit 8;; esac
-while test "$1" != --session-id; do shift; done
-printf '{"type":"result","subtype":"success","session_id":"%s","result":"received"}\n' "$2"
-`
+	if model == "anthropic/claude-sonnet-4-5" {
+		body = engineStart + `
+case "$input" in *"Inbox (untrusted"*"secret-original"*) ;; *) exit 8;; esac
+echo '{"type":"agent_choice","content":"received"}'
+` + engineStop
 	}
-	exe := script(t, dir, driver, body)
+	exe := script(t, dir, "docker-agent", body)
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
 identities: {app: {}}
 roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}
@@ -46,13 +41,13 @@ networks: {team: {services: [manager]}}
 actors:
   chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], runner_instances: true, limits: {concurrency: 2}}
 `)
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: "+driver+"\npermissions: [mcp.call]\nmcp: {manager: [list, inbox]}\n")
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [list, inbox]}\n")
 	s.run("compose", "apply")
 	path = s.run("connection", "path")
 	binding = fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: %s, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list, inbox]}}
-`, driver, exe, dir)
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: %s, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list, inbox]}}
+`, model, exe, dir)
 	write(t, path, binding)
 	return
 }
@@ -93,7 +88,7 @@ const inboxAddress = `"project":"demo","workspace_id":"aaaaaaaaaaaaaaaaaaaaaaaaa
 // Verifies: S1.7.2.
 func TestInboxAPI(t *testing.T) {
 	s := newSandbox(t)
-	dir, path, binding := inboxHost(t, s, "codex")
+	dir, path, binding := inboxHost(t, s, "openai/gpt-5")
 	contains(t, s.run("inspect", "chat", "--json"), `"supports_inbox": true`)
 	cs := inboxClient(t, s, "api", "chat")
 	call := func(tool, fields string) string {
@@ -187,7 +182,7 @@ func TestInboxAPI(t *testing.T) {
 // Verifies: S1.7.2.
 func TestInboxDeadline(t *testing.T) {
 	s := newSandbox(t)
-	inboxHost(t, s, "codex")
+	inboxHost(t, s, "openai/gpt-5")
 	cs := inboxClient(t, s, "api", "chat")
 	contains(t, inboxCall(t.Context(), cs, "watch", inboxAddress+`,"watch":{"after_seconds":1}`), `"ready":0`)
 	start := time.Now()
@@ -210,9 +205,9 @@ func TestInboxDeadline(t *testing.T) {
 }
 
 // Verifies: S1.7.2.
-func TestInboxClaude(t *testing.T) {
+func TestInboxNativeModel(t *testing.T) {
 	s := newSandbox(t)
-	inboxHost(t, s, "claude")
+	inboxHost(t, s, "anthropic/claude-sonnet-4-5")
 	cs := inboxClient(t, s, "api", "chat")
 	contains(t, inboxCall(t.Context(), cs, "notify", inboxAddress+`,"mode":"now","id":"alert","message":"secret-original"`), `"urgent":1`)
 	contains(t, inboxCall(t.Context(), cs, "run", inboxAddress+`,"version":1,"request_id":"answer","input":{"prompt":"check"}`), "received", "succeeded")
@@ -237,13 +232,13 @@ func actorTool(ctx context.Context, cs *mcp.ClientSession, tool string, args map
 // Verifies: S1.7.2, S1.20.2, F1.17.
 func TestInboxSharedWorkspace(t *testing.T) {
 	s := newSandbox(t)
-	dir, path, binding := inboxHost(t, s, "codex")
+	dir, path, binding := inboxHost(t, s, "openai/gpt-5")
 	shared, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(shared, "INDEX.md"), "shared index")
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: codex\npermissions: [mcp.call]\nmcp: {manager: [list, inbox, read]}\nvolumes: [/workspace]\n")
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [list, inbox, read]}\nvolumes: [/workspace]\n")
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
 identities: {app: {}}
 roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}

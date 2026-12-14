@@ -1,0 +1,85 @@
+package tests
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// Exercise the actual Docker Agent binary, Manager's private stdio MCP
+// server and a two-call exchange using a loopback-only protocol fixture.
+// Verifies: F1.9, S1.9.1, F1.12, F2.8.
+func TestDockerAgentBinary(t *testing.T) {
+	binary := os.Getenv("MANAGER_TEST_AGENT")
+	if binary == "" {
+		t.Skip("set MANAGER_TEST_AGENT to the standalone Docker Agent binary")
+	}
+	if !filepath.IsAbs(binary) || strings.ContainsAny(binary, "'\n") {
+		t.Fatal("expected an absolute binary path")
+	}
+	var calls atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Tools    []struct{ Function struct{ Name string } }
+			Messages []struct{ Role string }
+		}
+		if r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&req) != nil ||
+			len(req.Tools) != 1 || req.Tools[0].Function.Name != "list" {
+			t.Errorf("unexpected model request or tool set, %s", r.URL.Path)
+			http.Error(w, "unexpected", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprintln(w, `data: {"id":"chatcmpl-a","model":"gpt-4o","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"list","arguments":"{}"}}]},"finish_reason":null}]}`)
+			fmt.Fprintln(w)
+			fmt.Fprintln(w, `data: {"id":"chatcmpl-a","model":"gpt-4o","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`)
+		case 2:
+			if n := len(req.Messages); n == 0 || req.Messages[n-1].Role != "tool" {
+				t.Error("engine failed to deliver the Manager tool result")
+			}
+			fmt.Fprintln(w, `data: {"id":"chatcmpl-b","model":"gpt-4o","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}`)
+		default:
+			t.Error("unexpected retry")
+			return
+		}
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, `data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":2,"total_tokens":14}}`)
+		fmt.Fprintln(w)
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer api.Close()
+
+	s := newSandbox(t)
+	dir := t.TempDir()
+	exe := script(t, dir, "engine", fmt.Sprintf(`export OPENAI_BASE_URL='%s/v1'
+exec '%s' "$@"`, api.URL, binary))
+	write(t, filepath.Join(dir, "agent.env"), "OPENAI_API_KEY=unused-for-test\n")
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-4o\npermissions: [mcp.call]\nmcp: {manager: [list]}\n")
+	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
+identities: {app: {}}
+roles: {chat: {brief: Answer the question., permissions: [mcp.call]}}
+assignments: {app: [chat]}
+networks: {team: {services: [manager]}}
+actors:
+  chat: {identity: app, role: chat, connection: work, agentfile: Agentfile, networks: [team]}
+`)
+	s.run("compose", "apply")
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+connections:
+  work: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-4o, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list]}}
+`, exe, dir))
+	got := s.task("chat", `{"version":1,"request_id":"offline","input":{"prompt":"List teammates."}}`, true)
+	if string(got.Result) != `"done"` || calls.Load() != 2 || got.BackendID == "" {
+		t.Fatal(got, calls.Load())
+	}
+	contains(t, s.run("stats", "chat"), "manager.list=1", "28 tokens")
+	s.checkPrivate()
+}

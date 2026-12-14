@@ -98,6 +98,9 @@ func script(t *testing.T, dir, name, body string) string {
 
 func (s sandbox) register(name, driver string) string {
 	s.t.Helper()
+	if driver == "docker-agent" {
+		driver += "\nmodel: openai/gpt-5"
+	}
 	write(s.t, filepath.Join(s.dir, "compose.yaml"), fmt.Sprintf(`version: 1
 identities: {app: {}}
 roles: {%[1]s: {brief: Registered instructions.}}
@@ -110,39 +113,48 @@ actors:
 	return s.run("connection", "path")
 }
 
-const fakeClaude = `
-if env | grep -E '^(ANTHROPIC_API_KEY|UNRELATED_API_KEY|CORTEXOS_SOCKET)='; then exit 5; fi
-test -n "$CLAUDE_CONFIG_DIR"
-if test "$1" = auth; then
-  test "$*" = "auth status --json"
-  test -f "$CLAUDE_CONFIG_DIR/ready" || exit 1
-  echo '{"loggedIn":true,"email":"secret@example.org"}'
-  exit 0
-fi
-test "$1" = -p
-case "$*" in *secret*) exit 2;; esac
-case "$*" in *"--max-turns 1 --tools  --disable-slash-commands --strict-mcp-config --mcp-config"*"--no-session-persistence"*"--system-prompt-file /dev/fd/4 --model sonnet") ;; *) exit 3;; esac
+// A protocol fixture for the standalone Docker Agent binary. Its input
+// checks exercise the actual host binding, flags and private team document.
+const engineStart = `
+if test "$*" = version; then exit 0; fi
+case "$*" in "run --exec --json --session-db :memory: --safety restricted "*"agent.yaml -") ;; *) exit 5;; esac
+case "$*" in *secret*) exit 6;; esac
 test ! -f compose.yaml
-sys=$(cat /dev/fd/4)
-case "$sys" in *"Registered instructions."*"secret-policy"*"schema"*) ;; *) exit 4;; esac
-echo hit >> "$CLAUDE_CONFIG_DIR/hits"
-case "$(cat)" in
-  secret-prompt) echo '{"result":"{\"reply\":\"secret-answer\"}"}';;
-  bad) echo '{"result":"{\"reply\":42}"}';;
-  wait) exec sleep 15;;
-  *) echo secret-private-error >&2; echo secret-private-error; exit 7;;
-esac
+test -n "$DOCKER_AGENT_DATA_DIR"
+config=$(cat agent.yaml)
+case "$config" in *secret*|*harness*|*'"type":"shell"'*) exit 3;; esac
+input=$(cat)
+echo '{"type":"stream_started","session_id":"01234567-abcd-1234-dead-0123456789ab"}'
 `
 
-func claudeSetup(t *testing.T, s sandbox, timeout int) (string, string, string) {
+const engineStop = `
+echo '{"type":"stream_stopped","reason":"normal","finish_reason":"stop","session_id":"01234567-abcd-1234-dead-0123456789ab"}'
+`
+
+const schemaEngine = `
+if env | grep -E '^(ANTHROPIC_API_KEY|UNRELATED_API_KEY|CORTEXOS_SOCKET)='; then exit 5; fi
+if test "$*" = version; then test -f "$DOCKER_AGENT_DATA_DIR/ready"; exit; fi
+` + engineStart + `
+case "$input" in *"Registered instructions."*"secret-policy"*"schema"*) ;; *) exit 4;; esac
+echo hit >> "$DOCKER_AGENT_DATA_DIR/hits"
+case "$input" in
+  *'"prompt":"secret-prompt"'*|*'"prompt":"valid"'*) echo '{"type":"agent_choice","content":"{\"reply\":\"secret-answer\"}"}';;
+  *'"prompt":"bad"'*) echo '{"type":"agent_choice","content":"{\"reply\":42}"}';;
+  *'"prompt":"wait"'*) exec sleep 15;;
+  *) echo secret-private-error >&2; echo secret-private-error; exit 7;;
+esac
+` + engineStop
+
+func engineSetup(t *testing.T, s sandbox, timeout int) (string, string, string) {
 	t.Helper()
 	dir := t.TempDir()
-	path := s.register("chat", fmt.Sprintf("claude\nmodel: sonnet\ntimeout_seconds: %d", timeout))
-	exe := script(t, dir, "claude", fakeClaude)
+	path := s.register("chat", fmt.Sprintf("docker-agent\nmodel: anthropic/claude-sonnet-4-5\ntimeout_seconds: %d", timeout))
+	exe := script(t, dir, "docker-agent", schemaEngine)
 	host := fmt.Sprintf(`version: 1
 connections:
   approved:
-    driver: claude
+    driver: docker-agent
+    model: anthropic/claude-sonnet-4-5
     actor: chat
     identity: app
     role: chat
@@ -157,20 +169,20 @@ func chatRequest(id, prompt string) string {
 }
 
 // The Actor requires an explicit matching host profile. No submission
-// reaches the driver before login. Provider output is never a diagnostic.
+// reaches the driver before the local check. Provider output is never a diagnostic.
 // Verifies: F1.7, F1.8.
-func TestClaudeConnection(t *testing.T) {
+func TestEngineConnection(t *testing.T) {
 	s := newSandbox(t)
-	dir, path, host := claudeSetup(t, s, 30)
+	dir, path, host := engineSetup(t, s, 30)
 	body := chatRequest("first", "secret-prompt")
 	for _, test := range []struct{ profile, code string }{
 		{"", "connection_unavailable"},
 		{strings.Replace(host, "identity: app", "identity: other", 1), "connection_denied"},
 		{strings.Replace(host, "actor: chat", "actor: other", 1), "connection_denied"},
 		{strings.Replace(host, "role: chat", "role: other", 1), "connection_denied"},
-		{strings.Replace(host, "driver: claude", "driver: cortexos", 1), "connection_denied"},
+		{strings.Replace(host, "driver: docker-agent", "driver: cortexos", 1), "connection_denied"},
 		{host + "    token: secret-value\n", "connection_invalid"},
-		{host, "login_required"},
+		{host, "engine_unavailable"},
 	} {
 		if test.profile != "" {
 			write(t, path, test.profile)
@@ -232,7 +244,7 @@ func TestClaudeConnection(t *testing.T) {
 // Verifies: F1.7, F1.8.
 func TestTaskTimeout(t *testing.T) {
 	s := newSandbox(t)
-	dir, path, host := claudeSetup(t, s, 2)
+	dir, path, host := engineSetup(t, s, 2)
 	write(t, path, host)
 	write(t, filepath.Join(dir, "ready"), "")
 	body := chatRequest("wait", "wait")

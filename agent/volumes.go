@@ -16,7 +16,7 @@ func (a Actor) ValidateVolumes(mounts []string) error {
 		return errors.New("manager.workspace requires manager.read and a volume target")
 	}
 	if read != (len(a.Agent.Volumes) > 0) || read && !a.Agent.ModelTask() {
-		return errors.New("volumes require a Codex or Claude Agentfile with manager.read and declared targets")
+		return errors.New("volumes require a Docker Agent Agentfile with manager.read and declared targets")
 	}
 	for i, target := range a.Agent.Volumes {
 		if !volume.ValidPath(target) {

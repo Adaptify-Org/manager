@@ -35,13 +35,14 @@ func TestWorkspaceScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := connection{
-		Actor: "builder", Role: "builder", Identity: "team", Driver: "codex",
+		Actor: "builder", Role: "builder", Identity: "team", Driver: "docker-agent",
 		Executable: "/bin/sh", ConfigDir: dir, Networks: []string{"team"},
 		MCP:   map[string][]string{"manager": {"shell"}},
 		Shell: &shell.Config{Persist: true, Executable: "/bin/sh", Socket: socket, Image: "sha256:" + strings.Repeat("a", 64)},
 	}
 	resolve := func(registry, project, model, alias string, profile connection) shell.Config {
 		t.Helper()
+		profile.Model = model
 		data, err := yaml.Marshal(map[string]any{"version": 1, "connections": map[string]connection{alias: profile}})
 		if err != nil {
 			t.Fatal(err)
@@ -50,7 +51,7 @@ func TestWorkspaceScope(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := agent.Actor{
-			Identity: profile.Identity, Role: profile.Role, Connection: agent.Connections{alias}, Networks: profile.Networks,
+			Identity: profile.Identity, Role: profile.Role, Connection: alias, Networks: profile.Networks,
 			Agent: agent.Agentfile{Driver: profile.Driver, Model: model, MCP: profile.MCP},
 		}
 		config, ok := Shell(registry, profile.Actor, project, "", a)
@@ -68,7 +69,7 @@ func TestWorkspaceScope(t *testing.T) {
 		profile := c
 		profile.Development = map[string]shell.Checkout{"app": {Root: home, Branch: "feature/example"}}
 		shared := resolve(home, "app", "model", "primary", profile)
-		a := agent.Actor{Identity: profile.Identity, Role: profile.Role, Connection: agent.Connections{"primary"}, Networks: profile.Networks, Agent: agent.Agentfile{Driver: profile.Driver, Model: "model", MCP: profile.MCP}}
+		a := agent.Actor{Identity: profile.Identity, Role: profile.Role, Connection: "primary", Networks: profile.Networks, Agent: agent.Agentfile{Driver: profile.Driver, Model: "model", MCP: profile.MCP}}
 		names := DevelopmentProjects(home, "builder", a)
 		authorized, ok := Shell(home, "builder", "app", strings.Repeat("a", 64), a)
 		other, otherOK := Shell(home, "builder", "other", strings.Repeat("a", 64), a)

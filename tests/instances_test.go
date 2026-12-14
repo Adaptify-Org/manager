@@ -15,21 +15,21 @@ import (
 // Verifies: S1.20.2.
 func TestRunnerInstances(t *testing.T) {
 	s := newSandbox(t)
-	path := s.register("chat", "codex")
+	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
 	body := strings.Replace(chatCLI, "input=$(cat)", `input=$(cat)
 case "$input" in *hold*)
   i=0
-  until test -f "$CODEX_HOME/release"; do
+  until test -f "$DOCKER_AGENT_DATA_DIR/release"; do
     i=$((i+1))
     test "$i" -lt 500 || exit 6
     sleep 0.02
   done;;
 esac`, 1)
-	exe := script(t, dir, "codex", body)
+	exe := script(t, dir, "docker-agent", body)
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
 `, exe, dir))
 	file := filepath.Join(s.dir, "compose.yaml")
 	base, err := os.ReadFile(file)
@@ -106,11 +106,11 @@ func TestRunnerApproval(t *testing.T) {
 	}
 	s := newSandbox(t)
 	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, runner_instances: true, agentfile: Runner, connection: work, networks: [team]}\n", 1)
-	write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: codex\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
+	write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
 	messageSetup(s, doc)
 	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
 connections:
-  work: {actor: runner, identity: app, role: builder, driver: codex, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [request]}}
+  work: {actor: runner, identity: app, role: builder, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [request]}}
 `, exe, dir))
 	ask := func(id, workspace string, remember bool) {
 		t.Helper()

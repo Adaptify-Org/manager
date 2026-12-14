@@ -19,8 +19,9 @@ point. The CLI and its workers run from the same binary.
    reports the release version. Run `plan`, `up` twice, `ps` and `down`
    on the bundled example. The two Process IDs must survive the second
    start. All three Actors must remain registered and idle after shutdown.
-3. **Check upgrades.** Replace only the executable after stopping the team.
-   Confirm that registrations and history survive. Document how to remove
+3. **Check upgrades.** Test compatible upgrades after stopping the team.
+   For direct-driver registries, follow the [migration guide](../README.md#moving-an-existing-team-to-docker-agent).
+   Preserve the old state and test the new team independently. Document how to remove
    the executable while keeping the state directory.
 4. **Publish the verified packages.** Confirm the public repository and module
    path, set up release signing and macOS notarization, then publish the
@@ -67,8 +68,8 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.11 | Monitor private registries for abandoned Processes across projects. Keep workers running when the daemon stops. | [Daemon tests](../tests/daemon_test.go) |
 | F2.12 | Archive and restore idle projects by exact name or registry ID. Preserve history and show new activity automatically. | [Archive tests](../tests/status_test.go) |
 | F2.13 | Label a project without moving its registry or changing its existing key. | [Display names](../tests/operator_test.go) |
-| F2.14 | Check capacity, budgets and ordered logins on visible agents without submitting work. | [Readiness](../tests/operator_test.go), [profiles](../tests/connections_test.go), [limits](../tests/limits_test.go) |
-| F2.15 | Inspect an agent by name or project, including its purpose, effective grants, profiles and activity. | [Inspection](../tests/operator_test.go) |
+| F2.14 | Check capacity, budgets and the bound engine on visible agents without submitting work. | [Readiness](../tests/operator_test.go), [profiles](../tests/connections_test.go), [limits](../tests/limits_test.go) |
+| F2.15 | Inspect an agent by name or project, including its purpose, effective grants, connection and activity. | [Inspection](../tests/operator_test.go) |
 | F2.16 | Separate measured tokens and prices from visible context estimates, including missing counters and MCP response sizes. | [Coverage](../internal/usage/context_test.go), [MCP](../tests/client_test.go) |
 | F2.17 | Watch active tasks, tool calls and completed usage with bounded JSON snapshots and existing filters. | [Live usage](../tests/live_test.go), [tool counts](../runtime/observations_test.go) |
 | F2.18 | Show pending requests, decide their scope and preview a private Actor-specific override. | [Decisions](../tests/permissions_test.go), [interactive protocol](../tests/approval_test.go) |
@@ -94,10 +95,10 @@ Project names separate registries. They provide no OS isolation.
 | S1.7.1 | A trusted backend uses the [stdio application API](../README.md#local-application-api) to run, inspect and stop work on one Actor. | [MCP client](../tests/api_test.go) |
 | S1.3.1, S2.6.1 | An operator follows Process events and can stop one task without interrupting siblings or a replacement. | [Lifecycle tests](../tests/events_test.go) |
 | F1.8 | A named connection binds one Actor, Identity, Role and driver to a host profile. Missing or mismatched profiles refuse the task. | [Connection tests](../tests/task_test.go) |
-| F1.9 | Codex runs one task from stdin. Manager checks the final reply and records the thread ID. Failed, incomplete or unauthorized tool calls prevent a result. | [Codex tests](../tests/codex_test.go) |
-| F1.10 | Try approved profiles in order on unavailable logins and confirmed quota refusals before work. Keep one Process and stop on ambiguous outcomes. | [Profile tests](../tests/connections_test.go) |
+| F1.9, S1.9.1 | Docker Agent runs one native model with Manager's approved MCP tools. Manager checks the final reply and records the engine session ID. | [Stream checks](../internal/driver/events_test.go), [binary integration](../tests/engine_test.go) |
+| F1.10 | Bind one host-approved profile and reject alternative logins or obsolete drivers. | [Profile tests](../tests/connections_test.go) |
 | F1.11 | Expose reachable peers and one-hop messaging over MCP. Bind the caller to a live Process and check the network and tool grants on each call. | [MCP tests](../tests/messages_test.go) |
-| F1.12 | Route questions between Codex and Claude with separate logins. Allow other clients to attach over stdio for the lifetime of their session. | [Claude transcript checks](../internal/driver/claude_test.go), [external client checks](../tests/client_test.go), [live team](../examples/providers/) |
+| F1.12 | Route questions between Docker Agent Actors with independent profiles. Allow other clients to attach over stdio for the lifetime of their session. | [Delegation tests](../tests/messages_test.go), [external client checks](../tests/client_test.go), [live team](../examples/providers/) |
 | F1.13 | Stream turns and reconnect to an in-memory conversation. Bind retained context to the original team and selected provider profile. | [Interactive clients](../tests/session_test.go) |
 | F1.14 | Apply daily token and estimated USD budgets, per-task deadlines and team concurrency at task admission. | [Task limits](../tests/limits_test.go), [daily accounting](../runtime/limits_test.go) |
 | F1.15 | Use one task slot per Actor by default. Allow bounded parallel work when configured. | [Parallel tasks](../tests/concurrency_test.go) |
@@ -110,11 +111,10 @@ Project names separate registries. They provide no OS isolation.
 | Structured chat | Mask names before passing `{system, prompt, schema}` as `input`. Validate the answer, restore names and authorize actions in the application. | Run one turn with no tools, MCP servers or saved session. Reject malformed results and timeouts. Check that a unique test string stays out of logs and history. |
 | CortexOS review | Map a reviewer to an approved CortexOS type. CortexOS creates each run's account and workspace, enforces tool and time limits and supervises the worker. | Submit two reviews through the same Actor. Match each Process to a distinct CortexOS run and read its own answer. A completion status alone is insufficient. |
 
-Automated tests use stand-ins for both model CLIs and a disposable CortexOS
-operator socket. The Codex driver has also completed synthetic chat, CSV
-and text-only review tasks. A text-only review cannot approve work inside
-CortexOS. Live checks of the supervised CortexOS path and Claude Code
-driver remain open.
+The [Docker Agent check](../tests/engine_test.go) runs the standalone binary
+against a loopback endpoint with dummy credentials. Other tests use
+protocol fixtures and a disposable CortexOS operator socket. Live checks
+of the migrated application profiles remain open.
 
 ### CortexOS connection
 

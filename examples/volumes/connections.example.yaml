@@ -5,9 +5,10 @@ connections:
     actor: reader
     identity: team
     role: reader
-    driver: codex
-    executable: /absolute/path/to/codex
-    config_dir: /absolute/path/to/codex-home
+    driver: docker-agent
+    model: openai/gpt-5
+    executable: /absolute/path/to/docker-agent
+    config_dir: /absolute/path/to/openai-profile
     networks: [local]
     mcp: {manager: [read, workspace]}
     volumes:

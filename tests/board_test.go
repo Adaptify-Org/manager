@@ -13,9 +13,9 @@ import (
 
 func boardHost(t *testing.T, s sandbox) (string, string, string) {
 	t.Helper()
-	dir, path, binding := inboxHost(t, s, "codex")
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: codex\npermissions: [mcp.call]\nmcp: {manager: [list, inbox, board]}\n")
-	write(t, filepath.Join(s.dir, "Reviewer"), "version: 1\ndriver: claude\npermissions: [mcp.call]\nmcp: {manager: [inbox, board]}\n")
+	dir, path, binding := inboxHost(t, s, "openai/gpt-5")
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [list, inbox, board]}\n")
+	write(t, filepath.Join(s.dir, "Reviewer"), "version: 1\ndriver: docker-agent\nmodel: anthropic/claude-sonnet-4-5\npermissions: [mcp.call]\nmcp: {manager: [inbox, board]}\n")
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
 identities: {app: {}}
 roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}
@@ -31,17 +31,14 @@ actors:
 	_, profile, _ := strings.Cut(binding, "connections:\n")
 	binding += strings.NewReplacer("approved:", "peer:", "actor: chat", "actor: peer").Replace(profile)
 	binding += strings.NewReplacer("approved:", "bridge:", "actor: chat", "actor: bridge", "[team]", "[team, extra]").Replace(profile)
-	claudeDir := t.TempDir()
-	claude := script(t, claudeDir, "claude", `
-if test "$1" = auth; then echo '{"loggedIn":true}'; exit 0; fi
-case "$*" in *"note-00"*) exit 7;; *mcp__manager__board*) ;; *) exit 8;; esac
-case "$(cat /dev/fd/4)" in *"note-00"*) exit 9;; esac
-case "$(cat)" in *"Inbox (untrusted"*"finding runtime chat"*"note-00"*) ;; *) exit 10;; esac
-while test "$1" != --session-id; do shift; done
-printf '{"type":"result","subtype":"success","session_id":"%s","result":"received finding"}\n' "$2"
-`)
-	binding += fmt.Sprintf(`  reviewer: {actor: reviewer, identity: app, role: chat, driver: claude, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [inbox, board]}}
-`, claude, claudeDir)
+	reviewerDir := t.TempDir()
+	reviewer := script(t, reviewerDir, "docker-agent", engineStart+`
+case "$config" in *"note-00"*) exit 7;; *'"board"'*) ;; *) exit 8;; esac
+case "$input" in *"Inbox (untrusted"*"finding runtime chat"*"note-00"*) ;; *) exit 10;; esac
+echo '{"type":"agent_choice","content":"received finding"}'
+`+engineStop)
+	binding += fmt.Sprintf(`  reviewer: {actor: reviewer, identity: app, role: chat, driver: docker-agent, model: anthropic/claude-sonnet-4-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [inbox, board]}}
+`, reviewer, reviewerDir)
 	write(t, path, binding)
 	s.run("compose", "apply")
 	return dir, path, binding
@@ -174,7 +171,7 @@ func TestBoardSharedWorkspace(t *testing.T) {
 }
 
 // A waiting application's urgent update takes the available space before
-// a backlog of board changes. The next Claude request receives a Codex
+// a backlog of board changes. The next reviewer request receives a peer
 // finding as untrusted input even when the backlog exceeds the inbox cap.
 // Verifies: S1.7.3, S1.7.2.
 func TestBoardUrgency(t *testing.T) {
@@ -248,7 +245,7 @@ func TestBoardAdmission(t *testing.T) {
 		t.Fatal("admitted a refused task")
 	}
 	write(t, path, binding)
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: codex\npermissions: [mcp.call]\nmcp: {manager: [board]}\n")
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [board]}\n")
 	if out, err := s.command(t.Context(), "compose", "check").CombinedOutput(); err == nil || !strings.Contains(string(out), "requires manager.inbox") {
 		t.Fatal(string(out), err)
 	}

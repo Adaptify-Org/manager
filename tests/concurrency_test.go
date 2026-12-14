@@ -10,12 +10,12 @@ import (
 	"time"
 )
 
-// Two Codex calls occupy independent slots on one Actor. Completing the
+// Two model calls occupy independent slots on one Actor. Completing the
 // older one first releases its own slot and leaves the other call intact.
 // Verifies: F1.3, F1.7, F1.15, F2.7.
 func TestConcurrentTasks(t *testing.T) {
 	s := newSandbox(t)
-	path := s.register("chat", "codex")
+	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
 	body := strings.Replace(chatCLI, "input=$(cat)", `input=$(cat)
 case "$input" in
@@ -24,15 +24,15 @@ case "$input" in
   *) gate="";;
 esac
 count=0
-while test -n "$gate" && ! test -f "$CODEX_HOME/$gate"; do
+while test -n "$gate" && ! test -f "$DOCKER_AGENT_DATA_DIR/$gate"; do
   count=$((count+1))
   test "$count" -lt 500 || exit 7
   sleep 0.02
 done`, 1)
-	exe := script(t, dir, "codex", body)
+	exe := script(t, dir, "docker-agent", body)
 	write(t, path, fmt.Sprintf(`version: 1
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: codex, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
 `, exe, dir))
 	file := filepath.Join(s.dir, "compose.yaml")
 	base, err := os.ReadFile(file)
@@ -80,7 +80,7 @@ connections:
 	}
 	first, releaseFirst := start("first", 0)
 	second, releaseSecond := start("second", 1)
-	contains(t, s.run("ps", "--filter", "driver=codex"), "2/2", first, second, "1 registered, 1 running")
+	contains(t, s.run("ps", "--filter", "driver=docker-agent"), "2/2", first, second, "1 registered, 1 running")
 	contains(t, s.run("ps", "--json"), `"processes"`, first, second, `"capacity": 2`)
 	contains(t, s.run("inspect", "chat"), first, second)
 	contains(t, s.run("ps", "--filter", "process="+first), "2/2", first)

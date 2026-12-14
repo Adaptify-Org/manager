@@ -4,6 +4,12 @@ From this directory, copy the executable to your account and add it to
 the current shell's search path. Check for an existing `manager` before
 replacing it.
 
+**Upgrading from direct Codex or Claude drivers** requires a new state
+directory. Preserve the old binary and registry for historical records.
+Use a separate `MANAGER_HOME` for the new build and its clients, then
+register the converted teams. Old connection lists and driver definitions
+are incompatible. Saved workspaces and approvals stay in the old home.
+
 ```sh
 mkdir -p "$HOME/.local/bin"
 install -m 755 ./manager "$HOME/.local/bin/manager"
@@ -12,7 +18,7 @@ manager --version
 ```
 
 Keep the `export PATH` line in your shell profile if that directory is
-missing in new terminals. Manager needs only the executable at runtime.
+missing in new terminals. The offline sample needs only the Manager executable.
 
 ## Run the sample
 
@@ -35,7 +41,7 @@ to hide this example and `manager restore team` to show it again.
 Manager keeps registrations and history in its state directory, which
 defaults to `~/.manager`.
 
-Use `manager ps --check` to check local capacity and provider logins.
+Use `manager ps --check` to check local capacity and engine availability.
 Checks never send model prompts or test quota. Use `manager inspect
 team/alice-review` to see the agent's purpose and effective access.
 `manager rename team Reviews` changes the displayed project name.
@@ -63,14 +69,22 @@ stops the display. For five JSON snapshots use `manager stats --live
 --count 5 --json`. Provider totals arrive at completion. The rough context
 sizes in `trace` never count toward a budget.
 
-The `examples/tasks` directory shows how to select a Claude profile.
+## Docker Agent model tasks
+
+Install a standalone [Docker Agent binary](https://github.com/docker/docker-agent/releases/tag/v1.171.0).
+The `examples/tasks` directory binds an Actor to one native model.
 From that directory, register with `manager -p support compose apply`.
 Use `manager -p support connection path` to locate the private host file.
 Use `connections.example.yaml` as its template, set mode `0600` and
-replace the paths with your executable and signed-in configuration
-directory. Keep all credentials with the provider.
+set `executable` to the absolute path of `docker-agent`. Use the same
+`driver: docker-agent` and `model: provider/model` in the Agentfile and
+private connection. Choose a dedicated private directory for `config_dir`.
+If using an API key, put its assignment in `agent.env` there with mode
+`0600`. Manager passes this file to Docker Agent, which can also consult
+its own credential sources. Manager creates a fresh home for each task.
 
-Check with `manager -p support connection check chat`. When ready to
+`manager -p support connection check chat` verifies the binding and runs
+`docker-agent version` locally. When ready to
 send a real request and incur provider usage, run
 `manager -p support run chat --json < request.json`. Use a fresh
 request ID for a new task.
@@ -92,12 +106,12 @@ listed files. Git inspection requires a repository with a commit and
 
 From `examples/providers`, run `manager -p providers compose apply`.
 Use `manager -p providers connection path` to locate the private file.
-Adapt `connections.example.yaml` for your Codex and Claude Code logins,
+Adapt `connections.example.yaml` for your two Docker Agent profiles,
 then protect the file with mode `0600`. The sample grants both providers
 permission to exchange questions, which can incur usage charges.
 
-Run `manager -p providers ps` to see the registered team. Codex and
-Claude start on demand with `manager -p providers run ACTOR --json`.
+Run `manager -p providers ps` to see the registered team. Both
+model Actors start on demand with `manager -p providers run ACTOR --json`.
 An external client can start `manager -p providers mcp guest` as its
 stdio server for the duration of a session.
 

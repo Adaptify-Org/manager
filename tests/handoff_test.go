@@ -70,7 +70,8 @@ connections:
     actor: builder
     identity: team
     role: builder
-    driver: codex
+    driver: docker-agent
+    model: openai/gpt-5
     executable: %q
     config_dir: %q
     networks: [local]

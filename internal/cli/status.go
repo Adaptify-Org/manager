@@ -130,7 +130,7 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 	return rows
 }
 
-// Limit simultaneous login probes and keep their output in project order.
+// Limit simultaneous engine probes and keep their output in project order.
 // The selected rows are already filtered and no registry lock is held.
 // Satisfies: F2.14.
 func checkAgents(ctx context.Context, dir string, r runtime.Registry, rows []actorStatus) {
@@ -297,7 +297,7 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 	fmt.Fprintln(w)
 	if o.check && len(rows) > 0 {
 		fmt.Fprintf(w, "%d of %d ready locally.", ready, len(rows))
-		if slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Driver == "codex" || row.Driver == "claude" }) {
+		if slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Driver == "docker-agent" }) {
 			fmt.Fprint(w, " Provider quota is unknown.")
 		}
 		fmt.Fprintln(w)

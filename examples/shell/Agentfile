@@ -1,5 +1,6 @@
 version: 1
-driver: codex
+driver: docker-agent
+model: openai/gpt-5
 timeout_seconds: 90
 permissions: [mcp.call]
 mcp: {manager: [shell]}

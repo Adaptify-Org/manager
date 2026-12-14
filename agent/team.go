@@ -11,6 +11,8 @@ import (
 )
 
 // Agentfile defines one reusable agent without a deployment or an Identity.
+// Only Docker Agent may run a model. A native provider/model is mandatory.
+// Satisfies: S1.9.1.
 type Agentfile struct {
 	Volumes     []string            `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 	Version     int                 `yaml:"version" json:"version"`
@@ -34,15 +36,15 @@ type Network struct {
 type Actor struct {
 	RunnerInstances bool `yaml:"runner_instances,omitempty" json:"runner_instances,omitempty"`
 
-	Volumes    []string    `yaml:"volumes,omitempty" json:"volumes,omitempty"`
-	Limits     *Limits     `yaml:"limits,omitempty" json:"limits,omitempty"`
-	Identity   string      `yaml:"identity" json:"identity"`
-	Role       string      `yaml:"role" json:"role"`
-	Connection Connections `yaml:"connection,omitempty" json:"connection,omitempty"`
-	Agentfile  string      `yaml:"agentfile" json:"agentfile,omitempty"`
-	Driver     string      `yaml:"driver" json:"driver,omitempty"`
-	Networks   []string    `yaml:"networks" json:"networks,omitempty"`
-	Agent      Agentfile   `yaml:"-" json:"agent"`
+	Volumes    []string  `yaml:"volumes,omitempty" json:"volumes,omitempty"`
+	Limits     *Limits   `yaml:"limits,omitempty" json:"limits,omitempty"`
+	Identity   string    `yaml:"identity" json:"identity"`
+	Role       string    `yaml:"role" json:"role"`
+	Connection string    `yaml:"connection,omitempty" json:"connection,omitempty"`
+	Agentfile  string    `yaml:"agentfile" json:"agentfile,omitempty"`
+	Driver     string    `yaml:"driver" json:"driver,omitempty"`
+	Networks   []string  `yaml:"networks" json:"networks,omitempty"`
+	Agent      Agentfile `yaml:"-" json:"agent"`
 }
 
 // Team holds registrations only. Start is a request for this invocation.
@@ -67,7 +69,7 @@ func NewTeam() Team {
 }
 
 var namePattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
-var modelPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
+var modelPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
 
 func checkNames[V any](kind string, names map[string]V) error {
 	for name := range names {
@@ -88,14 +90,14 @@ func permissions(names []string) error {
 }
 
 // ModelTask reports whether Manager can start this Actor to answer a question.
-func (a Agentfile) ModelTask() bool { return a.Driver == "claude" || a.Driver == "codex" }
+func (a Agentfile) ModelTask() bool { return a.Driver == "docker-agent" }
 
 func (a Agentfile) validate() error {
-	if a.Version != 1 || !slices.Contains([]string{"echo", "claude", "codex", "cortexos", "mcp"}, a.Driver) {
-		return errors.New("expected Agentfile version 1 and driver echo, claude, codex, cortexos or mcp")
+	if a.Version != 1 || !slices.Contains([]string{"echo", "docker-agent", "cortexos", "mcp"}, a.Driver) {
+		return errors.New("expected Agentfile version 1 and driver docker-agent, cortexos, mcp or echo")
 	}
-	if a.Model != "" && (!a.ModelTask() || !modelPattern.MatchString(a.Model)) {
-		return errors.New("expected a Claude or Codex model name")
+	if a.ModelTask() && !modelPattern.MatchString(a.Model) || !a.ModelTask() && a.Model != "" {
+		return errors.New("only docker-agent accepts a model and requires provider/model")
 	}
 	if a.Timeout < 0 || a.Timeout > 600 || ((a.Driver == "echo" || a.Driver == "mcp") && a.Timeout != 0) {
 		return errors.New("timeout_seconds must be between 1 and 600 for a task driver")
@@ -124,10 +126,10 @@ func (a Agentfile) validate() error {
 		}
 	}
 	if slices.Contains(a.MCP["manager"], "shell") && !a.ModelTask() {
-		return errors.New("manager.shell requires a Codex or Claude task")
+		return errors.New("manager.shell requires a Docker Agent task")
 	}
 	if slices.Contains(a.MCP["manager"], "inbox") && !a.ModelTask() {
-		return errors.New("manager.inbox requires a Codex or Claude task")
+		return errors.New("manager.inbox requires a Docker Agent task")
 	}
 	if tools := a.MCP["manager"]; slices.Contains(tools, "board") && !slices.Contains(tools, "inbox") {
 		return errors.New("manager.board requires manager.inbox")
@@ -213,8 +215,12 @@ func (c Compose) Validate() error {
 		if err := a.ValidateVolumes(a.Volumes); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}
-		if err := a.Connection.validate(a.Agent.Driver); err != nil {
-			return fmt.Errorf("actor %s: %w", name, err)
+		if a.Agent.ModelTask() || a.Agent.Driver == "cortexos" {
+			if !namePattern.MatchString(a.Connection) {
+				return fmt.Errorf("actor %s: expected one named connection", name)
+			}
+		} else if a.Connection != "" {
+			return fmt.Errorf("actor %s: %s cannot use a connection", name, a.Agent.Driver)
 		}
 		if a.Agent.Driver == "cortexos" && len(a.Networks) != 0 {
 			return fmt.Errorf("actor %s: this driver cannot use Manager networks", name)
