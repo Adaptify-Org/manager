@@ -144,12 +144,12 @@ func (m messenger) approveMount(r *Registry, q *Permission, decision, confirm st
 // Read waits for a decision, then rechecks the exact attachment under the
 // registry lock. Only a successful reservation can open the approved file.
 // Satisfies: F1.17.
-func (m messenger) Read(ctx context.Context, path string) (string, error) {
-	if ctx.Err() != nil || !volume.ValidPath(path) {
+func (m messenger) Read(ctx context.Context, path string, offset int64) (string, error) {
+	if ctx.Err() != nil || !volume.ValidPath(path) || offset < 0 {
 		return "", unavailable
 	}
 	return m.useVolume(ctx, Permission{Tool: "manager.read", Target: path, Reason: "read"}, func(file *fileAccess) (string, error) {
-		return file.storage.Read(file.relative)
+		return file.storage.Read(file.relative, offset, m.output)
 	})
 }
 

@@ -18,6 +18,12 @@ import (
 
 var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
 
+// workerWait bounds waiting for a worker to answer once started or to
+// release its lease once stopped. A busy machine can delay a healthy
+// worker by seconds, but the registry stays locked while Manager waits,
+// so the bound stays short of holding every other command for long.
+const workerWait = 15 * time.Second
+
 // ValidProcessID reports whether the value is a full Manager Process ID.
 func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
 
@@ -245,6 +251,7 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 	if lease == nil {
 		return Process{}, errors.New("worker holds a lease, refusing duplicate start")
 	}
+	// macOS holds a unix socket path in 104 bytes, its sockaddr_un.
 	if len(h.socket(p.ID)) >= 104 {
 		lease.Close()
 		return Process{}, errors.New("socket path too long, choose a shorter MANAGER_HOME")
@@ -268,7 +275,9 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 	if err == nil {
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
-		deadline := time.Now().Add(4 * time.Second)
+		// A worker answers once its process has started, which a busy
+		// machine can delay by seconds. The wait ends at once if it exits.
+		deadline := time.Now().Add(workerWait)
 		for {
 			if _, e := h.exchange(p.ID, request{Op: "ping"}); e == nil {
 				r.markRunning(current)
@@ -329,7 +338,7 @@ func (h *Host) stopWorker(r *Registry, p *Process, wake bool) error {
 	if _, err := h.exchange(p.ID, request{Op: "stop"}); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(4 * time.Second)
+	deadline := time.Now().Add(workerWait)
 	for time.Now().Before(deadline) {
 		f, err := h.lease(p.leaseName())
 		if err != nil {

@@ -78,6 +78,9 @@ func printAccounting(w io.Writer, run stats.Run, indent string, trace bool) {
 		fmt.Fprint(w, indent+"MCP calls ", tools(u.Tools))
 		if u.MCP != nil {
 			fmt.Fprint(w, " successful_results=", u.MCP.Results)
+			if u.MCP.WorkspaceBytes != nil {
+				fmt.Fprint(w, " workspace_bytes=", *u.MCP.WorkspaceBytes)
+			}
 		}
 		fmt.Fprintln(w)
 	}

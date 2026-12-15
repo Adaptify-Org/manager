@@ -57,7 +57,18 @@ type listing struct {
 	Skipped   int     `json:"skipped,omitempty"`
 }
 
+// One inspection answers at most maxEntries entries and marks the answer
+// truncated when there were more, so the agent narrows its path or query.
 const maxEntries = 100
+
+// One inspection reads at most inspectFiles files of up to inspectFile
+// bytes each into memory, 16 MiB in all. It marks the answer truncated past
+// that count and counts a longer file in skipped; read answers such a file
+// in parts.
+const (
+	inspectFiles = 256
+	inspectFile  = 64 << 10
+)
 
 func (l *listing) add(e entry) {
 	if len(l.Entries) == maxEntries {
@@ -84,8 +95,8 @@ func (v Storage) Inspect(ctx context.Context, target string, q Query) (string, e
 	slices.Sort(files)
 	files = slices.Compact(files)
 	result := listing{Entries: []entry{}}
-	if len(files) > 256 {
-		files, result.Truncated = files[:256], true
+	if len(files) > inspectFiles {
+		files, result.Truncated = files[:inspectFiles], true
 	}
 	var git gitView
 	if q.Action == "git_status" {
@@ -105,7 +116,11 @@ func (v Storage) Inspect(ctx context.Context, target string, q Query) (string, e
 			result.Skipped++
 			continue
 		}
-		text, err := v.readListed(name)
+		data, _, size, err := v.readListed(name, 0, inspectFile)
+		if err == nil && size > inspectFile {
+			err = unavailable
+		}
+		text := string(data)
 		missing := errors.Is(err, os.ErrNotExist)
 		trackedDeletion := missing && q.Action == "git_status" && (git.head[name] != "" || git.index[name] != "")
 		if err != nil && !trackedDeletion {

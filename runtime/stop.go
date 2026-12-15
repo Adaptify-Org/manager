@@ -79,7 +79,10 @@ func (h *Host) StopID(ctx context.Context, actor, id, request string) (string, e
 	if err != nil || status != "" {
 		return status, err
 	}
-	// The driver needs the registry lock to record its final result.
+	// The driver needs the registry lock to record its final result. 5
+	// seconds covers the engine's 3-second grace and the 1-second wait for
+	// its pipes. Past it the stop goes on and the answer says it is
+	// unconfirmed.
 	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	tick := time.NewTicker(50 * time.Millisecond)

@@ -37,6 +37,8 @@ func (m messenger) observe(o services.Observation) {
 		case o.Result != nil:
 			u.MCP.ResultBytes += *o.Result
 			u.MCP.Results++
+		case o.Workspace != nil:
+			u.MCP.WorkspaceBytes = o.Workspace
 		}
 		return m.host.save(r)
 	})

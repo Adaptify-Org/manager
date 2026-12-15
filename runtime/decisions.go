@@ -92,7 +92,7 @@ func (h *Host) Decide(id, request, decision, confirm string) (Permission, error)
 			}
 			q.close("revoked", now)
 		} else {
-			if q.State != "pending" || !now.Before(q.Deadline) {
+			if q.State != "pending" || !q.Deadline.IsZero() && !now.Before(q.Deadline) {
 				return stalePermission
 			}
 			if decision == "deny" {

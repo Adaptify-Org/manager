@@ -14,6 +14,12 @@ import (
 	"manager/internal/privatejson"
 )
 
+// Every board call returns the live claims and notes whole into the
+// model's context. The board holds at most maxClaims live claims, and a
+// further claim is refused with board_full; the last maxNotes notes, older
+// ones leaving as new ones come; and the last maxChanges changes, which a
+// watcher reads by sequence, so a gap shows as a refresh. A note is one
+// line of up to 512 bytes, so a full view stays under 64 KiB.
 const (
 	maxClaims  = 128
 	maxNotes   = 32
@@ -24,6 +30,7 @@ var scopeChars = regexp.MustCompile(`^[a-zA-Z0-9._/-]+$`)
 
 // ValidScope accepts a relative label or "." for the whole board.
 // Scopes have path boundaries but never resolve to files.
+// A scope is a label like a short path; 128 bytes holds any real one.
 func ValidScope(scope string) bool {
 	return len(scope) <= 128 && fs.ValidPath(scope) && scopeChars.MatchString(scope)
 }

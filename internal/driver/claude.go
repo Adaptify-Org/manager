@@ -99,6 +99,8 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 	}
 	cmd := exec.CommandContext(ctx, c.Executable, args...)
 	cmd.Dir = dir
+	// A second after the group ends, Manager closes the CLI's pipes so a
+	// child it left cannot hold the task.
 	cmd.WaitDelay = time.Second
 	// Stopping, a timeout or a line over the limit sends SIGTERM to the
 	// CLI's whole group, including the manager __mcp server it started.

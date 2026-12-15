@@ -95,8 +95,12 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	if q.Schema != nil {
 		var s jsonschema.Schema
 		var raw any
+		// The schema goes to the engine on its command line, which shares
+		// the system's argument limit (1 MiB on macOS) with the prompt and
+		// environment. 64 KiB keeps it well inside; a larger one is refused
+		// before the task starts.
 		if q.Schema[0] != '{' || len(q.Schema) > 65536 || json.Unmarshal(q.Schema, &raw) != nil ||
-			!inlineSchema(raw, 0) || json.Unmarshal(q.Schema, &s) != nil {
+			!inlineSchema(raw) || json.Unmarshal(q.Schema, &s) != nil {
 			return nil, errors.New("invalid_schema")
 		}
 		var err error
@@ -216,20 +220,17 @@ func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error)
 
 // An application supplies a small inline result shape. Never resolve a
 // remote reference or evaluate an unbounded recursive schema.
-func inlineSchema(value any, depth int) bool {
-	if depth > 32 {
-		return false
-	}
+func inlineSchema(value any) bool {
 	switch v := value.(type) {
 	case map[string]any:
 		for key, child := range v {
-			if key == "$ref" || key == "$dynamicRef" || !inlineSchema(child, depth+1) {
+			if key == "$ref" || key == "$dynamicRef" || !inlineSchema(child) {
 				return false
 			}
 		}
 	case []any:
 		for _, child := range v {
-			if !inlineSchema(child, depth+1) {
+			if !inlineSchema(child) {
 				return false
 			}
 		}

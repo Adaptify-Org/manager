@@ -46,6 +46,11 @@ func TestWorkspaceLease(t *testing.T) {
 	if _, err := writer.Write([]byte("xx")); err == nil || ctx.Err() == nil || writer.size != archiveLimit-1 {
 		t.Fatal("archive limit not enforced")
 	}
+	// A save goes to disk and takes no byte bound of its own.
+	saved := archiveWriter{size: archiveLimit - 1, dest: io.Discard, cancel: cancel, disk: true}
+	if n, err := saved.Write([]byte("xx")); err != nil || n != 2 || saved.size != archiveLimit+1 {
+		t.Fatal("bounded a save", n, err)
+	}
 }
 
 // A fresh Docker process recovers the last successful command's handoff

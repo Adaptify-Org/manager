@@ -268,22 +268,22 @@ func TestDevelopmentOutput(t *testing.T) {
 	if _, _, notes := shortened(t, got, "exit=stopped\n", whole); notes != unsaved(len(whole), "4210 lines")+"\n"+note {
 		t.Fatal(notes)
 	}
-	// Output past outputCap stops the command there.
+	// Output past outputCap is only counted: the command runs on.
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	b = &output{cancel: cancel, keep: true}
 	chunk := []byte(strings.Repeat("z", 1<<20-1) + "\n")
-	for b.size < outputCap {
+	for b.size <= outputCap {
 		if _, err := b.Write(chunk); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n, err := b.Write([]byte("more")); err == nil || n != 0 || ctx.Err() == nil || !b.capped || b.size != outputCap {
-		t.Fatal("output cap not enforced", b.size)
+	if ctx.Err() != nil || b.size != outputCap+len(chunk) {
+		t.Fatal("output past outputCap stopped the command", b.size)
 	}
-	got, ok = b.result(context.Canceled, ctx, parent, -1, time.Minute)
-	if !ok || !strings.HasPrefix(got, "exit=stopped\nzzz") || len(got) > limit ||
-		!strings.HasSuffix(got, unsaved(outputCap, "8 lines")+"\n"+capCut) {
+	got, ok = b.result(nil, ctx, parent, 0, time.Minute)
+	if !ok || !strings.HasPrefix(got, "exit=0\nzzz") || len(got) > limit ||
+		!strings.HasSuffix(got, unsaved(outputCap+len(chunk), "9 lines")) {
 		t.Fatal(got[len(got)-300:])
 	}
 	if _, ok := (&output{cancel: cancel, marker: true, keep: true}).result(nil, parent, parent, 0, time.Minute); ok {
@@ -379,20 +379,25 @@ func TestOutputFile(t *testing.T) {
 	if _, _, notes := shortened(t, answer(b), "exit=0\n", whole); notes != unsaved(len(whole), "3000 lines") {
 		t.Fatal(notes)
 	}
-	// Past outputCap the file holds what was written up to then.
+	// Past outputCap the file stops taking output and the command runs on.
+	// The answer says how much the file holds and how much it left out.
 	path = filepath.Join(dir, "out", "4.txt")
-	b = write(path)
+	b = write(path, "a\n")
 	chunk := []byte(strings.Repeat("z", 1<<20-1) + "\n")
 	for b.size < outputCap {
-		b.Write(chunk)
+		if _, err := b.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := b.Write(chunk); err == nil || !b.capped {
-		t.Fatal("output cap not enforced")
+	// The file ends inside the last line, which it counts.
+	if !b.capped || b.filed != 9 {
+		t.Fatal("output cap not kept", b.filed)
 	}
-	got, ok := b.result(context.Canceled, t.Context(), t.Context(), -1, time.Minute)
-	if info, err := os.Lstat(path); err != nil || info.Size() != outputCap || !ok || !strings.HasPrefix(got, "exit=stopped\nzzz") ||
-		!strings.HasSuffix(got, " "+quote(path)+"]\n"+capSaved) || len(got) > limit {
-		t.Fatal(err, got[max(0, len(got)-300):])
+	got, ok := b.result(nil, t.Context(), t.Context(), 0, time.Minute)
+	held := fmt.Sprintf("[Full output: %d bytes, 9 lines. Its first %d bytes, 9 lines, are in %s, kept until your next task; the other 2 bytes were not saved. Read parts of it, for example: sed -n '", outputCap+2, outputCap, path)
+	if info, err := os.Lstat(path); err != nil || info.Size() != outputCap || !ok || !strings.HasPrefix(got, "exit=0\na\nzzz") ||
+		!strings.Contains(got, held) || !strings.HasSuffix(got, " "+quote(path)+"]") || len(got) > limit {
+		t.Fatal(err, got[max(0, len(got)-400):])
 	}
 }
 

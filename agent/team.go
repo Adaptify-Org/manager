@@ -104,6 +104,9 @@ func NewTeam() Team {
 	}
 }
 
+// Names appear in paths, labels and history: 63 characters, as a DNS
+// label, hold any real one. A provider prefix of 32 characters and a model
+// ID of 128 hold any an engine lists.
 var namePattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
 var modelPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
 

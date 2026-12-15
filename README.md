@@ -837,7 +837,7 @@ Manager gives it the reachable names, Roles and briefs. The builder's own
 | Tool | What the Actor can do |
 | --- | --- |
 | `list(role)` | See available peers. Omit the Role to see all of them. Large directories use this tool on demand. |
-| `send(actor, message)` | Send up to 64 KiB to one teammate and wait for one reply. |
+| `send(actor, message)` | Send up to 1 MiB, the bound of any request, to one teammate and wait for one reply. |
 | `request(actor, reason, message)` | Ask the operator before sending a question and return the teammate's reply in the same call. |
 
 Use `permissions: [mcp.call]` in both the Role and Agentfile. Request
@@ -934,7 +934,11 @@ Process ID, and the answer says it is kept until the next task. Later
 commands of the same run can read it in parts, never change it. The next
 session of the copy removes the files of other tasks, and the end of a
 review removes them all. If the
-file cannot be written, the answer says so and the run goes on. A command that passes its deadline or 8 MiB of output
+file cannot be written, the answer says so and the run goes on. Past
+8 MiB of output a command runs on: its file keeps the first 8 MiB, and
+the answer says how many bytes were not saved. The file lasts on the
+host's disk until the next task; the command's deadline still ends one
+that never stops writing. A command that passes its deadline
 is stopped with everything it started, and the tool still answers:
 `exit=stopped`, its output in that form and a closing note, so the run
 goes on in the same copy. The note on a deadline says to run the command
@@ -976,9 +980,11 @@ record and cannot read this one. Once the folder exists, each run's
 envelope carries one fixed line after `memory` that names it as
 untrusted data about the Actor's own earlier runs; `trace` counts that
 line as `framing`. A run's file stops at 8 MiB with an entry saying so,
-and only its end follows. When a run opens the copy's first shell,
-Manager removes the oldest files until the folder holds at most 32 MiB,
-never that run's own file.
+and only its end follows. When a run starts, Manager removes the oldest
+files until the folder holds at most 1 GiB, over a hundred full runs,
+never that run's own file. The envelope's line then says how many earlier
+runs it removed. The bound keeps an instance's runs from filling the
+host's disk over time.
 
 Manager now keeps request text, shell results and answers of these
 instances on disk; before, it kept a session's turns only in memory while
@@ -1209,8 +1215,11 @@ docker image inspect --format '{{.Id}}' manager-dev
 The default 256 MiB suits small commands. Development
 profiles can set `memory` to `512m`, `1g`, `2g` or `4g`. These profiles give
 `/tmp` up to half of that limit and direct XDG caches there. Temporary
-files and running programs share the limit. The saved `/work` size stays
-at 64 MiB.
+files and running programs share the limit. A profile can also set
+`cpus`, up to the host's own, `processes` and `work`, the size of
+`/work` such as `256m` or `2g`, which counts against memory too.
+Without them the container keeps one CPU, 64 processes and 64 MiB of
+`/work`, so one shell cannot take the host.
 
 Omit `root` and `branch` together for a scratch terminal in `/work`.
 `persist: true` under `shell` saves `/work` on successful commands and
@@ -1282,7 +1291,9 @@ Manager restores the last saved `/work` in a fresh container. After each
 command that exits with status zero, it saves the entire directory. A failed
 command can leave changes that a later successful command saves. A failed
 save keeps the previous checkpoint. A damaged checkpoint stops the session.
-The 64 MiB limit still applies. Files in `/tmp` disappear with the container.
+The save has no size limit of its own: the `/work` size bounds it. The
+Process's usage keeps the last save's size, which `manager trace` shows
+as `workspace_bytes` beside its MCP calls. Files in `/tmp` disappear with the container.
 
 **Who shares the files?** Manager separates work by registry, Actor,
 Identity, Role, the connection's name, shell, development checkouts and
@@ -1628,8 +1639,10 @@ and decision. Model answers may quote approved contents.
 Manager uses [Compose Go](https://github.com/compose-spec/compose-go) for
 the short volume syntax and the [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
 for access. No Docker daemon or shell is required. The initial storage backend
-uses existing local directories. Only listed, regular UTF-8 files up to
-64 KiB are supported. Hidden components, traversal, links, arbitrary host
+uses existing local directories. Only listed, regular UTF-8 files are
+supported. A file longer than 64 KiB, or the Agentfile's `output_bytes`,
+answers in parts: the last line names the `offset` to pass for the next
+part. Hidden components, traversal, links, arbitrary host
 paths and writes are unavailable.
 
 ### Inspect a workspace
@@ -1706,8 +1719,8 @@ Actor → Manager → operator
 ```
 
 Use the prompt inside an interactive `manager session` or decide from a
-second terminal. A request waits up to 90 seconds within the task's own
-timeout. An Actor can continue after a denial. Chat text cannot approve.
+second terminal. A request waits as long as its task may run: until the
+task's deadline, or until the Process ends when it has none. An Actor can continue after a denial. Chat text cannot approve.
 
 | Decision | Command | Effect |
 | --- | --- | --- |
@@ -2278,10 +2291,10 @@ messages for retry. Delivery does not prove that the Actor took action.
 Each private inbox survives restarts in an owner-only, unencrypted file
 beside `connections.yaml`. The registry, Actor, private profile, project
 and workspace select it. Keep secrets out of messages. Manager accepts up
-to 64 updates, 1 KiB of text each and 8 KiB of encoded messages total.
-An overflow returns `inbox_full`. Manager remembers hashes for the last
-128 accepted IDs. A watch can wait up to seven days from the oldest
-matching message. `manager trace` reports inbox bytes added to a prompt.
+to 64 updates and 8 KiB of encoded messages total, which bounds the
+batch a prompt receives. One message may take all of it. An overflow
+returns `inbox_full`. Manager remembers hashes for the last 128 accepted
+IDs. A watch can wait any time from the oldest matching message. `manager trace` reports inbox bytes added to a prompt.
 Messages delivered with tools count toward tool result bytes. Message
 bodies stay out of Process history and usage reports.
 

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -150,8 +151,8 @@ func (m messenger) allowed(r *Registry, actor string) bool {
 }
 
 func (m messenger) Send(ctx context.Context, actor, message string) (string, error) {
-	if len(message) > 65536 || strings.TrimSpace(message) == "" || ctx.Err() != nil {
-		return "", errors.New("expected a message of 1 to 65536 bytes")
+	if len(message) > services.RequestLimit || strings.TrimSpace(message) == "" || ctx.Err() != nil {
+		return "", fmt.Errorf("expected a message of 1 to %d bytes", services.RequestLimit)
 	}
 	r, err := m.host.Snapshot()
 	if err != nil || !m.allowed(&r, actor) {
@@ -273,6 +274,10 @@ func (m messenger) Shell(ctx context.Context, command string, wait time.Duration
 		return "", unavailable
 	}
 	answer, err = m.scratch.Call(ctx, config, command, shell.Call{Wait: wait, Shown: m.output})
+	// The application sees how large a saved workspace grows.
+	if n := m.scratch.Saved(); n > 0 {
+		m.observe(services.Observation{Workspace: &n})
+	}
 	if err == nil && p.Handoff != nil && !p.Handoff.Opened {
 		err = m.markOpened()
 	}

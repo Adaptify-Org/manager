@@ -372,7 +372,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "shell" ||
 			!handoff && strings.Contains(list.Tools[0].Description, "untrusted notes from your earlier runs") != persist ||
 			handoff != strings.Contains(list.Tools[0].Description, "Each command starts at the repository root; there is no /work.") ||
-			handoff != strings.Contains(list.Tools[0].Description, "Longer output shows its start and end and names a file holding all of it, to read in parts. A command past its deadline or 8 MiB of output is stopped; the run continues.") {
+			handoff != strings.Contains(list.Tools[0].Description, "Longer output shows its start and end and names a file holding all of it, or its first 8 MiB, to read in parts. A command past its deadline is stopped; the run continues.") {
 			os.Exit(8)
 		}
 		// A development copy starts on its notes; a review copy does not.

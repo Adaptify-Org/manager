@@ -160,12 +160,12 @@ func TestRecord(t *testing.T) {
 	got := entries(t, path)
 	info, err := os.Lstat(path)
 	n := len(got)
-	if err != nil || info.Size() > outputCap || n != 19 || got[n-4].kind != "command" || got[n-3].kind != "result" ||
+	if err != nil || info.Size() > recordRun || n != 19 || got[n-4].kind != "command" || got[n-3].kind != "result" ||
 		!strings.HasPrefix(chunk, got[n-3].body) || len(got[n-3].body) == len(chunk) ||
 		got[n-2] != (recorded{"cut", recordCut}) || got[n-1] != (recorded{"end", `{"status":"failed","error":"timeout"}`}) {
 		t.Fatal(n, info, err)
 	}
-	if size := info.Size() - int64(len(got[n-1].body)+len(fmt.Sprintf("=== end 2026-12-15T09:00:00.000Z %d bytes\n\n", len(got[n-1].body)))); size <= outputCap-recordReserve {
+	if size := info.Size() - int64(len(got[n-1].body)+len(fmt.Sprintf("=== end 2026-12-15T09:00:00.000Z %d bytes\n\n", len(got[n-1].body)))); size <= recordRun-recordReserve {
 		t.Fatal("cut early", size)
 	}
 	s := Session{commands: 1}
@@ -179,8 +179,8 @@ func TestRecord(t *testing.T) {
 	}
 }
 
-// Past 32 MiB the oldest files go first, never the file of the Process that
-// prunes, and nothing that is not a regular file.
+// Past 1 GiB the oldest files go first, never the file of the Process that
+// prunes, and nothing that is not a regular file. Prune counts what went.
 // Verifies: F1.25.
 func TestRecordPrune(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -191,12 +191,14 @@ func TestRecordPrune(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"a.txt", "b.txt", "c.txt", "d.txt", "e.txt"} {
-		sized(t, filepath.Join(dir, name), 9<<20)
+		sized(t, filepath.Join(dir, name), recordLimit/32*9)
 	}
 	if os.Symlink(filepath.Join(dir, "e.txt"), filepath.Join(dir, "b0")) != nil || os.Mkdir(filepath.Join(dir, "b1"), 0700) != nil {
 		t.Fatal("setup")
 	}
-	prune(dir, "a.txt")
+	if removed := prune(dir, "a.txt"); removed != 2 {
+		t.Fatal(removed)
+	}
 	files, err := os.ReadDir(dir)
 	var names []string
 	for _, file := range files {
@@ -324,19 +326,26 @@ func TestOutputClean(t *testing.T) {
 }
 
 // The Actor reads the record of its own copy at $MANAGER_RECORD and can
-// change nothing in it. Another instance's copy cannot read it. The copy's
-// first command prunes the folder, and files of full output name the
-// Process. A second session of the same Process keeps its earlier files.
+// change nothing in it. Another instance's copy cannot read it. A run's
+// start prunes the folder, and the record's line says how many runs went.
+// Files of full output name the Process. A second session of the same
+// Process keeps its earlier files.
 // Verifies: F1.25.
 func TestRecordSandbox(t *testing.T) {
 	tmp, source := developmentSource(t)
 	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{10})
 	other := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{11})
 	dir := c.store + ".record"
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"20000101T000000.000Z-1.txt", "20000101T000000.000Z-2.txt", "20000101T000000.000Z-3.txt", "20000101T000000.000Z-4.txt"} {
+		sized(t, filepath.Join(dir, name), recordLimit/32*9)
+	}
 	r := c.Record(secondProcess, time.Now())
 	r.Start("codex", "openai/gpt-5")
-	for _, name := range []string{"20000101T000000.000Z-1.txt", "20000101T000000.000Z-2.txt", "20000101T000000.000Z-3.txt", "20000101T000000.000Z-4.txt"} {
-		sized(t, filepath.Join(dir, name), 9<<20)
+	if line, ok := r.Line(); !ok || line != recordLine+" Manager removed the files of 1 earlier run, oldest first, to keep this record within 1 GiB." {
+		t.Fatal(line, ok)
 	}
 	var s Session
 	defer s.Close()

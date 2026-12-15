@@ -21,6 +21,8 @@ import (
 	"manager/internal/volume"
 )
 
+// A request ID is the application's key for a retry; 128 characters hold
+// a UUID or any composite key.
 var requestID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var workspacePattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 

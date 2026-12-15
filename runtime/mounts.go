@@ -51,6 +51,8 @@ func (h *Host) mounts(name string, a agent.Actor, p *Process) (Mounts, error) {
 	}
 	defer f.Close()
 	info, err := f.Stat()
+	// Manager reads the file whole; 64 KiB holds about a thousand saved
+	// mounts, and the bound keeps a damaged file from filling memory.
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 65536 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return v, invalidMount
 	}

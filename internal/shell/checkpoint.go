@@ -14,9 +14,12 @@ import (
 	"manager/internal/project"
 )
 
-// The tmpfs holds 64 MiB. Allow bounded room for tar headers and padding.
-// The host transports bytes only. All packing and extraction happen inside
-// the same non-root container as the commands, never in the host filesystem.
+// archiveLimit bounds a Git transfer, which Manager holds in memory, so a
+// runaway copy cannot exhaust the host's memory. A save streams to disk and
+// takes no byte bound of its own: the grant's /work size bounds what its
+// files hold and the container's memory how many there are. The host
+// transports bytes only. All packing and extraction happen inside the same
+// non-root container as the commands, never in the host filesystem.
 const archiveLimit = 72 << 20
 
 var (
@@ -95,7 +98,7 @@ func (c Config) snapshot() (f *os.File, n int64, err error) {
 		return nil, 0, restoreFailed
 	}
 	n = info.Size() - sha256.Size
-	if n < 1024 || n > archiveLimit || n%512 != 0 {
+	if n < 1024 || n%512 != 0 {
 		return nil, 0, restoreFailed
 	}
 	hash := sha256.New()
@@ -126,7 +129,7 @@ func (s *Session) save(ctx context.Context) error {
 	defer cancel()
 	hash := sha256.New()
 	io.WriteString(hash, filepath.Base(base))
-	out := &archiveWriter{dest: io.MultiWriter(f, hash), cancel: cancel}
+	out := &archiveWriter{dest: io.MultiWriter(f, hash), cancel: cancel, disk: true}
 	cmd := s.docker(ctx, "exec", s.name, "/bin/tar", "-cf", "-", ".")
 	cmd.Stdout = out
 	if err := cmd.Run(); err != nil || out.size < 1024 || out.size%512 != 0 {
@@ -135,17 +138,29 @@ func (s *Session) save(ctx context.Context) error {
 	if _, err := f.Write(hash.Sum(nil)); err != nil || f.Sync() != nil || f.Close() != nil || ctx.Err() != nil {
 		return saveFailed
 	}
-	return os.Rename(f.Name(), base+".snapshot")
+	if err := os.Rename(f.Name(), base+".snapshot"); err != nil {
+		return err
+	}
+	s.saved.Store(int64(out.size))
+	return nil
+}
+
+// Saved is the size in bytes of the last save this session made, zero
+// before one, so the application can see how large a workspace grows.
+func (s *Session) Saved() int64 {
+	return s.saved.Load()
 }
 
 type archiveWriter struct {
 	dest   io.Writer
 	size   int
 	cancel context.CancelFunc
+	// disk marks a save, which takes no bound of archiveLimit.
+	disk bool
 }
 
 func (w *archiveWriter) Write(data []byte) (int, error) {
-	if len(data) > archiveLimit-w.size {
+	if !w.disk && len(data) > archiveLimit-w.size {
 		w.cancel()
 		return 0, saveFailed
 	}

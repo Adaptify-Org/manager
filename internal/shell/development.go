@@ -332,7 +332,6 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		// Files of an earlier session go once it has released the copy,
 		// apart from those of the Process this session serves.
 		s.clean(outputs(root))
-		prune(records(root), s.record.name)
 	}
 	s.commands++
 	if config.review {

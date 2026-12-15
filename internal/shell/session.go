@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -90,6 +91,8 @@ type Session struct {
 	record Record
 	// line orders the calls that share this session.
 	line turns
+	// saved is the size of the last save.
+	saved atomic.Int64
 
 	mu             sync.Mutex
 	lock           *os.File
@@ -214,6 +217,8 @@ func (s *Session) docker(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, s.config.Executable, append(argv, args...)...)
 	cmd.Dir = "/"
 	cmd.Env = []string{"HOME=/nonexistent", "PATH=/usr/bin:/bin"}
+	// The Docker client exits at once on its context; a second more
+	// covers a busy machine before its pipes are closed.
 	cmd.WaitDelay = time.Second
 	return cmd
 }
@@ -242,7 +247,6 @@ func (s *Session) start(ctx context.Context, config Config) error {
 	cmd := s.docker(life, append(args,
 		"--label", "manager.scratch=true",
 		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--read-only",
-		"--pids-limit=64", "--cpus=1",
 		"--log-driver=none", "--no-healthcheck", "--env", "HOME=/work", "--workdir", "/work",
 		"--entrypoint", "/bin/sh", config.Image, "-c", "echo ready; read -r done || exit 0")...)
 	s.input, err = cmd.StdinPipe()
@@ -294,6 +298,8 @@ func (s *Session) close() {
 		defer s.cancel()
 	}
 	if s.owner != nil {
+		// The container ends when its input closes; 5 seconds lets a busy
+		// Docker stop it in order before Manager kills the client.
 		timer := time.AfterFunc(5*time.Second, s.cancel)
 		defer timer.Stop()
 		_ = s.owner.Wait()
@@ -381,10 +387,12 @@ type output struct {
 	// cut marks output past the limit. A container command is stopped
 	// there with the part that fit. A development command (keep) runs on:
 	// buf keeps its first limit bytes, tail at least its last limit bytes,
-	// and the rest is only counted.
+	// and the rest is only counted. capped marks a file that stopped
+	// taking output at outputCap; filed counts its lines.
 	cut    bool
 	keep   bool
 	capped bool
+	filed  int
 	tail   []byte
 	size   int
 	breaks int
@@ -406,23 +414,21 @@ func (w *output) room() int {
 	return limit
 }
 
-// outputCap bounds all a development command may write. Past it Manager
-// stops the command, as it stops a container command past limit.
+// outputCap bounds the file that keeps one development command's output
+// until the next task, so a runaway command cannot fill the host's disk.
+// The command runs on past it, and the answer says how much the file left
+// out. Its deadline still ends a command that never stops writing.
 const outputCap = 8 << 20
 
-// The model sees one of these last when Manager stopped a development
-// command, after its output.
-const (
-	deadlineCut = "[Manager stopped this command at its %d-second deadline. Run it again with a larger timeout_seconds, up to the time your task has left, or split it into shorter commands.]"
-	capCut      = "[Manager stopped this command when its output passed 8 MiB.]"
-	capSaved    = "[Manager stopped this command when its output passed 8 MiB. The file holds what was written up to then.]"
-)
+// The model sees this last when Manager stopped a development command at
+// its deadline, after its output.
+const deadlineCut = "[Manager stopped this command at its %d-second deadline. Run it again with a larger timeout_seconds, up to the time your task has left, or split it into shorter commands.]"
 
-// result answers for a finished development command. Its own deadline or
-// output past outputCap stops it with an answer: exit=stopped, its output
-// and a closing note. Otherwise it answers with its exit status. Output
-// past the limit is shortened to fit it. A parent's stop, a shell that
-// never started or a command that could not run is not ok.
+// result answers for a finished development command. Its own deadline
+// stops it with an answer: exit=stopped, its output and a closing note.
+// Otherwise it answers with its exit status. Output past the limit is
+// shortened to fit it. A parent's stop, a shell that never started or a
+// command that could not run is not ok.
 func (w *output) result(err error, ctx, parent context.Context, code int, deadline time.Duration) (string, bool) {
 	w.close()
 	status, stop := fmt.Sprintf("exit=%d\n", code), ""
@@ -430,10 +436,6 @@ func (w *output) result(err error, ctx, parent context.Context, code int, deadli
 	switch {
 	case w.marker || parent.Err() != nil:
 		return "", false
-	case w.capped && w.saved:
-		stop = capSaved
-	case w.capped:
-		stop = capCut
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		stop = fmt.Sprintf(deadlineCut, int(deadline/time.Second))
 	case ctx.Err() != nil || err != nil && !errors.As(err, &exit):
@@ -465,7 +467,9 @@ func (w *output) shorten(status, stop string) string {
 	// The example reads about half the room from the first line left out.
 	notes := func(first, end int) string {
 		note := fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
-		if w.saved {
+		if w.saved && w.capped {
+			note = fmt.Sprintf("[Full output: %d bytes, %s. Its first %d bytes, %s, are in %s, kept until your next task; the other %d bytes were not saved. Read parts of it, for example: sed -n '%d,%dp' %s]", w.size, plural(lines, "line"), outputCap, plural(w.filed, "line"), w.path, w.size-outputCap, min(first, w.filed), min(end, w.filed), quote(w.path))
+		} else if w.saved {
 			note = fmt.Sprintf("[Full output: %s, %d bytes, %s, kept until your next task. Read parts of it, for example: sed -n '%d,%dp' %s]", w.path, w.size, plural(lines, "line"), first, end, quote(w.path))
 		}
 		if stop != "" {
@@ -562,22 +566,23 @@ func (w *output) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// count takes the output of a development command, which runs on past the
-// the room and stops only past outputCap. It holds a bounded head and tail,
-// never the whole output.
+// count takes the output of a development command, which runs on past
+// the room and past outputCap. It holds a bounded head and tail, never the
+// whole output, and its file takes the first outputCap bytes.
 func (w *output) count(p []byte) error {
-	var err error
-	if len(p) > outputCap-w.size {
-		p, err = p[:outputCap-w.size], unavailable
-		w.capped = true
-		w.cancel()
-	}
 	if w.size+len(p) > w.room() && w.file == nil && !w.lost && w.path != "" {
 		w.open()
 	}
-	if w.file != nil {
-		if _, err := w.file.Write(p); err != nil {
+	if w.file != nil && !w.capped {
+		kept := p[:min(len(p), outputCap-w.size)]
+		if _, err := w.file.Write(kept); err != nil {
 			w.drop()
+		} else if len(kept) < len(p) {
+			w.capped = true
+			w.filed = w.breaks + bytes.Count(kept, []byte{'\n'})
+			if end := append([]byte{w.last}, kept...); end[len(end)-1] != '\n' {
+				w.filed++
+			}
 		}
 	}
 	w.buf.Write(p[:min(len(p), w.room()-w.buf.Len())])
@@ -591,7 +596,7 @@ func (w *output) count(p []byte) error {
 	if len(w.tail) > 2*w.room() {
 		w.tail = append(w.tail[:0], w.tail[len(w.tail)-w.room():]...)
 	}
-	return err
+	return nil
 }
 
 // open starts the file with the output so far, in a folder of mode 0700,

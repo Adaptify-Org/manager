@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,12 @@ type Terminal struct {
 	Branch    string `yaml:"branch,omitempty"`
 	Network   bool   `yaml:"network,omitempty"`
 	Memory    string `yaml:"memory,omitempty" json:",omitempty"`
+	// CPUs, Processes and Work set the container's CPU count, process
+	// count and /work size, as Memory sets its memory. Unset keeps the
+	// defaults of limits.
+	CPUs      int    `yaml:"cpus,omitempty" json:",omitempty"`
+	Processes int    `yaml:"processes,omitempty" json:",omitempty"`
+	Work      string `yaml:"work,omitempty" json:",omitempty"`
 }
 
 var runnerKey = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -31,6 +38,9 @@ var runnerKey = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // directory. A linked checkout could refer to another repository's data.
 func (t Terminal) Valid() bool {
 	if _, _, ok := t.resources(); !ok {
+		return false
+	}
+	if _, _, _, ok := t.limits(); !ok {
 		return false
 	}
 	if !runnerKey.MatchString(t.Workspace) {
@@ -54,6 +64,7 @@ func (t Terminal) Valid() bool {
 	}
 	head := filepath.Join(git, "HEAD")
 	info, err := os.Lstat(head)
+	// HEAD holds one ref line, which a granted branch name fits in 256 bytes.
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 256 {
 		return false
 	}
@@ -78,6 +89,28 @@ func (t Terminal) resources() (memory, tmp string, valid bool) {
 	default:
 		return "", "", false
 	}
+}
+
+// workSize is a tmpfs size in MiB or GiB.
+var workSize = regexp.MustCompile(`^[1-9][0-9]{0,5}[mg]$`)
+
+// limits gives the container's CPUs, processes and /work size. The
+// defaults keep one shell from taking the host: one CPU, 64 processes
+// against a runaway fork loop and 64 MiB of /work, which also counts
+// against its memory. A grant sets each for work that needs more, up to
+// the host's own CPUs.
+func (t Terminal) limits() (cpus, processes int, work string, valid bool) {
+	cpus, processes, work = 1, 64, "64m"
+	if t.CPUs != 0 {
+		cpus = t.CPUs
+	}
+	if t.Processes != 0 {
+		processes = t.Processes
+	}
+	if t.Work != "" {
+		work = t.Work
+	}
+	return cpus, processes, work, cpus > 0 && cpus <= goruntime.NumCPU() && processes > 0 && workSize.MatchString(work)
 }
 
 func (s *Session) dockerAccess() ([]string, error) {
@@ -108,7 +141,8 @@ func (s *Session) dockerAccess() ([]string, error) {
 	}
 	uid, gid, _ := strings.Cut(user, ":")
 	memory, tmp, ok := t.resources()
-	if !ok {
+	cpus, processes, work, fits := t.limits()
+	if !ok || !fits {
 		return nil, unavailable
 	}
 	if memory != "256m" {
@@ -116,8 +150,9 @@ func (s *Session) dockerAccess() ([]string, error) {
 	}
 	return append(mounts, "--network="+network, "--user", user,
 		"--memory="+memory, "--memory-swap="+memory,
+		fmt.Sprintf("--pids-limit=%d", processes), fmt.Sprintf("--cpus=%d", cpus),
 		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size="+tmp+",mode=1777",
-		"--tmpfs", "/work:rw,exec,nosuid,nodev,size=64m,uid="+uid+",gid="+gid+",mode=0700"), nil
+		"--tmpfs", "/work:rw,exec,nosuid,nodev,size="+work+",uid="+uid+",gid="+gid+",mode=0700"), nil
 }
 
 func (c Config) directory() string {
