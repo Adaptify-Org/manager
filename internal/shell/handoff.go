@@ -132,6 +132,7 @@ func (c Config) Stage(ctx context.Context, change Change) (func(), error) {
 		return nil, unavailable
 	}
 	cleanup := func() {
+		dropTemp(root)
 		_ = os.RemoveAll(root)
 		_ = os.RemoveAll(outputs(root))
 		_ = os.Remove(c.store + ".lock")

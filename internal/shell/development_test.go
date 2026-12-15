@@ -50,10 +50,12 @@ func TestDevelopment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	t.Cleanup(func() { dropTemp(testRoot) })
 	if data, err := d.command(t.Context(), testRoot, "echo started").CombinedOutput(); err != nil || string(data) != ".started\n" {
 		t.Fatalf("startup %v %q", err, data)
 	}
 	c := Config{Persist: true, Checkout: d}.Bind(tmp, [32]byte{1})
+	t.Cleanup(func() { dropTemp(c.store + ".dev"); dropTemp(c.Bind(tmp, [32]byte{2}).store + ".dev") })
 	var s, other Session
 	defer s.Close()
 	defer other.Close()
@@ -107,6 +109,10 @@ func TestDevelopment(t *testing.T) {
 			t.Fatal("stage", err)
 		}
 		defer cleanup()
+		// Checks in a review copy get its short link too.
+		if out, err := target.transfer(t.Context(), `printf %s "$TMPDIR"`); err != nil || string(out) != tempLink(target.store+".dev") {
+			t.Fatal("check temp folder", string(out), err)
+		}
 		var review, source Session
 		defer review.Close()
 		defer source.Close()
@@ -119,6 +125,13 @@ func TestDevelopment(t *testing.T) {
 		cleanup()
 		if _, err := os.Lstat(target.store + ".out"); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("kept a review copy's output files")
+		}
+		// The review copy's link goes with it. A regular copy keeps its own.
+		if _, err := os.Lstat(tempLink(target.store + ".dev")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("kept a review copy's link")
+		}
+		if !ownLink(tempLink(c.store+".dev"), c.store+".dev/tmp") {
+			t.Fatal("removed a regular copy's link")
 		}
 		run(&next, c.Bind(tmp, [32]byte{2}), "cat hello; test ! -f note", "exit=0\ninitial\n")
 		run(&source, c, "git show :note; cat note hello; mkdir private-dir; touch private-dir/.env", "exit=0\nstaged\nunstaged\nchanged\n")
@@ -156,6 +169,7 @@ func TestDevelopmentLimits(t *testing.T) {
 		}
 	}
 	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{4})
+	t.Cleanup(func() { dropTemp(c.store + ".dev") })
 	out := c.store + ".out"
 	var s Session
 	defer s.Close()
@@ -256,6 +270,7 @@ ls $out`, out)
 			t.Fatal(err)
 		}
 		c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(home, [32]byte{5})
+		t.Cleanup(func() { dropTemp(c.store + ".dev") })
 		var s Session
 		defer s.Close()
 		answer, err := s.develop(t.Context(), c, "seq 1 100000")
@@ -306,6 +321,7 @@ func TestDevelopmentTurns(t *testing.T) {
 	defer listener.Close()
 	c := Config{Executable: "/usr/bin/false", Socket: filepath.Join(sockets, "docker.sock"), Image: "sha256:" + strings.Repeat("a", 64),
 		Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{6})
+	t.Cleanup(func() { dropTemp(c.store + ".dev") })
 	var s Session
 	defer s.Close()
 	run := func(script string) string {
@@ -334,6 +350,156 @@ func TestDevelopmentTurns(t *testing.T) {
 	got := []string{<-answers, <-answers}
 	slices.Sort(got)
 	if !slices.Equal(got, []string{"exit=0\none\n", "exit=0\ntwo\n"}) {
+		t.Fatal(got)
+	}
+}
+
+// A command's TMPDIR is a short link to the copy's own tmp folder, made
+// on the copy's first use, so a program can bind a Unix socket in it. The
+// file and the socket land in the copy, and the sandbox judges each path by
+// where the link leads: a link in the copy to a socket outside stays
+// refused. cd, mkdir -p, mktemp -d and realpath work through the link. The
+// command sees that /private and /private/tmp exist, never what they hold,
+// and can neither change the link nor make anything beside it. pwd and HOME
+// stay as they are. Anything else at the link's name, or a link that cannot
+// be made, leaves the folder's own path and the command runs. Manager
+// changes nothing it did not make, and makes a missing link again.
+// Verifies: F1.21.
+func TestDevelopmentTemp(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires macOS")
+	}
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(tmp, "source")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--allow-empty", "-m", "fixture"}} {
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = source
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + tmp, "GIT_CONFIG_NOSYSTEM=1"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{7})
+	root := c.store + ".dev"
+	link, dir := tempLink(root), root+"/tmp"
+	t.Cleanup(func() { os.Remove(link) })
+	if len(link+"/app.sock") >= 104 || !strings.HasPrefix(link, "/private/tmp/m-") {
+		t.Fatal("long link", link)
+	}
+	outside, err := os.MkdirTemp("/tmp", "shell-temp-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(outside)
+	peer, err := net.Listen("unix", filepath.Join(outside, "peer.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	accepted := make(chan struct{}, 1)
+	go func() {
+		if conn, err := peer.Accept(); err == nil {
+			accepted <- struct{}{}
+			conn.Close()
+		}
+	}()
+	other, err := os.CreateTemp("/private/tmp", "shell-other-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(other.Name())
+	other.WriteString("other")
+	other.Close()
+	var s Session
+	defer s.Close()
+	develop := func(code string) string {
+		t.Helper()
+		got, err := s.develop(t.Context(), c, code)
+		if err != nil {
+			t.Fatal(code, err)
+		}
+		return got
+	}
+	got := develop(fmt.Sprintf(`test "$TMPDIR" = %[1]s && test "$(pwd)" = %[2]s/repo && test "$HOME" = %[2]s/home || exit 9
+echo saved >"$TMPDIR/file"
+nc -lU "$TMPDIR/app.sock" >"$TMPDIR/heard" &
+n=0; until test -S "$TMPDIR/app.sock" || test $n -ge 100; do sleep 0.05; n=$((n+1)); done
+echo hello | nc -U "$TMPDIR/app.sock"
+wait
+cat "$TMPDIR/heard"
+cd "$TMPDIR" && mkdir -p a/b && test "$(pwd)" = %[1]s && test "$(pwd -P)" = %[3]s && cd "$(mktemp -d)" && realpath "$TMPDIR"`, link, root, dir))
+	if got != "exit=0\nhello\n"+dir+"\n" {
+		t.Fatal(got)
+	}
+	if data, err := os.ReadFile(dir + "/file"); err != nil || string(data) != "saved\n" {
+		t.Fatal("the file is not in the copy", err)
+	}
+	if info, err := os.Lstat(dir + "/app.sock"); err != nil || info.Mode()&os.ModeSocket == 0 {
+		t.Fatal("the socket is not in the copy", err)
+	}
+	name := fmt.Sprintf("/private/tmp/m-test%d", os.Getpid())
+	try := fmt.Sprintf(`L=$TMPDIR O=%[1]s N=%[2]s
+ln -s "$O" "$L/out" || exit 9
+for try in "ls /private/tmp" "cat %[3]s" "stat %[3]s" "touch $N" "mkdir $N" "ln -s $L $N" "ln -s $O $N" "rm -f $L" "unlink $L" "mv $L $N" "ln -sfn $O $L" "ln -shf $O $L" "chmod -h 0777 $L" "touch -h $L" "touch $O/direct" "touch $L/out/through" "echo x | nc -U $L/out/peer.sock" "echo x | nc -U $O/peer.sock" "nc -lU $N.sock"; do
+	if (eval "$try") >/dev/null 2>&1; then echo "allowed: $try"; fi
+done`, outside, name, other.Name())
+	if got := develop(try); got != "exit=0\n" {
+		t.Fatal(got)
+	}
+	if !ownLink(link, dir) {
+		t.Fatal("the command changed the link")
+	}
+	if made, err := filepath.Glob(name + "*"); err != nil || len(made) != 0 {
+		t.Fatal("the command made", made, err)
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 1 {
+		t.Fatal("the command wrote outside the copy", entries, err)
+	}
+	if data, err := os.ReadFile(other.Name()); err != nil || string(data) != "other" {
+		t.Fatal("the command changed another file", err)
+	}
+	select {
+	case <-accepted:
+		t.Fatal("the command reached a socket outside the copy")
+	default:
+	}
+	// Anything else at the name stays as it is. The review cleanup leaves it too.
+	for _, occupy := range []func() error{
+		func() error { return os.WriteFile(link, []byte("other"), 0600) },
+		func() error { return os.Symlink(outside, link) },
+		func() error { return os.Symlink(dir+"/", link) },
+	} {
+		if err := errors.Join(os.Remove(link), occupy()); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.Lstat(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := develop(`printf %s "$TMPDIR"`); got != "exit=0\n"+dir {
+			t.Fatal(got)
+		}
+		dropTemp(root)
+		if after, err := os.Lstat(link); err != nil || !os.SameFile(before, after) || after.Mode() != before.Mode() {
+			t.Fatal("changed what was at the name", err)
+		}
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if got := develop(`printf %s "$TMPDIR"`); got != "exit=0\n"+link || !ownLink(link, dir) {
+		t.Fatal("did not make the link again", got)
+	}
+	// A link that cannot be made leaves the folder's own path.
+	defer func(links string) { tempLinks = links }(tempLinks)
+	tempLinks = filepath.Join(tmp, "missing")
+	if got := develop(`printf %s "$TMPDIR"`); got != "exit=0\n"+dir {
 		t.Fatal(got)
 	}
 }

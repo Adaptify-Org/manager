@@ -2,6 +2,7 @@
 ; Private development copy, system toolchain and explicitly selected
 ; read-only dependencies. No home directory, control sockets or internet.
 ; OUTPUT, the full output of earlier commands beside the copy, is read-only.
+; TEMP, a short link to the copy's tmp folder or /dev/null, is only read.
 (deny default)
 (allow process-exec)
 (allow process-fork)
@@ -25,6 +26,7 @@
   (subpath "/private/var/db/timezone")
   (subpath "/dev/fd")
   (literal "/dev/null" "/dev/zero" "/dev/random" "/dev/urandom" "/dev/dtracehelper" "/dev/autofs_nowait" "/etc" "/private/etc/localtime" "/private/etc/paths" "/var" "/tmp"))
+(allow file-read-metadata (literal (param "TEMP")))
 (deny file-read* (subpath "/usr/local"))
 (deny file-read* (subpath (string-append (param "MODULES") "/cache/vcs")))
 (allow file-write* (subpath (param "WORK")) (literal "/dev/null") (subpath "/dev/fd"))

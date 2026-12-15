@@ -30,6 +30,7 @@ func TestCandidateChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := Config{store: filepath.Join(dir, "check"), review: true}
+	t.Cleanup(func() { dropTemp(c.store + ".dev") })
 	for _, sub := range []string{"repo", "home", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(c.store+".dev", sub), 0700); err != nil {
 			t.Fatal(err)
@@ -65,6 +66,7 @@ func TestCandidateGoSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := Config{store: filepath.Join(dir, "check"), review: true, Checkout: Checkout{Go: runtime.GOROOT()}}
+	t.Cleanup(func() { dropTemp(c.store + ".dev") })
 	for _, sub := range []string{"repo", "home", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(c.store+".dev", sub), 0700); err != nil {
 			t.Fatal(err)

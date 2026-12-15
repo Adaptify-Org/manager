@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -145,8 +146,56 @@ func outputs(root string) string {
 	return strings.TrimSuffix(root, ".dev") + ".out"
 }
 
+// tempLinks holds the short link to each copy's tmp folder.
+var tempLinks = "/private/tmp"
+
+// tempLink names a copy's link from its whole path, so that Manager can
+// make it again and check it on each use. A Unix socket path on macOS
+// holds at most 104 bytes, and a copy's own tmp folder is longer.
+func tempLink(root string) string {
+	sum := sha256.Sum256([]byte(root))
+	return filepath.Join(tempLinks, fmt.Sprintf("m-%x", sum[:6]))
+}
+
+// shortTemp gives a command its TMPDIR: the copy's link when nothing was
+// at its name or it is still the link Manager made, else the folder's own
+// path. Manager never follows or replaces anything else at the name. The
+// sandbox judges a path by where the link leads, so files and sockets
+// under it stay in the copy.
+func shortTemp(root string) string {
+	link, dir := tempLink(root), filepath.Join(root, "tmp")
+	if err := os.Symlink(dir, link); err != nil && !errors.Is(err, os.ErrExist) || !ownLink(link, dir) {
+		return dir
+	}
+	return link
+}
+
+// ownLink reports whether path is a link this user owns that leads
+// exactly to target.
+func ownLink(path, target string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return false
+	}
+	dest, err := os.Readlink(path)
+	return err == nil && dest == target
+}
+
+// dropTemp removes a copy's link while it is still the one Manager made.
+func dropTemp(root string) {
+	if link := tempLink(root); ownLink(link, filepath.Join(root, "tmp")) {
+		_ = os.Remove(link)
+	}
+}
+
 func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *exec.Cmd {
-	args := []string{"-D", "WORK=" + root, "-D", "OUTPUT=" + outputs(root)}
+	temp, link := shortTemp(root), "/dev/null"
+	paths := []string{root}
+	if temp != filepath.Join(root, "tmp") {
+		link = temp
+		paths = append(paths, temp)
+	}
+	args := []string{"-D", "WORK=" + root, "-D", "OUTPUT=" + outputs(root), "-D", "TEMP=" + link}
 	path := "/usr/bin:/bin:/usr/sbin:/sbin"
 	for _, dir := range []string{d.Go, d.Node} {
 		if dir != "" {
@@ -159,11 +208,17 @@ func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *ex
 		}
 		args = append(args, "-D", key+"="+path)
 	}
-	// sh checks the metadata of each ancestor during a logical cd.
-	for dir, n := filepath.Dir(root), 0; dir != "/"; dir, n = filepath.Dir(dir), n+1 {
-		key := fmt.Sprintf("PARENT%d", n)
-		args = append(args, "-D", key+"="+dir)
-		profile += "\n(allow file-read-metadata (literal (param \"" + key + "\")))"
+	// sh checks the metadata of each ancestor during a logical cd, and
+	// realpath and mkdir -p do the same. A command may see that the
+	// folders above the copy and its link exist, never what they hold.
+	n := 0
+	for _, from := range paths {
+		for dir := filepath.Dir(from); dir != "/"; dir = filepath.Dir(dir) {
+			key := fmt.Sprintf("PARENT%d", n)
+			args = append(args, "-D", key+"="+dir)
+			profile += "\n(allow file-read-metadata (literal (param \"" + key + "\")))"
+			n++
+		}
 	}
 	// Enter the repository only after applying the profile. The outer
 	// directory is checked by the host and its parent is never writable.
@@ -171,7 +226,7 @@ func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *ex
 	cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", args...)
 	cmd.Dir = root
 	cmd.Env = []string{
-		"PATH=" + path, "HOME=" + root + "/home", "TMPDIR=" + root + "/tmp",
+		"PATH=" + path, "HOME=" + root + "/home", "TMPDIR=" + temp,
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
 		"GIT_AUTHOR_NAME=Manager", "GIT_AUTHOR_EMAIL=runner@localhost",
 		"GIT_COMMITTER_NAME=Manager", "GIT_COMMITTER_EMAIL=runner@localhost",
