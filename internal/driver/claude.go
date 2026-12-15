@@ -319,8 +319,10 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 		t.Usage.Partial = true
 	}
 	// A CLI that cannot resume the conversation, such as one that no
-	// longer has it, exits before its first event.
-	if t.resume && !events.started && events.failure == nil {
+	// longer has it, exits by itself before its first event. A stop or a
+	// timeout that ends it first answers as it does for any run, and keeps
+	// the conversation.
+	if t.resume && !events.started && events.failure == nil && parent.Err() == nil {
 		return nil, fail("driver_failed", "conversation_lost")
 	}
 	if err != nil && events.failure == nil {

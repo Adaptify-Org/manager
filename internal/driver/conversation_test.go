@@ -2,6 +2,7 @@ package driver
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A session turn of an Actor whose shell is a development copy gets no
@@ -241,6 +243,15 @@ func TestConversationStore(t *testing.T) {
 	if one == two || one == storedName(t.TempDir(), "one") || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(one) {
 		t.Fatal("Actors or homes share a project folder", one, two)
 	}
+	// One home reached through a link and by its real path is one folder.
+	through := filepath.Join(t.TempDir(), "home")
+	real, err := filepath.EvalSymlinks(home)
+	if err != nil || os.Symlink(real, through) != nil {
+		t.Fatal("cannot link the home", err)
+	}
+	if storedName(through, "one") != one || storedName(real, "one") != one {
+		t.Fatal("one home has two project folders")
+	}
 	profile := claudeProfile("one", config)
 	login := profile.on("main", "anthropic/claude-test")
 	put := func(folder, name string) string {
@@ -299,5 +310,88 @@ func TestConversationStore(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(home, "conversations")); len(entries) != 1 {
 		t.Fatal("left a lock no one holds", entries)
+	}
+}
+
+// A resumed turn that a stop or its timeout ends before the CLI's first
+// event answers as any stopped or timed-out run does and keeps the
+// conversation. Only a CLI that ends by itself before its first event has
+// lost it.
+// Verifies: F1.13, S1.9.2.
+func TestConversationStopped(t *testing.T) {
+	home, config := t.TempDir(), t.TempDir()
+	cli := filepath.Join(t.TempDir(), "claude")
+	profile := claudeProfile("chat", config)
+	login := profile.logins["main"]
+	login.Executable = cli
+	profile.logins["main"] = login
+	var notices []string
+	s := &Stream{Conversation: true, Emit: func(kind, value string) {
+		if kind == "notice" {
+			notices = append(notices, value)
+		}
+	}}
+	first := &Task{profile: profile, Account: "main", model: "anthropic/claude-test", Usage: &Usage{}, stream: s}
+	if err := first.hold(s, true, home, ""); err != nil {
+		t.Fatal(err)
+	}
+	first.settle(false, nil)
+	lease, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	// run resumes the conversation with a CLI that runs script, and gives
+	// the turn's answer and the CLI run's own error.
+	run := func(script string, timeout time.Duration, stop bool) (error, error) {
+		t.Helper()
+		if err := os.WriteFile(cli, []byte("#!/bin/sh\n"+script+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		task := &Task{profile: profile, Account: "main", model: "anthropic/claude-test", Usage: &Usage{}, stream: s, timeout: timeout}
+		if err := task.hold(s, true, home, ""); err != nil || !task.resume {
+			t.Fatal("did not resume", err)
+		}
+		var own error
+		task.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
+			out, err := task.runClaude(ctx, lease, []byte(`{"role":"r","request":{"prompt":"p"}}`), nil)
+			own = err
+			return out, err
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		started := filepath.Join(task.conv.dir, "started")
+		os.Remove(started)
+		if stop {
+			// Stop the turn once the CLI has started, as Ctrl-C does.
+			go func() {
+				for _, err := os.Stat(started); err != nil && ctx.Err() == nil; _, err = os.Stat(started) {
+					time.Sleep(10 * time.Millisecond)
+				}
+				cancel()
+			}()
+		}
+		_, err := task.Run(ctx, lease)
+		return err, own
+	}
+	held := s.held
+	// The CLI marks its start in its TMPDIR, the conversation's folder,
+	// and waits far past the test's stop.
+	const waits = `: > "$TMPDIR/started"; exec sleep 30`
+	for _, stop := range []struct {
+		timeout time.Duration
+		answer  string
+	}{{0, "interrupted"}, {200 * time.Millisecond, "timeout"}} {
+		err, own := run(waits, stop.timeout, stop.timeout == 0)
+		if err == nil || err.Error() != stop.answer || CauseOf(own) == nil || CauseOf(own).Reason == "conversation_lost" {
+			t.Fatal("a stopped turn lost the conversation", stop.answer, err, own)
+		}
+		if s.held != held || len(notices) != 0 {
+			t.Fatal("a stopped turn dropped the conversation", notices)
+		}
+	}
+	if err, _ := run("exit 1", 0, false); err == nil || err.Error() != "driver_failed" || CauseOf(err).Reason != "conversation_lost" ||
+		s.held != nil || len(notices) != 1 || !strings.HasPrefix(notices[0], "conversation lost: ") {
+		t.Fatal("a CLI that could not resume kept the conversation", err, notices)
 	}
 }

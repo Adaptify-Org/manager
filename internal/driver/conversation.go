@@ -239,8 +239,13 @@ func newSessionID() string {
 // home, as CLAUDE_CODE_PROJECT_DIR_NAME: 64 hex digits, within the CLI's
 // 1 to 64 letters, digits, - or _. The home is part of it: an Actor's
 // store key alone is the same in two homes, whose sessions would then
-// share a folder and sweep each other's files.
+// share a folder and sweep each other's files. It is the home's real path,
+// so one home reached through a link and by that path has one folder,
+// whose sweep finds what either left.
 func storedName(home, actor string) string {
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
 	key, _ := json.Marshal([]string{"claude-conversation-v1", home, actor})
 	sum := sha256.Sum256(key)
 	return hex.EncodeToString(sum[:])
