@@ -2,9 +2,31 @@
 
 **Docker made applications deployable. Manager makes agents deployable.**
 
-Manager is an open-source **registry and runtime for agents**. Describe
-an agent in an [Agentfile](examples/tasks/Agentfile), assemble a team in
-[compose.yaml](examples/tasks/compose.yaml), and run `manager up`.
+Manager is the **registry and runtime for agents**. It registers Actors
+from declarative files, keeps each Actor's environment, runs each admitted
+task as its own Process on an approved engine, and returns a checked result
+with a record of what the run did and spent. Between Actors it carries
+messages, board notes and exact changes, and proves who wrote them.
+Manager answers two questions about a run: may it, and what did it do?
+The application chooses everything else: which task, Actor and runner,
+when, in what order, what extra context the model sees, and what follows
+from the result.
+
+**Boundary test:**
+
+1. Choosing among allowed options goes to the application. A model
+   choosing within its grants counts as the application choosing.
+2. Anything that needs a fact only the runtime can prove (a live Process,
+   the real caller, sandbox contents, spend), or that must hold against
+   the model, goes to Manager.
+3. Anything that needs an application's vocabulary or repository layout
+   goes to the application, whatever line 2 says.
+
+There are two kinds of approval: Manager approves what a run may touch,
+and the application approves what a result causes.
+
+Describe an agent in an [Agentfile](examples/tasks/Agentfile), assemble a
+team in [compose.yaml](examples/tasks/compose.yaml), and run `manager up`.
 You can deploy a team without writing orchestration code.
 
 - The **registry** pairs an Identity with a Role to create an **Actor**,
@@ -16,7 +38,8 @@ You can deploy a team without writing orchestration code.
 Run `manager ps` from any directory to see which Actors are ready, online
 or working. Use `manager down` to stop a team's idle workers and keep its history.
 
-**Docker Agent runs every model task.** Manager supplies the Role and approved
+**Docker Agent runs each model task, or the [Claude CLI](#claude-subscription-through-the-claude-cli)
+does for an account with `driver: claude`.** Manager supplies the Role and approved
 [MCP tools](https://docs.docker.com/ai/docker-agent/tools/mcp/), checks the answer,
 and records usage. Existing teams need the [migration steps](#moving-an-existing-team-to-docker-agent).
 
@@ -885,7 +908,7 @@ On success, `checks` is `passed` and `candidate` names a private commit.
 Find the Git bundle in the registry's `workspaces/<candidate>.bundle`.
 Its `refs/heads/candidate` is based on the original project commit.
 The commit records a proposed tree. Review findings and release decisions
-still belong to the caller. Manager never updates the original branch.
+still belong to the application. Manager never updates the original branch.
 On the next capture, include `previous_change` with the last change ID
 to refuse a missing or different source before launching the provider.
 
@@ -1186,7 +1209,8 @@ while the existing Actor concurrency limit applies.
 
 ### Choose a model per turn
 
-Docker Agent runs every turn. A **provider** is one account with one model.
+The Actor's engine runs every turn: Docker Agent, or the Claude CLI for a
+`claude` account. A **provider** is one account with one model.
 Each connection in `connections.yaml` lists its providers by name, and the
 first is the default. To let a trusted application choose a model, add
 providers to the Actor's **private** connection. For example, the
@@ -1879,8 +1903,8 @@ and capacity measurements.
 
 ## Running a task from an application
 
-The application chooses the task and the Actor. Manager
-looks up that Actor, runs one Process and returns the result to the caller.
+The application chooses the task, the Actor and the runner. Manager
+looks up that Actor, runs one Process and returns a checked result to the caller.
 
 ```mermaid
 C4Container
@@ -1938,8 +1962,9 @@ This can incur usage charges. Applications should pipe requests directly.
   Manager's wait. CortexOS may still be supervising the review. Check
   its backend ID before trying again.
 
-Applications own masking, conversation memory, approval and any actions derived from
-the result. The [integration plan](docs/PLAN.md#application-integration)
+Manager approves only what a run may touch. Applications own masking,
+conversation memory, approval of what a result causes and any actions
+derived from the result. The [integration plan](docs/PLAN.md#application-integration)
 covers the review adapter and what remains to verify with real accounts.
 
 ### Local application API
