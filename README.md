@@ -878,15 +878,19 @@ not name them, so the application tells its agents the paths. Write each
 folder as an absolute, canonical path with no link in it. A link inside a
 folder may lead to another place inside it, so the application can switch
 what the agents read by replacing that link in one step. A link that leads
-outside stays unreadable, as does any folder the grant does not list.
+outside stays unreadable, as does any folder the grant does not list. A
+folder the grant names under `/usr/local`, which commands otherwise cannot
+read, is readable as named.
 Manager refuses the connection with `connection_invalid` for a relative or
-unclean path, `/`, a colon or line break, or more than 8 folders, and with
+unclean path, `/`, a colon or line break, more than 8 folders, or a folder
+that is, holds or lies inside the grant's own `go`, `node`, `modules` or
+`dependencies` folder, which keep their own rules, and with
 `connection_unsafe` for a folder that is, holds or lies inside an account's
 `config_dir`, the Manager home or a repository root. Before each command
 Manager checks that every folder is there as a real folder. If one is
 missing, a link or a file, the command does not run and the shell tool
-answers the error `read folder unavailable`, which ends the run like any
-Manager tool error. Loading the connection, admission, capture and review
+answers the error `read folder unavailable`, a Manager tool error on which
+both engines end the run. Loading the connection, admission, capture and review
 go on without the folder. Capture, staging and the checks of a review read
 no read folder. Adding or removing a folder keeps the copy, its notes and
 its files, so files an agent copied from a removed folder stay in the copy.

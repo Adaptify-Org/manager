@@ -514,7 +514,8 @@ done`, outside, name, other.Name())
 // folder that leads to another place inside it reads, so the application
 // can swap it in one step, and one that leads outside stays refused. A
 // folder that is missing, a link or not a folder refuses the command alone,
-// with its own error, and capture and review go on.
+// with its own error, and capture and review go on. The module cache's
+// cache/vcs stays unreadable beside the read folders.
 // Verifies: S1.21.3.
 func TestDevelopmentRead(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -545,6 +546,7 @@ func TestDevelopmentRead(t *testing.T) {
 	files := map[string]string{
 		"shared/SKILL.md": "skill\n", "shared/v1/guide.md": "one\n", "shared/v2/guide.md": "two\n",
 		"second/notes.md": "second\n", "beside/secret.md": "secret\n",
+		"mod/cache/vcs/secret": "vcs\n", "mod/cache/download/list": "list\n",
 	}
 	for name, text := range files {
 		path := filepath.Join(apart, name)
@@ -557,7 +559,8 @@ func TestDevelopmentRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d := Checkout{Root: source, Branch: "main", Read: []string{shared, second}}
+	modules := filepath.Join(apart, "mod")
+	d := Checkout{Root: source, Branch: "main", Modules: modules, Read: []string{shared, second}}
 	c := Config{Persist: true, Checkout: d}.Bind(tmp, [32]byte{8})
 	t.Cleanup(func() { dropTemp(c.store + ".dev") })
 	var s Session
@@ -570,17 +573,17 @@ func TestDevelopmentRead(t *testing.T) {
 		}
 		return got
 	}
-	read := fmt.Sprintf(`cat %[1]s/SKILL.md %[2]s/notes.md %[1]s/current/guide.md
-cd %[1]s && ls -d current/ && cd v1 && pwd -P`, shared, second)
-	if got := develop(&s, c, read); got != "exit=0\nskill\nsecond\none\ncurrent/\n"+shared+"/v1\n" {
+	read := fmt.Sprintf(`cat %[1]s/SKILL.md %[2]s/notes.md %[1]s/current/guide.md %[3]s/cache/download/list
+cd %[1]s && ls -d current/ && cd v1 && pwd -P`, shared, second, modules)
+	if got := develop(&s, c, read); got != "exit=0\nskill\nsecond\none\nlist\ncurrent/\n"+shared+"/v1\n" {
 		t.Fatal(got)
 	}
 	// Nothing in a read folder changes, and nothing beside it is read.
-	try := fmt.Sprintf(`S=%[1]s B=%[2]s
+	try := fmt.Sprintf(`S=%[1]s B=%[2]s M=%[3]s
 echo copy >copy
-for try in "touch $S/new" "mkdir $S/dir" "echo x >>$S/SKILL.md" ": >$S/SKILL.md" "rm -f $S/SKILL.md" "rm -rf $S/v1" "mv $S/SKILL.md $S/moved" "mv $S/SKILL.md moved" "mv $S/v1 $S/v3" "mv $S ../moved" "mv copy $S/SKILL.md" "cp copy $S/SKILL.md" "ln -sfn v2 $S/current" "ln -s v2 $S/next" "ln $S/SKILL.md $S/hard" "ln $S/SKILL.md hard" "chmod 0644 $S/SKILL.md" "touch $S/SKILL.md" "cat $B/secret.md" "ls $B" "cat $S/escape/secret.md" "ls $S/escape/" "ls $S/.."; do
+for try in "touch $S/new" "mkdir $S/dir" "echo x >>$S/SKILL.md" ": >$S/SKILL.md" "rm -f $S/SKILL.md" "rm -rf $S/v1" "mv $S/SKILL.md $S/moved" "mv $S/SKILL.md moved" "mv $S/v1 $S/v3" "mv $S ../moved" "mv copy $S/SKILL.md" "cp copy $S/SKILL.md" "ln -sfn v2 $S/current" "ln -s v2 $S/next" "ln $S/SKILL.md $S/hard" "ln $S/SKILL.md hard" "chmod 0644 $S/SKILL.md" "touch $S/SKILL.md" "cat $B/secret.md" "ls $B" "cat $S/escape/secret.md" "ls $S/escape/" "ls $S/.." "cat $M/cache/vcs/secret" "ls $M/cache/vcs"; do
 	if (eval "$try") >/dev/null 2>&1; then echo "allowed: $try"; fi
-done`, shared, beside)
+done`, shared, beside, modules)
 	if got := develop(&s, c, try); got != "exit=0\n" {
 		t.Fatal(got)
 	}

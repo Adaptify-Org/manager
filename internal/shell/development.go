@@ -85,8 +85,21 @@ func (d Checkout) Valid() bool {
 		if !filepath.IsAbs(path) || path == "/" || path != filepath.Clean(path) || strings.ContainsAny(path, ":\r\n\x00") {
 			return false
 		}
+		// A read folder is never a second way into a folder the grant
+		// already gives its own rules, such as the module cache without
+		// its cache/vcs. Folders on macOS usually ignore case.
+		for _, granted := range []string{d.Go, d.Node, d.Modules, d.Dependencies} {
+			if granted != "" && overlaps(strings.ToLower(path), strings.ToLower(granted)) {
+				return false
+			}
+		}
 	}
 	return true
+}
+
+// overlaps reports whether the clean path a is b, holds it or lies inside it.
+func overlaps(a, b string) bool {
+	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
 }
 
 // readable checks each read folder before a command: a folder at its own

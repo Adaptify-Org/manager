@@ -192,8 +192,9 @@ func TestGrantsApart(t *testing.T) {
 
 // A read folder is absolute, plain, not / and holds no colon or line
 // break, and one grant names at most 8. None is, holds or lies inside a
-// login folder, the Manager home, any project in it or a repository root.
-// A folder that is missing still loads.
+// login folder, the Manager home, any project in it, a repository root or
+// the grant's own toolchain and dependency folders. A folder that is
+// missing still loads.
 // Verifies: S1.21.3, F1.8.
 func TestReadFoldersApart(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -219,6 +220,7 @@ func TestReadFoldersApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
+	extra := ""
 	check := func(read []string, want string) {
 		t.Helper()
 		var quoted []string
@@ -228,8 +230,8 @@ func TestReadFoldersApart(t *testing.T) {
 		body := fmt.Sprintf("version: 2\naccounts:\n  main: {driver: docker-agent, executable: %q, config_dir: %q}\n"+
 			"connections:\n  one: {actor: one, identity: team, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}], "+
 			"mcp: {manager: [shell]}, shell: {persist: true, executable: %q, socket: %q, image: \"sha256:%s\"}, "+
-			"development: {app: {root: %q, branch: main, read: [%s]}}}\n",
-			exe, login, exe, filepath.Join(base, "s"), strings.Repeat("a", 64), work, strings.Join(quoted, ", "))
+			"development: {app: {root: %q, branch: main%s, read: [%s]}}}\n",
+			exe, login, exe, filepath.Join(base, "s"), strings.Repeat("a", 64), work, extra, strings.Join(quoted, ", "))
 		if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -255,6 +257,22 @@ func TestReadFoldersApart(t *testing.T) {
 	}
 	check(eight, "")
 	check(append(eight, skills), "connection_invalid")
+	// Nor is one, holds one or lies inside one of the grant's own
+	// toolchain and dependency folders, in any case.
+	tools, goRoot, modules := filepath.Join(base, "tools"), filepath.Join(base, "tools", "go"), filepath.Join(base, "tools", "mod")
+	for _, dir := range []string{goRoot, modules} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	extra = fmt.Sprintf(", go: %q, modules: %q", goRoot, modules)
+	for path, want := range map[string]string{
+		skills: "", tools + "-skills": "", filepath.Join(tools, "skills"): "",
+		modules: "connection_invalid", filepath.Join(modules, "cache", "vcs"): "connection_invalid", tools: "connection_invalid",
+		filepath.Join(goRoot, "src"): "connection_invalid", strings.ToUpper(filepath.Join(modules, "cache")): "connection_invalid",
+	} {
+		check([]string{path}, want)
+	}
 }
 
 // One connection may list a provider on a Docker Agent account and one on a
