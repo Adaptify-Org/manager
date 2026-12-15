@@ -43,7 +43,7 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 	if err := os.Chmod(env, 0600); err != nil {
 		t.Fatal(err)
 	}
-	c := connection{Driver: "docker-agent", Executable: exe, ConfigDir: dir, Model: "chatgpt/gpt-5.6"}
+	c := connection{Driver: "docker-agent", Executable: exe, ConfigDir: dir, Model: "openai/gpt-5.6"}
 	check := func(model, answer string, wait time.Duration) string {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, "answer"), []byte(answer), 0600); err != nil {
@@ -120,7 +120,7 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 		t.Fatal(args)
 	}
 	home := filepath.Dir(args[4])
-	if read("team") != `{"agents":{"root":{"model":"chatgpt/gpt-5.6"}}}` || read("stdin") != "" ||
+	if read("team") != `{"agents":{"root":{"model":"openai/gpt-5.6"}}}` || read("stdin") != "" ||
 		!strings.Contains(read("environment"), "DOCKER_AGENT_DATA_DIR="+dir+"\n") || !strings.Contains(read("environment"), "HOME="+home+"\n") {
 		t.Fatal("the doctor ran unlike a task")
 	}

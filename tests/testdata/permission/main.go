@@ -120,6 +120,15 @@ func main() {
 		fmt.Fprintln(count, args[0])
 		count.Close()
 	}
+	// An engine on a ChatGPT sign-in holds its config folder open on the
+	// descriptor after the task lease.
+	if folder := os.Getenv("DOCKER_AGENT_CONFIG_DIR"); folder != "" {
+		var held syscall.Stat_t
+		want, err := os.Stat(folder)
+		if err != nil || syscall.Fstat(4, &held) != nil || want.Sys().(*syscall.Stat_t).Ino != held.Ino || want.Sys().(*syscall.Stat_t).Dev != held.Dev {
+			os.Exit(29)
+		}
+	}
 	if args[0] == "doctor" {
 		fmt.Printf(`{"agent_file":{"ref":%q,"requirements":[{"env_var":"PROVIDER_KEY","required_by":"models","found":true}]}}`+"\n", args[len(args)-1])
 		return
@@ -405,7 +414,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		}
 		// A development copy starts on its notes; a review copy does not.
 		review := strings.Contains(string(data), "git diff --cached")
-		if handoff && review == notes {
+		if handoff && (review == notes || review == strings.Contains(list.Tools[0].Description, "moves it to the branch's latest commit once the branch holds all its work")) {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
@@ -430,6 +439,12 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			}
 			// Development and review commands start where the description says.
 			command = `test "$(git rev-parse --show-toplevel)" = "$(pwd -P)" && ` + command
+		}
+		if strings.Contains(string(data), "descriptor check") {
+			// The command holds no descriptor past the standard three, nor
+			// does the process it leaves running, whose pid it notes.
+			command = "for n in 3 4 5 6 7 8 9; do test ! -e /dev/fd/$n || exit 9; done && " + command +
+				" && { sleep 30 </dev/null >/dev/null 2>&1 & echo $! >$HOME/leftover; }"
 		}
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{
 			"command": command,

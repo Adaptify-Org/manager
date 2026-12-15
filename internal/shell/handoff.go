@@ -78,7 +78,8 @@ func (c Config) transfer(ctx context.Context, script string) ([]byte, error) {
 // A temporary index and object directory leave staging and commits alone.
 // Ignore build products and refuse to transfer common credential files or
 // handoff notes. The shell's own output is untrusted until re-applied.
-const exportScript = `set -eu
+// exportTree prints the base and the tree; exportScript adds the patch.
+const exportTree = `set -eu
 tmp=$(mktemp -d "$TMPDIR/export.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 export GIT_INDEX_FILE="$tmp/index" GIT_OBJECT_DIRECTORY="$tmp/objects"
@@ -93,7 +94,9 @@ for name in .env '.env.*' '*.pem' '*.key' id_rsa id_ed25519 .npmrc MEMORY.md; do
 done
 tree=$(g write-tree)
 printf '%s\n%s\n' "$base" "$tree"
-g diff --binary --full-index --cached --no-renames --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" --
+`
+
+const exportScript = exportTree + `g diff --binary --full-index --cached --no-renames --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" --
 `
 
 // Capture takes the existing writer lock. It must never initialize a

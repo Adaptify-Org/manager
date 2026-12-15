@@ -60,9 +60,10 @@ func main() {
 
 // closeInherited marks each inherited descriptor above standard error
 // close-on-exec. This process still uses them, but a command it starts gets
-// only the files it is handed: the task lease that an engine passes on to
-// Manager's tool server never reaches a shell, development, terminal or
-// container command, which could unlock it or hold it for good.
+// only the files it is handed: the task lease and the ChatGPT folder's lock
+// that an engine passes on to Manager's tool server never reach a shell,
+// development, terminal or container command, which could unlock them or
+// hold them for good.
 // Satisfies: F1.19.
 func closeInherited() error {
 	open, err := os.ReadDir("/dev/fd")

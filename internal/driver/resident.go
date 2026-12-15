@@ -227,7 +227,17 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 	if env != "" {
 		args = append(args, "--env-from-file", env)
 	}
-	cmd := c.engine(ctx, dir, append(args, teams)...)
+	// One engine serves every provider of the Agent, all on one account,
+	// so it gets the reserved folder when any of them is a chatgpt/ model.
+	// The engine keeps its own copy of the open folder and its lock.
+	var folder *signin
+	if slices.ContainsFunc(c.Providers, func(p Provider) bool { return chatgptModel(p.Model) }) {
+		if folder, err = c.openSignin(); err != nil {
+			return nil, err
+		}
+		defer folder.Close()
+	}
+	cmd := c.engine(ctx, dir, folder, append(args, teams)...)
 	cmd.Stderr = &server.stderr
 	if cmd.Start() != nil {
 		return nil, unavailable
