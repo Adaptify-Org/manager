@@ -115,6 +115,9 @@ type Session struct {
 	input          io.WriteCloser
 	cancel         context.CancelFunc
 	closed         bool
+	// groups is the folder where the Process this session serves lists
+	// each command's process group; empty outside a Process.
+	groups string
 }
 
 // NewSession binds the task duration policy once, before the first command.

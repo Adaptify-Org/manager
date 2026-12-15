@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
+
+	"manager/internal/shell"
 )
 
 // MCP is supplied by the host only after reserving the calling Process.
@@ -204,13 +206,27 @@ func (t *Task) runAgent(ctx context.Context, lease *os.File, body []byte, schema
 		defer folder.Close()
 	}
 	cmd := login.engine(ctx, dir, folder, append(args, path, "-")...)
+	// In a group of its own, which every end of the run ends whole, as the
+	// Claude CLI's: a stop, a timeout or Ctrl-C sends the group SIGTERM, so
+	// Manager's tool server ends its command and releases its workspace,
+	// and what is left at the end gets the grace period, then SIGKILL. A
+	// second Ctrl-C kills the group at once.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return shell.KillGroup(cmd.Process.Pid, syscall.SIGTERM) }
 	body = agentInput(body)
 	t.Usage.frame(len(instruction) + len(body))
 	events := &agentEvents{task: t, pending: make(map[string]string)}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, append([]*os.File{lease}, cmd.ExtraFiles...)
 	stderr := captureStderr(cmd)
 	var answer json.RawMessage
-	if err = cmd.Run(); err != nil {
+	if err = cmd.Start(); err == nil {
+		defer tracked(cmd.Process.Pid)()
+		err = cmd.Wait()
+	}
+	if cmd.Process != nil {
+		endGroup(cmd.Process.Pid, engineGrace)
+	}
+	if err != nil {
 		err = events.exited()
 	} else {
 		answer, err = events.result(schema)

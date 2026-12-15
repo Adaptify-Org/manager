@@ -19,6 +19,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"manager/agent"
+	"manager/internal/shell"
 )
 
 // The CLI's own MCP timeouts in milliseconds, kept in this one place. A
@@ -27,10 +28,11 @@ import (
 // a Node timer waits. MCP_TIMEOUT bounds the tool server's start.
 var claudeTimeouts = []string{"MCP_TOOL_TIMEOUT=2147483647", "MCP_TIMEOUT=60000"}
 
-// claudeGrace is how long the CLI's process group has after SIGTERM.
-// Manager's tool server uses it to end a running shell or development
-// command and release its workspace. SIGKILL ends what is left.
-const claudeGrace = 3 * time.Second
+// engineGrace is how long an engine's process group, the Claude CLI's or
+// Docker Agent's, has after SIGTERM. Manager's tool server uses it to end
+// a running shell or development command and release its workspace.
+// SIGKILL ends what is left.
+const engineGrace = 3 * time.Second
 
 // --tools "" removes the CLI's built-in tools. Deny them by name again in
 // case a release ignores that flag, which is when this list must be whole.
@@ -109,7 +111,7 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 	// Stopping, a timeout or a line over the limit sends SIGTERM to the
 	// CLI's whole group, including the manager __mcp server it started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.Cancel = func() error { return shell.KillGroup(cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.Env = append([]string{
 		"PATH=" + filepath.Dir(c.Executable) + ":/usr/bin:/bin", "HOME=" + account.HomeDir, "TMPDIR=" + dir,
 		"CLAUDE_CONFIG_DIR=" + c.ConfigDir, "ENABLE_TOOL_SEARCH=false", "DISABLE_AUTOUPDATER=1", "USER=" + account.Username,
@@ -117,15 +119,16 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 	return cmd, nil
 }
 
-// running holds the process group of each Claude CLI that a task of this
-// Manager process runs, until the group has ended.
+// running holds the process group of each engine, a Claude CLI or Docker
+// Agent, that a task of this Manager process runs, until the group has
+// ended.
 var running = struct {
 	sync.Mutex
 	groups map[int]bool
 }{groups: make(map[int]bool)}
 
-// tracked holds a CLI's group in running until the returned function is
-// called.
+// tracked holds an engine's group in running until the returned function
+// is called.
 func tracked(pgid int) func() {
 	running.Lock()
 	defer running.Unlock()
@@ -137,22 +140,29 @@ func tracked(pgid int) func() {
 	}
 }
 
-// KillGroups ends at once, with SIGKILL, the group of every Claude CLI a
-// task of this process still runs, its tool server included, as a stop
-// does when the grace period is over. It is for a Manager that the
-// operator ends before its turn has ended, after a stop sent SIGTERM.
-func KillGroups() {
+// KillGroups ends at once, with SIGKILL, the group of every engine a task
+// of this process still runs, with what the engine started in it, as a
+// stop does when the grace period is over. It is for a Manager that the
+// operator ends before its turn has ended. It returns how many groups got
+// the signal.
+// Satisfies: S1.13.1.
+func KillGroups() int {
 	running.Lock()
 	defer running.Unlock()
+	killed := 0
 	for pgid := range running.groups {
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		if shell.KillGroup(pgid, syscall.SIGKILL) == nil {
+			killed++
+		}
 	}
+	return killed
 }
 
 // endGroup sends SIGTERM to a process group, then SIGKILL to whatever is
-// left of it after the grace period. An empty group returns at once.
+// left of it after the grace period. An empty group, or one KillGroup
+// spares, returns at once.
 func endGroup(pgid int, grace time.Duration) {
-	if syscall.Kill(-pgid, syscall.SIGTERM) != nil {
+	if shell.KillGroup(pgid, syscall.SIGTERM) != nil {
 		return
 	}
 	for end := time.Now().Add(grace); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
@@ -160,7 +170,7 @@ func endGroup(pgid int, grace time.Duration) {
 			return
 		}
 	}
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	_ = shell.KillGroup(pgid, syscall.SIGKILL)
 }
 
 // claudeLogin asks the CLI whether config_dir is signed in, without a model
@@ -311,7 +321,7 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	// What the CLI left running, its tool server included, gets the grace
 	// period to finish, so no command outlives the task.
 	if cmd.Process != nil {
-		endGroup(cmd.Process.Pid, claudeGrace)
+		endGroup(cmd.Process.Pid, engineGrace)
 	}
 	// Without the CLI's final total the running sum lacks most output
 	// tokens and any cost, so it stays marked partial.

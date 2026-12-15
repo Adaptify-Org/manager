@@ -44,7 +44,6 @@ Ensures:
 - A model task with a saved shell workspace starts on the Actor's MEMORY.md notes, or a line saying there are none yet, as untrusted data only the model gets. On a development copy it leaves a record of its request, shell calls, answer and end that later runs of the instance read but cannot change (AC-0013, AC-0016)
 - A failed or refused task's result keeps its code and adds a cause: a fixed reason word, a place named only from the request's schema, the failed Manager tool or the account checked. A refusal that hides whether something exists shares one word. Events, history, stats and the run record show it
 - What an engine itself said about a failed run, the end of its stderr and its error message, stays in a private file in the project's folder that only the operator's trace names
-
 Stamp: 6ae8a2d5ef33
 
 ## candidate
@@ -91,15 +90,15 @@ Stamp: 44c64720f705
 Requires: none
 
 Ensures:
-- Holds one conversation with a model Actor, each turn a task with its own Process. In text mode Ctrl-C ends the running turn and keeps the conversation; with no turn running it ends the conversation at once, as the end of input does
-- In text mode a second Ctrl-C before the running turn has ended kills its processes and ends Manager at once with a non-zero status
+- Holds one conversation with a model Actor, each turn a task with its own Process. In text mode Ctrl-C ends the running turn and keeps the conversation; with --resume it says the turn runs in the detached session and names manager stop. With none running it ends the conversation
+- In text mode a second Ctrl-C during a turn kills the engine's process group, Manager's tool server and each command group the server lists, says only what it killed and what no signal reaches, and exits 130. A run's end kills any command group its tool server left
 - In text mode shows on standard error each shell command a recorded run starts, its exit, and one meter line after every turn that ran. Standard output and a JSON client's events stay as before
-- In text mode shows commands, exits and every field of a permission prompt with each control character as an escape and a backslash doubled
+- In text mode shows commands, exits and every field of a permission prompt with each control character as an escape and a backslash doubled. A line answers a prompt only if it arrives while the prompt is on screen, and no prompt starts for a cancelled turn
 - In text mode --model and --account choose the model and the account of every turn
 - Runs an Actor whose private connection grants host_shell only in the operator's foreground text session: each shell command runs as the operator through the operator's login shell, in the folder the session started in, with its run record and notes under the Manager home
 - Refuses such an Actor on every application route with host_shell_refused and a reason before anything starts, and a text session says what to do instead. It does not check that a person is typing
 
-Stamp: 72b900cdd12b
+Stamp: 6e9672ac0836
 
 ## login
 

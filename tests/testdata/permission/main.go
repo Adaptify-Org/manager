@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -192,6 +193,36 @@ func claude(args []string, data string) (sets []server, start, call, answered st
 		}, persist
 }
 
+// detached starts Manager's tool server in a process group of its own, out
+// of reach of a signal to the engine's group, and a process that holds the
+// server's input open, in a group of its own too, so the server never sees
+// the engine end. Each names itself in the login folder. Then only
+// Manager's own list of what the turn started reaches the server and the
+// command it runs.
+func detached(server *exec.Cmd) mcp.Transport {
+	login := os.Getenv("DOCKER_AGENT_DATA_DIR") + os.Getenv("CLAUDE_CONFIG_DIR")
+	in, input, err := os.Pipe()
+	if err != nil {
+		os.Exit(42)
+	}
+	output, out, err := os.Pipe()
+	if err != nil {
+		os.Exit(42)
+	}
+	holder := exec.Command("/bin/sleep", "600")
+	holder.ExtraFiles = []*os.File{input}
+	server.Stdin, server.Stdout = in, out
+	for name, cmd := range map[string]*exec.Cmd{"server": server, "holder": holder} {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if cmd.Start() != nil || os.WriteFile(filepath.Join(login, name), []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0600) != nil {
+			os.Exit(42)
+		}
+	}
+	in.Close()
+	out.Close()
+	return &mcp.IOTransport{Reader: output, Writer: input}
+}
+
 func main() {
 	args := os.Args[1:]
 	// Each start is counted, so a test sees which refusals come before any.
@@ -304,7 +335,11 @@ func main() {
 	defer cancel()
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	manager := exec.CommandContext(ctx, s.Command, s.Args...)
-	cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: manager}, nil)
+	var transport mcp.Transport = &mcp.CommandTransport{Command: manager}
+	if strings.Contains(string(data), "host fixture kill") {
+		transport = detached(manager)
+	}
+	cs, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		os.Exit(4)
 	}
@@ -348,11 +383,15 @@ func main() {
 		return
 	}
 	if long {
-		// Name Manager's tool server for the test, then start a development
-		// command that only a stop ends. Its pid leads its process group.
+		// Name Manager's tool server and a child of the engine's own,
+		// which only the end of the engine's group ends, for the test. Then
+		// start a development command that only a stop ends. Its pid leads
+		// its process group.
 		pid := []byte(strconv.Itoa(manager.Process.Pid))
 		login := os.Getenv("DOCKER_AGENT_DATA_DIR") + os.Getenv("CLAUDE_CONFIG_DIR")
-		if os.WriteFile(filepath.Join(login, "server"), pid, 0600) != nil {
+		child := exec.Command("/bin/sleep", "600")
+		if os.WriteFile(filepath.Join(login, "server"), pid, 0600) != nil || child.Start() != nil ||
+			os.WriteFile(filepath.Join(login, "engine-child"), []byte(strconv.Itoa(child.Process.Pid)), 0600) != nil {
 			os.Exit(17)
 		}
 		// The sandbox reads neither the engine's login folder and HOME nor
@@ -360,13 +399,24 @@ func main() {
 		// beyond the standard three: the engine's lease stays outside.
 		probe := fmt.Sprintf("for n in 3 4 5 6 7 8 9; do test ! -e /dev/fd/$n || exit 9; done; { ! cat %q && ! ls %q && ! ls %q && ! cat %q; } 2>/dev/null", filepath.Join(login, "server"), login,
 			os.Getenv("HOME"), filepath.Join(s.Args[1], "connections.yaml"))
+		// Nor can it write the folder where its tool server lists each
+		// command group, there while the server runs: neither a new entry
+		// nor its own.
+		groups := filepath.Join(s.Args[1], s.Args[3]+".groups")
+		if info, err := os.Stat(groups); err != nil || !info.IsDir() {
+			os.Exit(20)
+		}
+		probe += fmt.Sprintf(` && { ! echo 1 >%q && ! echo 1 >"%s/group-$$"; } 2>/dev/null`, filepath.Join(groups, "group-424242"), groups)
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": probe}})
 		if answer, ok := served(res); err != nil || !ok || answer != "exit=0\n" {
 			os.Exit(19)
 		}
+		if _, err := os.Lstat(filepath.Join(groups, "group-424242")); !errors.Is(err, os.ErrNotExist) {
+			os.Exit(21)
+		}
 		// A second call sent while the long command runs waits its turn. The
 		// stop must end it before its command runs.
-		go cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "echo $$ >$HOME/command; exec sleep 600"}})
+		go cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "trap '' TERM; sleep 600 & echo $! >$HOME/child; echo $$ >$HOME/command; wait"}})
 		command := filepath.Join(s.Args[1], "workspaces", "*.dev", "home", "command")
 		for found, _ := filepath.Glob(command); len(found) == 0; found, _ = filepath.Glob(command) {
 			if ctx.Err() != nil {
@@ -437,22 +487,27 @@ func main() {
 			// A command that only Ctrl-C ends names its process first.
 			run("echo $$ >held; exec sleep 600")
 			os.Exit(37)
-		case strings.Contains(string(data), "host fixture stuck"):
-			// A process of the engine's group that a stop's SIGTERM does not
-			// end names itself. The engine notes that SIGTERM and waits on:
-			// only a kill ends this turn before its grace period is over.
+		case strings.Contains(string(data), "host fixture kill"):
+			// A process of the engine's group that a SIGTERM does not end
+			// holds the engine's output, so the turn lasts past the engine's
+			// own end, and a command that ignores SIGTERM puts a child in
+			// its own group. Each names itself. The engine notes the SIGTERM
+			// of a stop and waits on: only a kill ends this turn before its
+			// grace period is over.
 			terms := make(chan os.Signal, 1)
 			signal.Notify(terms, syscall.SIGTERM)
-			login := os.Getenv("CLAUDE_CONFIG_DIR")
-			stuck := exec.Command("/bin/sh", "-c", `trap '' TERM; echo $$ >"$1"; exec sleep 600`, "stuck", filepath.Join(login, "stuck"))
-			if stuck.Start() != nil {
+			login := os.Getenv("DOCKER_AGENT_DATA_DIR") + os.Getenv("CLAUDE_CONFIG_DIR")
+			helper := exec.Command("/bin/sh", "-c", `trap '' TERM; echo $$ >"$1"; exec sleep 600`, "helper", filepath.Join(login, "helper"))
+			helper.Stdout = os.Stdout
+			if helper.Start() != nil || os.WriteFile(filepath.Join(login, "engine"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0600) != nil {
 				os.Exit(39)
 			}
+			go run(`trap '' TERM; sleep 600 & echo $! >child; echo $$ >command; wait`)
 			<-terms
 			if os.WriteFile(filepath.Join(login, "terminated"), nil, 0600) != nil {
 				os.Exit(40)
 			}
-			stuck.Wait()
+			helper.Wait()
 			os.Exit(41)
 		case strings.Contains(string(data), "host fixture turn"):
 			// What this turn of a conversation was given, and how many
@@ -636,9 +691,11 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		}
 		if strings.Contains(string(data), "descriptor check") {
 			// The command holds no descriptor past the standard three, nor
-			// does the process it leaves running, whose pid it notes.
+			// does the process it leaves running, whose pid it notes. Job
+			// control puts that process in a group of its own, as a
+			// container's process is beyond the end of the engine's group.
 			command = "for n in 3 4 5 6 7 8 9; do test ! -e /dev/fd/$n || exit 9; done && " + command +
-				" && { sleep 30 </dev/null >/dev/null 2>&1 & echo $! >$HOME/leftover; }"
+				" && { set -m; sleep 30 </dev/null >/dev/null 2>&1 & echo $! >$HOME/leftover; }"
 		}
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{
 			"command": command,

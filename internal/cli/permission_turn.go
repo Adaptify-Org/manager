@@ -13,8 +13,10 @@ import (
 
 // Only Manager's registry can originate a permission event. A model
 // preview, answer, piped chat line or tool argument cannot decide it.
-// Satisfies: F2.18.
-func permissionTurn(parent context.Context, project project.Project, read func(context.Context) ([]byte, bool), interactive bool,
+// pending reads the registry's pending permissions. At a terminal no
+// prompt starts once the turn is cancelled.
+// Satisfies: F2.18, S1.13.1.
+func permissionTurn(parent context.Context, project project.Project, in *input, interactive bool, pending func() []runtime.Permission,
 	invoke func(context.Context, eventSink) error, write eventSink) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -50,17 +52,18 @@ func permissionTurn(parent context.Context, project project.Project, read func(c
 			if process == "" {
 				continue
 			}
-			r, err := runtime.Read(project.Dir)
-			if err != nil {
-				continue
-			}
-			for _, q := range r.Permissions(false) {
+			for _, q := range pending() {
 				if q.Process != process || q.State != "pending" || q.ID == seen {
 					continue
 				}
+				if interactive && ctx.Err() != nil {
+					// Ctrl-C has cancelled the turn, which expires the
+					// request as it ends.
+					break
+				}
 				seen = q.ID
 				if interactive {
-					if err := promptPermission(ctx, project, read, q); err != nil {
+					if err := promptPermission(ctx, project, in, q); err != nil {
 						fmt.Fprintln(os.Stderr, visible(err.Error()))
 					}
 				} else if err := write(sessionEvent{Type: "permission", Permission: &q}); err != nil {
@@ -73,25 +76,29 @@ func permissionTurn(parent context.Context, project project.Project, read func(c
 	}
 }
 
-// promptPermission asks the operator at the terminal. Ctrl-C ends the
-// turn, and with it the wait for an answer; the end of the turn expires
-// the request. The end of input denies it, and the turn goes on.
-func promptPermission(ctx context.Context, p project.Project, read func(context.Context) ([]byte, bool), q runtime.Permission) error {
+// promptPermission asks the operator at the terminal. A line answers it
+// only if it arrives while the prompt is on screen. Ctrl-C ends the turn,
+// and with it the prompt; the end of the turn expires the request. The
+// end of input denies it, and the turn goes on.
+func promptPermission(ctx context.Context, p project.Project, in *input, q runtime.Permission) error {
 	if len(q.ID) < 6 {
 		return fmt.Errorf("invalid permission ID %q: find it with manager permissions, then run manager approve or manager deny", q.ID)
 	}
 	code := q.ID[:6]
 	fmt.Fprint(os.Stderr, permissionPrompt(p, q, code))
+	in.ask()
+	defer in.withdraw()
 	// ended says whether the prompt got no line: the end of input or of
-	// the turn. The prompt's own line then ends here.
+	// the turn. The prompt then goes, and its own line ends here.
 	ended := func(ok bool) bool {
 		if !ok {
+			in.withdraw()
 			fmt.Fprintln(os.Stderr)
 		}
 		return !ok
 	}
 	decision, confirm := "deny", ""
-	if answer, ok := read(ctx); !ended(ok) {
+	if answer, ok := in.answer(ctx); !ended(ok) {
 		switch string(answer) {
 		case "once " + code:
 			decision = "once"
@@ -100,11 +107,13 @@ func promptPermission(ctx context.Context, p project.Project, read func(context.
 		case "always " + code:
 			v := q.Preview()
 			fmt.Fprintf(os.Stderr, "New private file %s for all future runs\n%sType confirm %s to save > ", visible(v.File), visibleLines(v.Content), code)
-			if again, ok := read(ctx); !ended(ok) && string(again) == "confirm "+code {
+			if again, ok := in.answer(ctx); !ended(ok) && string(again) == "confirm "+code {
 				decision, confirm = "always", v.Confirm
 			}
 		}
 	}
+	// The next line is the conversation's.
+	in.withdraw()
 	if ctx.Err() != nil {
 		return nil
 	}

@@ -257,6 +257,94 @@ connections:
 	}
 }
 
+// With --resume the turn runs in the detached session's own process, which
+// no signal to the attached Manager reaches. Ctrl-C there closes the
+// connection, and the session ends the turn when it sees that. Manager
+// says so, names manager stop with the turn's Process ID and claims to
+// have killed nothing; a second Ctrl-C, with the turn no longer waited
+// for, ends the attached Manager cleanly, and the session goes on.
+// Verifies: F1.13, S1.13.1.
+func TestSessionResumeInterrupt(t *testing.T) {
+	s := newSandbox(t)
+	path := s.register("chat", "docker-agent")
+	dir := t.TempDir()
+	// The engine holds its turn open until the test lets it go on, for at
+	// most ten seconds: 500 waits of 20 ms.
+	body := strings.Replace(chatCLI, `echo '{"type":"token_usage"`, `count=0
+while ! test -f "$DOCKER_AGENT_DATA_DIR/continue"; do
+  count=$((count+1))
+  test "$count" -lt 500 || exit 9
+  sleep 0.02
+done
+echo '{"type":"token_usage"`, 1)
+	exe := script(t, dir, "docker-agent", body)
+	write(t, path, fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
+`, exe, dir))
+	id := s.run("session", "chat", "--detach")
+	t.Cleanup(func() { s.command(context.Background(), "session", "chat", "--close", id).Run() })
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := s.command(ctx, "session", "chat", "--resume", id)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(stdin, "is this new?\n")
+	// The session's ID comes first, then the answer's first word shows the
+	// turn running.
+	answer := bufio.NewReader(stdout)
+	if first, err := answer.ReadString('\n'); err != nil || first != id+"\n" {
+		t.Fatal(first, err)
+	}
+	if word, err := answer.Peek(len("fresh")); err != nil || string(word) != "fresh" {
+		t.Fatal(string(word), err)
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	notes := bufio.NewReader(stderr)
+	line, err := notes.ReadString('\n')
+	said := regexp.MustCompile(`^interrupted: this turn runs in detached session ` + id + `, which Ctrl-C here does not reach; closing the connection asks the session to end the turn\. To stop it, run manager stop (\S+)\n$`).FindStringSubmatch(line)
+	if err != nil || said == nil {
+		t.Fatalf("%q %v", line, err)
+	}
+	// The session has ended the turn, though the engine was never let go on.
+	for ended := false; !ended; {
+		if ctx.Err() != nil {
+			t.Fatal("the detached session did not end the turn", said[1])
+		}
+		time.Sleep(20 * time.Millisecond)
+		for _, p := range s.registry().Processes {
+			ended = ended || p.ID == said[1] && p.Status != "running"
+		}
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	rest, _ := io.ReadAll(notes)
+	if err := cmd.Wait(); err != nil || strings.Contains(string(rest), "killed") {
+		t.Fatalf("%v %q", err, rest)
+	}
+	write(t, filepath.Join(dir, "continue"), "")
+	contains(t, s.input("is this new?", "session", "chat", "--resume", id), "fresh")
+}
+
 // A JSON client's stream keeps its bytes and its ending as master 3da98de
 // wrote them: the events of two turns, with their IDs left out, and at the
 // end of input a clean exit. Ctrl-C between turns still waits for the next

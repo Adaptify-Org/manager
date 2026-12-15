@@ -1,0 +1,209 @@
+package shell
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// leader starts a process that leads a group of its own until the test
+// ends, as a listed command's leader does.
+func leader(t *testing.T) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command("/bin/sleep", "60")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	return cmd
+}
+
+// started is the start time the system reports for process pid.
+func started(t *testing.T, pid int) string {
+	t.Helper()
+	start, _, ok := process(pid)
+	if !ok {
+		t.Fatal("no process", pid)
+	}
+	return start
+}
+
+// running reports whether cmd's process has not ended.
+func running(cmd *exec.Cmd) bool {
+	_, ended, ok := process(cmd.Process.Pid)
+	return ok && !ended
+}
+
+// listEntry writes content at dir's entry for prefix and pid with mode.
+func listEntry(t *testing.T, dir, prefix string, pid int, content string, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(dir, prefix+strconv.Itoa(pid))
+	if err := os.WriteFile(path, []byte(content), mode); err != nil || os.Chmod(path, mode) != nil {
+		t.Fatal(path, err)
+	}
+	return path
+}
+
+// A listed group gets SIGKILL only while its leader is still the process
+// its entry names by start time. An entry whose id now names another
+// process, as when a tool server died mid-command and the id passed on,
+// is taken off and kills nothing, as is an entry that is not a private
+// regular file. A folder that is a link, or that others may enter, is
+// left as it is.
+// Verifies: S1.13.1.
+func TestListedGroups(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "groups")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	stale, open, linked, listed := leader(t), leader(t), leader(t), leader(t)
+	// 1970's first second: a start time stale's process does not have.
+	listEntry(t, dir, "group-", stale.Process.Pid, "1.000000", 0600)
+	listEntry(t, dir, "group-", open.Process.Pid, started(t, open.Process.Pid), 0644)
+	target := listEntry(t, t.TempDir(), "group-", linked.Process.Pid, started(t, linked.Process.Pid), 0600)
+	if err := os.Symlink(target, filepath.Join(dir, "group-"+strconv.Itoa(linked.Process.Pid))); err != nil {
+		t.Fatal(err)
+	}
+	listEntry(t, dir, "group-", listed.Process.Pid, started(t, listed.Process.Pid), 0600)
+	if n := EndListed(dir); n != 1 {
+		t.Fatal("groups killed", n)
+	}
+	var exit *exec.ExitError
+	if err := listed.Wait(); !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+		t.Fatal("the listed group was not killed", err)
+	}
+	for _, cmd := range []*exec.Cmd{stale, open, linked} {
+		if !running(cmd) {
+			t.Fatal("killed a group its entry did not identify", cmd.Process.Pid)
+		}
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the folder stayed", err)
+	}
+
+	// A folder that is a link, or that others may enter, kills nothing.
+	kept := leader(t)
+	real := filepath.Join(t.TempDir(), "real")
+	if err := os.Mkdir(real, 0700); err != nil {
+		t.Fatal(err)
+	}
+	listEntry(t, real, "group-", kept.Process.Pid, started(t, kept.Process.Pid), 0600)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if n := EndListed(link); n != 0 {
+		t.Fatal("a linked folder killed", n)
+	}
+	if err := os.Chmod(real, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if n := EndListed(real); n != 0 {
+		t.Fatal("an open folder killed", n)
+	}
+	if servers, groups, _ := KillListed(real); servers != 0 || groups != 0 || !running(kept) {
+		t.Fatal("an open folder killed", servers, groups)
+	}
+
+	// A server entry that is locked, but whose id is now another process's,
+	// kills nothing.
+	if err := os.Chmod(real, 0700); err != nil {
+		t.Fatal(err)
+	}
+	other := leader(t)
+	path := listEntry(t, real, "server-", other.Process.Pid, "1.000000", 0600)
+	held, err := os.Open(path)
+	if err != nil || syscall.Flock(int(held.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		t.Fatal("lock", err)
+	}
+	defer held.Close()
+	if err := os.Remove(filepath.Join(real, "group-"+strconv.Itoa(kept.Process.Pid))); err != nil {
+		t.Fatal(err)
+	}
+	if servers, groups, still := KillListed(real); servers != 0 || groups != 0 || still != 1 || !running(other) {
+		t.Fatal("a stale server entry", servers, groups, still)
+	}
+}
+
+// A command's group is listed with its leader's start time, and stays
+// listed after the leader ends, until the wait, which kills what is left of
+// the group and takes the entry off.
+// Verifies: S1.13.1.
+func TestListedUntilReaped(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "groups")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{groups: dir}
+	cmd := inGroup(exec.CommandContext(t.Context(), "/bin/sh", "-s"))
+	wait, err := s.launch(cmd, "sleep 60 &\necho $! >"+filepath.Join(dir, "child")+"\nexit 3\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgid := cmd.Process.Pid
+	path := filepath.Join(dir, "group-"+strconv.Itoa(pgid))
+	f, start, ok := openEntry(path)
+	if !ok || start != started(t, pgid) {
+		t.Fatal("not listed with its start time", start)
+	}
+	f.Close()
+	// The leader has ended, but nothing has reaped it, so its entry still
+	// names it.
+	for _, ended, _ := process(pgid); !ended; _, ended, _ = process(pgid) {
+		time.Sleep(exitPoll)
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Fatal("unlisted before the wait", err)
+	}
+	var exit *exec.ExitError
+	if err := wait(); !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("still listed", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "child"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(child, 0) == nil; time.Sleep(exitPoll) {
+		if time.Now().After(deadline) {
+			t.Fatal("the group's child outlived the command")
+		}
+	}
+}
+
+// No signal of Manager's reaches an id of 1 or below, Manager's own
+// process or group, or its session leader's; a group it started gets one.
+// Verifies: S1.13.1.
+func TestSpared(t *testing.T) {
+	sid, err := unix.Getsid(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{-1, 0, 1, os.Getpid(), syscall.Getpgrp(), sid} {
+		// Signal 0 only asks, so a wrong answer here signals nothing.
+		if err := KillGroup(id, 0); err != errSpared {
+			t.Fatal("not spared", id, err)
+		}
+	}
+	if err := KillGroup(leader(t).Process.Pid, 0); err != nil {
+		t.Fatal(err)
+	}
+}

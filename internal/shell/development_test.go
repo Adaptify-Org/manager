@@ -51,10 +51,11 @@ func TestDevelopment(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { dropTemp(testRoot) })
-	cmd, err := d.command(t.Context(), testRoot, "echo started")
+	cmd, err := d.command(t.Context(), testRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
+	cmd.Stdin = strings.NewReader("echo started")
 	if data, err := cmd.CombinedOutput(); err != nil || string(data) != ".started\n" {
 		t.Fatalf("startup %v %q", err, data)
 	}

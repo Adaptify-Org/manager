@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"unicode"
 	"unicode/utf8"
@@ -142,6 +142,166 @@ func visibleLines(text string) string {
 	return strings.Join(lines, "\n")
 }
 
+// input hands each line of standard input to its owner: the permission
+// prompt on screen when the line arrives, or else the conversation. The
+// arrival decides, under one lock, so a line typed ahead stays the
+// conversation's, and a line that arrives while a prompt is on screen
+// answers that prompt, or goes with the prompt if it is withdrawn first:
+// it never reaches the model.
+// Satisfies: S1.13.1.
+type input struct {
+	mu sync.Mutex
+	// changed is closed and replaced at each change, which wakes a wait.
+	changed chan struct{}
+	// lines are the conversation's lines and answers the prompt's, oldest
+	// first.
+	lines, answers [][]byte
+	asking, ended  bool
+	err            error
+}
+
+func newInput() *input {
+	return &input{changed: make(chan struct{})}
+}
+
+// change makes a change under the lock and wakes every wait.
+func (in *input) change(f func()) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	f()
+	close(in.changed)
+	in.changed = make(chan struct{})
+}
+
+// read reads r a line at a time until it ends. ahead reads each line as
+// soon as it is typed, so its arrival decides its owner; it is for a
+// person at a terminal, who types few lines. Otherwise, as for piped
+// input, the next line is read once the conversation has taken the last.
+func (in *input) read(r io.Reader, ahead bool) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 4096), (1<<20)+1)
+	for scanner.Scan() {
+		line := bytes.Clone(scanner.Bytes())
+		in.change(func() {
+			if in.asking {
+				in.answers = append(in.answers, line)
+			} else {
+				in.lines = append(in.lines, line)
+			}
+		})
+		in.mu.Lock()
+		for !ahead && len(in.lines) > 0 {
+			wake := in.changed
+			in.mu.Unlock()
+			<-wake
+			in.mu.Lock()
+		}
+		in.mu.Unlock()
+	}
+	in.change(func() { in.ended, in.err = true, scanner.Err() })
+}
+
+// take waits for the first line of list, the conversation's lines or the
+// prompt's answers, until the input ends or ctx does. Once ctx has ended
+// it takes no line.
+func (in *input) take(ctx context.Context, list *[][]byte) ([]byte, bool) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	for ctx.Err() == nil {
+		if len(*list) > 0 {
+			line := (*list)[0]
+			*list = (*list)[1:]
+			close(in.changed)
+			in.changed = make(chan struct{})
+			return line, true
+		}
+		if in.ended {
+			break
+		}
+		wake := in.changed
+		in.mu.Unlock()
+		select {
+		case <-wake:
+		case <-ctx.Done():
+		}
+		in.mu.Lock()
+	}
+	return nil, false
+}
+
+// line waits for the conversation's next line.
+func (in *input) line(ctx context.Context) ([]byte, bool) {
+	return in.take(ctx, &in.lines)
+}
+
+// ask puts a prompt on screen: from now until withdraw each line that
+// arrives answers it.
+func (in *input) ask() {
+	in.change(func() { in.asking, in.answers = true, nil })
+}
+
+// answer waits for the prompt's next answer.
+func (in *input) answer(ctx context.Context) ([]byte, bool) {
+	return in.take(ctx, &in.answers)
+}
+
+// withdraw takes the prompt off the screen. A line that came for it and
+// was not read goes, and the next line is the conversation's.
+func (in *input) withdraw() {
+	in.change(func() { in.asking, in.answers = false, nil })
+}
+
+// failure is the error that ended the input, if one did.
+func (in *input) failure() error {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return in.err
+}
+
+// killedLines is what text mode says after a second Ctrl-C: what got
+// SIGKILL and nothing more, then what no signal reaches.
+// Satisfies: S1.13.1.
+func killedLines(k runtime.Killed, name string) string {
+	var parts []string
+	if k.Engines > 0 {
+		parts = append(parts, "the engine's process group")
+	}
+	if k.Servers > 0 {
+		parts = append(parts, "Manager's tool server")
+	}
+	switch {
+	case k.Commands == 1:
+		parts = append(parts, "1 running command's process group")
+	case k.Commands > 1:
+		parts = append(parts, fmt.Sprintf("%d running commands' process groups", k.Commands))
+	}
+	what := "killed nothing: no process of the turn still ran"
+	if n := len(parts); n > 0 {
+		what = "killed: " + parts[n-1]
+		if n > 1 {
+			what = "killed: " + strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
+		}
+	}
+	text := fmt.Sprintf("\n%s; a second Ctrl-C ended Manager. Run manager session %s to talk again\n", what, name)
+	if k.Running > 0 {
+		text += "Manager's tool server still ran a second after its SIGKILL; the command groups it listed got theirs all the same\n"
+	}
+	return text + "A signal reaches no command inside a container and no process that left its command's group\n"
+}
+
+// detachedInterrupted is what text mode says when Ctrl-C ends the wait for
+// a turn of a detached session. The turn runs in that session's own
+// process, which no signal from here reaches; the session ends the turn
+// once its connection closes, and manager stop ends it too and says how.
+// Satisfies: S1.13.1.
+func detachedInterrupted(id, process string) string {
+	stop := "find its Process ID with manager ps -q and run manager stop with it"
+	if process != "" {
+		stop = "run manager stop " + process
+	}
+	return fmt.Sprintf("interrupted: this turn runs in detached session %s, which Ctrl-C here does not reach; closing the connection asks the session to end the turn. To stop it, %s", id, stop)
+}
+
 func (o options) session() error {
 	if len(o.args) != 1 || (o.detach && (o.resume != "" || o.closeID != "")) || (o.resume != "" && o.closeID != "") {
 		return errors.New("use manager session ACTOR [--detach | --resume ID | --close ID] [--json] [--model PROVIDER/MODEL] [--account NAME]")
@@ -175,6 +335,8 @@ func (o options) session() error {
 	// not ended yet; a line break on standard error ends it on a terminal
 	// that shows both. meter waits for the answer, so it closes the turn.
 	pending, meter := false, ""
+	// process is the running turn's Process, once it has started.
+	process := ""
 	say := func(line string) {
 		if pending {
 			fmt.Fprintln(os.Stderr)
@@ -194,6 +356,8 @@ func (o options) session() error {
 			return enc.Encode(event)
 		}
 		switch event.Type {
+		case "started":
+			process = event.ProcessID
 		case "session", "closed":
 			fmt.Println(event.SessionID)
 		case "tool":
@@ -290,57 +454,23 @@ func (o options) session() error {
 	}
 	stop := context.AfterFunc(ctx, func() { os.Stdin.Close() })
 	defer stop()
+	info, err := os.Stdin.Stat()
+	interactive := !o.json && err == nil && info.Mode()&os.ModeCharDevice != 0
 	// One goroutine reads standard input a line at a time, for the
 	// conversation and its permission prompts alike, so that in text mode
 	// a wait for a line never holds up Ctrl-C. Closing standard input does
 	// not end a read already waiting on it.
-	scanner := bufio.NewScanner(os.Stdin)
-	scanner.Buffer(make([]byte, 4096), (1<<20)+1)
-	lines := make(chan []byte)
-	var readErr error
-	// held counts the lines the reader has read and not handed over: at
-	// most one, which waits for the next read.
-	var held atomic.Int32
-	go func() {
-		defer close(lines)
-		for scanner.Scan() {
-			held.Add(1)
-			lines <- bytes.Clone(scanner.Bytes())
-		}
-		readErr = scanner.Err()
-	}()
-	take := func(line []byte, ok bool) ([]byte, bool) {
-		if ok {
-			held.Add(-1)
-		}
-		return line, ok
-	}
-	// read waits for the next line. In text mode the end of ctx ends the
-	// wait too, and no line is read after it. A JSON client's session
-	// waits for its next line as it always has.
+	in := newInput()
+	go in.read(os.Stdin, interactive)
+	// read waits for the conversation's next line. In text mode the end of
+	// ctx ends the wait too, and no line is taken after it. A JSON
+	// client's session waits for its next line as it always has.
 	read := func(ctx context.Context) ([]byte, bool) {
 		if o.json {
-			line, ok := <-lines
-			return take(line, ok)
+			return in.line(context.Background())
 		}
-		if ctx.Err() == nil {
-			select {
-			case line, ok := <-lines:
-				return take(line, ok)
-			case <-ctx.Done():
-			}
-		}
-		// A line the reader holds now came while this wait went on, such
-		// as an answer to a permission prompt that Ctrl-C or the end of
-		// its turn withdrew. It goes, so it never becomes the next prompt
-		// to the model.
-		if held.Load() > 0 {
-			take(<-lines, true)
-		}
-		return nil, false
+		return in.line(ctx)
 	}
-	info, err := os.Stdin.Stat()
-	interactive := !o.json && err == nil && info.Mode()&os.ModeCharDevice != 0
 	watch := false
 	if registry, err := runtime.Read(p.Dir); err == nil {
 		for _, tool := range registry.AccessFor(name).MCP["manager"] {
@@ -348,10 +478,12 @@ func (o options) session() error {
 		}
 	}
 	// Ctrl-C ends the running turn and keeps the session. A second Ctrl-C
-	// before that turn has ended kills the turn's process groups and ends
-	// Manager at once. With no turn running Ctrl-C ends the session, and
-	// from then on Ctrl-C has its usual effect: Manager ends at once,
-	// however far its cleanup has got.
+	// before that turn has ended kills what the turn started and ends
+	// Manager at once. A detached session's turn runs in that session's
+	// own process, which no signal from here reaches, so there each Ctrl-C
+	// only ends the wait for the turn. With no turn running Ctrl-C ends the
+	// session, and from then on Ctrl-C has its usual effect: Manager ends
+	// at once, however far its cleanup has got.
 	if !o.json {
 		ints := make(chan os.Signal, 1)
 		signal.Notify(ints, os.Interrupt)
@@ -363,7 +495,7 @@ func (o options) session() error {
 			for range ints {
 				mu.Lock()
 				stop, again := stopTurn, stopping
-				stopping = stop != nil
+				stopping = stop != nil && local != nil
 				mu.Unlock()
 				switch {
 				case stop == nil:
@@ -371,8 +503,7 @@ func (o options) session() error {
 					cancel()
 					return
 				case again:
-					driver.KillGroups()
-					fmt.Fprintf(os.Stderr, "\nkilled: a second Ctrl-C killed the turn's processes and ended Manager; run manager session %s to talk again\n", name)
+					fmt.Fprint(os.Stderr, killedLines(runtime.KillRunning(), name))
 					// 130 is 128 and SIGINT's number 2, the status a shell
 					// reports for a command that Ctrl-C ended.
 					os.Exit(130)
@@ -423,8 +554,16 @@ func (o options) session() error {
 		mu.Lock()
 		stopTurn, stopping = stop, false
 		mu.Unlock()
+		process = ""
 		if watch && (interactive || o.json) {
-			err = permissionTurn(turnCtx, p, read, interactive, invoke, write)
+			pending := func() []runtime.Permission {
+				r, err := runtime.Read(p.Dir)
+				if err != nil {
+					return nil
+				}
+				return r.Permissions(false)
+			}
+			err = permissionTurn(turnCtx, p, in, interactive, pending, invoke, write)
 		} else {
 			err = invoke(turnCtx, write)
 		}
@@ -434,14 +573,18 @@ func (o options) session() error {
 		interrupted := turnCtx.Err() != nil && ctx.Err() == nil
 		stop()
 		if err != nil && interrupted {
-			// A detached session's turn ends with the connection that
-			// Ctrl-C closed. The session itself goes on.
-			fmt.Fprintln(os.Stderr, "interrupted")
+			if local == nil {
+				// A detached session's turn ends with the connection that
+				// Ctrl-C closed. The session itself goes on.
+				fmt.Fprintln(os.Stderr, detachedInterrupted(id, process))
+			} else {
+				fmt.Fprintln(os.Stderr, "interrupted")
+			}
 			continue
 		}
 		if err != nil {
 			return err
 		}
 	}
-	return readErr
+	return in.failure()
 }

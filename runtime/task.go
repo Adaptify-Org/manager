@@ -449,6 +449,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if res.Error != "" {
 		return res
 	}
+	// Until the run ends, a second Ctrl-C finds what its tool server lists.
+	defer h.holdRun(res.ProcessID)()
 	// The task's own process writes the record's opening, request, answer
 	// and end entries; its tool server writes the shell calls.
 	task.Record.Start(task.Account, task.Model())
