@@ -415,9 +415,11 @@ func TestPull(t *testing.T) {
 		if err != nil || len(change.ID) != 64 || change.base != head {
 			t.Fatal("capture", err)
 		}
-		candidate, status := c.Check(t.Context(), change, true)
-		if status != "passed" {
-			t.Fatal(status)
+		// The copy's grant names no gate, so the candidate's checks read
+		// not_run.
+		candidate, status, gate := c.Check(t.Context(), change, true, "", "")
+		if status != NotRun || gate != nil {
+			t.Fatal(status, gate)
 		}
 		start, repo := at(c)
 		// A candidate that the branch has not merged leaves the copy.

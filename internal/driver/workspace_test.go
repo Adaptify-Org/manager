@@ -307,9 +307,9 @@ connections:
 // A connection with a development checkout and no read folders keeps the
 // workspace key that master gave it, and the inbox queue, the read-approval
 // pin and the tool binding of the version 3 form. Adding a read folder,
-// even a missing one, moves the tool binding alone, and removing it brings
-// that back.
-// Verifies: F1.20, F1.21, S1.7.2, S1.21.3.
+// even a missing one, or a gate moves the tool binding alone, and removing
+// it brings that back.
+// Verifies: F1.20, F1.21, S1.7.2, S1.21.2, S1.21.3.
 func TestDevelopmentKeysPinned(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("development checkouts need macOS")
@@ -374,5 +374,39 @@ func TestDevelopmentKeysPinned(t *testing.T) {
 	pinnedDevelopment(t, dir, home, "")
 	if profile, err := load(home, "builder", a); err != nil || profile.binding() != binding {
 		t.Fatal("removing the read folder left the tool binding moved", err)
+	}
+	// A gate keeps the copy, the inbox queue and the read-approval pin of
+	// the same literal inputs. Like any change of the connection it moves
+	// the tool binding, and removing it brings that back.
+	pinnedDevelopment(t, dir, home, `, gate: [make, verify, "EDDA_DIR=/opt/edda"]`)
+	if config, ok := Shell(home, "builder", "app", strings.Repeat("a", 64), a); !ok || store(config) != filepath.Join(home, "workspaces", hex.EncodeToString(work[:])) ||
+		strings.Join(config.Checkout.Gate, " ") != "make verify EDDA_DIR=/opt/edda" {
+		t.Fatal("a gate moved the workspace")
+	}
+	if InboxBinding(home, "builder", a) != hex.EncodeToString(inbox[:]) {
+		t.Fatal("a gate moved the inbox queue")
+	}
+	if pin, ok := Storage(home, "builder", a, "docs"); !ok || pin.Profiles != storage {
+		t.Fatal("a gate moved the read-approval pin")
+	}
+	if profile, err := load(home, "builder", a); err != nil || profile.binding() == binding || profile.binding() == "" {
+		t.Fatal("a gate kept the tool binding", err)
+	}
+	if gates := DevelopmentGates(home, "builder", a); len(gates) != 1 || !gates["app"] {
+		t.Fatal("gates", gates)
+	}
+	// A gate with an empty program or a NUL in an argument is refused.
+	for _, gate := range []string{`, gate: [""]`, `, gate: [make, "a\0b"]`} {
+		pinnedDevelopment(t, dir, home, gate)
+		if _, err := load(home, "builder", a); err == nil {
+			t.Fatal("accepted", gate)
+		}
+	}
+	pinnedDevelopment(t, dir, home, "")
+	if profile, err := load(home, "builder", a); err != nil || profile.binding() != binding {
+		t.Fatal("removing the gate left the tool binding moved", err)
+	}
+	if gates := DevelopmentGates(home, "builder", a); len(gates) != 1 || gates["app"] {
+		t.Fatal("gates", gates)
 	}
 }

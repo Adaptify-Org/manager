@@ -182,6 +182,9 @@ func (m messenger) send(ctx context.Context, in services.Message) (services.Repl
 	if in.Thread != "" && !agent.ValidName(in.Thread) || in.Project != "" && !volume.ValidName(in.Project) || in.Model != "" && !agent.ValidModel(in.Model) {
 		return services.Reply{}, TaskResponse{}, errors.New("expected a thread of letters, digits, - and _ up to 63 characters, a project's name, and a model as provider/name")
 	}
+	if in.Checks != "" && (in.Checks != "none" || in.Change == "") {
+		return services.Reply{}, TaskResponse{}, errors.New(`expected checks "none" only, and only with change`)
+	}
 	r, err := m.host.Snapshot()
 	if err == nil && m.busy(&r, in.Actor) {
 		code := "actor_busy"

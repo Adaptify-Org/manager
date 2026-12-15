@@ -192,6 +192,9 @@ func (o options) inspect() error {
 			if names := driver.DevelopmentProjects(p.Dir, name, a); len(names) != 0 && workspace == "persistent" {
 				report["development_projects"] = names
 				report["supports_read_folders"] = true
+				// Only whether each project's grant names a gate, never
+				// the gate's command.
+				report["development_gates"] = driver.DevelopmentGates(p.Dir, name, a)
 				if a.Instances {
 					report["supports_review_handoff"] = true
 					report["supports_checked_candidate"] = true
@@ -285,6 +288,18 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 			names = append(names, fmt.Sprintf("%s (%s)", account.Name, about))
 		}
 		field("Accounts", strings.Join(names, ", "))
+	}
+	// The projects whose gate runs a reviewed change's code as the
+	// operator, never the gate's command.
+	var gated []string
+	for project, granted := range driver.DevelopmentGates(p.Dir, row.Actor, a) {
+		if granted {
+			gated = append(gated, project)
+		}
+	}
+	if len(gated) > 0 {
+		slices.Sort(gated)
+		field("Gates", strings.Join(gated, ", ")+" (run reviewed code as you, unsandboxed)")
 	}
 	if len(a.Connection) > 0 {
 		field("Profile", a.Connection)

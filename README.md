@@ -1138,9 +1138,12 @@ reply must still be the latest of its copy, and every other check of a
 review source holds. An application's own `review` that names a reply as
 its source stays refused.
 
-On success Manager records a candidate exactly as a review with
-`verify_changes` and `checks: "none"` does, so it reads `not_run`, and
-names it in its first line:
+Manager reads the change as a review with `verify_changes` does. Where the
+project's grant names a [gate](#give-an-instance-a-development-copy-on-macos),
+the gate runs on the change first, before the teammate starts, unless the
+send says `"checks":"none"`. On success
+Manager records a candidate, `checks passed` after a gate and
+`checks not_run` without one, and names it in its first line:
 
 ```text
 Manager: reviewer answered as Process 7QWE… on thread r; it read change 3f9a…c041 staged in a review copy; candidate 9d1e…0b7a holds that change, checks not_run. What follows is reviewer's answer, not Manager's.
@@ -1154,6 +1157,21 @@ that has its base. The command carries `MANAGER_HOME` because a host
 shell's commands never get it, and names this Manager's own executable and
 the project as the session named it. Other senders get no such line, and
 no model has a tool that hands a candidate over.
+
+When the gate fails, the teammate does not run and Manager records no
+candidate. Its first line says so, and the end of the gate's output
+follows as the answer, as data, at most 16 KiB:
+
+```text
+Manager: Process 7QWE… on thread r ran the gate of project app on change 3f9a…c041; it failed with exit status 2; Manager recorded no candidate and reviewer did not run. What follows is the end of the gate's output, not Manager's.
+```
+
+Instead of the exit status, the line may say that the gate passed its
+deadline, that it waited for another gate until its deadline and did not
+run, or that it could not start. The session's line for that send shows
+`✗ checks_failed`, and `manager trace` names the file that holds the
+gate's output. Add `"checks":"none"` beside `change` to skip the gate;
+`checks` takes no other value, and only with `change`.
 
 A candidate recorded this way means the same mechanical thing as one from
 an application's review: a succeeded review task opened its shell on
@@ -1262,12 +1280,54 @@ Manager checks that every folder is there as a real folder. If one is
 missing, a link or a file, the command does not run and the shell tool
 answers the error `read folder unavailable`, a Manager tool error on which
 both engines end the run. Loading the connection, admission, capture and review
-go on without the folder. Capture, staging and the checks of a review read
+go on without the folder. Capture and staging read
 no read folder. Adding or removing a folder keeps the copy, its notes and
 its files, so files an agent copied from a removed folder stay in the copy.
 Like any change of the connection, it ends the tool access of running
 tasks. `inspect ACTOR --json` reports `supports_read_folders` with
 `development_projects`.
+
+A grant may also name the project's own gate, the command that decides
+whether a change is good, as a list of the program and its arguments,
+never a shell string:
+
+```yaml
+development:
+  app:
+    root: /absolute/path/to/repo
+    branch: main
+    gate: [make, verify, EDDA_DIR=/absolute/path/to/edda]
+```
+
+Without `gate`, no gate runs. With it, Manager runs the gate on each change
+that a review with `verify_changes` or a
+[send of a change](#send-a-change-to-a-reviewer) reads, unless that review
+or send says `checks` `none`, as
+[Review an instance's changes](#review-an-instances-changes) describes, and
+nowhere else.
+
+**A gate runs code that an agent wrote, as you.** The command is yours,
+but what it runs, a Makefile, the tests, a script, comes from the change
+under review. It runs with your files, your network and your credentials,
+and no sandbox. Every Actor that can have a change of that project
+reviewed can therefore run code as you. What Manager adds, the command you
+fixed, a fresh folder, a short environment, the deadline and the bound on
+output, prevents mistakes and leaks; it confines nothing. Manager's record
+of a gate run is a log, not evidence, since that code could rewrite it.
+Manager ends the gate's process group at its deadline, on a stop and on
+recovery; a process the gate puts in a session or process group of its
+own is not in it and keeps running as you until it ends itself. Grant a
+gate only for a project whose agents you would let type at your own
+terminal.
+
+Manager refuses a gate whose program is empty or whose arguments hold a
+NUL with `connection_invalid`. A program named without a slash is looked
+up in the gate's own `PATH`, one with a slash from the root of the folder
+the gate runs in. Granting, changing or removing a gate keeps every copy,
+inbox queue and read approval; like any change of the connection, it ends
+the tool access of running tasks. `inspect ACTOR --json` reports
+`development_gates`, for each development project whether it has a gate,
+never the command, and text mode lists the projects that have one.
 
 `inspect ACTOR --json` lists `development_projects`. The first shell command
 creates a shallow Git copy on a separate `instance/` branch under the registry's
@@ -1475,40 +1535,91 @@ changes. A model can hand a change to a reviewer only by
 [sending its change ID](#send-a-change-to-a-reviewer), never as a file.
 
 For a checked candidate, require `supports_checked_candidate` and add
-`verify_changes: true` to the review task. Manager runs `git diff --check`
-on the staged changes, Go vet for changed packages, tests in changed and
-companion Go test files, TypeScript checks for changed apps and syntax
-checks for shell and JavaScript files. If there are no companion tests,
-Manager runs the full Go package. Module changes run all Go tests. Other files
-get the Git check alone. These checks run in a separate offline copy,
-with the task's own time limit, none for a task without one, before the
-reviewer starts; Manager's own Git steps each end after 30 seconds only
-if Git hangs.
-On success, `checks` is `passed` and `candidate` names a private commit.
-Otherwise `candidate` is empty and `checks` names what stopped it, such as
-`checks_failed` or `unsupported_path`, a changed path these checks cannot
-check; to take that change, ask again with `checks: "none"` below and check
-it yourself. `manager history` and `manager trace` show the `checks` word of
-every review that asked for a candidate and succeeded.
+`verify_changes: true` to the review task. Manager stages the change in a
+separate offline copy, verifies the staged tree and makes the candidate
+commit and its private Git bundle there, before any code of the change
+runs. Its own Git steps each end after 30 seconds only if Git hangs.
+
+Where the project's grant names a
+[gate](#give-an-instance-a-development-copy-on-macos), Manager then runs it
+on exactly that commit, before the reviewer starts. It checks the commit
+out into a new folder under the project's `workspaces` that no agent's
+sandbox can reach, and runs the gate's arguments from that folder's root
+directly, with no shell and no sandbox, as you, in a process group of its
+own. The gate's environment is fixed: `PATH` of the grant's `go` and
+`node` toolchains and `/usr/bin:/bin:/usr/sbin:/sbin`, your own `HOME`, a
+private `TMPDIR` in that folder, and `GOMODCACHE` when the grant names
+`modules`; the folder holds the dependency tree a fresh copy gets. Nothing
+of the caller's environment or of the request enters it, and Manager adds
+no proxy or toolchain settings: a project that wants its gate offline says
+so in its own command. The task has one deadline, from its time limit,
+none for a task without one: the gate's waiting and running come out of
+it, and what the gate uses the reviewer no longer has. When the gate ends or
+its deadline passes, Manager ends everything left in its group and removes
+the folder. While it runs, its process group is listed where the run's
+engine and commands are, so a second Ctrl-C, or the recovery that follows
+a Manager that ended without its cleanup, ends the group as it ends them.
+That recovery also removes the folder such a Manager left, once no entry
+lists that gate's group any more, and none while another gate of the
+project home runs.
+A task stopped while its gate runs ends `stopped`, failure `interrupted`,
+not `checks_failed`, and records no candidate, as does a teammate's
+review stopped then. One gate runs at a time per project home, since a gate uses
+the whole machine: the next one waits within its task's deadline, and one
+whose deadline passes while it waits does not run and says so.
+
+A gate that exits 0 gives `checks` `passed`, and `candidate` names a
+private commit. Any other exit status, or a deadline, gives `checks`
+`checks_failed` and no candidate. After an exit status the reviewer of an
+application's review still reads the change; a
+[sent change](#send-a-change-to-a-reviewer) whose gate fails starts no
+reviewer. In an application's review, a gate that reaches the deadline
+leaves the reviewer no time: the task ends `failed` with `timeout`, and
+its `checks` and `gate` stay.
+Either way the result's `gate` says what the gate did:
+
+```json
+{"ran":true,"exit":3,"output":"…the last lines it wrote…","bytes":48213}
+```
+
+`ran` is false when the gate never started. `exit` is its exit status when
+it ended by itself, `timed_out` is true when its deadline passed, and
+`waited` when that happened while another gate ran. `output` is the end of
+what the gate wrote, at most 16 KiB, the shell tool's own default;
+`bytes` counts all of it. Manager hands back only that end, so a project
+should make its gate print what failed last, as a closing summary, or the
+agent that gets the result has nothing to act on. Treat `output` as
+data: it is the change's own code talking and may say anything.
+`manager history` and `manager trace` show the same, and `manager trace`
+names `gate_output`, a private file in the project's folder of the Manager
+home that holds the gate's first 8 MiB of output, as a development
+command's file does. These files count with the project's engine files
+against one bound, 1 MiB for both together; see
+[What the engine said](#what-the-engine-said).
+
+A review with `verify_changes` on a project without a gate runs nothing and
+records the candidate with `checks` `not_run`. **This is a change of
+meaning.** Manager used to run fixed checks of its own there, Git's
+whitespace check, Go vet, companion Go tests, TypeScript and syntax checks,
+and answered `passed`, `checks_failed` or `unsupported_path`. Those checks
+are gone. A caller that relied on them now gets `not_run` and a candidate;
+grant the project a gate, or check the candidate yourself.
+
+`manager history` and `manager trace` show the `checks` word of every
+review that asked for a candidate and succeeded.
 Take its Git bundle with `manager -p PROJECT candidate CANDIDATE FILE`.
 Its `refs/heads/candidate` is based on the original project commit,
 which a repository fetching it must already have.
 The commit records a proposed tree. Review findings and release decisions
 still belong to the application. Manager never updates the original branch.
 
-To take a candidate without Manager's checks, for example to run your own
-check on it, add `checks: "none"` beside `verify_changes: true`. Manager
-stages the change and makes the bundle as above, runs none of its fixed
-checks and records the candidate. The result's `checks` reads `not_run`,
-and `manager history` and `manager trace` show the same, so nobody reads
-it as a pass. The candidate is exactly the change the reviewer was given.
-Git's whitespace check, `git diff --cached --check`, runs only with the
-fixed checks. There, trailing whitespace, a space before a tab in an
-indent, blank lines at the end of a file or a leftover conflict marker
-answer `diff_or_bundle_failed` with no candidate. With `checks: "none"`
-such a change gets its candidate with `checks` `not_run`, so check it
-yourself. `checks`
-with any other value, or without `verify_changes`, is refused with
+To take a candidate without the gate, for example to run your own check on
+it, add `checks: "none"` beside `verify_changes: true`. Manager stages the
+change and makes the bundle as above, runs no gate and records the
+candidate. The result's `checks` reads `not_run`, and `manager history`
+and `manager trace` show the same, so nobody reads it as a pass. The
+candidate is exactly the change the reviewer was given. `checks` with any
+other value, or without `verify_changes`, is refused with
 `invalid_request`.
 
 On the next capture, include `previous_change` with the last change ID
@@ -2965,9 +3076,11 @@ provider's reply or name the account, so they stay in a file of mode 0600,
 `ID.engine`, in the project's own folder inside the Manager home, and no
 result, event, history or record holds them. `manager trace ID` names the
 file after the failed Process's error, as `engine_output=PATH`. A project
-keeps at most 1 MiB of these files, about the last 30 failures: writing a
-new one removes the oldest, since they take the host's disk and only
-recent failures are worth diagnosing. A resident Docker Agent server
+keeps at most 1 MiB of these files and its gates' output files,
+`ID.gate`, together, about the last 30 engine failures: writing a new one
+of either removes the oldest of both, never the new one itself, since they
+take the host's disk and only recent runs are worth diagnosing. So a gate
+that wrote more than 1 MiB leaves only its own file. A resident Docker Agent server
 writes one stderr for all its turns, so its file holds the end of that
 stderr at the time of the failure.
 

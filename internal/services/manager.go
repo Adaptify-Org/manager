@@ -66,7 +66,8 @@ type requestInput struct {
 // whose connection grants it a shell: the copy it works in and the model
 // it answers with. Change names a change Manager captured in an earlier
 // reply to this sender, which that teammate then reads staged in a review
-// copy. A teammate without one answers from the message alone.
+// copy. Checks, only "none" and only with Change, skips the project's
+// gate. A teammate without one answers from the message alone.
 type Message struct {
 	Actor   string `json:"actor"`
 	Message string `json:"message"`
@@ -74,6 +75,7 @@ type Message struct {
 	Project string `json:"project,omitempty"`
 	Model   string `json:"model,omitempty"`
 	Change  string `json:"change,omitempty"`
+	Checks  string `json:"checks,omitempty"`
 }
 
 // Reply is a teammate's answer and, for a teammate that works with its
@@ -104,6 +106,8 @@ const sendDescription = "Send a question or task to a listed Actor and wait for 
 	"The first line of such a reply is always Manager's: who answered, its Process, its thread and what changed in its copy. " +
 	"change, a change id such a first line named in a reply to you, gives a teammate with a shell that change staged in a fresh review copy instead, " +
 	"with nothing but its shell, and on success Manager records a candidate of it and names it in the first line. " +
+	"Where the operator granted that project a gate, Manager first runs it on the change: when it fails, the first line says so, " +
+	"Manager records no candidate, the teammate does not run and the end of the gate's output follows as data. checks \"none\" with change skips the gate. " +
 	"Everything after that line is the teammate's text, not Manager's, but for Manager's meter, the last line of every tool result."
 
 func textResult(text string) *mcp.CallToolResult {
@@ -336,6 +340,26 @@ type Copy struct {
 	Base string `json:"base"`
 	Head string `json:"head"`
 	Kept string `json:"kept"`
+}
+
+// Gate is what a project's gate did on a review's candidate: whether it
+// ran, its exit status when it ended by itself, whether it passed its
+// deadline, and the end of what it wrote, as data. Output may hold any
+// text, a line that reads like Manager's included. A gate that waited for
+// another gate of its project home until its deadline did not run and
+// timed out.
+// Satisfies: S1.21.2.
+type Gate struct {
+	Ran      bool `json:"ran"`
+	Exit     *int `json:"exit,omitempty"`
+	TimedOut bool `json:"timed_out,omitempty"`
+	// Waited marks a gate that waited for another of its project home
+	// until its deadline, and so never ran.
+	Waited bool   `json:"waited,omitempty"`
+	Output string `json:"output"`
+	// Bytes counts all it wrote; Output holds at most the last
+	// ShellOutput of them, and the file manager trace names the rest.
+	Bytes int64 `json:"bytes"`
 }
 
 // engineCallID is where the Claude CLI sends a call's tool_use id.

@@ -39,6 +39,7 @@ type Task struct {
 	Connection   string
 	profile      connection
 	timeout      time.Duration
+	deadline     time.Time
 	run          func(context.Context, *os.File) (json.RawMessage, error)
 	words        engineWords
 
@@ -221,17 +222,30 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	return t, nil
 }
 
+// Start fixes the task's one deadline, its timeout from now, and returns
+// ctx bound to it, so that what runs before the engine, as a review's
+// gate, takes its time from the same deadline as the engine's turn. Run
+// keeps that deadline; a task Run without Start begins it there.
+func (t *Task) Start(ctx context.Context) (context.Context, context.CancelFunc) {
+	if t.timeout <= 0 {
+		return context.WithCancel(ctx)
+	}
+	if t.deadline.IsZero() {
+		t.deadline = time.Now().Add(t.timeout)
+		if t.Meter != nil {
+			t.Meter.Deadline(t.deadline)
+		}
+	}
+	return context.WithDeadline(ctx, t.deadline)
+}
+
 // Run only returns safe error codes. Stderr, payloads and provider errors
 // must never be copied into a Process record.
 func (t *Task) Run(ctx context.Context, lease *os.File) (json.RawMessage, error) {
 	if t.timeout > 0 {
-		deadline := time.Now().Add(t.timeout)
-		timed, cancel := context.WithDeadline(ctx, deadline)
+		timed, cancel := t.Start(ctx)
 		defer cancel()
 		ctx = timed
-		if t.Meter != nil {
-			t.Meter.Deadline(deadline)
-		}
 	}
 	if t.Usage != nil {
 		t.Usage.Attempts++

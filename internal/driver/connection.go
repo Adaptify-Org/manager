@@ -327,7 +327,7 @@ func inboxBinding(a agent.Actor, profile connection) string {
 		return ""
 	}
 	profile.Accounts = nil
-	profile.Development = withoutRead(profile.Development)
+	profile.Development = unkeyed(profile.Development)
 	profile.Driver, profile.Executable, profile.ConfigDir, profile.Model = "", "", "", ""
 	data, err := json.Marshal([]any{"inbox-v2", profile})
 	if err != nil {
@@ -501,6 +501,24 @@ func DevelopmentProjects(home, name string, a agent.Actor) []string {
 	return slices.Sorted(maps.Keys(profile.Development))
 }
 
+// DevelopmentGates says, for each development project, whether its grant
+// names a gate, and never the gate itself.
+// Satisfies: S1.21.2.
+func DevelopmentGates(home, name string, a agent.Actor) map[string]bool {
+	if len(DevelopmentProjects(home, name, a)) == 0 {
+		return nil
+	}
+	profile, err := load(home, name, a)
+	if err != nil {
+		return nil
+	}
+	gates := make(map[string]bool, len(profile.Development))
+	for project, d := range profile.Development {
+		gates[project] = len(d.Gate) > 0
+	}
+	return gates
+}
+
 // Shell reloads the binding for every command, including an existing session.
 // Satisfies: F1.19, F1.20, S1.20.1.
 func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Config, bool) {
@@ -565,8 +583,9 @@ func (c connection) workspaceKey(project, scope string, terminal shell.Terminal)
 	// Adding a terminal to one project must not orphan other workspaces.
 	c.Terminals = nil
 	// A read folder is checked on every command and exposes no earlier
-	// data, so adding or removing one keeps the copy.
-	c.Development = withoutRead(c.Development)
+	// data, and a gate runs outside every copy, so adding or removing
+	// either keeps the copy.
+	c.Development = unkeyed(c.Development)
 	// The workspace belongs to the Actor, so whichever model and account
 	// run it find the same files. The Actor's name keeps Actors apart.
 	c.Driver, c.Executable, c.ConfigDir, c.Model = "", "", "", ""
@@ -605,19 +624,20 @@ func Storage(home, name string, a agent.Actor, source string) (BoundStorage, boo
 		return BoundStorage{}, false
 	}
 	profile.Volumes, profile.Accounts = nil, nil
-	profile.Development = withoutRead(profile.Development)
+	profile.Development = unkeyed(profile.Development)
 	profile.Driver, profile.Executable, profile.ConfigDir, profile.Model = "", "", "", ""
 	data, err := json.Marshal(profile)
 	return BoundStorage{Storage: v, Profiles: sha256.Sum256(data)}, err == nil
 }
 
-// withoutRead is a copy of a development map without read folders. They
-// stay out of the workspace key, the inbox queue name and the read-approval
-// pin, and only the tool binding follows them.
-func withoutRead(development map[string]shell.Checkout) map[string]shell.Checkout {
+// unkeyed is a copy of a development map without read folders or gates.
+// They stay out of the workspace key, the inbox queue name and the
+// read-approval pin, and only the tool binding follows them: a read folder
+// exposes no earlier data, and a gate runs outside every copy.
+func unkeyed(development map[string]shell.Checkout) map[string]shell.Checkout {
 	development = maps.Clone(development)
 	for name, d := range development {
-		d.Read = nil
+		d.Read, d.Gate = nil, nil
 		development[name] = d
 	}
 	return development

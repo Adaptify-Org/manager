@@ -256,9 +256,10 @@ func main() {
 	record := strings.Contains(string(data), "record fixture")
 	hostShell := strings.Contains(string(data), "host fixture")
 	// A lead's turn names each message it sends as
-	// actor:project:thread:mode[:model[:change]], ~ for an argument it leaves
-	// out, and a teammate's message names its mode and a name for its notes.
-	sends := regexp.MustCompile(`send fixture((?: [A-Za-z0-9_~-]+:[A-Za-z0-9_.~-]+:[A-Za-z0-9_.~-]+:[a-z]+(?::[A-Za-z0-9_./~-]+){0,2})+)`).FindStringSubmatch(string(data))
+	// actor:project:thread:mode[:model[:change[:checks]]], ~ for an argument
+	// it leaves out, and a teammate's message names its mode and a name for
+	// its notes.
+	sends := regexp.MustCompile(`send fixture((?: [A-Za-z0-9_~-]+:[A-Za-z0-9_.~-]+:[A-Za-z0-9_.~-]+:[a-z]+(?::[A-Za-z0-9_./~-]+){0,3})+)`).FindStringSubmatch(string(data))
 	child := regexp.MustCompile(`reply fixture ([a-z]+) ([A-Za-z0-9_-]+)`).FindStringSubmatch(string(data))
 	if sends != nil {
 		tool = "send"
@@ -735,21 +736,18 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			command = `printf 'printf private-shell-result' >check.sh && git add check.sh && git commit -qm saved && printf new >untracked && echo private >$HOME/MEMORY.md && sh check.sh >note`
 			if strings.Contains(string(data), "git diff --cached") {
 				command = `test ! -e "$HOME/MEMORY.md" && test "$(git show :untracked)" = new && git diff --cached --check && sh check.sh >note`
-				if strings.Contains(string(data), "spaced handoff fixture") {
-					// The reviewer reads a change Git's check refuses.
-					command = strings.Replace(command, " && git diff --cached --check", "", 1)
-				}
 			} else if strings.Contains(string(data), "second handoff fixture") {
 				command = `test -f untracked && sh check.sh >note && echo second >second`
-			} else if strings.Contains(string(data), "broken handoff fixture") {
-				// A shell file whose syntax the fixed checks refuse.
-				command += ` && printf 'if\n' >broken.sh`
-			} else if strings.Contains(string(data), "unsupported handoff fixture") {
-				// A TypeScript file outside apps, a path the fixed checks cannot check.
-				command += ` && printf 'export {}\n' >app.ts`
-			} else if strings.Contains(string(data), "spaced handoff fixture") {
-				// Trailing whitespace, which Git's check refuses.
-				command += ` && printf 'spaced \n' >spaced.txt`
+			} else if strings.Contains(string(data), "failing handoff fixture") {
+				// A file on which a project's gate fixture fails.
+				command += ` && : >fail-gate`
+			} else if strings.Contains(string(data), "slow handoff fixture") {
+				// A file on which a project's gate fixture outlives its deadline.
+				command += ` && : >slow-gate`
+			} else if strings.Contains(string(data), "paced handoff fixture") {
+				// A file on which a project's gate fixture uses most of the
+				// task's time and passes.
+				command += ` && : >paced-gate`
 			}
 			// Development and review commands start where the description says.
 			command = `test "$(git rev-parse --show-toplevel)" = "$(pwd -P)" && ` + command
@@ -823,12 +821,16 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 	} else {
 		os.Exit(6)
 	}
+	// A slow reviewer takes 15 seconds more before it answers.
+	if strings.Contains(string(data), "slow review") {
+		time.Sleep(15 * time.Second)
+	}
 	fmt.Println(answered)
 	finish(answer)
 }
 
 // lead stands for a lead's turn that sends teammates messages with
-// manager.send, each spec actor:project:thread:mode[:model[:change]] at once, and
+// manager.send, each spec actor:project:thread:mode[:model[:change[:checks]]] at once, and
 // answers what each call returned on its own line, in order. A turn that
 // sends a kill message notes its own SIGTERM and waits on, so only a kill
 // ends it.
@@ -866,7 +868,7 @@ func lead(ctx context.Context, cs *mcp.ClientSession, specs []string, answered s
 			message = "plain reply fixture"
 		}
 		arguments := map[string]string{"actor": part[0], "message": message}
-		for at, key := range []string{"", "project", "thread", "", "model", "change"} {
+		for at, key := range []string{"", "project", "thread", "", "model", "change", "checks"} {
 			if key != "" && at < len(part) && part[at] != "~" {
 				arguments[key] = part[at]
 			}

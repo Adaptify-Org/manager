@@ -102,9 +102,13 @@ type Run struct {
 	Account    string        `json:"account,omitempty"`
 	Model      string        `json:"model,omitempty"`
 	Connection string        `json:"connection,omitempty"`
-	// Checks is what a succeeded review answered for its candidate's
-	// fixed checks, not_run when the review asked for none.
+	// Checks is what a succeeded review answered for its candidate:
+	// passed or checks_failed after its project's gate, not_run without
+	// one. A send's review that its gate failed keeps it too.
 	Checks string `json:"checks,omitempty"`
+	// Gate is what that gate did: whether it ran, how it ended and the
+	// end of its output, as data.
+	Gate *services.Gate `json:"gate,omitempty"`
 	// Copy is the regular development copy the run's first shell command
 	// kept behind its branch, as the task's result names it.
 	Copy   *services.Copy `json:"copy,omitempty"`
@@ -204,7 +208,7 @@ func describe(project project.Project, p runtime.Process) Run {
 	run.account()
 	run.Copy = p.Copy
 	if p.Handoff != nil {
-		run.Checks = p.Handoff.Checks
+		run.Checks, run.Gate = p.Handoff.Checks, p.Handoff.Gate
 	}
 	if p.Ended != nil && p.Status != "exited" {
 		ms := p.Ended.Sub(p.Started).Milliseconds()

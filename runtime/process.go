@@ -193,6 +193,12 @@ func (h *Host) recover(r *Registry) error {
 			}
 		}
 	}
+	// The folders gates left go once their groups were ended, here or by
+	// an earlier recovery, a reply's with its sender's, and never one a
+	// running gate uses. The sweep runs on every recovery, not only one
+	// that ends a Process: one that another Manager's gate kept from its
+	// folders is retried by the next, though nothing more was abandoned.
+	shell.SweepGates(h.home)
 	if changed {
 		return h.save(r)
 	}

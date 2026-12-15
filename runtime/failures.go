@@ -67,16 +67,23 @@ func EnginePath(home, id string) string {
 	return filepath.Join(home, id+".engine")
 }
 
-// engineFiles bounds the total size of a project's engine files. They take
-// the host's disk, and only recent failures are worth diagnosing. One file
-// holds at most two ends of 16 KiB, so 1 MiB keeps about the last 30.
-const engineFiles = 1 << 20
+// outputFiles bounds the total size of a project's engine files and gate
+// files together, one bound for both. They take the host's disk, and only
+// recent runs are worth diagnosing. One engine file holds at most two ends
+// of 16 KiB, so 1 MiB keeps about the last 30 failures; a gate file may
+// hold up to 8 MiB, and the newest file always stays, so a gate that wrote
+// more than 1 MiB leaves only its own file.
+const outputFiles = 1 << 20
+
+// outputSuffixes names the files outputFiles bounds: an engine's words
+// about a failed run and a review's gate output.
+var outputSuffixes = []string{".engine", ".gate"}
 
 // keepEngineWords writes what the engine said about a failed run to the
 // operator's own file, mode 0600. The words may quote a provider's reply or
 // name the account, so no result, event, history or record holds them;
 // manager trace names the file. Older files then go, oldest first, until
-// the rest fit engineFiles. A file that cannot be written or removed
+// the rest fit outputFiles. A file that cannot be written or removed
 // changes nothing about the task.
 func (h *Host) keepEngineWords(id string, words []byte) {
 	path := EnginePath(h.home, id)
@@ -89,12 +96,12 @@ func (h *Host) keepEngineWords(id string, words []byte) {
 	}
 	_, _ = f.Write(words)
 	f.Close()
-	h.pruneEngineFiles(path)
+	h.pruneOutputFiles(path)
 }
 
-// pruneEngineFiles removes the oldest engine files, never newest, until
-// the project's engine files fit engineFiles.
-func (h *Host) pruneEngineFiles(newest string) {
+// pruneOutputFiles removes the oldest engine and gate files, never
+// newest, until the project's engine and gate files fit outputFiles.
+func (h *Host) pruneOutputFiles(newest string) {
 	entries, err := os.ReadDir(h.home)
 	if err != nil {
 		return
@@ -107,7 +114,9 @@ func (h *Host) pruneEngineFiles(newest string) {
 	var files []file
 	var total int64
 	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), ".engine")
+		ext := filepath.Ext(e.Name())
+		id, ok := strings.CutSuffix(e.Name(), ext)
+		ok = ok && slices.Contains(outputSuffixes, ext)
 		info, err := e.Info()
 		if !ok || !ValidProcessID(id) || err != nil || !info.Mode().IsRegular() {
 			continue
@@ -117,7 +126,7 @@ func (h *Host) pruneEngineFiles(newest string) {
 	}
 	slices.SortFunc(files, func(a, b file) int { return a.at.Compare(b.at) })
 	for _, f := range files {
-		if total <= engineFiles {
+		if total <= outputFiles {
 			return
 		}
 		if f.path != newest && os.Remove(f.path) == nil {

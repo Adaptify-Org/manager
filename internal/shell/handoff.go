@@ -49,8 +49,8 @@ func (c Config) Review(id string) Config {
 // bundle, a move and reading an older copy's start. Git on a large
 // repository on a busy machine can take seconds, so the bound is long and
 // only ends a Git that hangs, which fails that step as it would without
-// the bound. The fixed checks of a review run a project's tests, so they
-// get the task's own time instead.
+// the bound. A project's gate runs its whole check, so it gets the task's
+// own time instead.
 var gitWait = 30 * time.Second
 
 // Git in either copy always runs under the development sandbox. Bound the
@@ -75,8 +75,8 @@ func (c Config) sandboxed(ctx context.Context, script string) ([]byte, error) {
 	if !c.review {
 		profile += "\n(deny file-write* (subpath (param \"WORK\")))\n(allow file-write* (subpath (string-append (param \"WORK\") \"/tmp\")))"
 	}
-	// Capture, staging and the fixed checks need no read folder, so a
-	// folder missing for a moment never fails them.
+	// Capture, staging and the bundle need no read folder, so a folder
+	// missing for a moment never fails them.
 	d := c.Checkout
 	d.Read = nil
 	cmd := d.sandbox(ctx, root, profile)

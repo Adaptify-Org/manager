@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"manager/internal/driver"
+	"manager/internal/services"
 	"manager/internal/shell"
 )
 
@@ -27,14 +29,41 @@ type review struct {
 
 // handoff records a capture or review on its Process. Checks keeps the
 // word a succeeded review answered beside its candidate, so history and
-// trace show a candidate whose checks did not run as not_run.
+// trace show a candidate whose gate did not run as not_run, and Gate what
+// its gate did. A send's review whose gate failed keeps both too.
 type handoff struct {
-	Binding   string `json:"binding,omitempty"`
-	Source    string `json:"source,omitempty"`
-	ChangeID  string `json:"change_id,omitempty"`
-	Candidate string `json:"candidate,omitempty"`
-	Checks    string `json:"checks,omitempty"`
-	Opened    bool   `json:"opened,omitempty"`
+	Binding   string         `json:"binding,omitempty"`
+	Source    string         `json:"source,omitempty"`
+	ChangeID  string         `json:"change_id,omitempty"`
+	Candidate string         `json:"candidate,omitempty"`
+	Checks    string         `json:"checks,omitempty"`
+	Gate      *services.Gate `json:"gate,omitempty"`
+	Opened    bool           `json:"opened,omitempty"`
+}
+
+// errGateFailed ends a send's review whose gate failed before its
+// reviewer starts.
+var errGateFailed = errors.New("checks_failed")
+
+// errGateStopped ends a review whose task was stopped, or whose Manager
+// ended, while its gate ran, as a stopped engine ends its task: with the
+// engine's word, so that a stop ends the Process stopped and not
+// checks_failed, on either route, with no candidate.
+var errGateStopped = errors.New("interrupted")
+
+// errGateTimeout ends a review whose gate used the task's deadline up, as
+// a turn past its deadline ends: with timeout. The task keeps what its
+// gate did, as a send's failed gate does.
+var errGateTimeout = errors.New("timeout")
+
+// GatePath names the private file that keeps all a review's gate wrote,
+// up to its bound, beside the Process's engine file in the project's
+// folder of the Manager home. manager trace names it.
+func GatePath(home, id string) string {
+	if !ValidProcessID(id) {
+		return ""
+	}
+	return filepath.Join(home, id+".gate")
 }
 
 func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q taskRequest, from *messenger) (*handoff, error) {
@@ -172,7 +201,7 @@ func (m messenger) markOpened() error {
 	})
 }
 
-func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest, res *TaskResponse) (func(), error) {
+func (h *Host) stageReview(ctx context.Context, name, id, groups string, q taskRequest, res *TaskResponse) (func(), error) {
 	r, err := h.Snapshot()
 	p := r.live(name, id)
 	if err != nil || p == nil || p.Revision != r.Revision {
@@ -200,14 +229,39 @@ func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest, 
 		return nil, handoffFailed("stale")
 	}
 	if q.VerifyChanges {
-		// The fixed checks run the project's tests, which take as long as
-		// they take, so they get the task's own time, none without one.
-		checks, cancel := ctx, context.CancelFunc(func() {})
-		if limit := r.Timeout(name); limit > 0 {
-			checks, cancel = context.WithTimeout(ctx, limit)
+		// A project's gate runs its whole check within the task's one
+		// deadline, which ctx carries, and waits for another gate within
+		// it: what the gate uses, the reviewer no longer has.
+		// Its process group is listed where the run's engine and commands
+		// are: the sender's folder of groups for a reply, else the
+		// Process's own, which a second Ctrl-C in the Manager that holds
+		// the run and recovery after that Manager ended both read.
+		if groups == "" {
+			groups = h.groupsPath(id)
+			_ = os.Mkdir(groups, 0700)
 		}
-		res.Candidate, res.Checks = dst.Check(checks, change, q.Checks != "none")
-		cancel()
+		file := GatePath(h.home, id)
+		res.Candidate, res.Checks, res.Gate = dst.Check(ctx, change, q.Checks != "none", file, groups)
+		// The gate's file counts within the project's bound on engine and
+		// gate files, as an engine's file does.
+		if res.Gate != nil && res.Gate.Ran {
+			h.pruneOutputFiles(file)
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			res.Candidate, res.Checks, res.Gate = "", "", nil
+			return nil, errGateStopped
+		}
+		// A send's reviewer never reads a change its gate failed, nor one
+		// whose gate reached the deadline.
+		if res.Checks == "checks_failed" && q.Review.sender != "" {
+			return nil, errGateFailed
+		}
+		// A review whose gate reached the task's deadline leaves its
+		// reviewer no time: it ends timed out, with what the gate did.
+		if ctx.Err() != nil {
+			res.Candidate = ""
+			return nil, errGateTimeout
+		}
 	}
 	cleanup, err := dst.Stage(ctx, change)
 	if err != nil {
@@ -220,7 +274,7 @@ func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest, 
 // lease. Never start the recipient on a fallback copy. A failed export
 // preserves the sender's answer and signals an incomplete handoff.
 // Satisfies: S1.21.1.
-func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, res *TaskResponse, run func() (json.RawMessage, error)) (json.RawMessage, error) {
+func taskWithHandoff(ctx context.Context, h *Host, name, groups string, q taskRequest, res *TaskResponse, run func() (json.RawMessage, error)) (json.RawMessage, error) {
 	if q.Previous != "" {
 		r, err := h.Snapshot()
 		p := r.live(name, res.ProcessID)
@@ -236,7 +290,7 @@ func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, r
 		}
 	}
 	if q.Review != nil {
-		cleanup, err := h.stageReview(ctx, name, res.ProcessID, q, res)
+		cleanup, err := h.stageReview(ctx, name, res.ProcessID, groups, q, res)
 		if err != nil {
 			return nil, err
 		}

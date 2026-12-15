@@ -728,7 +728,13 @@ func TestDevelopmentTools(t *testing.T) {
 		if err != nil || len(change.ID) != 64 {
 			t.Fatal("candidate capture", err)
 		}
-		if id, status := c.Review("fixture").Check(t.Context(), change, true); status != "passed" || len(id) != 40 {
+		// A grant with a gate runs it; one without records the candidate
+		// with checks not_run.
+		want := NotRun
+		if len(d.Gate) > 0 {
+			want = "passed"
+		}
+		if id, status, _ := c.Review("fixture").Check(t.Context(), change, true, "", ""); status != want || len(id) != 40 {
 			t.Fatal("candidate verification", status)
 		}
 	}

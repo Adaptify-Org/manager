@@ -38,13 +38,23 @@ type Checkout struct {
 	// may read at their own paths and never change. Manager knows nothing
 	// of what they hold. Without it, every hash of the grant stays as it was.
 	Read []string `yaml:"read,omitempty" json:",omitempty"`
+
+	// Gate names the project's own gate, a command and its arguments as a
+	// list, never a shell string, which Manager runs as the operator,
+	// unsandboxed, on a review's candidate. Without it no gate runs. No
+	// key of a copy, queue or approval holds it, so granting one keeps
+	// them all.
+	Gate []string `yaml:"gate,omitempty" json:",omitempty"`
 }
 
-// Equal reports whether two grants are the same, read folders in order.
-// A grant with a list cannot be compared with ==.
+// Equal reports whether two grants are the same, read folders and gate
+// arguments in order. A grant with a list cannot be compared with ==.
 func (d Checkout) Equal(o Checkout) bool {
 	if len(d.Read) == 0 && len(o.Read) == 0 {
 		d.Read, o.Read = nil, nil
+	}
+	if len(d.Gate) == 0 && len(o.Gate) == 0 {
+		d.Gate, o.Gate = nil, nil
 	}
 	return reflect.DeepEqual(d, o)
 }
@@ -76,6 +86,16 @@ func (d Checkout) Valid() bool {
 		}
 		info, err := os.Stat(path)
 		if err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	// A gate's arguments go to the program as they are, so only a NUL,
+	// which no argument can hold, and an empty program are refused.
+	if len(d.Gate) > 0 && d.Gate[0] == "" {
+		return false
+	}
+	for _, arg := range d.Gate {
+		if strings.ContainsRune(arg, 0) {
 			return false
 		}
 	}
@@ -295,12 +315,7 @@ func (d Checkout) sandbox(ctx context.Context, root, profile string) *exec.Cmd {
 		paths = append(paths, temp)
 	}
 	args := []string{"-D", "WORK=" + root, "-D", "OUTPUT=" + outputs(root), "-D", "TEMP=" + link}
-	path := "/usr/bin:/bin:/usr/sbin:/sbin"
-	for _, dir := range []string{d.Go, d.Node} {
-		if dir != "" {
-			path = dir + "/bin:" + path
-		}
-	}
+	path := d.path()
 	for key, path := range map[string]string{"GO": d.Go, "NODE": d.Node, "MODULES": d.Modules} {
 		if path == "" {
 			path = "/dev/null"
@@ -346,6 +361,18 @@ func (d Checkout) sandbox(ctx context.Context, root, profile string) *exec.Cmd {
 		cmd.Env = append(cmd.Env, "GOMODCACHE="+d.Modules)
 	}
 	return inGroup(cmd)
+}
+
+// path is a command's PATH: the grant's Node and Go toolchains, then the
+// system's own folders. A development command and a gate get the same.
+func (d Checkout) path() string {
+	path := "/usr/bin:/bin:/usr/sbin:/sbin"
+	for _, dir := range []string{d.Go, d.Node} {
+		if dir != "" {
+			path = dir + "/bin:" + path
+		}
+	}
+	return path
 }
 
 // inGroup runs a command in a process group of its own. A cancelled

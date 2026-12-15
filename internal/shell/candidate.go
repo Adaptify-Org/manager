@@ -9,88 +9,66 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
-	"strings"
 	"syscall"
 
 	"manager/internal/project"
+	"manager/internal/services"
 )
 
-// NotRun is the checks word of a candidate made without the fixed checks,
-// so that nobody reads their absence as a pass.
+// NotRun is the checks word of a candidate made without a gate, because
+// the project has none or the review asked for none, so that nobody reads
+// its absence as a pass.
 const NotRun = "not_run"
 
-// Check the exact submission in a fresh sandbox. Make a Git bundle before
-// any proposed code runs and move it outside the sandbox. Never use an
-// agent's repository, config or index to produce a release artifact.
-// Without fixed, no check runs, Git's own check included, and the bundle
-// is made from the same staged tree.
+// Check stages the exact submission in a fresh review copy and makes its
+// candidate commit and Git bundle there, under the development sandbox,
+// before any proposed code runs, then moves the bundle outside the copy.
+// Never use an agent's repository, config or index to produce a release
+// artifact. With gate and a gate the grant names, the gate then runs on
+// exactly that commit, its output going to file and its process group
+// listed in groups, and Manager keeps the candidate only when it passes.
+// Otherwise no check runs and the candidate's checks read not_run.
 // Satisfies: S1.21.2.
-func (c Config) Check(ctx context.Context, change Change, fixed bool) (string, string) {
+func (c Config) Check(ctx context.Context, change Change, gate bool, file, groups string) (string, string, *services.Gate) {
 	dst := c.Review("check")
 	clean, err := dst.Stage(ctx, change)
 	if err != nil {
-		return "", "staging_failed"
+		return "", "staging_failed", nil
 	}
 	defer clean()
-	if !fixed {
-		return dst.bundle(ctx, false, nil, NotRun)
+	out, err := dst.transfer(ctx, makeBundle)
+	if err != nil || !gitObject.Match(out) {
+		return "", "diff_or_bundle_failed", nil
 	}
-	files, err := dst.transfer(ctx, "/usr/bin/git diff --cached --name-only -z")
-	if err != nil {
-		return "", "paths_failed"
+	commit, dir, tmp := string(out), filepath.Dir(dst.store), dst.store+".bundle"
+	if os.Rename(filepath.Join(dst.store+".dev", "candidate.bundle"), tmp) != nil {
+		return "", "storage_failed", nil
 	}
-	checks, ok := candidateChecks(files)
-	if !ok {
-		return "", "unsupported_path"
+	defer os.Remove(tmp)
+	if os.Chmod(tmp, 0600) != nil {
+		return "", "storage_failed", nil
 	}
-	return dst.bundle(ctx, true, checks, "passed")
+	status, run := NotRun, (*services.Gate)(nil)
+	if gate && len(c.Checkout.Gate) > 0 {
+		run = c.Checkout.gate(ctx, dir, change.base, commit, tmp, file, groups)
+		if !Passed(run) {
+			return "", "checks_failed", run
+		}
+		status = "passed"
+	}
+	if ctx.Err() != nil || os.Rename(tmp, filepath.Join(dir, commit+".bundle")) != nil {
+		return "", "storage_failed", run
+	}
+	return commit, status, run
 }
 
-// gitCheck is the first of the fixed checks. Git refuses trailing
-// whitespace, a space before a tab in an indent, blank lines at the end of
-// a file and leftover conflict markers, so a candidate asked for without
-// the fixed checks is made without it too.
-const gitCheck = "/usr/bin/git diff --cached --check\n"
-
-const makeBundle = `tree=$(/usr/bin/git write-tree)
+const makeBundle = `set -eu
+tree=$(/usr/bin/git write-tree)
 commit=$(/usr/bin/git commit-tree "$tree" -p HEAD -m 'Private plan candidate')
 /usr/bin/git update-ref refs/heads/candidate "$commit"
 /usr/bin/git bundle create ../candidate.bundle refs/heads/candidate ^HEAD
 printf '%s' "$commit"
 `
-
-// bundle answers the candidate and status once checks pass and the bundle
-// is stored. With fixed, Git's own check runs before the bundle is made.
-func (c Config) bundle(ctx context.Context, fixed bool, checks []string, status string) (string, string) {
-	script := "set -eu\n"
-	if fixed {
-		script += gitCheck
-	}
-	out, err := c.transfer(ctx, script+makeBundle)
-	if err != nil || !gitObject.Match(out) {
-		return "", "diff_or_bundle_failed"
-	}
-	dir := filepath.Dir(c.store)
-	tmp := c.store + ".bundle"
-	if os.Rename(filepath.Join(c.store+".dev", "candidate.bundle"), tmp) != nil {
-		return "", "storage_failed"
-	}
-	defer os.Remove(tmp)
-	if os.Chmod(tmp, 0600) != nil {
-		return "", "storage_failed"
-	}
-	for _, cmd := range checks {
-		if _, err := c.sandboxed(ctx, cmd); err != nil {
-			return "", "checks_failed"
-		}
-	}
-	if ctx.Err() != nil || os.Rename(tmp, filepath.Join(dir, string(out)+".bundle")) != nil {
-		return "", "storage_failed"
-	}
-	return string(out), status
-}
 
 var (
 	candidateUnavailable = errors.New("candidate_unavailable")
@@ -215,73 +193,3 @@ func (h *Handover) Save(path string, home os.FileInfo) (int64, error) {
 
 // Close releases the stored bundle.
 func (h *Handover) Close() error { return h.file.Close() }
-
-// Only fixed checks over simple relative paths. Any project code they run
-// inherits the same offline development sandbox as the original executor.
-var checkPath = regexp.MustCompile(`^[a-zA-Z0-9._/-]+$`)
-
-func candidateChecks(files []byte) ([]string, bool) {
-	commands := map[string]bool{}
-	packages := map[string][]string{}
-	if len(files) < 2 || files[len(files)-1] != 0 {
-		return nil, false
-	}
-	for _, raw := range bytes.Split(files[:len(files)-1], []byte{0}) {
-		path := string(raw)
-		if !checkPath.Match(raw) || !filepath.IsLocal(path) || filepath.Clean(path) != path {
-			return nil, false
-		}
-		switch filepath.Ext(path) {
-		case ".go":
-			dir := filepath.Dir(path)
-			test := strings.TrimSuffix(strings.TrimSuffix(path, ".go"), "_test") + "_test.go"
-			packages[dir] = append(packages[dir], "./"+test)
-		case ".mod", ".sum":
-			commands["go test -count=1 ./..."] = true
-		case ".sh":
-			commands["if test -f ./"+path+"; then /bin/sh -n ./"+path+"; fi"] = true
-		case ".ts", ".tsx":
-			parts := strings.Split(path, "/")
-			if len(parts) < 3 || parts[0] != "apps" {
-				return nil, false
-			}
-			commands["apps/node_modules/.bin/tsc --noEmit -p apps/"+parts[1]] = true
-		case ".js", ".mjs", ".cjs":
-			commands["if test -f ./"+path+"; then node --check ./"+path+"; fi"] = true
-		}
-	}
-	for dir, tests := range packages {
-		commands[goChecks("./"+dir, tests)] = true
-	}
-	var checks []string
-	for command := range commands {
-		checks = append(checks, command)
-	}
-	sort.Strings(checks)
-	return checks, true
-}
-
-// Host integration tests may depend on services outside this sandbox.
-// Vet the entire package, then select tests from affected files. Only
-// identifier characters enter the regex. No repository text becomes shell
-// syntax. A failed test can never trigger a retry with a narrower filter.
-func goChecks(dir string, tests []string) string {
-	return "set -eu\npkg=" + dir + "\nset -- " + strings.Join(tests, " ") + `
-go vet "$pkg"
-pattern=""
-for file in "$@"; do
-  if test -f "$file"; then
-    names=$(/usr/bin/awk '/^func Test[A-Za-z0-9_]+\(/ {
-      sub(/^func /, ""); sub(/\(.*/, ""); print
-    }' "$file")
-    for name in $names; do pattern="${pattern:+$pattern|}$name"; done
-  fi
-done
-if test -z "$pattern"; then
-  go test -count=1 "$pkg"
-else
-  result=$(go test -v -count=1 -run "^($pattern)$" "$pkg")
-  printf '%s\n' "$result" | /usr/bin/grep -q '^--- PASS: Test'
-fi
-`
-}

@@ -24,6 +24,9 @@ type Node struct {
 	// Engine names the private file that keeps the engine's own words
 	// about a failed run. Only the operator's terminal shows it.
 	Engine string `json:"-"`
+	// GateOutput names the private file that keeps all a review's gate
+	// wrote, up to its bound. Only the operator's terminal shows it.
+	GateOutput string `json:"-"`
 }
 
 type lineage map[string]*runtime.Process
@@ -134,6 +137,11 @@ func FindTrace(project project.Project, r runtime.Registry, id string) (*Trace, 
 		if path := runtime.EnginePath(project.Dir, p.ID); p.Status == "failed" && path != "" {
 			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
 				node.Engine = path
+			}
+		}
+		if path := runtime.GatePath(project.Dir, p.ID); path != "" {
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+				node.GateOutput = path
 			}
 		}
 		trace.Totals.count(*p, node.Tokens)

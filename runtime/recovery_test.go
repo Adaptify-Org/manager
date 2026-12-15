@@ -202,3 +202,126 @@ func TestRecoverAbandonedReply(t *testing.T) {
 		t.Fatal("a recovered reply counted as measured:", got)
 	}
 }
+
+// A gate's folder that a Manager left when it ended before its cleanup
+// goes on recovery only once its gate is known to be over: never while
+// another Manager on the home holds the gate lock, whose gate may use any
+// folder there; then once recovery has ended its listed group, or when
+// it names no entry; and never while the entry it names still lists a
+// group, as a running Manager's run does.
+// Verifies: S1.21.2, S1.13.1.
+func TestRecoverGateFolders(t *testing.T) {
+	home, err := os.MkdirTemp("", "ag-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(home)
+	h, err := Open(home, filepath.Join(home, "worker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := agent.Load("../examples/team/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "alice-dev"
+	a := c.Actors[name]
+	a.Agent.Driver = "docker-agent"
+	abandoned := func() Process {
+		return Process{ID: rand.Text(), Actor: name, Definition: a, Started: time.Now(), Status: "running", Revision: 1}
+	}
+	first := abandoned()
+	if err := h.save(&Registry{Team: c.Team, Revision: 1, Processes: []Process{first}}); err != nil {
+		t.Fatal(err)
+	}
+	// A group listed by the abandoned run, and one listed by a run that
+	// recovery does not end.
+	group := func(dir string) (int, chan struct{}) {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("/bin/sleep", "600")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+		done := make(chan struct{})
+		go func() {
+			cmd.Wait()
+			close(done)
+		}()
+		if _, err := shell.ListGroup(dir, cmd.Process.Pid); err != nil {
+			t.Fatal(err)
+		}
+		return cmd.Process.Pid, done
+	}
+	ended, endedDone := group(h.groupsPath(first.ID))
+	runs := filepath.Join(home, "running.groups")
+	running, runningDone := group(runs)
+	workspaces := filepath.Join(home, "workspaces")
+	if err := os.Mkdir(workspaces, 0700); err != nil {
+		t.Fatal(err)
+	}
+	folder := func(name, entry string) string {
+		dir := filepath.Join(workspaces, ".gate-"+name)
+		for _, sub := range []string{"repo", "home", "tmp"} {
+			if err := os.MkdirAll(filepath.Join(dir, sub), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// What a gate leaves that it cannot write, as Go's module cache.
+		if err := os.WriteFile(filepath.Join(dir, "tmp", "left"), nil, 0600); err != nil || os.Chmod(filepath.Join(dir, "tmp"), 0500) != nil {
+			t.Fatal(err)
+		}
+		if entry != "" {
+			if err := os.WriteFile(filepath.Join(dir, "group"), []byte(entry), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	listed := folder("listed", filepath.Join(h.groupsPath(first.ID), "group-"+strconv.Itoa(ended)))
+	unlisted := folder("unlisted", "")
+	used := folder("used", filepath.Join(runs, "group-"+strconv.Itoa(running)))
+	there := func(dir string) bool {
+		_, err := os.Lstat(dir)
+		return err == nil
+	}
+	// Another Manager's gate holds the lock: recovery ends the abandoned
+	// run's group and removes no folder.
+	lock, err := os.OpenFile(filepath.Join(workspaces, "gate.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil || syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		t.Fatal(err)
+	}
+	r, err := h.Snapshot()
+	if err != nil || r.Processes[0].Status != "exited" {
+		t.Fatalf("%+v %v", r.Processes, err)
+	}
+	select {
+	case <-endedDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("recovery left the listed group running")
+	}
+	if !there(listed) || !there(unlisted) || !there(used) {
+		t.Fatal("recovery removed a gate folder while the gate lock was held")
+	}
+	lock.Close()
+	// The next recovery, with the lock free and no Process left to end,
+	// removes the folders whose gates are over and keeps the one whose
+	// entry still lists a group.
+	if r, err := h.Snapshot(); err != nil || len(r.Processes) != 1 || r.Processes[0].Status != "exited" {
+		t.Fatalf("%+v %v", r.Processes, err)
+	}
+	if there(listed) || there(unlisted) {
+		t.Fatal("recovery left a gate folder whose gate is over")
+	}
+	if !there(used) {
+		t.Fatal("recovery removed a folder whose gate's group is still listed")
+	}
+	select {
+	case <-runningDone:
+		t.Fatal("recovery ended a group it did not list")
+	default:
+	}
+}

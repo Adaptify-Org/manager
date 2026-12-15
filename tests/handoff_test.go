@@ -126,17 +126,19 @@ connections:
 			Activity    struct{ Role string }
 			Accounts    []struct{ Name, Provider string }
 			Terminals   map[string]struct{ Live, Network bool }
-			Workspace   string   `json:"shell_workspace"`
-			Development []string `json:"development_projects"`
-			Handoff     bool     `json:"supports_review_handoff"`
-			Handover    bool     `json:"supports_candidate_handover"`
-			Capture     bool     `json:"supports_session_capture"`
-			Read        bool     `json:"supports_read_folders"`
+			Workspace   string          `json:"shell_workspace"`
+			Development []string        `json:"development_projects"`
+			Handoff     bool            `json:"supports_review_handoff"`
+			Handover    bool            `json:"supports_candidate_handover"`
+			Capture     bool            `json:"supports_session_capture"`
+			Read        bool            `json:"supports_read_folders"`
+			Gates       map[string]bool `json:"development_gates"`
 		}
 		raw := s.run(append([]string{"inspect", "builder"}, check...)...)
 		if json.Unmarshal([]byte(raw), &report) != nil || report.Project != "cortexos" || report.Actor.Role != "builder" || report.Activity.Role != "builder" ||
 			len(report.Accounts) != 1 || report.Accounts[0].Name != "main" || report.Accounts[0].Provider != providerOf(model) || len(report.Terminals) != 1 || report.Terminals["scratch"].Live ||
 			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff || !report.Handover || !report.Capture || !report.Read ||
+			len(report.Gates) != 2 || report.Gates["app"] || report.Gates["other"] ||
 			strings.Contains(raw, root) {
 			t.Fatal(raw)
 		}
@@ -168,9 +170,11 @@ connections:
 	if got := s.task("builder", check, true); got.ChangeID != first.ChangeID || string(got.Result) != `"isolated"` {
 		t.Fatal(got)
 	}
+	// The grant of app names no gate, so a review with verify_changes
+	// records its candidate with checks not_run and runs nothing.
 	verify := strings.Replace(check, `"review","project"`, `"checked","verify_changes":true,"project"`, 1)
 	got := s.task("builder", verify, true)
-	if len(got.Candidate) != 40 || got.Checks != "passed" || got.ChangeID != first.ChangeID {
+	if len(got.Candidate) != 40 || got.Checks != "not_run" || got.Gate != nil || got.ChangeID != first.ChangeID {
 		t.Fatal(got)
 	}
 	// The application takes the recorded candidate as a new private file and
@@ -287,7 +291,7 @@ connections:
 	if start.Actor != "builder" ||
 		start.Process != reply.ProcessID || start.RequestID != "api-checked" || start.InstanceID == "" || start.InstanceID != reply.InstanceID ||
 		reply.Status != "succeeded" || string(reply.Result) != `"isolated"` || reply.Error != "" || reply.ChangeID != first.ChangeID ||
-		len(reply.Candidate) != 40 || reply.Checks != "passed" || !backend(reply.BackendID) || reply.Account != "main" || reply.Model != model {
+		len(reply.Candidate) != 40 || reply.Checks != "not_run" || !backend(reply.BackendID) || reply.Account != "main" || reply.Model != model {
 		t.Fatal(start, reply)
 	}
 	bad := strings.Replace(capture, `"build"`, `"invalid","verify_changes":true`, 1)
@@ -305,61 +309,11 @@ connections:
 			t.Fatal(i, got)
 		}
 	}
-	// A change the fixed checks refuse gets no candidate by default. Asked
-	// for no checks, the review records the candidate with checks not_run,
-	// which history and trace show too, and it is handed over as any other.
-	green := strings.Repeat("f", 64)
-	broken := s.task("builder", strings.NewReplacer(`"build"`, `"broken"`, red, green, "handoff fixture", "broken handoff fixture").Replace(capture), true)
-	if len(broken.ChangeID) != 64 {
-		t.Fatal(broken)
-	}
-	refuse := strings.NewReplacer(`"checked"`, `"broken-checked"`, first.ProcessID, broken.ProcessID, red, green, first.ChangeID, broken.ChangeID).Replace(verify)
-	if got := s.task("builder", refuse, true); got.Candidate != "" || got.Checks != "checks_failed" || got.ChangeID != broken.ChangeID {
-		t.Fatal(got)
-	}
-	unchecked := s.task("builder", strings.Replace(refuse, `"broken-checked"`, `"unchecked","checks":"none"`, 1), true)
-	if len(unchecked.Candidate) != 40 || unchecked.Checks != "not_run" || unchecked.ChangeID != broken.ChangeID || string(unchecked.Result) != `"isolated"` {
+	// Asked for no checks, the review records the candidate with checks
+	// not_run too, and it is handed over as any other.
+	unchecked := s.task("builder", strings.Replace(verify, `"checked"`, `"unchecked","checks":"none"`, 1), true)
+	if len(unchecked.Candidate) != 40 || unchecked.Checks != "not_run" || unchecked.Gate != nil || unchecked.ChangeID != first.ChangeID || string(unchecked.Result) != `"isolated"` {
 		t.Fatal(unchecked)
-	}
-	// A path the fixed checks cannot check answers unsupported_path and no
-	// candidate by default. Asked for no checks, it gets one with not_run.
-	other := strings.Repeat("9", 64)
-	odd := s.task("builder", strings.NewReplacer(`"build"`, `"odd"`, red, other, "handoff fixture", "unsupported handoff fixture").Replace(capture), true)
-	if len(odd.ChangeID) != 64 {
-		t.Fatal(odd)
-	}
-	oddCheck := strings.NewReplacer(`"checked"`, `"odd-checked"`, first.ProcessID, odd.ProcessID, red, other, first.ChangeID, odd.ChangeID).Replace(verify)
-	if got := s.task("builder", oddCheck, true); got.Candidate != "" || got.Checks != "unsupported_path" || got.ChangeID != odd.ChangeID {
-		t.Fatal(got)
-	}
-	oddNone := strings.Replace(oddCheck, `"odd-checked"`, `"odd-unchecked","checks":"none"`, 1)
-	if got := s.task("builder", oddNone, true); len(got.Candidate) != 40 || got.Checks != "not_run" || got.ChangeID != odd.ChangeID {
-		t.Fatal(got)
-	}
-	// Git's whitespace check is one of the fixed checks. Trailing whitespace
-	// answers diff_or_bundle_failed and no candidate by default. Asked for no
-	// checks, the change gets its candidate with not_run, whitespace and all.
-	loose := strings.Repeat("8", 64)
-	spaced := s.task("builder", strings.NewReplacer(`"build"`, `"spaced"`, red, loose, "handoff fixture", "spaced handoff fixture").Replace(capture), true)
-	if len(spaced.ChangeID) != 64 {
-		t.Fatal(spaced)
-	}
-	spacedCheck := strings.NewReplacer(`"checked"`, `"spaced-checked"`, first.ProcessID, spaced.ProcessID, red, loose,
-		first.ChangeID, spaced.ChangeID, "handoff fixture", "spaced handoff fixture").Replace(verify)
-	if got := s.task("builder", spacedCheck, true); got.Candidate != "" || got.Checks != "diff_or_bundle_failed" || got.ChangeID != spaced.ChangeID {
-		t.Fatal(got)
-	}
-	spacedNone := s.task("builder", strings.Replace(spacedCheck, `"spaced-checked"`, `"spaced-unchecked","checks":"none"`, 1), true)
-	if len(spacedNone.Candidate) != 40 || spacedNone.Checks != "not_run" || spacedNone.ChangeID != spaced.ChangeID {
-		t.Fatal(spacedNone)
-	}
-	taken := filepath.Join(realDir(t), "spaced.bundle")
-	if raw := s.run("candidate", spacedNone.Candidate, taken); !strings.Contains(raw, `"status":"succeeded"`) {
-		t.Fatal(raw)
-	}
-	gitIn(scratch, "fetch", "-q", taken, "refs/heads/candidate")
-	if kept := gitIn(scratch, "show", spacedNone.Candidate+":spaced.txt"); kept != "spaced \n" {
-		t.Fatalf("candidate lost the whitespace: %q", kept)
 	}
 	type entry struct {
 		RequestID string `json:"request_id"`
@@ -373,17 +327,14 @@ connections:
 		t.Fatal("history", history)
 	}
 	// History and trace show the word each review that asked for a
-	// candidate answered, with Manager's fixed checks or without.
-	for request, word := range map[string]string{
-		"checked": "passed", "broken-checked": "checks_failed", "unchecked": "not_run", "odd-checked": "unsupported_path", "odd-unchecked": "not_run",
-		"spaced-checked": "diff_or_bundle_failed", "spaced-unchecked": "not_run",
-	} {
+	// candidate answered: not_run on a project without a gate.
+	for request, word := range map[string]string{"checked": "not_run", "api-checked": "not_run", "unchecked": "not_run"} {
 		if i := slices.IndexFunc(history, func(p entry) bool { return p.RequestID == request }); i < 0 || history[i].Handoff.Checks != word {
 			t.Fatal("history", request, history)
 		}
 		var traced struct{ Root struct{ Checks string } }
 		if err := json.Unmarshal([]byte(s.run("trace", request, "--json")), &traced); err != nil || traced.Root.Checks != word ||
-			!strings.Contains(s.run("trace", request), " checks="+word) {
+			!strings.Contains(s.run("trace", request), " checks="+word) || strings.Contains(s.run("trace", request), " gate") {
 			t.Fatal("trace", request, traced, err)
 		}
 	}

@@ -69,7 +69,8 @@ func (n *accountName) UnmarshalJSON(data []byte) error {
 }
 
 // Only "none" is a word for checks: it asks a review for its candidate
-// without Manager's fixed checks. Absence keeps them.
+// without the project's gate. Absence runs the gate where the operator
+// granted one.
 type checksWord string
 
 func (w *checksWord) UnmarshalJSON(data []byte) error {
@@ -89,6 +90,7 @@ type TaskResponse struct {
 	Model      string          `json:"model,omitempty"`
 	Candidate  string          `json:"candidate,omitempty"`
 	Checks     string          `json:"checks,omitempty"`
+	Gate       *services.Gate  `json:"gate,omitempty"`
 	ChangeID   string          `json:"change_id,omitempty"`
 	InstanceID string          `json:"instance_id,omitempty"`
 	RequestID  string          `json:"request_id,omitempty"`
@@ -503,8 +505,12 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			shown = follow(task.Record, stream.Emit)
 		}
 	}
-	result, runErr := taskWithHandoff(ctx, h, name, q, &res, func() (json.RawMessage, error) {
-		return task.Run(ctx, lease)
+	// One deadline for the task: a review's gate and staging and the
+	// engine's turn all come out of it, on either route.
+	timed, cancel := task.Start(ctx)
+	defer cancel()
+	result, runErr := taskWithHandoff(timed, h, name, task.Groups, q, &res, func() (json.RawMessage, error) {
+		return task.Run(timed, lease)
 	})
 	shown()
 	err = h.locked(func(r *Registry) error {
@@ -516,8 +522,14 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		if runErr == nil && q.Review != nil && q.source(*r, name) == nil {
 			runErr, result, res.ChangeID = handoffFailed("changed"), nil, ""
 		}
+		// A send's review whose gate failed, and a review whose gate used
+		// the deadline up, keep what the gate did.
+		gated := errors.Is(runErr, errGateFailed) || errors.Is(runErr, errGateTimeout)
 		if runErr != nil {
-			res.Candidate, res.Checks = "", ""
+			res.Candidate = ""
+			if !gated {
+				res.Checks, res.Gate = "", nil
+			}
 		}
 		mergeObservations(task.Usage, p.Usage)
 		p.Usage = task.Usage
@@ -533,11 +545,15 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			p.finish("stopped")
 		} else if runErr != nil {
 			p.Failure, p.Cause = runErr.Error(), p.cause(runErr)
+			if gated && p.Handoff != nil {
+				p.Handoff.Checks, p.Handoff.Gate = res.Checks, res.Gate
+			}
 			p.finish("failed")
 		} else {
 			if p.Handoff != nil {
 				// Only a recorded candidate can be handed over later.
 				p.Handoff.ChangeID, p.Handoff.Candidate, p.Handoff.Checks = res.ChangeID, res.Candidate, res.Checks
+				p.Handoff.Gate = res.Gate
 			}
 			p.finish("succeeded")
 		}

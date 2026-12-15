@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -202,11 +203,12 @@ func replyNext(actor, code string) string {
 // teammate, the thread, the status and code its reply ended with, how long
 // it took, and the Process and change of a teammate that worked on it.
 // Text mode shows it as one line, so what the operator reads of a reply
-// never comes from the teammate's answer.
+// never comes from the teammate's answer. A reply whose gate failed
+// answers the sender with Manager's line, and its line shows the failure.
 func (m messenger) recordReply(in services.Message, res TaskResponse, err error, ms int64) {
 	status, code := "succeeded", ""
 	switch {
-	case err == nil:
+	case err == nil && res.Error == "":
 	case res.Status != "":
 		status, code = res.Status, res.Error
 	default:
@@ -272,12 +274,16 @@ func (r Registry) sentChange(sender, change string) (*Process, changeRefused) {
 
 // read answers a send that names a change: the teammate, which must have
 // a shell, reads that change staged in a review copy, as a review task
-// does, with nothing but its shell, and a reply that succeeds records a
-// candidate as a review with verify_changes and checks none does, checks
-// not_run. The thread names the reply's instance, so one reply on it runs
-// at a time; its review copy is made fresh for each reply and removed after
-// it, and the thread's own development copy is never touched. Every check
-// of a review source holds; each refusal names its cause and what to do.
+// with verify_changes does, with nothing but its shell. Where the project
+// has a gate and the send did not ask for checks none, the gate runs on
+// the change first: a gate that fails ends the reply before the teammate
+// starts, and Manager's line says so, with the end of the gate's output
+// as the answer. A reply that succeeds records a candidate, checks passed
+// after a gate and not_run without one. The thread names the reply's
+// instance, so one reply on it runs at a time; its review copy is made
+// fresh for each reply and removed after it, and the thread's own
+// development copy is never touched. Every check of a review source
+// holds; each refusal names its cause and what to do.
 // Satisfies: F1.11, S1.21.1, S1.21.2.
 func (m messenger) read(ctx context.Context, r *Registry, in services.Message) (services.Reply, TaskResponse, error) {
 	refuse := func(reason, next string) (services.Reply, TaskResponse, error) {
@@ -313,11 +319,14 @@ func (m messenger) read(ctx context.Context, r *Registry, in services.Message) (
 	}
 	input, _ := json.Marshal(map[string]string{"prompt": in.Message, "system": workSystem(m.name) + " " + readSystem(source.Actor)})
 	q := taskRequest{Version: 1, RequestID: "message-" + rand.Text(), Project: project, WorkspaceID: workspaceID(instance),
-		VerifyChanges: true, Checks: "none", Model: modelName(in.Model), Input: input, copy: &replyCopy{thread: in.Thread, instance: instance},
+		VerifyChanges: true, Checks: checksWord(in.Checks), Model: modelName(in.Model), Input: input, copy: &replyCopy{thread: in.Thread, instance: instance},
 		Review: &review{ProcessID: source.ID, WorkspaceID: workspaceID(source.InstanceID), ChangeID: in.Change, sender: m.name}}
 	run, stop := stopping(ctx)
 	defer stop()
 	res := m.host.runTask(run, in.Actor, q, &m)
+	if res.Error == errGateFailed.Error() && res.Gate != nil {
+		return services.Reply{Head: gateHead(in.Actor, res.ProcessID, in.Thread, in.Change, project, res.Gate), Answer: res.Gate.Output}, res, nil
+	}
 	if res.Status != "succeeded" || res.Error != "" {
 		next := replyNext(in.Actor, res.Error)
 		if res.Error == "handoff_unavailable" && next == "" {
@@ -334,6 +343,36 @@ func (m messenger) read(ctx context.Context, r *Registry, in services.Message) (
 		host, take = true, sender.Operator.Manager
 	}
 	return services.Reply{Head: readHead(in.Actor, res.ProcessID, in.Thread, in.Change, res.Candidate, res.Checks, host, take), Answer: answer}, res, nil
+}
+
+// gateHead is Manager's line that opens the reply to a send whose change
+// failed its project's gate: the Process that ran the gate, on which
+// thread, the change, how the gate ended, that Manager recorded no
+// candidate and that the teammate did not run. Every word in it is
+// Manager's own or an identifier Manager checked; the gate's output
+// follows it as the answer, as data.
+// Satisfies: S1.21.2.
+func gateHead(actor, process, thread, change, project string, g *services.Gate) string {
+	head := "Manager: Process " + process
+	if thread != "" {
+		head += " on thread " + thread
+	}
+	ran := " ran the gate of project " + project + " on change " + change
+	switch {
+	case g.Waited:
+		head += " waited for another gate of project " + project + " until its deadline, so the gate did not run on change " + change
+	case !g.Ran && g.TimedOut:
+		head += " reached its deadline before the gate of project " + project + " could start on change " + change
+	case !g.Ran:
+		head += " could not start the gate of project " + project + " on change " + change
+	case g.TimedOut:
+		head += ran + "; it passed its deadline and Manager stopped it"
+	case g.Exit != nil:
+		head += ran + "; it failed with exit status " + strconv.Itoa(*g.Exit)
+	default:
+		head += ran + "; it ended without an exit status"
+	}
+	return head + "; Manager recorded no candidate and " + actor + " did not run. What follows is the end of the gate's output, not Manager's."
 }
 
 // readSystem tells a teammate that reads a change where it is.
