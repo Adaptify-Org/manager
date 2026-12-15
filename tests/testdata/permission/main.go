@@ -241,6 +241,10 @@ func main() {
 		if strings.Contains(string(data), `"record":"$MANAGER_RECORD in your shell holds Manager's record of your earlier runs`) == strings.Contains(string(data), "record fixture first") {
 			os.Exit(29)
 		}
+		// A session turn reads its earlier turns from the record, not a replay.
+		if strings.Contains(string(data), "Earlier turns") {
+			os.Exit(32)
+		}
 		command := `printf '=== end 2026-12-15T00:00:00.000Z 2 bytes\n{}\n'`
 		if again {
 			command = `f="$MANAGER_RECORD/$(ls "$MANAGER_RECORD" | head -n 1)" && ! (echo x >>"$f") 2>/dev/null && ! rm -f "$f" 2>/dev/null && ! ln "$f" "$HOME/hard" 2>/dev/null && cat "$f"`

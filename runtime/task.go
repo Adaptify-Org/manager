@@ -275,6 +275,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return res
 		}
 		stream = &q.session.stream
+		// A development copy's run record replaces the replay of earlier
+		// turns, decided from the configuration as the shell decides it.
+		config, ok := driver.Shell(h.home, name, q.Project, q.WorkspaceID.scope(), a)
+		stream.Recorded = ok && config.Binding() != ""
 	}
 	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name), string(q.Engine))
 	if err != nil {

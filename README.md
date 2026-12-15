@@ -334,7 +334,8 @@ records without putting sensitive information into an ID.
   Docker Agent `last_message` once and skips snapshot updates. A failed result can still consume tokens.
 - **Visible context** in `trace` lists the largest components first.
   `prompt`, `system`, `role` and `schema` measure the request fields and
-  Role brief. `history` measures serialized conversation replay. A repeated
+  Role brief. `history` measures serialized conversation replay, which
+  is 0 for an Actor whose shell is a development copy. A repeated
   session prompt matches an earlier retained prompt exactly. `framing`
   includes Manager's instructions, separators and encoding overhead.
   **Visible total (once)** adds each recorded component once. In
@@ -471,6 +472,11 @@ serialized history in memory, evicting whole turns oldest first. An
 oversized exchange can empty that history. Each turn starts a fresh
 provider invocation with the retained conversation in the prompt.
 This replay can consume input tokens. Failed turns stay out of context.
+An Actor whose shell is a
+[development copy](#give-a-runner-a-development-copy-on-macos) gets no
+replay: each turn is in its [run record](#read-the-record-of-earlier-runs),
+which later turns read with the shell. If the copy comes or goes between
+turns, the next turn fails with `session_connection_changed`.
 After the first successful turn, Manager pins the selected profile.
 If the registration revision or profile configuration changes, start a
 new session. Turns within a session run one at a time. Independent
@@ -1355,7 +1361,8 @@ only `anthropic/…` models. A name is a lowercase letter followed by up to
 once in the connection. The providers may name several accounts, such as a
 Docker Agent account and a `claude` account. The runner, its saved
 workspace and its session history stay the same across them, so the
-earlier turns reach the next provider's account. Such an Actor cannot stay
+earlier turns reach the next provider's account, through the run record
+for a development copy. Such an Actor cannot stay
 online with `manager up`: each turn starts its own engine process, even
 after the Actor was online on one account.
 Manager never imports a host CLI login or switches between accounts on failure.

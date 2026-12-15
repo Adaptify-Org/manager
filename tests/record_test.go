@@ -64,8 +64,9 @@ func endEntry(status, code string) recordEntry {
 // of the instance finds the record named in its envelope and reads the
 // earlier run whole, but can change nothing in it. Output that looks like
 // an entry header stays inside its entry, and a failed run ends with an
-// end entry too.
-// Verifies: F1.25.
+// end entry too. A session's second turn gets no replay, and each turn
+// keeps its own record.
+// Verifies: F1.25, F1.13.
 func TestRunRecord(t *testing.T) {
 	if goruntime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
@@ -162,6 +163,18 @@ connections:
 	for _, file := range []string{recordOf(t, home, first.ProcessID), recordOf(t, home, again.ProcessID), recordOf(t, home, fails.ProcessID)} {
 		if info, err := os.Lstat(file); err != nil || info.Mode() != 0400 {
 			t.Fatal(info, err)
+		}
+	}
+	turns := s.converse("builder", fmt.Sprintf(body, "turn-1", "record fixture turn"), fmt.Sprintf(body, "turn-2", "record fixture turn"))
+	for _, turn := range turns {
+		got := readRecord(t, recordOf(t, home, turn.ProcessID))
+		if turn.Status != "succeeded" || got[1] != (recordEntry{"request", `{"prompt":"record fixture turn"}`}) || got[len(got)-1] != endEntry("succeeded", "") {
+			t.Fatalf("%+v %q", turn.TaskResponse, got)
+		}
+	}
+	for _, p := range s.registry().Processes {
+		if strings.HasPrefix(p.RequestID, "turn-") && (p.Usage == nil || p.Usage.HistoryBytes != 0 || p.Usage.Repeated) {
+			t.Fatal("replayed a recorded session", p.RequestID, p.Usage)
 		}
 	}
 }
