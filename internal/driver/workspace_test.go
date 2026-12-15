@@ -102,19 +102,23 @@ func TestWorkspaceScope(t *testing.T) {
 	base := resolve(home, "app", "openai/model", "primary", c)
 	if runtime.GOOS == "darwin" {
 		profile := c
-		profile.Development = map[string]shell.Checkout{"app": {Root: home, Branch: "feature/example"}}
+		source, err := filepath.EvalSymlinks(t.TempDir()) // A checkout apart from the registry.
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile.Development = map[string]shell.Checkout{"app": {Root: source, Branch: "feature/example"}}
 		shared := resolve(home, "app", "openai/model", "primary", profile)
 		a := agent.Actor{Identity: profile.Identity, Role: profile.Role, Connection: "primary", Networks: profile.Networks, Agent: agent.Agentfile{Driver: profile.Driver, Model: "openai/model", MCP: profile.MCP}}
 		names := DevelopmentProjects(home, "builder", a)
 		authorized, ok := Shell(home, "builder", "app", strings.Repeat("a", 64), a)
 		other, otherOK := Shell(home, "builder", "other", strings.Repeat("a", 64), a)
-		if !ok || !otherOK || len(names) != 1 || names[0] != "app" || shared.Checkout.Root != "" || other.Checkout.Root != "" || authorized.Checkout.Root != home {
+		if !ok || !otherOK || len(names) != 1 || names[0] != "app" || shared.Checkout.Root != "" || other.Checkout.Root != "" || authorized.Checkout.Root != source {
 			t.Fatal("wrong project or workspace scope")
 		}
 		// Another repository's checkout never finds this copy.
-		elsewhere := filepath.Join(home, "elsewhere")
+		elsewhere, err := filepath.EvalSymlinks(t.TempDir())
 		profile.Development = map[string]shell.Checkout{"app": {Root: elsewhere, Branch: "feature/example"}}
-		if os.Mkdir(elsewhere, 0700) != nil || store(resolve(home, "app", "openai/model", "primary", profile)) == store(shared) {
+		if err != nil || store(resolve(home, "app", "openai/model", "primary", profile)) == store(shared) {
 			t.Fatal("workspace crossed checkout boundary")
 		}
 		if moved, ok := Shell(home, "builder", "app", strings.Repeat("a", 64), a); !ok || store(moved) == store(authorized) {

@@ -1633,7 +1633,10 @@ this entry to its `connections` map. An account holds the `driver`,
 `executable` and `config_dir` once. Each provider of a connection names
 the account it runs on, and all of one connection's providers name the same
 account. Several connections may share an account. Use a dedicated private
-directory for each account.
+directory for each account. Before anything starts, Manager refuses with
+`connection_unsafe` a connection whose volume, development copy, toolchain
+or terminal checkout is, holds or lies inside any account's `config_dir`
+or the Manager home.
 
 ```yaml
 version: 2
@@ -1732,14 +1735,16 @@ one by name as with Docker Agent. A connection on this account may hold a
 does. The CLI sees them only as the Manager tool `mcp__manager__shell` in
 `--allowedTools`. Manager's tool server runs the container or the macOS
 development sandbox from your connection and approvals, as for Docker
-Agent, and neither gets `config_dir`, the CLI's `HOME` or this host file
-unless you approve one of them as a checkout, volume or toolchain. The
+Agent. Neither gets `config_dir` or this host file, which no grant may
+overlap, nor the CLI's `HOME` unless you grant a folder in it, and a
+command gets no open file beyond its standard input, output and error. The
 saved workspace belongs to the Actor: the same Actor on a Docker Agent
 account and on a claude account resumes the same `/work` save and
 development copies. Each run is bound to the account's executable file as
-it was at the start, so if `claude` is updated during a run, that run's
-next Manager tool call fails, a terminal's shell included; the next run
-uses the new file. The Actor cannot stay online with `manager up`.
+it was at the start, so point the account's `executable` at a pinned copy
+of the CLI that does not update itself: an update during a run fails that
+run's next Manager tool call and closes an open terminal. The Actor cannot
+stay online with `manager up`.
 Sessions and live usage work as with Docker Agent; the context
 limit stays unknown. A run that ends before the CLI's final total, such
 as a stopped one, keeps its counts marked partial: reports and budgets

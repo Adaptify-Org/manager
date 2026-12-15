@@ -47,8 +47,15 @@ type Meter interface {
 	Usage(Usage)
 }
 
-// Prepare checks the request and host policy before reserving a Process.
-// The caller may select only an approved alias on the existing connection.
+// Ready checks the engine's version, or the Claude CLI's login, in an
+// engine process. The caller runs it after each refusal that needs none.
+func (t *Task) Ready(ctx context.Context) error {
+	return t.profile.ready(ctx)
+}
+
+// Prepare checks the request and host policy before reserving a Process,
+// without starting an engine process; Ready does that. The caller may
+// select only an approved alias on the existing connection.
 func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage, stream *Stream, timeout time.Duration, engine string) (*Task, error) {
 	t := &Task{timeout: timeout}
 	if engine != "" && !a.Agent.ModelTask() {
@@ -99,9 +106,6 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		return nil, err
 	}
 	t.InboxBinding = inboxBinding(a, approved)
-	if err := approved.ready(ctx); err != nil {
-		return nil, err
-	}
 	t.profile = approved
 	t.Connection = approved.Name
 	t.Usage = &Usage{PromptBytes: len(q.Prompt), SystemBytes: len(q.System), SchemaBytes: len(q.Schema), RoleBytes: len(brief)}

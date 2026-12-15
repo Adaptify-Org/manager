@@ -25,6 +25,7 @@ func TestVolume(t *testing.T) {
 		t.Fatal(err, string(out))
 	}
 	write(t, dir+"/README.md", "secret review")
+	login := realDir(t)
 	for _, model := range []string{"openai/gpt-5", "anthropic/claude-sonnet-4-5"} {
 		t.Run(model, func(t *testing.T) {
 			s := newSandbox(t)
@@ -48,7 +49,7 @@ connections:
     volumes:
       blue: {root: %q, files: [README.md]}
       green: {root: %q, files: [README.md]}
-`, exe, dir, model, dir, dir)
+`, exe, login, model, dir, dir)
 			path := s.run("connection", "path")
 			write(t, path, host)
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -173,7 +174,7 @@ connections:
 			finish("received")
 			start("replay", "blue", "")("received")
 			// A reused alias must not carry a file grant to another profile.
-			write(t, path, strings.Replace(host, fmt.Sprintf("config_dir: %q", dir), fmt.Sprintf("config_dir: %q", t.TempDir()), 1))
+			write(t, path, strings.Replace(host, fmt.Sprintf("config_dir: %q", login), fmt.Sprintf("config_dir: %q", t.TempDir()), 1))
 			finish = start("different-profile", "blue", "")
 			q = pending(t, s)
 			if q.Tool != "manager.read" {

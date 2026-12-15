@@ -152,7 +152,68 @@ func load(home, name string, a agent.Actor) (connection, error) {
 		}
 	}
 	c.Name = a.Connection
-	return c, c.validate()
+	err = c.validate()
+	if err == nil {
+		err = c.apart(home, file.Accounts)
+	}
+	return c, err
+}
+
+// apart refuses a path granted to commands, as a volume, development copy,
+// toolchain or terminal checkout, that is, holds or lies inside an
+// account's login folder or the Manager home, before anything starts.
+// Satisfies: F1.8.
+func (c connection) apart(home string, accounts map[string]account) error {
+	var granted []string
+	for _, storage := range c.Volumes {
+		granted = append(granted, storage.Root)
+	}
+	for _, d := range c.Development {
+		granted = append(granted, d.Root, d.Go, d.Node, d.Modules, d.Dependencies)
+	}
+	for _, terminal := range c.Terminals {
+		granted = append(granted, terminal.Root)
+		for _, extra := range terminal.Volumes {
+			granted = append(granted, extra.Root)
+		}
+	}
+	private := []string{canonical(home)}
+	for _, login := range accounts {
+		if login.ConfigDir != "" {
+			private = append(private, canonical(login.ConfigDir))
+		}
+	}
+	for _, path := range granted {
+		if path == "" {
+			continue
+		}
+		path = canonical(path)
+		for _, p := range private {
+			if path == p || within(path, p) || within(p, path) {
+				return errors.New("connection_unsafe")
+			}
+		}
+	}
+	return nil
+}
+
+// canonical resolves the longest existing part of a path through its links.
+func canonical(path string) string {
+	path, _ = filepath.Abs(path)
+	rest := ""
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		if dir == filepath.Dir(dir) {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+	}
+}
+
+func within(path, dir string) bool {
+	return strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
 
 func executable(path string) bool {
