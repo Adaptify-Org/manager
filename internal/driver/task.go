@@ -42,6 +42,11 @@ type Task struct {
 	run          func(context.Context, *os.File) (json.RawMessage, error)
 	words        engineWords
 
+	// conv is the conversation the Claude CLI keeps for this turn of the
+	// operator's text session, and resume marks a turn that continues it.
+	conv   *conversation
+	resume bool
+
 	// notesTeam marks an online Agent team written for tasks that start on
 	// the Actor's notes.
 	notesTeam bool
@@ -159,7 +164,7 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		t.Usage.RoleBytes = 0
 	}
 	if stream != nil {
-		if err := t.converse(stream, &q.Prompt, q.Schema == nil); err != nil {
+		if err := t.converse(stream, &q.Prompt, q.Schema == nil, home, account); err != nil {
 			return nil, err
 		}
 	}
@@ -178,13 +183,14 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			}{Role: brief, Request: q}
 			// Read the Actor's notes under the lease, from the save its shell
 			// restores or the development copy as it is. Only the model
-			// receives them.
-			if notes, ok := t.Workspace.Notes(); ok {
+			// receives them. A turn that resumes the CLI's conversation has
+			// them, and the record line, from its first turn.
+			if notes, ok := t.Workspace.Notes(); ok && !t.resume {
 				envelope.Memory, t.Usage.MemoryBytes = &notes, len(notes)
 			}
 			// One fixed line, counted as framing, names the record of the
 			// Actor's earlier runs once there is one.
-			if line, ok := t.Record.Line(); ok {
+			if line, ok := t.Record.Line(); ok && !t.resume {
 				envelope.Record = &line
 			}
 			body, err := json.Marshal(envelope)

@@ -49,7 +49,7 @@ func turn(ctx context.Context, s *runtime.Session, data []byte, write eventSink)
 			event.ProcessID = value
 		case "tool":
 			event.Tool = value
-		case "delta", "message", "command", "exit", "meter":
+		case "delta", "message", "command", "exit", "meter", "notice":
 			event.Text = value
 		default:
 			return
@@ -188,7 +188,7 @@ func (o options) session() error {
 			// client keeps today's events and reads the run's record and
 			// usage itself.
 			switch event.Type {
-			case "command", "exit", "meter":
+			case "command", "exit", "meter", "notice":
 				return nil
 			}
 			return enc.Encode(event)
@@ -200,7 +200,7 @@ func (o options) session() error {
 			say(visible(event.Tool))
 		case "command":
 			say(commandLine(event.Text))
-		case "exit":
+		case "exit", "notice":
 			say(visible(event.Text))
 		case "meter":
 			meter = event.Text
@@ -266,6 +266,11 @@ func (o options) session() error {
 		if err != nil {
 			return errors.New(refusal(err.Error(), driver.CauseOf(err)))
 		}
+		defer func() {
+			if err := local.End(); err != nil {
+				fmt.Fprintln(os.Stderr, visibleLines(err.Error()))
+			}
+		}()
 		if o.detach {
 			if err := detachSession(p.Dir, name, id); err != nil {
 				return err

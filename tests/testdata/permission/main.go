@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,13 +69,74 @@ type server struct {
 // stream-json lines: the first event lists exactly those tools, and the
 // CLI's StructuredOutput tool first with --json-schema, whose call carries
 // the answer as {"reply": answer} to the result's structured_output.
-func claude(args []string) (sets []server, start, call, answered string, finish func(string)) {
+// claude stands for the Claude CLI. Without --no-session-persistence it
+// stores the conversation as the real CLI does, one line per turn in
+// projects/$CLAUDE_CODE_PROJECT_DIR_NAME/ID.jsonl under its config folder,
+// and --resume continues one only while that file is there. Such a run
+// reports the conversation's growing totals, 15 tokens and $0.25 a turn,
+// beside each model call's own usage. These prompts change a stored turn:
+// "turn other id" reports another session, "turn too long" fails as a
+// conversation past the model's context does, and "turn forget" loses the
+// file after the answer.
+func claude(args []string, data string) (sets []server, start, call, answered string, finish func(string), persist bool) {
 	flag := func(name string) string {
 		i := slices.Index(args, name)
 		if i < 0 || i+1 >= len(args) {
 			os.Exit(2)
 		}
 		return args[i+1]
+	}
+	login, folder := os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("CLAUDE_CODE_PROJECT_DIR_NAME")
+	persist = !slices.Contains(args, "--no-session-persistence")
+	resume := slices.Contains(args, "--resume")
+	if persist != (folder != "") || persist && !regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`).MatchString(folder) ||
+		resume && (!persist || slices.Contains(args, "--session-id")) {
+		os.Exit(2)
+	}
+	var session, stored string
+	turns := 1
+	if persist {
+		if resume {
+			session = flag("--resume")
+		} else {
+			session = flag("--session-id")
+		}
+		stored = filepath.Join(login, "projects", folder, session+".jsonl")
+		info, err := os.Lstat(stored)
+		switch {
+		case resume && (err != nil || !info.Mode().IsRegular()):
+			fmt.Fprintf(os.Stderr, "No conversation found with session ID: %s\n", session)
+			os.Exit(1)
+		case !resume && err == nil:
+			// Manager passes only an id it has just made.
+			os.Exit(2)
+		}
+		if os.MkdirAll(filepath.Dir(stored), 0700) != nil {
+			os.Exit(2)
+		}
+		f, err := os.OpenFile(stored, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		if err != nil {
+			os.Exit(2)
+		}
+		fmt.Fprintln(f, `{"type":"user"}`)
+		f.Close()
+		kept, _ := os.ReadFile(stored)
+		turns = strings.Count(string(kept), "\n")
+		mode := "start"
+		if resume {
+			mode = "resume"
+		}
+		// Each stored run names itself, so a test sees how each turn ran.
+		if log, err := os.OpenFile(filepath.Join(login, "conversation"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); err == nil {
+			fmt.Fprintln(log, mode, session, folder)
+			log.Close()
+		}
+	} else {
+		session = flag("--session-id")
+	}
+	reported := session
+	if persist && strings.Contains(data, "turn other id") {
+		reported = "00000000-0000-4000-8000-000000000000"
 	}
 	var config struct{ MCPServers map[string]server }
 	if json.Unmarshal([]byte(flag("--mcp-config")), &config) != nil {
@@ -92,17 +154,33 @@ func claude(args []string) (sets []server, start, call, answered string, finish 
 		}
 		sets, servers = []server{s}, []map[string]string{{"name": "manager", "status": "connected"}}
 	}
-	session := flag("--session-id")
 	shaped, listed := slices.Contains(args, "--json-schema"), names
 	if shaped {
 		listed = append([]string{"StructuredOutput"}, names...)
 	}
-	first, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": listed,
+	first, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": reported, "tools": listed,
 		"mcp_servers": servers, "permissionMode": "dontAsk", "model": flag("--model")})
+	usage := ""
+	if persist {
+		usage = `"usage":{"input_tokens":11,"output_tokens":4},`
+	}
 	return sets, string(first),
-		`{"type":"assistant","session_id":"` + session + `","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__%s","input":{}}]}}`,
-		`{"type":"user","session_id":"` + session + `","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}`,
+		`{"type":"assistant","session_id":"` + reported + `","message":{"id":"m1",` + usage + `"content":[{"type":"tool_use","id":"a","name":"mcp__manager__%s","input":{}}]}}`,
+		`{"type":"user","session_id":"` + reported + `","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}`,
 		func(answer string) {
+			if persist {
+				if strings.Contains(data, "turn too long") {
+					fmt.Printf(`{"type":"result","subtype":"success","is_error":true,"session_id":%q,"result":"Prompt is too long"}`+"\n", reported)
+					return
+				}
+				answer = strings.Replace(answer, "turn memory", fmt.Sprintf("turn %d memory", turns), 1)
+				fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"result":%q,"total_cost_usd":%g,"usage":{"input_tokens":%d,"output_tokens":%d}}`+"\n",
+					reported, answer, 0.25*float64(turns), 11*turns, 4*turns)
+				if strings.Contains(data, "turn forget") {
+					os.Remove(stored)
+				}
+				return
+			}
 			output := ""
 			if shaped {
 				object, _ := json.Marshal(map[string]string{"reply": answer})
@@ -111,7 +189,7 @@ func claude(args []string) (sets []server, start, call, answered string, finish 
 				output = `,"structured_output":` + string(object)
 			}
 			fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"result":%q%s,"usage":{"input_tokens":11,"output_tokens":4}}`+"\n", session, answer, output)
-		}
+		}, persist
 }
 
 func main() {
@@ -176,12 +254,14 @@ func main() {
 	var allow []string
 	notes := strings.Contains(string(data), `"memory":`)
 	if args[0] == "-p" {
-		sets, start, call, answered, finish = claude(args)
+		var persist bool
+		sets, start, call, answered, finish, persist = claude(args, string(data))
 		if len(sets) == 1 {
 			allow = sets[0].Tools
 		}
-		// The CLI's own compaction is off exactly where the run starts on notes.
-		if (os.Getenv("DISABLE_AUTO_COMPACT") == "1") != notes {
+		// The CLI's own compaction is off exactly where a fresh run starts
+		// on notes, and on in a conversation it stores.
+		if off := os.Getenv("DISABLE_AUTO_COMPACT") == "1"; persist && off || !persist && off != notes {
 			os.Exit(24)
 		}
 	} else {
@@ -374,6 +454,11 @@ func main() {
 			}
 			stuck.Wait()
 			os.Exit(41)
+		case strings.Contains(string(data), "host fixture turn"):
+			// What this turn of a conversation was given, and how many
+			// turns the CLI holds of it.
+			answer = fmt.Sprintf("turn memory=%t record=%t replay=%t", notes, strings.Contains(string(data), `"record":`),
+				strings.Contains(string(data), "Earlier turns"))
 		case strings.Contains(string(data), "host fixture notes"):
 			// The notes an earlier run wrote come back at this start.
 			if !strings.Contains(string(data), "host-note-marker") {
