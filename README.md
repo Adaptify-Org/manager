@@ -471,7 +471,8 @@ those waiting for input. Only an active turn occupies a task slot. Close detache
 Each conversation holds up to 16 successful exchanges and 64 KiB of
 serialized history in memory, evicting whole turns oldest first. An
 oversized exchange can empty that history. Each turn starts a fresh
-provider invocation with the retained conversation in the prompt.
+provider invocation with the retained conversation in the prompt, apart
+from a text session on a Claude CLI account (below).
 This replay can consume input tokens. Failed turns stay out of context.
 An Actor whose shell tool works on a
 [development copy](#give-an-instance-a-development-copy-on-macos) gets no
@@ -483,6 +484,45 @@ After the first successful turn, Manager pins the selected profile.
 If the registration revision or profile configuration changes, start a
 new session. Turns within a session run one at a time. Independent
 sessions can run in parallel when the Actor has enough slots.
+
+In a foreground text session (`manager session ACTOR` without `--json`,
+`--detach` or `--resume`) on a
+[Claude CLI account](#claude-subscription-through-the-claude-cli), the CLI
+keeps the conversation itself between turns. The first turn starts it
+under an id Manager makes, with the Actor's notes and record line; each
+later turn resumes it without them and without the replay, so it is one
+model call with a warm cache. Each turn's Process holds only that turn's
+spend: its cost is the CLI's reported total less the last one (a smaller
+total counts whole), and its tokens are its own model calls' unless the
+reported totals match them, so daily limits count every turn once. A
+request with a `schema` and a turn that names another account run fresh,
+as before, and leave the conversation alone. JSON and detached sessions,
+and every other engine, keep the replay: the stored conversation and its
+accounting are proven on the operator's own terminal first.
+
+When the CLI cannot resume the conversation or reports another id in it,
+the turn fails with `driver_failed`, cause `conversation_lost`; when the
+conversation is too long for the model, cause `conversation_too_long`.
+Any other failed turn ends the conversation too, while Ctrl-C or the
+timeout keeps one a turn already stored. One line on standard error says
+so, such as `conversation lost: the Claude CLI could not continue it; your
+next turn starts a new conversation, so repeat what it needs to know`.
+The next turn starts a new conversation, with the notes and record line
+where the Actor has them, and the replay of earlier turns where it has no
+run record. The CLI's automatic compaction stays on in a conversation;
+the meter counts the calls the CLI reports, so after a compaction each
+turn's tokens fall.
+
+The CLI stores the conversation as `projects/FOLDER/ID.jsonl` in the
+account's `config_dir`, where FOLDER is a SHA-256 of the Manager home and
+the Actor, so two Actors never share one. While the session lives it holds
+a lock on `conversations/ID.lock` beside `connections.yaml`. When the
+session ends, Manager removes that one file, never through a link, then
+the folder when empty and the lock file, and names on standard error
+anything it could not remove. A session that is killed, or ended by a
+second Ctrl-C, leaves them: the Actor's next text session on that account
+removes each such file whose lock no live session holds, and every lock
+file no session holds, so two sessions of one Actor can run side by side.
 
 In text mode a conversation also shows, on standard error, what each turn
 does; standard output holds the answers byte for byte as before. A turn
@@ -1485,7 +1525,9 @@ CortexOS. When the agent reads a file, command output goes to the model.
 they keep their own context in their notes. Docker Agent's automatic
 session compaction is off for them, an online Agent's teams included, and
 on a Claude account the CLI gets `DISABLE_AUTO_COMPACT=1` to turn off its
-own. Either way nothing summarises their context behind their back. Each
+own. Either way nothing summarises their context behind their back. The
+exception is a text session's [Claude CLI conversation](#interactive-sessions),
+which grows with every turn: the CLI's own compaction stays on there. Each
 task is one run in one Process; any new task on the same instance starts
 on the notes the last one left.
 
@@ -2232,13 +2274,15 @@ the CLI's MCP timeouts: `MCP_TOOL_TIMEOUT=2147483647` (milliseconds, the
 longest a Node timer waits) so the CLI never cuts a long Manager command
 first, and `MCP_TIMEOUT=60000` for the tool server's start. An Actor
 that starts on its notes, and only such an Actor, also gets
-`DISABLE_AUTO_COMPACT=1`. No API key or
-`CLAUDE_CODE_*` variable is passed. Each task
+`DISABLE_AUTO_COMPACT=1`, except in a text session's
+[conversation](#interactive-sessions), which instead gets
+`CLAUDE_CODE_PROJECT_DIR_NAME` to name its project folder. No API key or
+other `CLAUDE_CODE_*` variable is passed. Each task
 runs one CLI process, in its own process group, in an empty temporary
-folder with `--model` set to the name after `anthropic/`, `--restricted`,
+folder (one for all turns of a conversation) with `--model` set to the name after `anthropic/`, `--restricted`,
 built-in tools off and denied by name, no user, project or local settings,
-no slash commands, no Chrome, no permission prompts, no stored session and
-no MCP server except Manager's, which offers only the tools granted to
+no slash commands, no Chrome, no permission prompts, no stored session
+outside a text session's conversation and no MCP server except Manager's, which offers only the tools granted to
 that Process. Manager sets no turn limit: a task without tools has no
 tool to call, so it ends with its first answer, and with a `schema` the
 CLI's own StructuredOutput retries end it, as
@@ -2577,7 +2621,7 @@ prompt or a credential.
 | `invalid_response` | `empty`: no output. `unreadable`: a line that is not an event. `unknown_event`: an event type Manager does not know. `out_of_order`: an event where none can come. `other_session`: an event of another session. `cut_off`: the reply ended before its end. `unfinished`: the engine stopped early or with a call open. `no_answer`: a blank answer. |
 | `tool_failed` | `invalid_arguments`: the arguments did not fit the tool. `interrupted`: the call ended with its task. `unavailable`: the teammate, inbox, board or grant it needs is gone or changed. `failed`: any other error. `unreported`: the engine reported a failure Manager's tool server did not, such as a call the engine refused itself. `tool` names the tool. The word is the server's for that very call, which it knows by the Claude CLI's call id or by a Docker Agent call's tool and arguments. |
 | `unexpected_tool` | `not_granted`: a tool the run was not granted. `wrong_toolset`: the engine loaded another set of tools. |
-| `driver_failed` | `exit`: the engine exited with an error and no event of its own about it. `engine_error`: the engine reported an error in its stream. `no_result`: the engine exited with an error part way through its stream. `too_large`: a Docker Agent one-shot reply past 2 MiB, which keeps this code where other replies answer `response_too_large`. `disconnected`: the stream broke. `setup`: Manager could not prepare the call. |
+| `driver_failed` | `exit`: the engine exited with an error and no event of its own about it. `engine_error`: the engine reported an error in its stream. `no_result`: the engine exited with an error part way through its stream. `too_large`: a Docker Agent one-shot reply past 2 MiB, which keeps this code where other replies answer `response_too_large`. `disconnected`: the stream broke. `setup`: Manager could not prepare the call. `conversation_lost`: the Claude CLI could not resume a text session's conversation, or reported another session in it. `conversation_too_long`: the conversation is too long for the model. |
 | `response_too_large` | `too_large`. |
 | `init_missing` | `empty`: no output. `out_of_order`: the first event was not the start. |
 
