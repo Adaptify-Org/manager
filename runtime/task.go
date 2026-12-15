@@ -68,6 +68,19 @@ func (n *accountName) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// Only "none" is a word for checks: it asks a review for its candidate
+// without Manager's fixed checks. Absence keeps them.
+type checksWord string
+
+func (w *checksWord) UnmarshalJSON(data []byte) error {
+	var value string
+	if *w != "" || json.Unmarshal(data, &value) != nil || value != "none" {
+		return errors.New("invalid checks")
+	}
+	*w = checksWord(value)
+	return nil
+}
+
 // TaskResponse is returned to the calling application. Only identifiers,
 // status and safe failure codes are retained after completion.
 // Satisfies: F1.7.
@@ -97,6 +110,7 @@ type taskRequest struct {
 	Model          modelName   `json:"model,omitempty"`
 	Account        accountName `json:"account,omitempty"`
 	VerifyChanges  bool        `json:"verify_changes,omitempty"`
+	Checks         checksWord  `json:"checks,omitempty"`
 	Previous       string      `json:"previous_change,omitempty"`
 	CaptureChanges bool        `json:"capture_changes,omitempty"`
 	Review         *review     `json:"-"`
@@ -147,8 +161,9 @@ func readTask(src io.Reader) (taskRequest, bool) {
 		Review json.RawMessage `json:"review"`
 	}
 	envelope.taskRequest = &q
+	// checks belongs only to a request that asks for a candidate.
 	if d.Decode(&envelope) != nil || d.Decode(new(any)) != io.EOF || q.Version != 1 || !requestID.MatchString(q.RequestID) ||
-		q.Project != "" && !volume.ValidName(q.Project) || len(q.Input) == 0 || q.Input[0] != '{' {
+		q.Project != "" && !volume.ValidName(q.Project) || len(q.Input) == 0 || q.Input[0] != '{' || q.Checks != "" && !q.VerifyChanges {
 		return q, false
 	}
 	if envelope.Review != nil {
@@ -466,7 +481,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		} else {
 			if p.Handoff != nil {
 				// Only a recorded candidate can be handed over later.
-				p.Handoff.ChangeID, p.Handoff.Candidate = res.ChangeID, res.Candidate
+				p.Handoff.ChangeID, p.Handoff.Candidate, p.Handoff.Checks = res.ChangeID, res.Candidate, res.Checks
 			}
 			p.finish("succeeded")
 		}

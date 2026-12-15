@@ -100,8 +100,11 @@ type Run struct {
 	Account    string        `json:"account,omitempty"`
 	Model      string        `json:"model,omitempty"`
 	Connection string        `json:"connection,omitempty"`
-	Tokens     *int64        `json:"tokens"`
-	Usage      *driver.Usage `json:"usage,omitempty"`
+	// Checks is what a succeeded review answered for its candidate's
+	// fixed checks, not_run when the review asked for none.
+	Checks string        `json:"checks,omitempty"`
+	Tokens *int64        `json:"tokens"`
+	Usage  *driver.Usage `json:"usage,omitempty"`
 }
 
 func add[T int64 | float64](sum **T, n *T) {
@@ -194,6 +197,9 @@ func describe(project project.Project, p runtime.Process) Run {
 		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage, Deadline: p.Deadline,
 	}
 	run.account()
+	if p.Handoff != nil {
+		run.Checks = p.Handoff.Checks
+	}
 	if p.Ended != nil && p.Status != "exited" {
 		ms := p.Ended.Sub(p.Started).Milliseconds()
 		run.DurationMS = &ms

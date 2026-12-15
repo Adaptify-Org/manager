@@ -21,11 +21,15 @@ type review struct {
 	ChangeID    string      `json:"change_id"`
 }
 
+// handoff records a capture or review on its Process. Checks keeps the
+// word a succeeded review answered beside its candidate, so history and
+// trace show a candidate whose checks did not run as not_run.
 type handoff struct {
 	Binding   string `json:"binding,omitempty"`
 	Source    string `json:"source,omitempty"`
 	ChangeID  string `json:"change_id,omitempty"`
 	Candidate string `json:"candidate,omitempty"`
+	Checks    string `json:"checks,omitempty"`
 	Opened    bool   `json:"opened,omitempty"`
 }
 
@@ -183,7 +187,7 @@ func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest, 
 		if limit := r.Timeout(name); limit > 0 {
 			checks, cancel = context.WithTimeout(ctx, limit)
 		}
-		res.Candidate, res.Checks = dst.Check(checks, change)
+		res.Candidate, res.Checks = dst.Check(checks, change, q.Checks != "none")
 		cancel()
 	}
 	cleanup, err := dst.Stage(ctx, change)

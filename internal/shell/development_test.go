@@ -720,7 +720,7 @@ func TestDevelopmentTools(t *testing.T) {
 		if err != nil || len(change.ID) != 64 {
 			t.Fatal("candidate capture", err)
 		}
-		if id, status := c.Review("fixture").Check(t.Context(), change); status != "passed" || len(id) != 40 {
+		if id, status := c.Review("fixture").Check(t.Context(), change, true); status != "passed" || len(id) != 40 {
 			t.Fatal("candidate verification", status)
 		}
 	}

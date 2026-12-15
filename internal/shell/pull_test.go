@@ -234,7 +234,7 @@ func TestPull(t *testing.T) {
 		if err != nil || len(change.ID) != 64 || change.base != head {
 			t.Fatal("capture", err)
 		}
-		candidate, status := c.Check(t.Context(), change)
+		candidate, status := c.Check(t.Context(), change, true)
 		if status != "passed" {
 			t.Fatal(status)
 		}

@@ -291,6 +291,53 @@ connections:
 	if result := s.task("builder", bad, false); result.ProcessID != "" || result.Candidate != "" {
 		t.Fatal(result)
 	}
+	// checks belongs only to a request that asks for a candidate, and none
+	// is its one word.
+	for i, body := range []string{
+		strings.Replace(capture, `"build"`, `"checks-capture","checks":"none"`, 1),
+		strings.Replace(check, `"review","project"`, `"checks-review","checks":"none","project"`, 1),
+		strings.Replace(verify, `"checked"`, `"checks-all","checks":"all"`, 1),
+	} {
+		if got := s.task("builder", body, false); got.Error != "invalid_request" || got.ProcessID != "" {
+			t.Fatal(i, got)
+		}
+	}
+	// A change the fixed checks refuse gets no candidate by default. Asked
+	// for no checks, the review records the candidate with checks not_run,
+	// which history and trace show too, and it is handed over as any other.
+	green := strings.Repeat("f", 64)
+	broken := s.task("builder", strings.NewReplacer(`"build"`, `"broken"`, red, green, "handoff fixture", "broken handoff fixture").Replace(capture), true)
+	if len(broken.ChangeID) != 64 {
+		t.Fatal(broken)
+	}
+	refuse := strings.NewReplacer(`"checked"`, `"broken-checked"`, first.ProcessID, broken.ProcessID, red, green, first.ChangeID, broken.ChangeID).Replace(verify)
+	if got := s.task("builder", refuse, true); got.Candidate != "" || got.Checks != "checks_failed" || got.ChangeID != broken.ChangeID {
+		t.Fatal(got)
+	}
+	unchecked := s.task("builder", strings.Replace(refuse, `"broken-checked"`, `"unchecked","checks":"none"`, 1), true)
+	if len(unchecked.Candidate) != 40 || unchecked.Checks != "not_run" || unchecked.ChangeID != broken.ChangeID || string(unchecked.Result) != `"isolated"` {
+		t.Fatal(unchecked)
+	}
+	type entry struct {
+		RequestID string `json:"request_id"`
+		Handoff   struct{ Candidate, Checks string }
+	}
+	var history []entry
+	if err := json.Unmarshal([]byte(s.run("history", "builder")), &history); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(history, func(p entry) bool { return p.RequestID == "unchecked" }); i < 0 ||
+		history[i].Handoff.Candidate != unchecked.Candidate || history[i].Handoff.Checks != "not_run" {
+		t.Fatal("history", history)
+	}
+	var traced struct{ Root struct{ Checks string } }
+	if err := json.Unmarshal([]byte(s.run("trace", "unchecked", "--json")), &traced); err != nil || traced.Root.Checks != "not_run" ||
+		!strings.Contains(s.run("trace", "unchecked"), " checks=not_run") {
+		t.Fatal("trace", traced, err)
+	}
+	if raw := s.run("candidate", unchecked.Candidate, filepath.Join(realDir(t), "unchecked.bundle")); !strings.Contains(raw, `"status":"succeeded"`) {
+		t.Fatal(raw)
+	}
 	if got := s.task("builder", strings.ReplaceAll(strings.Replace(check, `"review","project"`, `"skipped","project"`, 1), "git diff --cached", "skip"), false); got.Error != "review_incomplete" {
 		t.Fatal(got)
 	}

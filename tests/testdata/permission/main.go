@@ -467,6 +467,9 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 				command = `test ! -e "$HOME/MEMORY.md" && test "$(git show :untracked)" = new && git diff --cached --check && sh check.sh >note`
 			} else if strings.Contains(string(data), "second handoff fixture") {
 				command = `test -f untracked && sh check.sh >note && echo second >second`
+			} else if strings.Contains(string(data), "broken handoff fixture") {
+				// A shell file whose syntax the fixed checks refuse.
+				command += ` && printf 'if\n' >broken.sh`
 			}
 			// Development and review commands start where the description says.
 			command = `test "$(git rev-parse --show-toplevel)" = "$(pwd -P)" && ` + command

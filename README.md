@@ -1085,6 +1085,20 @@ Its `refs/heads/candidate` is based on the original project commit,
 which a repository fetching it must already have.
 The commit records a proposed tree. Review findings and release decisions
 still belong to the application. Manager never updates the original branch.
+
+To take a candidate without Manager's checks, for example to run your own
+check on it, add `checks: "none"` beside `verify_changes: true`. Manager
+stages the change and makes the bundle as above, runs none of its fixed
+checks and records the candidate. The result's `checks` reads `not_run`,
+and `manager history` and `manager trace` show the same, so nobody reads
+it as a pass. The candidate is exactly the change the reviewer was given.
+Git's whitespace check still runs when Manager makes the bundle: trailing
+whitespace, a space before a tab in an indent, blank lines at the end of a
+file or a leftover conflict marker answer `diff_or_bundle_failed` with no
+candidate, so fix them in the source runner and capture again. `checks`
+with any other value, or without `verify_changes`, is refused with
+`invalid_request`.
+
 On the next capture, include `previous_change` with the last change ID
 to refuse a missing or different source before launching the provider.
 

@@ -30,6 +30,7 @@ type runInput struct {
 	Account        string            `json:"account,omitempty"`
 	CaptureChanges bool              `json:"capture_changes,omitempty"`
 	VerifyChanges  bool              `json:"verify_changes,omitempty"`
+	Checks         string            `json:"checks,omitempty"`
 	Previous       string            `json:"previous_change,omitempty"`
 	Review         map[string]string `json:"review,omitempty"`
 	Version        int               `json:"version"`

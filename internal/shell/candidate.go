@@ -17,17 +17,25 @@ import (
 	"manager/internal/project"
 )
 
+// NotRun is the checks word of a candidate made without the fixed checks,
+// so that nobody reads their absence as a pass.
+const NotRun = "not_run"
+
 // Check the exact submission in a fresh sandbox. Make a Git bundle before
 // any proposed code runs and move it outside the sandbox. Never use an
 // agent's repository, config or index to produce a release artifact.
+// Without fixed, the bundle is made the same way and no check runs.
 // Satisfies: S1.21.2.
-func (c Config) Check(ctx context.Context, change Change) (string, string) {
+func (c Config) Check(ctx context.Context, change Change, fixed bool) (string, string) {
 	dst := c.Review("check")
 	clean, err := dst.Stage(ctx, change)
 	if err != nil {
 		return "", "staging_failed"
 	}
 	defer clean()
+	if !fixed {
+		return dst.bundle(ctx, nil, NotRun)
+	}
 	files, err := dst.transfer(ctx, "/usr/bin/git diff --cached --name-only -z")
 	if err != nil {
 		return "", "paths_failed"
@@ -36,7 +44,7 @@ func (c Config) Check(ctx context.Context, change Change) (string, string) {
 	if !ok {
 		return "", "unsupported_path"
 	}
-	return dst.bundle(ctx, checks)
+	return dst.bundle(ctx, checks, "passed")
 }
 
 const makeBundle = `set -eu
@@ -48,7 +56,9 @@ commit=$(/usr/bin/git commit-tree "$tree" -p HEAD -m 'Private plan candidate')
 printf '%s' "$commit"
 `
 
-func (c Config) bundle(ctx context.Context, checks []string) (string, string) {
+// bundle answers the candidate and status once checks pass and the bundle
+// is stored.
+func (c Config) bundle(ctx context.Context, checks []string, status string) (string, string) {
 	out, err := c.transfer(ctx, makeBundle)
 	if err != nil || !gitObject.Match(out) {
 		return "", "diff_or_bundle_failed"
@@ -70,7 +80,7 @@ func (c Config) bundle(ctx context.Context, checks []string) (string, string) {
 	if ctx.Err() != nil || os.Rename(tmp, filepath.Join(dir, string(out)+".bundle")) != nil {
 		return "", "storage_failed"
 	}
-	return string(out), "passed"
+	return string(out), status
 }
 
 var (
