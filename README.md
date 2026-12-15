@@ -865,10 +865,13 @@ with no external networking. Commands have a 90-second deadline unless
 the effective duration is unlimited. A stopped or timed-out task ends a
 running command and everything it started before the copy is released,
 whether the provider exits or Manager's tool server gets SIGTERM, SIGINT
-or SIGHUP. Input and output are each limited
-to 16 KiB. A command that passes its deadline or 16 KiB of output is
-stopped with everything it started, and the tool still answers:
-`exit=stopped`, the output that fits and a closing note, so the run
+or SIGHUP. Input is limited to 16 KiB, and so is the output an
+answer shows. Output past 16 KiB does not stop a command: the tool answers
+with its real exit status, the start and the end of the output, one line
+naming the lines and bytes left out, in the line numbers `sed -n` uses,
+and the full size. A command that passes its deadline or 8 MiB of output
+is stopped with everything it started, and the tool still answers:
+`exit=stopped`, its output in that form and a closing note, so the run
 goes on in the same copy. Removing the private grant stops development access on the
 next call. Saved changes stay on disk. A project without a grant or a task
 without a workspace ID gets only the existing Docker shell.

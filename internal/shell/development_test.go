@@ -117,10 +117,11 @@ func TestDevelopment(t *testing.T) {
 	})
 }
 
-// A development command past its output limit or its own deadline is
-// stopped and answers with the output that fits and a closing note, and
-// the copy takes the next command. Output that ends at the limit is whole,
-// and a stop from the parent still fails.
+// A development command past the output limit runs on and answers with
+// its real status, the head and tail of its output, a marker in sed's line
+// numbers and its sizes. One past its own deadline or outputCap is stopped
+// with an answer, and the copy takes the next command. Output that ends at
+// the limit is whole, and a stop from the parent still fails.
 // Verifies: F1.21.
 func TestDevelopmentLimits(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -153,8 +154,19 @@ func TestDevelopmentLimits(t *testing.T) {
 		}
 		return got
 	}
-	if got := develop("head -c 17000 /dev/zero | tr '\\0' x"); !strings.HasPrefix(got, "exit=stopped\nxxx") || !strings.HasSuffix(got, "x\n"+outputCut) || len(got) > limit {
+	if got := develop("head -c 17000 /dev/zero | tr '\\0' x; exit 4"); !strings.HasPrefix(got, "exit=4\nxxx") || !strings.Contains(got, "x\n[line 1, ") ||
+		!strings.HasSuffix(got, "x\n"+sizes(17000, "1 line")) || len(got) > limit {
 		t.Fatal(len(got), got[max(0, len(got)-200):])
+	}
+	var seq strings.Builder
+	for i := 1; i <= 100000; i++ {
+		fmt.Fprintf(&seq, "%d\n", i)
+	}
+	whole := seq.String()
+	shortened(t, develop("seq 1 100000"), "exit=0\n", whole, sizes(len(whole), "100000 lines"))
+	if got := develop("yes"); !strings.HasPrefix(got, "exit=stopped\ny\ny\n") || len(got) > limit ||
+		!strings.HasSuffix(got, "y\n"+sizes(outputCap, "4194304 lines")+"\n"+capCut) {
+		t.Fatal(len(got), got[max(0, len(got)-300):])
 	}
 	if got := develop("echo next"); got != "exit=0\nnext\n" {
 		t.Fatal(got)
@@ -168,6 +180,7 @@ func TestDevelopmentLimits(t *testing.T) {
 	if got := develop("printf early; sleep 30"); got != "exit=stopped\nearly\n"+fmt.Sprintf(deadlineCut, 1) {
 		t.Fatal(got)
 	}
+	shortened(t, develop("seq 1 100000; sleep 30"), "exit=stopped\n", whole, sizes(len(whole), "100000 lines")+"\n"+fmt.Sprintf(deadlineCut, 1))
 	if got := develop("echo next"); got != "exit=0\nnext\n" {
 		t.Fatal(got)
 	}

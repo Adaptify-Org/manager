@@ -213,15 +213,16 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		return "", unavailable
 	}
 	cmd := config.Checkout.command(ctx, root, script)
-	out := &output{cancel: cancel, marker: true}
+	out := &output{cancel: cancel, marker: true, keep: true}
 	cmd.Stdout = out
 	if cmd.Start() != nil {
 		return "", unavailable
 	}
 	err = cmd.Wait()
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	// Past its output limit or its own deadline a command is stopped with
-	// an answer, so the run goes on. Any other stop fails as before.
+	// Output past the limit is shortened and the command runs on. Past its
+	// own deadline or outputCap it is stopped with an answer, so the run
+	// goes on. Any other stop fails as before.
 	answer, ok := out.result(err, ctx, parent, cmd.ProcessState.ExitCode(), developDeadline)
 	if !ok {
 		return "", errors.New("development shell stopped or command limit exceeded")
