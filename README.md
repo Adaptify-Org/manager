@@ -514,7 +514,15 @@ answers a permission prompt only if it arrives while the prompt is on
 screen; a line typed before it stays the conversation's, and no prompt
 starts once Ctrl-C has ended its turn. With no turn running Ctrl-C ends
 the conversation at once, as the end of input (Ctrl-D) does. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
-account of every turn, as a request's `model` and `account` do. A
+account of every turn, as a request's `model` and `account` do. When
+standard output and standard error are both a terminal, `NO_COLOR` is
+unset and `TERM` is not `dumb`, text mode draws a theme in the
+terminal's own 16 colours: a `›` prompt, one status line redrawn in
+place while a turn works, each tool call as one dim line with a green
+check and its time or a red cross and why, the answer after a bullet
+with its Markdown rendered a line at a time, and a footer such as
+`1 call · 3.7K tokens, 46% cached · est $0.0086 · 3s`; `--plain` keeps
+the output described above, byte for byte, as everywhere else. A
 `--json` client gets only the events below.
 
 ### Stream turns from an application

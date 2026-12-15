@@ -31,7 +31,7 @@ Everyday
   manager shell ACTOR PROJECT
   manager api ACTOR
   manager board ACTOR PROJECT WORKSPACE_ID [--json]
-  manager session ACTOR [--detach | --resume ID | --close ID] [--json] [--model M] [--account A]
+  manager session ACTOR [--detach | --resume ID | --close ID] [--json | --plain] [--model M] [--account A]
   manager down
   manager ps [-a] [--check] [--details] [-q | --json] [--filter FIELD=VALUE]
   manager rename PROJECT_NAME_OR_ID DISPLAY_NAME
@@ -100,8 +100,9 @@ One project
   tool server and each running command's process group, says what it
   killed and ends Manager. With --resume the turn runs in the detached
   session, and Ctrl-C names the manager stop command that stops it.
-  --model and --account choose for it. It is the only way to talk to an
-  Actor with a host shell.
+  --model and --account choose for it. On a terminal it draws a theme in
+  the terminal's colours unless NO_COLOR is set, TERM is dumb or --plain
+  is given. It is the only way to talk to an Actor with a host shell.
   compose ps shows the current team, including idle Actors.
   Use -f FILE for its directory, -p NAME for a shared named project or
   --legacy for the original registry. These also limit ps, stats, trace, events and stop.

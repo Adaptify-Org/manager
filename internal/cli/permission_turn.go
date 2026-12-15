@@ -14,10 +14,11 @@ import (
 // Only Manager's registry can originate a permission event. A model
 // preview, answer, piped chat line or tool argument cannot decide it.
 // pending reads the registry's pending permissions. At a terminal no
-// prompt starts once the turn is cancelled.
+// prompt starts once the turn is cancelled. A themed session's prompt
+// owns the screen while it waits, and shows its heading amber.
 // Satisfies: F2.18, S1.13.1.
 func permissionTurn(parent context.Context, project project.Project, in *input, interactive bool, pending func() []runtime.Permission,
-	invoke func(context.Context, eventSink) error, write eventSink) error {
+	invoke func(context.Context, eventSink) error, write eventSink, th *theme) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	events := make(chan sessionEvent)
@@ -63,7 +64,7 @@ func permissionTurn(parent context.Context, project project.Project, in *input, 
 				}
 				seen = q.ID
 				if interactive {
-					if err := promptPermission(ctx, project, in, q); err != nil {
+					if err := promptPermission(ctx, project, in, q, th); err != nil {
 						fmt.Fprintln(os.Stderr, visible(err.Error()))
 					}
 				} else if err := write(sessionEvent{Type: "permission", Permission: &q}); err != nil {
@@ -80,12 +81,18 @@ func permissionTurn(parent context.Context, project project.Project, in *input, 
 // only if it arrives while the prompt is on screen. Ctrl-C ends the turn,
 // and with it the prompt; the end of the turn expires the request. The
 // end of input denies it, and the turn goes on.
-func promptPermission(ctx context.Context, p project.Project, in *input, q runtime.Permission) error {
+func promptPermission(ctx context.Context, p project.Project, in *input, q runtime.Permission, th *theme) error {
 	if len(q.ID) < 6 {
 		return fmt.Errorf("invalid permission ID %q: find it with manager permissions, then run manager approve or manager deny", q.ID)
 	}
 	code := q.ID[:6]
-	fmt.Fprint(os.Stderr, permissionPrompt(p, q, code))
+	th.hold()
+	defer th.release()
+	if th != nil {
+		fmt.Fprint(os.Stderr, th.heading(permissionPrompt(p, q, code)))
+	} else {
+		fmt.Fprint(os.Stderr, permissionPrompt(p, q, code))
+	}
 	in.ask()
 	defer in.withdraw()
 	// ended says whether the prompt got no line: the end of input or of

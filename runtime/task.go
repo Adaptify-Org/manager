@@ -469,6 +469,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if stream != nil {
 		stream.Emit("started", res.ProcessID)
 		if task.Record.Kept() {
+			// Each shell call of this run shows as its command, so a
+			// themed session leaves out the shell's tool name.
+			stream.Emit("record", "")
 			shown = follow(task.Record, stream.Emit)
 		}
 	}

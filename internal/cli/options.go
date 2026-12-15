@@ -26,7 +26,7 @@ type options struct {
 	live                             bool
 	interval                         time.Duration
 	count                            int
-	detach                           bool
+	detach, plain                    bool
 	resume, closeID                  string
 	model, account                   string
 	by                               string
@@ -80,6 +80,7 @@ func (o *options) flags(f *flag.FlagSet) {
 	}
 	if o.action == "session" {
 		f.BoolVar(&o.detach, "detach", false, "start a session in the background")
+		f.BoolVar(&o.plain, "plain", false, "show text mode without its theme on a terminal")
 		f.Func("resume", "attach to a live session", required(&o.resume))
 		f.Func("close", "close a detached session", required(&o.closeID))
 		f.Func("model", "model for this conversation", func(s string) error {

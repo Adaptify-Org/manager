@@ -452,6 +452,12 @@ func main() {
 			}
 			helper.Wait()
 			os.Exit(41)
+		case strings.Contains(string(data), "host fixture theme"):
+			// A command that ends well, one that fails, and an answer in
+			// Markdown.
+			run("echo hi")
+			run("exit 3")
+			answer = "## Done\nRan `echo hi` and **one** failure.\n```\nexit 3\n```\n- checked"
 		case strings.Contains(string(data), "host fixture names"):
 			// The record the record line names, and notes where the
 			// instruction says they go.

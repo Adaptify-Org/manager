@@ -171,6 +171,42 @@ func (p Process) meterLine(now time.Time) string {
 	return "Manager meter: " + strings.Join(parts, ", ")
 }
 
+// footer is an ended Process's meter as the one compact line a themed
+// text session shows after a turn: model calls, context size, tokens with
+// the share read from the cache, estimated cost and the time it took, set
+// apart by middle dots. Like meterLine it leaves out every value the
+// provider has not reported.
+// Satisfies: S1.13.1.
+func (p Process) footer(now time.Time) string {
+	var parts []string
+	if u := p.Usage; u != nil {
+		if u.ModelCalls == 1 {
+			parts = append(parts, "1 call")
+		} else if u.ModelCalls > 1 {
+			parts = append(parts, fmt.Sprintf("%d calls", u.ModelCalls))
+		}
+		if u.ContextTokens != nil {
+			parts = append(parts, "context "+compact(*u.ContextTokens))
+		}
+		if total := u.Total(); total != nil {
+			used := compact(*total) + " tokens"
+			// Input counts the tokens read from the cache, so the share is
+			// at most all of them.
+			if read := u.Tokens.CacheRead; read != nil && *total > 0 {
+				used += fmt.Sprintf(", %d%% cached", (*read*100+*total/2) / *total)
+			}
+			parts = append(parts, used)
+		}
+		if c := u.CostUSD; c != nil && *c >= 1 {
+			parts = append(parts, fmt.Sprintf("est $%.2f", *c))
+		} else if c != nil {
+			parts = append(parts, fmt.Sprintf("est $%.4f", *c))
+		}
+	}
+	parts = append(parts, clock(now.Sub(p.Started)))
+	return strings.Join(parts, " · ")
+}
+
 // compact writes 18234 as 18.2K and 200000 as 200K.
 func compact(n int64) string {
 	v, unit := float64(n), ""

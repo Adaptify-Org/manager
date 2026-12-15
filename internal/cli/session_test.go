@@ -108,7 +108,7 @@ func TestNoPromptAfterCancel(t *testing.T) {
 	pending := func() []runtime.Permission {
 		return []runtime.Permission{{ID: "ABCDEF234567", Process: "P1", State: "pending", Actor: "asker", Tool: "manager.read"}}
 	}
-	permissionTurn(ctx, project.Project{Name: "one"}, in, true, pending, invoke, func(sessionEvent) error { return nil })
+	permissionTurn(ctx, project.Project{Name: "one"}, in, true, pending, invoke, func(sessionEvent) error { return nil }, nil)
 	os.Stderr = stderr
 	screen.Close()
 	if got, _ := io.ReadAll(shown); strings.Contains(string(got), "Manager permission") {

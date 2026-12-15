@@ -48,6 +48,34 @@ func TestAdvanceMeter(t *testing.T) {
 	}
 }
 
+// A themed session's footer holds the meter's measured values on one
+// line set apart by middle dots, the tokens with the share read from the
+// cache, and always the time the turn took.
+// Verifies: S1.13.1.
+func TestFooter(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	n := func(v int64) *int64 { return &v }
+	fresh, read, written := int64(4000), int64(36000), int64(1000)
+	cost, large := 0.0412, 12.5
+	for _, tc := range []struct {
+		p    Process
+		want string
+	}{
+		{Process{Started: now.Add(-125 * time.Second), Usage: &driver.Usage{ModelCalls: 3, CostUSD: &cost,
+			ContextTokens: n(18234), ContextLimit: n(200000), Tokens: &driver.Tokens{Input: fresh + read + written, Output: 500, CacheRead: &read, CacheWrite: &written}}},
+			"3 calls · context 18.2K · 41.5K tokens, 87% cached · est $0.0412 · 2m05s"},
+		{Process{Started: now.Add(-5 * time.Second), Usage: &driver.Usage{}}, "5s"},
+		{Process{Started: now.Add(-3 * time.Second)}, "3s"},
+		{Process{Started: now.Add(-61 * time.Minute), Usage: &driver.Usage{ModelCalls: 1, InvalidCounters: true, ContextLimit: n(1_000_000)}}, "1 call · 1h01m"},
+		{Process{Started: now, Usage: &driver.Usage{ModelCalls: 1234, ContextTokens: n(999_960), CostUSD: &large,
+			Tokens: &driver.Tokens{Input: 2_500_000_000, Output: 10}}}, "1234 calls · context 1M · 2.5G tokens · est $12.50 · 0s"},
+	} {
+		if got := tc.p.footer(now); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
 // A model task sees only measured values, in compact units, and always
 // its elapsed time. An unreadable record gives no meter.
 // Verifies: F1.22.

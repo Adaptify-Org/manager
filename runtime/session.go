@@ -103,8 +103,9 @@ func (s *Session) Turn(ctx context.Context, src io.Reader, emit func(string, str
 	defer func() { s.stream.Emit = nil }()
 	q.session = s
 	res := s.host.runTask(ctx, s.name, q, nil)
-	if line := s.host.meterAfter(res.ProcessID); line != "" {
+	if line, footer := s.host.meterAfter(res.ProcessID); line != "" {
 		s.stream.Emit("meter", line)
+		s.stream.Emit("footer", footer)
 	}
 	if res.Status == "succeeded" {
 		project := q.Project
@@ -113,21 +114,22 @@ func (s *Session) Turn(ctx context.Context, src io.Reader, emit func(string, str
 	return res
 }
 
-// meterAfter is the meter line of the ended Process with this ID: what it
-// used and how long it took, as a session shows after every turn. It is
-// empty for a turn refused before a Process started.
+// meterAfter is the meter line of the ended Process with this ID, and its
+// compact footer for a themed terminal: what it used and how long it
+// took, as a session shows after every turn. Both are empty for a turn
+// refused before a Process started.
 // Satisfies: S1.13.1.
-func (h *Host) meterAfter(id string) string {
+func (h *Host) meterAfter(id string) (line, footer string) {
 	r, err := h.Snapshot()
 	if id == "" || err != nil {
-		return ""
+		return "", ""
 	}
 	for _, p := range r.Processes {
 		if p.ID == id && p.Ended != nil {
-			return p.meterLine(*p.Ended)
+			return p.meterLine(*p.Ended), p.footer(*p.Ended)
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // followEvery is how often a session turn reads its run's record for shell

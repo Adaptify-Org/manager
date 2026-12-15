@@ -49,8 +49,9 @@ func turn(ctx context.Context, s *runtime.Session, data []byte, write eventSink)
 			event.ProcessID = value
 		case "tool":
 			event.Tool = value
-		case "delta", "message", "command", "exit", "meter":
+		case "delta", "message", "command", "exit", "meter", "footer":
 			event.Text = value
+		case "record":
 		default:
 			return
 		}
@@ -82,10 +83,20 @@ var hostShellNext = map[string]string{
 // instead.
 // Satisfies: S1.21.5.
 func refusal(code string, cause *driver.Cause) string {
-	if code != "host_shell_refused" || cause == nil {
-		return code
+	head, next := refusalParts(code, cause)
+	if next == "" {
+		return head
 	}
-	return code + cause.Text() + ": " + hostShellNext[cause.Reason]
+	return head + ": " + next
+}
+
+// refusalParts is a refusal as what went wrong and, when known, what to
+// do instead, which a themed session shows on lines of their own.
+func refusalParts(code string, cause *driver.Cause) (head, next string) {
+	if code != "host_shell_refused" || cause == nil {
+		return code, ""
+	}
+	return code + cause.Text(), hostShellNext[cause.Reason]
 }
 
 // commandLine shows a shell command on one line: its first line, in
@@ -304,7 +315,7 @@ func detachedInterrupted(id, process string) string {
 
 func (o options) session() error {
 	if len(o.args) != 1 || (o.detach && (o.resume != "" || o.closeID != "")) || (o.resume != "" && o.closeID != "") {
-		return errors.New("use manager session ACTOR [--detach | --resume ID | --close ID] [--json] [--model PROVIDER/MODEL] [--account NAME]")
+		return errors.New("use manager session ACTOR [--detach | --resume ID | --close ID] [--json | --plain] [--model PROVIDER/MODEL] [--account NAME]")
 	}
 	if (o.model != "" || o.account != "") && (o.json || o.detach || o.closeID != "") {
 		return errors.New("--model and --account choose for a conversation in text mode; a --json client names them in each request")
@@ -344,16 +355,34 @@ func (o options) session() error {
 		}
 		fmt.Fprintln(os.Stderr, line)
 	}
+	// th draws the theme on a terminal, and is nil wherever the output
+	// stays plain.
+	var th *theme
+	if themed(o, isTerminal, os.Getenv) {
+		th = newTheme(os.Stdout, os.Stderr)
+	}
 	write := func(event sessionEvent) error {
 		if o.json {
-			// Only text mode shows commands, exits and the meter. A JSON
-			// client keeps today's events and reads the run's record and
-			// usage itself.
+			// Only text mode shows commands, exits, the meter and its
+			// footer. A JSON client keeps today's events and reads the
+			// run's record and usage itself.
 			switch event.Type {
-			case "command", "exit", "meter":
+			case "command", "exit", "meter", "footer", "record":
 				return nil
 			}
 			return enc.Encode(event)
+		}
+		if th != nil {
+			if event.Type == "started" {
+				process = event.ProcessID
+			}
+			th.event(event)
+			if event.Type == "result" {
+				mu.Lock()
+				stopTurn = nil
+				mu.Unlock()
+			}
+			return nil
 		}
 		switch event.Type {
 		case "started":
@@ -498,6 +527,7 @@ func (o options) session() error {
 					cancel()
 					return
 				case again:
+					th.hold()
 					fmt.Fprint(os.Stderr, killedLines(runtime.KillRunning(), name))
 					// 130 is 128 and SIGINT's number 2, the status a shell
 					// reports for a command that Ctrl-C ended.
@@ -509,7 +539,9 @@ func (o options) session() error {
 		}()
 	}
 	for {
-		if interactive {
+		if interactive && th != nil {
+			fmt.Fprint(os.Stderr, th.prompt())
+		} else if interactive {
 			fmt.Fprint(os.Stderr, name, "> ")
 		}
 		line, ok := read(ctx)
@@ -550,6 +582,7 @@ func (o options) session() error {
 		stopTurn, stopping = stop, false
 		mu.Unlock()
 		process = ""
+		th.begin()
 		if watch && (interactive || o.json) {
 			pending := func() []runtime.Permission {
 				r, err := runtime.Read(p.Dir)
@@ -558,23 +591,28 @@ func (o options) session() error {
 				}
 				return r.Permissions(false)
 			}
-			err = permissionTurn(turnCtx, p, in, interactive, pending, invoke, write)
+			err = permissionTurn(turnCtx, p, in, interactive, pending, invoke, write, th)
 		} else {
 			err = invoke(turnCtx, write)
 		}
+		th.end()
 		mu.Lock()
 		stopTurn = nil
 		mu.Unlock()
 		interrupted := turnCtx.Err() != nil && ctx.Err() == nil
 		stop()
 		if err != nil && interrupted {
+			said := "interrupted"
 			if local == nil {
 				// A detached session's turn ends with the connection that
 				// Ctrl-C closed. The session itself goes on.
-				fmt.Fprintln(os.Stderr, detachedInterrupted(id, process))
-			} else {
-				fmt.Fprintln(os.Stderr, "interrupted")
+				said = detachedInterrupted(id, process)
 			}
+			if th != nil {
+				// A warning, amber, and a blank line before the next turn.
+				said = th.warn(said) + "\n"
+			}
+			fmt.Fprintln(os.Stderr, said)
 			continue
 		}
 		if err != nil {
