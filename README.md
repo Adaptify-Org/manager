@@ -1209,14 +1209,14 @@ while the existing Actor concurrency limit applies.
 
 ### Choose a model per turn
 
-The Actor's engine runs every turn: Docker Agent, or the Claude CLI for a
-`claude` account. A **provider** is one account with one model.
+Each turn runs on its provider's account: Docker Agent, or the Claude CLI
+for a `claude` account. A **provider** is one account with one model.
 Each connection in `connections.yaml` lists its providers by name, and the
 first is the default. To let a trusted application choose a model, add
 providers to the Actor's **private** connection. For example, the
 [tasks Agentfile](examples/tasks/Agentfile) sets
 `anthropic/claude-sonnet-4-5`. Keep that provider first on `company-chat`
-and add a second one on the same account.
+and add a second one, on the same account or on another.
 
 ```yaml
 providers:
@@ -1225,20 +1225,27 @@ providers:
 ```
 
 **Add a provider only when it may receive the runner's
-conversation and use its authorized files and tools.** All providers of
-one Actor use the same account, so the same Docker Agent executable and
-private profile. Configure access to the model makers there. A model is
-`openai/…` for an API profile, `chatgpt/…` for a Docker Agent ChatGPT
-login or `anthropic/…`, for example. A name is a lowercase letter
-followed by up to 31 lowercase letters, digits or hyphens. Each name and
-each model appears once in the connection. Providers on two accounts are
-refused with `mixed_accounts_unsupported` before any engine starts.
+conversation and use its authorized files and tools.** A turn runs on its
+provider's account alone: that account's executable and private profile,
+never another account's login. Configure access to the model makers there.
+A model is `openai/…` for an API profile, `chatgpt/…` for a Docker Agent
+ChatGPT login or `anthropic/…`, for example; a `claude` account takes
+only `anthropic/…` models. A name is a lowercase letter followed by up to
+31 lowercase letters, digits or hyphens. Each name and each model appears
+once in the connection. The providers may name several accounts, such as a
+Docker Agent account and a `claude` account. The runner, its saved
+workspace and its session history stay the same across them, so the
+earlier turns reach the next provider's account. Such an Actor cannot stay
+online with `manager up`: each turn starts its own engine process.
 Manager never imports a host CLI login or switches between accounts on failure.
 
 Check `manager -p support inspect chat --check --json`. The `engines` list
 gives the provider names, default first, and `providers` adds each one's
-account and model, never a path. Each `engine_readiness` entry reports the same
-local check. Provider access and quota still require a real request.
+account and model, never a path. Each `engine_readiness` entry reports the
+local check of that provider's account: a signed-out `claude` account reads
+`login_required` while the others stay ready, and a request that selects
+it is refused before a Process starts. Provider access and quota still
+require a real request.
 
 Pass a provider name as `"engine"` at the top level of a v1
 `run`, JSON session turn or API `run`. For example, this request selects
@@ -1622,8 +1629,8 @@ concurrent client. The client must use the same `MANAGER_HOME` as the operator.
 
 ## Logins and secrets
 
-Each model Actor uses one account: a Docker Agent executable and its private
-profile. Manager uses the approved executable for a [headless run](https://docs.docker.com/ai/docker-agent/guides/headless/)
+Each model turn uses its provider's account: a Docker Agent executable and
+its private profile. Manager uses the approved executable for a [headless run](https://docs.docker.com/ai/docker-agent/guides/headless/)
 or a private resident Agent. Docker Agent handles provider access and calls the tools
 Manager grants to that Process.
 
@@ -1655,8 +1662,8 @@ Create the [private file](examples/tasks/connections.example.yaml) with
 mode `0600` as its owner, or add this account to its `accounts` map and
 this entry to its `connections` map. An account holds the `driver`,
 `executable` and `config_dir` once. Each provider of a connection names
-the account it runs on, and all of one connection's providers name the same
-account. Several connections may share an account. Use a dedicated private
+the account it runs on, and the providers of one connection may name
+different accounts. Several connections may share an account. Use a dedicated private
 directory for each account. Before anything starts, Manager refuses with
 `connection_unsafe` a connection whose volume, development copy, toolchain
 or terminal checkout is, holds or lies inside any account's `config_dir`
@@ -1767,8 +1774,9 @@ account and on a claude account resumes the same `/work` save and
 development copies. Each run is bound to the account's executable file as
 it was at the start, so point the account's `executable` at a pinned copy
 of the CLI that does not update itself: an update during a run fails that
-run's next Manager tool call and closes an open terminal. The Actor cannot
-stay online with `manager up`.
+run's next Manager tool call and closes an open terminal. An Actor on a
+`claude` account, or with providers on several accounts, cannot stay
+online with `manager up`.
 Sessions and live usage work as with Docker Agent; the context
 limit stays unknown. A run that ends before the CLI's final total, such
 as a stopped one, keeps its counts marked partial: reports and budgets

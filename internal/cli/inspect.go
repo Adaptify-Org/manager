@@ -117,10 +117,20 @@ func (o options) inspect() error {
 			workspace = "temporary"
 		}
 	}
+	providers := driver.Providers(p.Dir, name, a)
+	engineChecks := make(map[string]runtime.Readiness)
 	if o.check {
 		ctx, cancel := interrupt()
 		defer cancel()
 		check := r.CheckTask(ctx, p.Dir, name)
+		// The default's check answers for each provider on its account. A
+		// provider on another account is checked on that account's engine.
+		for _, provider := range providers {
+			engineChecks[provider.Name] = check
+			if provider.Account != providers[0].Account {
+				engineChecks[provider.Name] = r.CheckProvider(ctx, p.Dir, name, provider.Name)
+			}
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -143,19 +153,14 @@ func (o options) inspect() error {
 		if driver.ClaudeCLI(p.Dir, name, a) {
 			report["model_engine"] = "claude-cli"
 		}
-		if providers := driver.Providers(p.Dir, name, a); len(providers) > 0 {
+		if len(providers) > 0 {
 			var engines []string
 			for _, provider := range providers {
 				engines = append(engines, provider.Name)
 			}
 			report["engines"], report["providers"] = engines, providers
 			if row.Readiness != nil {
-				// Every selector uses the same local Docker Agent and slots.
-				checks := make(map[string]runtime.Readiness)
-				for _, engine := range engines {
-					checks[engine] = *row.Readiness
-				}
-				report["engine_readiness"] = checks
+				report["engine_readiness"] = engineChecks
 			}
 		}
 		if a.RunnerInstances {

@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"manager/agent"
+	"manager/internal/shell"
 )
 
 func builder(connection string) agent.Actor {
@@ -18,7 +20,7 @@ func builder(connection string) agent.Actor {
 }
 
 // Only the version 2 form is read. A provider names a known account, and
-// all providers of one connection name the same account.
+// the providers of one connection may name several accounts.
 // Verifies: F1.10, S1.20.3.
 func TestConnectionForm(t *testing.T) {
 	home, dir := t.TempDir(), t.TempDir()
@@ -34,7 +36,7 @@ func TestConnectionForm(t *testing.T) {
 		{"", one("one", ", providers: [{name: codex, account: main, model: openai/gpt-5}]")},
 		{"connection_requires_version_2", fmt.Sprintf("version: 1\nconnections:\n  one: {actor: one, identity: team, role: builder, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}\n", exe, dir)},
 		{"account_unknown", one("one", ", providers: [{name: codex, account: missing, model: openai/gpt-5}]")},
-		{"mixed_accounts_unsupported", one("one", ", providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: other, model: anthropic/claude-test}]")},
+		{"", one("one", ", providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: other, model: anthropic/claude-test}]")},
 		{"connection_invalid", one("one", "")},
 		{"connection_invalid", one("one", ", providers: [{name: codex, account: main}]")},
 		// Another Actor's connection is refused before anything in it is read.
@@ -184,5 +186,158 @@ func TestGrantsApart(t *testing.T) {
 		fmt.Sprintf("{root: %q, branch: main, go: %q}", work, login): "connection_unsafe",
 	} {
 		check(shell+", development: {app: "+checkout+"}", want)
+	}
+}
+
+// One connection may list a provider on a Docker Agent account and one on a
+// Claude CLI account. A turn runs on its provider's account alone, every
+// account keeps to its own engine's rules, both providers find the same
+// saved workspace and lock, an approval stays with its provider and the
+// Actor is never kept online.
+// Verifies: F1.10, F1.20, S1.20.3.
+func TestProviderAccounts(t *testing.T) {
+	// Keep the socket path below the macOS Unix socket length limit.
+	dir, err := os.MkdirTemp("/tmp", "mgr-accounts-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, "docker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, agentDir, claudeDir := filepath.Join(base, "home"), filepath.Join(base, "agent"), filepath.Join(base, "claude")
+	for _, path := range []string{home, agentDir, claudeDir} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Either engine leaves a mark in its login folder if it ever starts.
+	agentExe, claudeExe := filepath.Join(agentDir, "docker-agent"), filepath.Join(claudeDir, "claude")
+	for _, path := range []string{agentExe, claudeExe} {
+		if err := os.WriteFile(path, []byte("#!/bin/sh\ntouch \"$DOCKER_AGENT_DATA_DIR$CLAUDE_CONFIG_DIR/started\"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := func(providers string) {
+		t.Helper()
+		body := fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  cli: {driver: claude, executable: %q, config_dir: %q}
+connections:
+  primary: {actor: builder, identity: team, role: builder, providers: %s, networks: [team], mcp: {manager: [shell]}, shell: {persist: true, executable: /bin/sh, socket: %q, image: "sha256:%s"}}
+`, agentExe, agentDir, claudeExe, claudeDir, providers, socket, strings.Repeat("a", 64))
+		if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actor := func(model string) agent.Actor {
+		return agent.Actor{Identity: "team", Role: "builder", Connection: "primary", Networks: []string{"team"},
+			Agent: agent.Agentfile{Driver: "docker-agent", Model: model, MCP: map[string][]string{"manager": {"shell"}}}}
+	}
+	const both = "[{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: cli, model: anthropic/claude-test}]"
+	a := actor("openai/gpt-5")
+
+	// Both providers, and each alone, find the same save. Its lock is the
+	// save's own file, so they also share one writer.
+	workspace := func(providers string, a agent.Actor) [2]shell.Config {
+		t.Helper()
+		set(providers)
+		shared, ok := Shell(home, "builder", "app", "", a)
+		runner, scoped := Shell(home, "builder", "app", strings.Repeat("a", 64), a)
+		if !ok || !scoped || !shared.Persist || shared == runner {
+			t.Fatal("missing persistent workspace", providers)
+		}
+		return [2]shell.Config{shared, runner}
+	}
+	saved := workspace(both, a)
+	if workspace("[{name: codex, account: main, model: openai/gpt-5}]", a) != saved ||
+		workspace("[{name: claude, account: cli, model: anthropic/claude-test}]", actor("anthropic/claude-test")) != saved {
+		t.Fatal("the account moved the saved workspace")
+	}
+
+	// Each turn runs on its provider's account and keeps the connection's binding.
+	set(both)
+	approved, err := load(home, "builder", a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Providers(home, "builder", a); len(got) != 2 || got[1] != (Provider{Name: "claude", Account: "cli", Model: "anthropic/claude-test"}) {
+		t.Fatal(got)
+	}
+	keys := map[string]string{}
+	for engine, want := range map[string][4]string{
+		"codex":  {"main", "docker-agent", agentExe, agentDir},
+		"claude": {"cli", "claude", claudeExe, claudeDir},
+	} {
+		task, err := Prepare(t.Context(), home, "builder", a, "brief", json.RawMessage(`{"prompt":"hi"}`), nil, 0, engine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		login := task.login()
+		if [4]string{task.Account(), login.Driver, login.Executable, login.ConfigDir} != want || task.Binding() != approved.binding() {
+			t.Fatal(engine, "ran on another account or left the connection's binding")
+		}
+		keys[engine] = task.EngineBinding
+	}
+	// An approval remembered on one provider does not apply to the other.
+	if keys["codex"] == keys["claude"] || EnginePermitted(home, "builder", a, "claude", keys["codex"]) ||
+		!EnginePermitted(home, "builder", a, "codex", keys["codex"]) || !EnginePermitted(home, "builder", a, "claude", keys["claude"]) {
+		t.Fatal("an approval crossed providers")
+	}
+	// Replacing either account's executable ends the grants of the connection.
+	if err := os.WriteFile(claudeExe, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if EnginePermitted(home, "builder", a, "claude", keys["claude"]) || EnginePermitted(home, "builder", a, "codex", keys["codex"]) {
+		t.Fatal("a replaced executable kept its grants")
+	}
+
+	// The Actor never stays online, and no engine started.
+	if !OneProcessPerTask(home, "builder", a) {
+		t.Fatal("several accounts allowed an online Agent")
+	}
+	if _, err := Launch(t.Context(), home, "builder", a, MCP{}); fmt.Sprint(err) != "resident_unsupported" {
+		t.Fatal(err)
+	}
+	for _, path := range []string{agentDir, claudeDir} {
+		if _, err := os.Stat(filepath.Join(path, "started")); err == nil {
+			t.Fatal("an engine started")
+		}
+	}
+	set("[{name: codex, account: main, model: openai/gpt-5}]")
+	if OneProcessPerTask(home, "builder", a) {
+		t.Fatal("one Docker Agent account cannot stay online")
+	}
+
+	// Each account keeps to its own engine's rules when it is not the default.
+	set("[{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: cli, model: openai/other}]")
+	if _, err := load(home, "builder", a); fmt.Sprint(err) != "connection_invalid" {
+		t.Fatal("a claude account ran another model maker", err)
+	}
+	set(both)
+	if err := os.Chmod(claudeDir, 0770); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := load(home, "builder", a); fmt.Sprint(err) != "connection_unsafe" {
+		t.Fatal("a shared login folder was accepted", err)
+	}
+	if err := os.Chmod(claudeDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	set("[{name: claude, account: cli, model: anthropic/claude-test}, {name: codex, account: main, model: openai/gpt-5}]")
+	env := filepath.Join(agentDir, "agent.env")
+	if err := os.WriteFile(env, []byte("UNUSED=fixture\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := load(home, "builder", actor("anthropic/claude-test")); fmt.Sprint(err) != "connection_unsafe" {
+		t.Fatal("an open env file was accepted", err)
 	}
 }

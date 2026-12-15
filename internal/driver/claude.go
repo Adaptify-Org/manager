@@ -49,6 +49,15 @@ func ClaudeCLI(home, name string, a agent.Actor) bool {
 	return err == nil && c.Driver == "claude"
 }
 
+// OneProcessPerTask reports whether the approved private profile runs each
+// task in an engine process of its own, so the Actor cannot stay online: a
+// Claude CLI account, or providers on more than one account. It reveals no
+// path or account detail.
+func OneProcessPerTask(home, name string, a agent.Actor) bool {
+	c, err := load(home, name, a)
+	return err == nil && (c.Driver == "claude" || len(c.logins) > 1)
+}
+
 // claude starts the profile's CLI with a fixed, short environment. The
 // login comes only from config_dir. HOME and USER are the account's own,
 // never the caller's: the CLI finds its macOS keychain entry by USER.
@@ -169,7 +178,7 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd, err := t.profile.claude(ctx, dir, args...)
+	cmd, err := t.login().claude(ctx, dir, args...)
 	if err != nil {
 		return nil, err
 	}

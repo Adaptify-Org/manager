@@ -29,6 +29,7 @@ import (
 // request a name but cannot choose an executable, profile or operator socket.
 // Driver, Executable, ConfigDir and Model are resolved from the account and
 // the default provider, so every binding reads the values, never names alone.
+// A turn on a provider of another account runs on that account's values.
 // The field order and names are part of the saved-workspace key, which
 // leaves out the account and model.
 type connection struct {
@@ -49,6 +50,8 @@ type connection struct {
 	Model        string                     `yaml:"-"`
 	Socket       string                     `yaml:"socket"`
 	AnswerReader string                     `yaml:"answer_reader"`
+	// logins holds the account of each provider, by the account's name.
+	logins map[string]account
 }
 
 // An account is one signed-in login or credential on the host, written
@@ -59,8 +62,9 @@ type account struct {
 	ConfigDir  string `yaml:"config_dir"`
 }
 
-// resolve inlines the one account and the default model. A connection
-// without providers is an operator socket for a CortexOS review.
+// resolve inlines the default provider's account and model and keeps every
+// provider's account for the turns that select it. A connection without
+// providers is an operator socket for a CortexOS review.
 func (c *connection) resolve(accounts map[string]account) error {
 	if len(c.Providers) == 0 {
 		if c.Socket == "" {
@@ -72,19 +76,16 @@ func (c *connection) resolve(accounts map[string]account) error {
 	if c.Socket != "" || c.AnswerReader != "" {
 		return errors.New("connection_invalid")
 	}
+	c.logins = make(map[string]account)
 	for _, p := range c.Providers {
 		if p.Model == "" {
 			return errors.New("connection_invalid")
 		}
-		if _, ok := accounts[p.Account]; !ok {
+		login, ok := accounts[p.Account]
+		if !ok {
 			return errors.New("account_unknown")
 		}
-	}
-	// Providers from several accounts on one Actor are not supported yet.
-	for _, p := range c.Providers {
-		if p.Account != c.Providers[0].Account {
-			return errors.New("mixed_accounts_unsupported")
-		}
+		c.logins[p.Account] = login
 	}
 	login := accounts[c.Providers[0].Account]
 	c.Driver, c.Executable, c.ConfigDir, c.Model = login.Driver, login.Executable, login.ConfigDir, c.Providers[0].Model
@@ -133,10 +134,18 @@ func load(home, name string, a agent.Actor) (connection, error) {
 	if err := c.resolve(file.Accounts); err != nil {
 		return connection{}, err
 	}
-	// Only the private profile can move a docker-agent Actor to the Claude CLI.
-	engine := c.Driver == a.Agent.Driver || c.Driver == "claude" && a.Agent.Driver == "docker-agent"
-	if !engine || c.Model != a.Agent.Model {
+	// Only the private profile can move a docker-agent Actor to the Claude
+	// CLI, and the account of every provider keeps to the same rule.
+	engine := func(driver string) bool {
+		return driver == a.Agent.Driver || driver == "claude" && a.Agent.Driver == "docker-agent"
+	}
+	if !engine(c.Driver) || c.Model != a.Agent.Model {
 		return connection{}, errors.New("connection_denied")
+	}
+	for _, login := range c.logins {
+		if !engine(login.Driver) {
+			return connection{}, errors.New("connection_denied")
+		}
 	}
 	for _, network := range a.Networks {
 		if !slices.Contains(c.Networks, network) {
@@ -293,14 +302,15 @@ func (c connection) firstForm() firstForm {
 
 // Check verifies the local engine without passing a prompt or probing an account.
 func Check(ctx context.Context, home, name string, a agent.Actor) error {
-	_, err := Probe(ctx, home, name, a)
+	_, err := Probe(ctx, home, name, a, "")
 	return err
 }
 
-// Probe exposes only the approved alias. A successful version check says
-// nothing about the remote provider's credentials or remaining quota.
+// Probe exposes only the approved alias. It checks the engine of the named
+// provider's account, or the default's for none. A successful version check
+// says nothing about the remote provider's credentials or remaining quota.
 // Satisfies: F2.14.
-func Probe(ctx context.Context, home, name string, a agent.Actor) (string, error) {
+func Probe(ctx context.Context, home, name string, a agent.Actor, engine string) (string, error) {
 	switch a.Agent.Driver {
 	case "mcp":
 		return "", errors.New("client_required")
@@ -311,7 +321,10 @@ func Probe(ctx context.Context, home, name string, a agent.Actor) (string, error
 	if err != nil {
 		return "", err
 	}
-	if err := c.ready(ctx); err != nil {
+	if _, ok := c.provider(engine); engine != "" && !ok {
+		return "", errEngine
+	}
+	if err := c.serving(engine).ready(ctx); err != nil {
 		return "", err
 	}
 	return c.Name, nil
@@ -360,6 +373,23 @@ func (c connection) validate() error {
 			return errors.New("connection_invalid")
 		}
 	}
+	if err := c.validLogin(); err != nil {
+		return err
+	}
+	// A provider on another account meets the rules of that account's engine.
+	for _, p := range c.Providers {
+		if p.Account != c.Providers[0].Account {
+			if err := c.serving(p.Name).validLogin(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// validLogin checks the engine, executable, login folder and model the
+// connection runs on.
+func (c connection) validLogin() error {
 	switch c.Driver {
 	case "docker-agent":
 		if _, err := c.envFile(); err != nil {

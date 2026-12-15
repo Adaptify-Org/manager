@@ -24,6 +24,12 @@ func (r Registry) ReadyLocally(home, name string) bool {
 // CheckTask checks the same slot and daily limits as a new task before
 // asking the driver for the approved profile.
 func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
+	return r.CheckProvider(ctx, home, name, "")
+}
+
+// CheckProvider runs the checks of CheckTask with the engine of the named
+// provider's own account, or the default's for none.
+func (r Registry) CheckProvider(ctx context.Context, home, name, engine string) Readiness {
 	a, ok := r.Actors[name]
 	if !ok {
 		return Readiness{State: "blocked", Reason: "unknown_actor"}
@@ -45,7 +51,7 @@ func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
 			return Readiness{State: "blocked", Reason: err.Error()}
 		}
 	}
-	profile, err := driver.Probe(ctx, home, name, a)
+	profile, err := driver.Probe(ctx, home, name, a, engine)
 	if err != nil {
 		return Readiness{State: "blocked", Reason: err.Error()}
 	}
