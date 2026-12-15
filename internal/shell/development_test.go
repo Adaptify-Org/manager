@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -108,6 +109,15 @@ func TestDevelopment(t *testing.T) {
 		defer review.Close()
 		defer source.Close()
 		run(&review, target, "git show :hello && git show :note && test $(wc -c < bytes) -eq 7 && test ! -f $HOME/MEMORY.md && test ! -f ignored && echo redone >hello", "exit=0\nchanged\nunstaged\n")
+		// The review copy's cleanup removes its output files too.
+		if got, err := review.develop(t.Context(), target, "seq 1 10000"); err != nil || !strings.Contains(got, "[Full output: "+target.store+".out/2.txt, ") {
+			t.Fatal(got, err)
+		}
+		review.Close()
+		cleanup()
+		if _, err := os.Lstat(target.store + ".out"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("kept a review copy's output files")
+		}
 		run(&next, c.Bind(tmp, [32]byte{2}), "cat hello; test ! -f note", "exit=0\ninitial\n")
 		run(&source, c, "git show :note; cat note hello; mkdir private-dir; touch private-dir/.env", "exit=0\nstaged\nunstaged\nchanged\n")
 		source.Close()
@@ -144,6 +154,7 @@ func TestDevelopmentLimits(t *testing.T) {
 		}
 	}
 	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{4})
+	out := c.store + ".out"
 	var s Session
 	defer s.Close()
 	develop := func(code string) string {
@@ -154,19 +165,50 @@ func TestDevelopmentLimits(t *testing.T) {
 		}
 		return got
 	}
-	if got := develop("head -c 17000 /dev/zero | tr '\\0' x; exit 4"); !strings.HasPrefix(got, "exit=4\nxxx") || !strings.Contains(got, "x\n[line 1, ") ||
-		!strings.HasSuffix(got, "x\n"+sizes(17000, "1 line")) || len(got) > limit {
+	got := develop("head -c 17000 /dev/zero | tr '\\0' x; exit 4")
+	if notes := strings.LastIndex(got, "\n[Full output"); !strings.HasPrefix(got, "exit=4\nxxx") || !strings.Contains(got, "x\n[line 1, ") || len(got) > limit || notes < 0 {
 		t.Fatal(len(got), got[max(0, len(got)-200):])
+	} else {
+		fileNote(t, got[notes+1:], out+"/1.txt", 17000, "1 line", 1, 1, "")
 	}
 	var seq strings.Builder
 	for i := 1; i <= 100000; i++ {
 		fmt.Fprintf(&seq, "%d\n", i)
 	}
 	whole := seq.String()
-	shortened(t, develop("seq 1 100000"), "exit=0\n", whole, sizes(len(whole), "100000 lines"))
-	if got := develop("yes"); !strings.HasPrefix(got, "exit=stopped\ny\ny\n") || len(got) > limit ||
-		!strings.HasSuffix(got, "y\n"+sizes(outputCap, "4194304 lines")+"\n"+capCut) {
-		t.Fatal(len(got), got[max(0, len(got)-300):])
+	first, last, notes := shortened(t, develop("seq 1 100000"), "exit=0\n", whole)
+	file := out + "/2.txt"
+	end := fileNote(t, notes, file, len(whole), "100000 lines", first, last, "")
+	// Later commands read the file in parts by sed's line numbers, and can
+	// neither change the folder nor anything in it.
+	if got := develop(fmt.Sprintf("sed -n '%d,%dp' %s", first, end, file)); got != "exit=0\n"+strings.Join(lines(whole)[first-1:end], "") {
+		t.Fatal(got[:min(len(got), 300)])
+	}
+	if got := develop(fmt.Sprintf("sed -n '%d,%dp' %s | wc -l | tr -d ' '; cmp -s %s - <<'EOF' && echo whole\n%sEOF", first, last, file, file, whole)); got != fmt.Sprintf("exit=0\n%d\nwhole\n", last-first+1) {
+		t.Fatal(got)
+	}
+	try := fmt.Sprintf(`out=%s; f=$out/2.txt
+for try in "touch $out/new" "mkdir $out/dir" "echo x >>$f" ": >$f" "rm -f $f" "mv $f $out/moved" "mv $f moved" "ln -s $f $out/link" "ln $f $out/hard" "ln $f hard" "cp $f $out/copy" "chmod 0644 $f" "touch $f" "rm -rf $out" "mv $out ../moved"; do
+	if (eval "$try") 2>/dev/null; then echo "allowed: $try"; fi
+done
+ls $out`, out)
+	if got := develop(try); got != "exit=0\n1.txt\n2.txt\n" {
+		t.Fatal(got)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != whole {
+		t.Fatal("the command changed its output file")
+	}
+	first, last, notes = shortened(t, develop("yes"), "exit=stopped\n", strings.Repeat("y\n", outputCap/2))
+	fileNote(t, notes, out+"/6.txt", outputCap, "4194304 lines", first, last, capSaved)
+	if info, err := os.Lstat(out + "/6.txt"); err != nil || info.Size() != outputCap {
+		t.Fatal("the file does not hold the output up to the stop", err)
+	}
+	// A file that cannot be made leaves the output unsaved, and the run goes on.
+	if err := os.WriteFile(out+"/7.txt", []byte("taken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, notes := shortened(t, develop("seq 1 100000"), "exit=0\n", whole); notes != unsaved(len(whole), "100000 lines") {
+		t.Fatal(notes)
 	}
 	if got := develop("echo next"); got != "exit=0\nnext\n" {
 		t.Fatal(got)
@@ -180,7 +222,8 @@ func TestDevelopmentLimits(t *testing.T) {
 	if got := develop("printf early; sleep 30"); got != "exit=stopped\nearly\n"+fmt.Sprintf(deadlineCut, 1) {
 		t.Fatal(got)
 	}
-	shortened(t, develop("seq 1 100000; sleep 30"), "exit=stopped\n", whole, sizes(len(whole), "100000 lines")+"\n"+fmt.Sprintf(deadlineCut, 1))
+	first, last, notes = shortened(t, develop("seq 1 100000; sleep 30"), "exit=stopped\n", whole)
+	fileNote(t, notes, out+"/11.txt", len(whole), "100000 lines", first, last, fmt.Sprintf(deadlineCut, 1))
 	if got := develop("echo next"); got != "exit=0\nnext\n" {
 		t.Fatal(got)
 	}
@@ -192,6 +235,16 @@ func TestDevelopmentLimits(t *testing.T) {
 	}
 	if got := develop("echo next"); got != "exit=0\nnext\n" {
 		t.Fatal(got)
+	}
+	// The next session of the copy starts with no files.
+	s.Close()
+	var next Session
+	defer next.Close()
+	if got, err := next.develop(t.Context(), c, "echo next"); err != nil || got != "exit=0\nnext\n" {
+		t.Fatal(got, err)
+	}
+	if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("kept the files of an earlier session")
 	}
 }
 

@@ -183,7 +183,7 @@ func managerServer(m Messenger, tools []string, observe func(string)) (*mcp.Serv
 		}
 		// A development or review copy answers past the output limit and for a
 		// command it stopped.
-		const stopped = " Longer output shows its start, end and size. A command past its deadline or 8 MiB of output is stopped; the run continues."
+		const stopped = " Longer output shows its start and end and names a file holding all of it, to read in parts. A command past its deadline or 8 MiB of output is stopped; the run continues."
 		deadline, cut := "20 seconds", ""
 		description := "Run a POSIX shell command inside a disposable offline container. Each command starts in /work. " + lifetime + " No host files or project mounts."
 		if terminal, ok := m.(interface{ TerminalShell() (bool, bool) }); ok {

@@ -17,8 +17,11 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"manager/internal/project"
 )
 
 // Config belongs to a private connection. Never take Docker arguments,
@@ -60,6 +63,8 @@ func (c Config) Valid() bool {
 type Session struct {
 	unlimited bool
 	clientDir string
+	// commands numbers a development session's commands for their files.
+	commands int
 
 	mu             sync.Mutex
 	lock           *os.File
@@ -245,6 +250,13 @@ type output struct {
 	size   int
 	breaks int
 	last   byte
+	// path names the file that receives all of a development command's
+	// output once it passes the limit. saved reports that the file holds
+	// it all; lost that it could not.
+	path  string
+	file  *os.File
+	saved bool
+	lost  bool
 }
 
 // outputCap bounds all a development command may write. Past it Manager
@@ -256,6 +268,7 @@ const outputCap = 8 << 20
 const (
 	deadlineCut = "[Manager stopped this command at its %d-second deadline. Split long work into shorter commands.]"
 	capCut      = "[Manager stopped this command when its output passed 8 MiB.]"
+	capSaved    = "[Manager stopped this command when its output passed 8 MiB. The file holds what was written up to then.]"
 )
 
 // result answers for a finished development command. Its own deadline or
@@ -264,11 +277,14 @@ const (
 // past the limit is shortened to fit it. A parent's stop, a shell that
 // never started or a command that could not run is not ok.
 func (w *output) result(err error, ctx, parent context.Context, code int, deadline time.Duration) (string, bool) {
+	w.close()
 	status, stop := fmt.Sprintf("exit=%d\n", code), ""
 	var exit *exec.ExitError
 	switch {
 	case w.marker || parent.Err() != nil:
 		return "", false
+	case w.capped && w.saved:
+		stop = capSaved
 	case w.capped:
 		stop = capCut
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -291,18 +307,26 @@ func (w *output) result(err error, ctx, parent context.Context, code int, deadli
 
 // shorten fits output past the limit into it: the head up to a line
 // break, one marker naming what is left out in line numbers sed counts,
-// the tail from a line start, and the real sizes. A cut falls back to a
-// whole character where a line would take more than half its part.
+// the tail from a line start, the real sizes and the file that holds it
+// all. A cut falls back to a whole character where a line would take more
+// than half its part.
 func (w *output) shorten(status, stop string) string {
 	lines := w.breaks
 	if w.last != '\n' {
 		lines++
 	}
-	note := fmt.Sprintf("[Output: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
-	if stop != "" {
-		note += "\n" + stop
+	// The example reads about half a limit from the first line left out.
+	notes := func(first, end int) string {
+		note := fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
+		if w.saved {
+			note = fmt.Sprintf("[Full output: %s, %d bytes, %s. Read parts of it, for example: sed -n '%d,%dp' %s]", w.path, w.size, plural(lines, "line"), first, end, w.path)
+		}
+		if stop != "" {
+			note += "\n" + stop
+		}
+		return note
 	}
-	room := limit - len(status) - len(fmt.Sprintf(omitted, lines, lines, w.size)) - len(note) - 3
+	room := limit - len(status) - len(fmt.Sprintf(omitted, lines, lines, w.size)) - len(notes(lines, lines)) - 3
 	all := w.buf.Bytes()
 	head := all[:room/2]
 	if i := bytes.LastIndexByte(head, '\n'); i >= len(head)/2 {
@@ -339,7 +363,8 @@ func (w *output) shorten(status, stop string) string {
 	if len(tail) > 0 && tail[len(tail)-1] != '\n' {
 		b.WriteByte('\n')
 	}
-	b.WriteString(note)
+	left := w.size - len(head) - len(tail)
+	b.WriteString(notes(first, first+max(0, min(last-first, (limit/2)*(last-first+1)/left-1))))
 	return b.String()
 }
 
@@ -395,6 +420,14 @@ func (w *output) count(p []byte) error {
 		w.capped = true
 		w.cancel()
 	}
+	if w.size+len(p) > limit && w.file == nil && !w.lost && w.path != "" {
+		w.open()
+	}
+	if w.file != nil {
+		if _, err := w.file.Write(p); err != nil {
+			w.drop()
+		}
+	}
 	w.buf.Write(p[:min(len(p), limit-w.buf.Len())])
 	w.size += len(p)
 	w.cut = w.size > limit
@@ -407,4 +440,42 @@ func (w *output) count(p []byte) error {
 		w.tail = append(w.tail[:0], w.tail[len(w.tail)-limit:]...)
 	}
 	return err
+}
+
+// open starts the file with the output so far, in a folder of mode 0700,
+// as a new file of mode 0600 and never through a link. Any failure leaves
+// the output unsaved and the command running.
+func (w *output) open() {
+	dir := filepath.Dir(w.path)
+	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) || project.CheckHome(dir) != nil {
+		w.lost = true
+		return
+	}
+	f, err := os.OpenFile(w.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		w.lost = true
+		return
+	}
+	w.file = f
+	if _, err := f.Write(w.buf.Bytes()); err != nil {
+		w.drop()
+	}
+}
+
+// drop removes a file that cannot hold all the output.
+func (w *output) drop() {
+	w.file.Close()
+	os.Remove(w.path)
+	w.file, w.lost = nil, true
+}
+
+// close ends the file once the command can write no more.
+func (w *output) close() {
+	if w.file == nil {
+		return
+	}
+	if w.saved = w.file.Close() == nil; !w.saved {
+		os.Remove(w.path)
+	}
+	w.file = nil
 }

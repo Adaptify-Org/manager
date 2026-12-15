@@ -2,9 +2,11 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -61,20 +63,21 @@ func lines(s string) []string {
 	return all
 }
 
-func sizes(n int, lines string) string {
-	return fmt.Sprintf("[Output: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", n, lines)
+func unsaved(n int, lines string) string {
+	return fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", n, lines)
 }
 
 var marker = regexp.MustCompile(`\[lines? (\d+)(?:-(\d+))?, (\d+) bytes omitted\]\n`)
 
 // shortened checks an answer for output past the limit against all of the
-// output: its status, head and tail lines, a marker naming the lines and
-// bytes between them as sed counts them, and the notes. It returns the
-// first and last line left out.
-func shortened(t *testing.T, got, status, whole, notes string) (int, int) {
+// output: its status, head and tail lines, and a marker naming the lines
+// and bytes between them as sed counts them. It returns the first and last
+// line left out and the closing notes.
+func shortened(t *testing.T, got, status, whole string) (int, int, string) {
 	t.Helper()
 	m := marker.FindStringSubmatchIndex(got)
-	if len(got) > limit || !strings.HasPrefix(got, status) || !strings.HasSuffix(got, notes) || m == nil {
+	notes := strings.LastIndex(got, "\n[Full output") + 1
+	if len(got) > limit || !strings.HasPrefix(got, status) || m == nil || notes < m[1] {
 		t.Fatalf("%d %q", len(got), got[max(0, len(got)-300):])
 	}
 	first, _ := strconv.Atoi(got[m[2]:m[3]])
@@ -84,13 +87,34 @@ func shortened(t *testing.T, got, status, whole, notes string) (int, int) {
 	}
 	size, _ := strconv.Atoi(got[m[6]:m[7]])
 	all := lines(whole)
-	head, tail := got[len(status):m[0]], got[m[1]:len(got)-len(notes)]
+	head, tail := got[len(status):m[0]], got[m[1]:notes]
 	left := strings.Join(all[first-1:last], "")
 	if first < 2 || last > len(all)-1 || last < first || head != strings.Join(all[:first-1], "") ||
 		tail != strings.Join(all[last:], "") && tail != strings.Join(all[last:], "")+"\n" || size != len(left) {
 		t.Fatalf("lines %d-%d, %d bytes: head %q, tail %q", first, last, size, head[max(0, len(head)-40):], tail[:min(40, len(tail))])
 	}
-	return first, last
+	return first, last, got[notes:]
+}
+
+var example = regexp.MustCompile(`^\[Full output: (/\S+), (\d+) bytes, (\d+ lines?)\. Read parts of it, for example: sed -n '(\d+),(\d+)p' (/\S+)\]`)
+
+// fileNote checks a closing note that names the file: its path, the real
+// sizes and an example that reads from the first line left out, and returns
+// the example's last line.
+func fileNote(t *testing.T, notes, path string, size int, lines string, first, last int, stop string) int {
+	t.Helper()
+	m := example.FindStringSubmatch(notes)
+	if stop != "" {
+		stop = "\n" + stop
+	}
+	if m == nil || m[1] != path || m[2] != strconv.Itoa(size) || m[3] != lines || m[4] != strconv.Itoa(first) || m[6] != path || notes != m[0]+stop {
+		t.Fatalf("%q", notes)
+	}
+	end, _ := strconv.Atoi(m[5])
+	if end < first || end > last {
+		t.Fatal("example outside the lines left out", first, end, last)
+	}
+	return end
 }
 
 // Output within the limit answers as before. Past it, a development
@@ -131,19 +155,21 @@ func TestDevelopmentOutput(t *testing.T) {
 		t.Fatal("held more than a bounded head and tail", b.buf.Len(), len(b.tail))
 	}
 	got, ok := b.result(&exec.ExitError{}, parent, parent, 3, time.Minute)
-	if first, _ := shortened(t, got, "exit=3\n", whole, sizes(len(whole), "4210 lines")); !ok || first < 100 {
+	if first, _, notes := shortened(t, got, "exit=3\n", whole); !ok || first < 100 || notes != unsaved(len(whole), "4210 lines") {
 		t.Fatal("head too short", first)
 	}
 	// An unfinished last line counts as a line.
 	whole = strings.TrimSuffix(whole, "\n")
 	got, _ = run(whole).result(nil, parent, parent, 0, time.Minute)
-	shortened(t, got, "exit=0\n", whole, sizes(len(whole), "4210 lines"))
+	if _, _, notes := shortened(t, got, "exit=0\n", whole); notes != unsaved(len(whole), "4210 lines") {
+		t.Fatal(notes)
+	}
 	// One long line is cut at whole characters.
 	whole = strings.Repeat("é", limit)
 	got, _ = run(whole).result(nil, parent, parent, 0, time.Minute)
 	if len(got) > limit || !utf8.ValidString(got) || strings.Contains(got, "?") ||
 		!strings.HasPrefix(got, "exit=0\néé") || !strings.Contains(got, "é\n[line 1, ") ||
-		!strings.Contains(got, " bytes omitted]\néé") || !strings.HasSuffix(got, "é\n"+sizes(len(whole), "1 line")) {
+		!strings.Contains(got, " bytes omitted]\néé") || !strings.HasSuffix(got, "é\n"+unsaved(len(whole), "1 line")) {
 		t.Fatal(got[:40], got[len(got)-200:])
 	}
 	// The command's own deadline, while the parent holds, with output
@@ -160,7 +186,9 @@ func TestDevelopmentOutput(t *testing.T) {
 	if !ok {
 		t.Fatal("no answer at the deadline")
 	}
-	shortened(t, got, "exit=stopped\n", whole, sizes(len(whole), "4210 lines")+"\n"+note)
+	if _, _, notes := shortened(t, got, "exit=stopped\n", whole); notes != unsaved(len(whole), "4210 lines")+"\n"+note {
+		t.Fatal(notes)
+	}
 	// Output past outputCap stops the command there.
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -176,7 +204,7 @@ func TestDevelopmentOutput(t *testing.T) {
 	}
 	got, ok = b.result(context.Canceled, ctx, parent, -1, time.Minute)
 	if !ok || !strings.HasPrefix(got, "exit=stopped\nzzz") || len(got) > limit ||
-		!strings.HasSuffix(got, sizes(outputCap, "8 lines")+"\n"+capCut) {
+		!strings.HasSuffix(got, unsaved(outputCap, "8 lines")+"\n"+capCut) {
 		t.Fatal(got[len(got)-300:])
 	}
 	if _, ok := (&output{cancel: cancel, marker: true, keep: true}).result(nil, parent, parent, 0, time.Minute); ok {
@@ -190,6 +218,102 @@ func TestDevelopmentOutput(t *testing.T) {
 	stop()
 	if got, ok := b.result(context.Canceled, parent, parent, -1, time.Minute); ok || got != "" {
 		t.Fatal("answered a parent's stop")
+	}
+}
+
+// Output past the limit is saved whole to a new private file named in the
+// answer. A folder or file Manager cannot make its own, or a write that
+// fails, leaves the output unsaved and the answer whole otherwise.
+// Verifies: F1.21.
+func TestOutputFile(t *testing.T) {
+	dir := t.TempDir()
+	var text strings.Builder
+	for i := 1; i <= 3000; i++ {
+		fmt.Fprintf(&text, "line %d\n", i)
+	}
+	whole := text.String()
+	write := func(path string, chunks ...string) *output {
+		t.Helper()
+		_, cancel := context.WithCancel(t.Context())
+		t.Cleanup(cancel)
+		b := &output{cancel: cancel, keep: true, path: path}
+		for _, chunk := range chunks {
+			if _, err := b.Write([]byte(chunk)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return b
+	}
+	answer := func(b *output) string {
+		t.Helper()
+		got, ok := b.result(nil, t.Context(), t.Context(), 0, time.Minute)
+		if !ok {
+			t.Fatal("no answer")
+		}
+		return got
+	}
+	path := filepath.Join(dir, "out", "1.txt")
+	first, last, notes := shortened(t, answer(write(path, whole[:100], whole[100:20000], whole[20000:])), "exit=0\n", whole)
+	fileNote(t, notes, path, len(whole), "3000 lines", first, last, "")
+	data, err := os.ReadFile(path)
+	folder, _ := os.Lstat(filepath.Dir(path))
+	info, _ := os.Lstat(path)
+	if err != nil || string(data) != whole || folder.Mode().Perm() != 0700 || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		t.Fatal("file not saved privately", err)
+	}
+	// Output within the limit makes no file.
+	if got := answer(write(filepath.Join(dir, "out", "2.txt"), "short\n")); got != "exit=0\nshort\n" {
+		t.Fatal(got)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "out", "2.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("saved output within the limit")
+	}
+	// A taken name, a link, a folder that cannot be made and one that is not
+	// private each leave the output unsaved.
+	link, open := filepath.Join(dir, "out", "link.txt"), filepath.Join(dir, "open")
+	if os.Symlink(filepath.Join(dir, "target"), link) != nil || os.Mkdir(open, 0755) != nil {
+		t.Fatal("fixture")
+	}
+	for _, path := range []string{path, link, filepath.Join(dir, "missing", "out", "1.txt"), filepath.Join(open, "1.txt")} {
+		if _, _, notes := shortened(t, answer(write(path, whole)), "exit=0\n", whole); notes != unsaved(len(whole), "3000 lines") {
+			t.Fatal(path, notes)
+		}
+	}
+	for _, path := range []string{filepath.Join(dir, "target"), filepath.Join(open, "1.txt")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("wrote through a link or into a shared folder", path)
+		}
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != whole {
+		t.Fatal("overwrote a file")
+	}
+	// A write that fails removes the file, and the command runs on.
+	path = filepath.Join(dir, "out", "3.txt")
+	b := write(path, whole[:20000])
+	b.file.Close()
+	if _, err := b.Write([]byte(whole[20000:])); err != nil || b.file != nil || !b.lost {
+		t.Fatal("kept a file that failed", err)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("left a partial file")
+	}
+	if _, _, notes := shortened(t, answer(b), "exit=0\n", whole); notes != unsaved(len(whole), "3000 lines") {
+		t.Fatal(notes)
+	}
+	// Past outputCap the file holds what was written up to then.
+	path = filepath.Join(dir, "out", "4.txt")
+	b = write(path)
+	chunk := []byte(strings.Repeat("z", 1<<20-1) + "\n")
+	for b.size < outputCap {
+		b.Write(chunk)
+	}
+	if _, err := b.Write(chunk); err == nil || !b.capped {
+		t.Fatal("output cap not enforced")
+	}
+	got, ok := b.result(context.Canceled, t.Context(), t.Context(), -1, time.Minute)
+	if info, err := os.Lstat(path); err != nil || info.Size() != outputCap || !ok || !strings.HasPrefix(got, "exit=stopped\nzzz") ||
+		!strings.HasSuffix(got, "' "+path+"]\n"+capSaved) || len(got) > limit {
+		t.Fatal(err, got[max(0, len(got)-300):])
 	}
 }
 

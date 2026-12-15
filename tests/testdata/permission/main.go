@@ -338,7 +338,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			list.Tools[len(list.Tools)-1].Name != "shell" ||
 			!handoff && strings.Contains(list.Tools[len(list.Tools)-1].Description, "untrusted handoff notes") != persist ||
 			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Each command starts at the repository root; there is no /work.") ||
-			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Longer output shows its start, end and size. A command past its deadline or 8 MiB of output is stopped; the run continues.") {
+			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Longer output shows its start and end and names a file holding all of it, to read in parts. A command past its deadline or 8 MiB of output is stopped; the run continues.") {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
@@ -371,11 +371,18 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			os.Exit(7)
 		}
 		if handoff {
-			// Output past 16 KiB answers with its start and end, and the copy goes on.
+			// Output past 16 KiB answers with its start and end and a file that
+			// the next command can read but not change, and the copy goes on.
 			long, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{"command": "head -c 17000 /dev/zero | tr '\\0' x"}})
-			if answer, ok := served(long); err != nil || !ok || !strings.HasPrefix(answer, "exit=0\nxxx") || !strings.Contains(answer, "x\n[line 1, ") ||
-				!strings.HasSuffix(answer, "x\n[Output: 17000 bytes, 1 line. Narrow the command, or send its output to a file and read parts of it.]") || len(answer) > 16<<10 {
+			answer, ok := served(long)
+			_, note, _ := strings.Cut(answer, "x\n[Full output: ")
+			path, _, found := strings.Cut(note, ", 17000 bytes, 1 line. Read parts of it")
+			if err != nil || !ok || !strings.HasPrefix(answer, "exit=0\nxxx") || !strings.Contains(answer, "x\n[line 1, ") || !found || len(answer) > 16<<10 {
 				os.Exit(25)
+			}
+			read, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{"command": "test \"$(wc -c <'" + path + "')\" -eq 17000 && ! (echo x >>'" + path + "') 2>/dev/null"}})
+			if answer, ok := served(read); err != nil || !ok || answer != "exit=0\n" {
+				os.Exit(26)
 			}
 		}
 		input = map[string]string{"command": "cat note"}

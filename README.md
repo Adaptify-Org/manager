@@ -869,7 +869,11 @@ or SIGHUP. Input is limited to 16 KiB, and so is the output an
 answer shows. Output past 16 KiB does not stop a command: the tool answers
 with its real exit status, the start and the end of the output, one line
 naming the lines and bytes left out, in the line numbers `sed -n` uses,
-and the full size. A command that passes its deadline or 8 MiB of output
+and the full size. Manager saves all of that output to a file in a private
+folder beside the copy and names its absolute path in the answer. Later
+commands of the same run can read it in parts, never change it. The next
+session of the copy, or the end of a review, removes these files. If the
+file cannot be written, the answer says so and the run goes on. A command that passes its deadline or 8 MiB of output
 is stopped with everything it started, and the tool still answers:
 `exit=stopped`, its output in that form and a closing note, so the run
 goes on in the same copy. Removing the private grant stops development access on the
