@@ -472,11 +472,12 @@ serialized history in memory, evicting whole turns oldest first. An
 oversized exchange can empty that history. Each turn starts a fresh
 provider invocation with the retained conversation in the prompt.
 This replay can consume input tokens. Failed turns stay out of context.
-An Actor whose shell is a
+An Actor whose shell tool works on a
 [development copy](#give-a-runner-a-development-copy-on-macos) gets no
 replay: each turn is in its [run record](#read-the-record-of-earlier-runs),
-which later turns read with the shell. If the copy comes or goes between
-turns, the next turn fails with `session_connection_changed`.
+which later turns read with the shell. An Actor whose role cannot call
+the shell keeps the replay. If the copy comes or goes between turns, or
+while Manager admits a turn, that turn fails with `session_connection_changed`.
 After the first successful turn, Manager pins the selected profile.
 If the registration revision or profile configuration changes, start a
 new session. Turns within a session run one at a time. Independent
@@ -886,7 +887,8 @@ and the full size. Manager saves all of that output to a file in a private
 folder beside the copy and names its absolute path in the answer. The file's name carries the
 Process ID, and the answer says it is kept until the next task. Later
 commands of the same run can read it in parts, never change it. The next
-session of the copy, or the end of a review, removes these files. If the
+session of the copy removes the files of other tasks, and the end of a
+review removes them all. If the
 file cannot be written, the answer says so and the run goes on. A command that passes its deadline or 8 MiB of output
 is stopped with everything it started, and the tool still answers:
 `exit=stopped`, its output in that form and a closing note, so the run

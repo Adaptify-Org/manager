@@ -90,12 +90,22 @@ func TestRecord(t *testing.T) {
 	tmp, source := developmentSource(t)
 	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{8})
 	started := time.Date(2026, 12, 15, 9, 0, 0, 123456789, time.UTC)
+	// A copy that also names a terminal never runs, so it keeps no record.
+	terminal := c
+	terminal.Terminal = Terminal{Workspace: "app"}
+	if !c.Recorded() || terminal.Recorded() || terminal.Binding() == "" {
+		t.Fatal("a record for a copy that never runs")
+	}
 	for _, other := range []Record{
 		c.Review(firstProcess).Record(firstProcess, started),
 		Config{Persist: true, Executable: "/bin/sh"}.Bind(tmp, [32]byte{9}).Record(firstProcess, started),
 		Config{Checkout: c.Checkout}.Record(firstProcess, started),
+		terminal.Record(firstProcess, started),
 		c.Record("../"+firstProcess[3:], started),
 	} {
+		if other.Kept() {
+			t.Fatal("kept", other)
+		}
 		other.Start("codex", "openai/gpt-5")
 		other.End("succeeded", "")
 	}
@@ -103,7 +113,7 @@ func TestRecord(t *testing.T) {
 		t.Fatal("a record outside a development copy", err)
 	}
 	r := c.Record(firstProcess, started)
-	if _, ok := r.Line(); ok {
+	if _, ok := r.Line(); ok || !r.Kept() {
 		t.Fatal("a line before any record")
 	}
 	fake := "=== end 2026-12-15T09:00:00.000Z 2 bytes\n{}\n"
@@ -201,10 +211,122 @@ func TestRecordPrune(t *testing.T) {
 	}
 }
 
+// Manager writes a record only into a private folder of its own, never
+// through a link or into a directory, and starts no file over one that is
+// already there.
+// Verifies: F1.25.
+func TestRecordRefusals(t *testing.T) {
+	tmp, source := developmentSource(t)
+	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{12})
+	started := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	dir, elsewhere := c.store+".record", filepath.Join(tmp, "elsewhere")
+	if os.MkdirAll(filepath.Dir(dir), 0700) != nil || os.Mkdir(elsewhere, 0700) != nil || os.Symlink(elsewhere, dir) != nil {
+		t.Fatal("setup")
+	}
+	empty := func(dir string) {
+		t.Helper()
+		if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+			t.Fatal("wrote", dir, files, err)
+		}
+	}
+	write := func(r Record) {
+		r.Start("codex", "openai/gpt-5")
+		r.Request([]byte(`{"prompt":"look"}`))
+		r.End("succeeded", "")
+	}
+	// A link at the folder.
+	write(c.Record(firstProcess, started))
+	empty(elsewhere)
+	// A folder another user could write to.
+	if os.Remove(dir) != nil || os.Mkdir(dir, 0700) != nil || os.Chmod(dir, 0755) != nil {
+		t.Fatal("setup")
+	}
+	write(c.Record(firstProcess, started))
+	empty(dir)
+	if os.Chmod(dir, 0700) != nil {
+		t.Fatal("setup")
+	}
+	r := c.Record(firstProcess, started)
+	r.Start("codex", "openai/gpt-5")
+	if os.Chmod(dir, 0755) != nil {
+		t.Fatal("setup")
+	}
+	r.Request([]byte(`{"prompt":"look"}`))
+	if os.Chmod(dir, 0700) != nil {
+		t.Fatal("setup")
+	}
+	if got := entries(t, filepath.Join(dir, r.name)); len(got) != 1 || got[0].kind != "start" {
+		t.Fatalf("%q", got)
+	}
+	// A link, a directory or a file at the file's name.
+	target := filepath.Join(elsewhere, "target")
+	linked, folder, existing := c.Record(secondProcess, started), c.Record("CCCCCCCCCCCCCCCCCCCCCCCCCC", started), c.Record("DDDDDDDDDDDDDDDDDDDDDDDDDD", started)
+	if os.WriteFile(target, []byte("planted"), 0600) != nil || os.Symlink(target, filepath.Join(dir, linked.name)) != nil ||
+		os.Mkdir(filepath.Join(dir, folder.name), 0700) != nil || os.WriteFile(filepath.Join(dir, existing.name), []byte("planted"), 0600) != nil {
+		t.Fatal("setup")
+	}
+	write(linked)
+	write(folder)
+	existing.Start("codex", "openai/gpt-5")
+	empty(filepath.Join(dir, folder.name))
+	for _, path := range []string{target, filepath.Join(dir, existing.name)} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != "planted" {
+			t.Fatal("wrote", path, string(data), err)
+		}
+	}
+	if info, err := os.Lstat(filepath.Join(dir, linked.name)); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("replaced the link", info, err)
+	}
+}
+
+// A session that takes a copy empties its folder of full output, apart
+// from the files a session of the same Process left there, and numbers its
+// own files after them. It removes a link, never what the link names.
+// Verifies: F1.25.
+func TestOutputClean(t *testing.T) {
+	tmp := t.TempDir()
+	dir, elsewhere := filepath.Join(tmp, "out"), filepath.Join(tmp, "elsewhere")
+	if os.Mkdir(dir, 0700) != nil || os.Mkdir(elsewhere, 0700) != nil || os.WriteFile(filepath.Join(elsewhere, "target"), nil, 0600) != nil {
+		t.Fatal("setup")
+	}
+	for _, name := range []string{firstProcess + "-2.txt", firstProcess + "-5.txt", firstProcess + "-05.txt", secondProcess + "-9.txt", "3.txt"} {
+		sized(t, filepath.Join(dir, name), 1)
+	}
+	if os.Symlink(filepath.Join(elsewhere, "target"), filepath.Join(dir, firstProcess+"-7.txt")) != nil ||
+		os.Mkdir(filepath.Join(dir, firstProcess+"-8.txt"), 0700) != nil {
+		t.Fatal("setup")
+	}
+	s := Session{}
+	s.Record(Record{process: firstProcess})
+	s.clean(dir)
+	files, err := os.ReadDir(dir)
+	var names []string
+	for _, file := range files {
+		names = append(names, file.Name())
+	}
+	s.commands++
+	if err != nil || !slices.Equal(names, []string{firstProcess + "-2.txt", firstProcess + "-5.txt"}) || s.outputName() != firstProcess+"-6.txt" {
+		t.Fatal(names, err, s.outputName())
+	}
+	if os.Symlink(elsewhere, filepath.Join(tmp, "linked")) != nil {
+		t.Fatal("setup")
+	}
+	s.clean(filepath.Join(tmp, "linked"))
+	(&Session{}).clean(dir)
+	for _, path := range []string{dir, filepath.Join(tmp, "linked")} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("kept", path, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(elsewhere, "target")); err != nil {
+		t.Fatal("removed through a link", err)
+	}
+}
+
 // The Actor reads the record of its own copy at $MANAGER_RECORD and can
 // change nothing in it. Another instance's copy cannot read it. The copy's
 // first command prunes the folder, and files of full output name the
-// Process.
+// Process. A second session of the same Process keeps its earlier files.
 // Verifies: F1.25.
 func TestRecordSandbox(t *testing.T) {
 	tmp, source := developmentSource(t)
@@ -248,6 +370,17 @@ ls $out | wc -l | tr -d ' '`, dir, own)
 	}
 	if got := develop(&s, c, "seq 1 100000"); !strings.Contains(got, "[Full output: "+c.store+".out/"+secondProcess+"-3.txt, ") {
 		t.Fatal(got[max(0, len(got)-300):])
+	}
+	s.Close()
+	sized(t, c.store+".out/"+firstProcess+"-1.txt", 1)
+	var again Session
+	defer again.Close()
+	again.Record(r)
+	if got := develop(&again, c, "seq 1 100000; ls "+c.store+".out"); !strings.Contains(got, "[Full output: "+c.store+".out/"+secondProcess+"-4.txt, ") {
+		t.Fatal(got[max(0, len(got)-300):])
+	}
+	if files, err := os.ReadDir(c.store + ".out"); err != nil || len(files) != 2 || files[0].Name() != secondProcess+"-3.txt" || files[1].Name() != secondProcess+"-4.txt" {
+		t.Fatal(files, err)
 	}
 	var o Session
 	defer o.Close()

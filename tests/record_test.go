@@ -65,7 +65,8 @@ func endEntry(status, code string) recordEntry {
 // earlier run whole, but can change nothing in it. Output that looks like
 // an entry header stays inside its entry, and a failed run ends with an
 // end entry too. A session's second turn gets no replay, and each turn
-// keeps its own record.
+// keeps its own record. An Actor whose role cannot call tools has no shell
+// on the copy, so it keeps no record and its session keeps the replay.
 // Verifies: F1.25, F1.13.
 func TestRunRecord(t *testing.T) {
 	if goruntime.GOOS != "darwin" {
@@ -175,6 +176,20 @@ connections:
 	for _, p := range s.registry().Processes {
 		if strings.HasPrefix(p.RequestID, "turn-") && (p.Usage == nil || p.Usage.HistoryBytes != 0 || p.Usage.Repeated) {
 			t.Fatal("replayed a recorded session", p.RequestID, p.Usage)
+		}
+	}
+	write(t, filepath.Join(s.dir, "compose.yaml"), strings.Replace(string(team), "permissions: [mcp.call]", "permissions: []", 1)+"    runner_instances: true\n")
+	s.run("compose", "apply")
+	plain := s.converse("builder", fmt.Sprintf(body, "plain-1", "check direct review once"), fmt.Sprintf(body, "plain-2", "check direct review again"))
+	for _, turn := range plain {
+		files, err := filepath.Glob(filepath.Join(home, "workspaces", "*.record", "*-"+turn.ProcessID+".txt"))
+		if turn.Status != "succeeded" || len(files) != 0 || err != nil {
+			t.Fatalf("%+v %v %v", turn.TaskResponse, files, err)
+		}
+	}
+	for _, p := range s.registry().Processes {
+		if p.RequestID == "plain-2" && (p.Usage == nil || p.Usage.HistoryBytes == 0) {
+			t.Fatal("no replay without a record", p.Usage)
 		}
 	}
 }

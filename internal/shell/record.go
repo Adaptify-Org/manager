@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -57,10 +58,17 @@ type Record struct {
 	earlier   bool
 }
 
+// Recorded reports whether runs on this configuration keep a record: a
+// development copy, not a review copy. A copy that also names a terminal
+// never runs, so it keeps none either.
+func (c Config) Recorded() bool {
+	return c.Binding() != "" && c.Terminal == (Terminal{})
+}
+
 // Record returns the file of one Process of this development copy. It is
 // empty for any other workspace. It does not write anything.
 func (c Config) Record(process string, started time.Time) Record {
-	if c.Binding() == "" || !processID.MatchString(process) {
+	if !c.Recorded() || !processID.MatchString(process) {
 		return Record{}
 	}
 	dir := c.store + ".record"
@@ -71,6 +79,11 @@ func (c Config) Record(process string, started time.Time) Record {
 // The name sorts by start: a UTC time to the millisecond, then the ID.
 func recordName(process string, started time.Time) string {
 	return started.UTC().Format("20060102T150405.000Z") + "-" + process + ".txt"
+}
+
+// Kept reports whether this Process keeps a record.
+func (r Record) Kept() bool {
+	return r.name != ""
 }
 
 // Line returns the line that tells the model where the record is. It is
@@ -211,6 +224,29 @@ func (r Record) add(create bool, entries ...part) {
 // and pruning the record keeps its file.
 func (s *Session) Record(r Record) {
 	s.record = r
+}
+
+// clean empties a copy's folder of full output as a session takes the
+// copy. It keeps the files of the Process this session serves, left by a
+// session that Process opened before, and numbers new files after them.
+func (s *Session) clean(dir string) {
+	if s.record.process == "" || project.CheckHome(dir) != nil {
+		_ = os.RemoveAll(dir)
+		return
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, file := range files {
+		digits := strings.TrimSuffix(strings.TrimPrefix(file.Name(), s.record.process+"-"), ".txt")
+		n, err := strconv.Atoi(digits)
+		if err == nil && n > 0 && file.Name() == fmt.Sprintf("%s-%d.txt", s.record.process, n) && file.Type().IsRegular() {
+			s.commands = max(s.commands, n)
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(dir, file.Name()))
+	}
 }
 
 func (s *Session) outputName() string {
