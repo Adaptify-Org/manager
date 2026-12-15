@@ -29,13 +29,13 @@ var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 // up to 31 lowercase letters, digits or hyphens.
 func ValidName(name string) bool { return namePattern.MatchString(name) }
 
-// Each name and each model appears once. All providers share one account,
-// so a model names one provider. The Claude CLI runs only Anthropic models.
+// Each name and each model appears once, so a model names one provider.
+// A provider on a claude account runs only Anthropic models.
 func (c connection) validProviders() bool {
 	names, models := map[string]bool{}, map[string]bool{}
 	for _, p := range c.Providers {
 		if !ValidName(p.Name) || !ValidName(p.Account) || !agent.ValidModel(p.Model) || names[p.Name] || models[p.Model] ||
-			c.Driver == "claude" && !strings.HasPrefix(p.Model, "anthropic/") {
+			c.serving(p.Name).Driver == "claude" && !strings.HasPrefix(p.Model, "anthropic/") {
 			return false
 		}
 		names[p.Name], models[p.Model] = true, true
@@ -64,6 +64,23 @@ func (c connection) provider(name string) (Provider, bool) {
 	}
 	return Provider{}, false
 }
+
+// serving is the connection as a turn on the named provider runs it: on
+// that provider's account and model. Without such a provider it is the
+// default.
+func (c connection) serving(name string) connection {
+	p, ok := c.provider(name)
+	login, known := c.logins[p.Account]
+	if !ok || !known {
+		return c
+	}
+	c.Driver, c.Executable, c.ConfigDir, c.Model = login.Driver, login.Executable, login.ConfigDir, p.Model
+	return c
+}
+
+// login is what this task's engine runs on: the selected provider's account
+// alone, so one account's login never serves another provider's turn.
+func (t *Task) login() connection { return t.profile.serving(t.Engine) }
 
 func (c connection) aliases() []string {
 	var out []string

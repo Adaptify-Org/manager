@@ -102,14 +102,14 @@ func (t *Task) runAgent(ctx context.Context, lease *os.File, body []byte, schema
 		return nil, errors.New("workspace_failed")
 	}
 	args := []string{"run", "--exec", "--json", "--session-db", ":memory:", "--safety", "restricted"}
-	env, err := t.profile.envFile()
+	env, err := t.login().envFile()
 	if err != nil {
 		return nil, err
 	}
 	if env != "" {
 		args = append(args, "--env-from-file", env)
 	}
-	cmd := t.profile.engine(ctx, dir, append(args, path, "-")...)
+	cmd := t.login().engine(ctx, dir, append(args, path, "-")...)
 	body = agentInput(body)
 	t.Usage.frame(len(instruction) + len(body))
 	events := &agentEvents{task: t, pending: make(map[string]string)}

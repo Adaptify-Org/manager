@@ -48,11 +48,46 @@ const claudeShape = "StructuredOutput"
 var errLogin = errors.New("login_required")
 
 // ClaudeCLI reports whether the approved private profile runs this Actor
-// through the Claude CLI. It reveals no path or account detail.
+// through the Claude CLI, on every provider. It reveals no path or account
+// detail.
 func ClaudeCLI(home, name string, a agent.Actor) bool {
 	c, err := load(home, name, a)
-	return err == nil && c.Driver == "claude"
+	if err != nil || c.Driver != "claude" {
+		return false
+	}
+	for _, login := range c.logins {
+		if login.Driver != "claude" {
+			return false
+		}
+	}
+	return true
 }
+
+// StayOnline says why the approved private profile runs each task in an
+// engine process of its own and cannot keep an Agent online, or nil when it
+// can. It reveals no path or account detail.
+func StayOnline(home, name string, a agent.Actor) error {
+	c, err := load(home, name, a)
+	if err != nil {
+		return nil
+	}
+	return c.online()
+}
+
+// online refuses an Agent kept online for providers on several accounts,
+// since one Agent holds one Docker Agent login, and for a Claude CLI login.
+func (c connection) online() error {
+	switch {
+	case len(c.logins) > 1:
+		return errors.New("providers on several accounts run one process per task and cannot keep an Agent online")
+	case c.Driver == "claude":
+		return errors.New("the Claude CLI profile runs one process per task and cannot keep an Agent online")
+	}
+	return nil
+}
+
+// Online reports whether this task's profile may wake an Agent kept online.
+func (t *Task) Online() bool { return t.profile.online() == nil }
 
 // claude starts the profile's CLI with a fixed, short environment. The
 // login comes only from config_dir. HOME and USER are the account's own,
@@ -200,7 +235,7 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd, err := t.profile.claude(ctx, dir, args...)
+	cmd, err := t.login().claude(ctx, dir, args...)
 	if err != nil {
 		return nil, err
 	}

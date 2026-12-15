@@ -118,8 +118,9 @@ offline. The registration and persistent workspace remain available.
 
 ### Allow model selection
 
-The private `company-chat` connection can list more providers on the
-same account, so the same Docker Agent profile. Only add one if it may
+The private `company-chat` connection can list more providers, on the
+same account or on another, such as a `claude` account. Each turn runs on
+its own provider's account. Only add one if it may
 use the runner's conversation, working files and permitted tools.
 Replace the connection's `providers` list in the private file.
 

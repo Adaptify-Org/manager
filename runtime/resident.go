@@ -74,7 +74,9 @@ func (h *Host) Done(name string) error {
 func (h *Host) attachAgent(r *Registry, name string, t *driver.Task) error {
 	p := r.worker(name)
 	if p == nil {
-		if !r.Wake[name] {
+		// A wake flag left from an Agent kept online under an earlier profile
+		// never wakes one for a profile that runs one process per task.
+		if !r.Wake[name] || !t.Online() {
 			return nil
 		}
 		next, err := h.start(r, name)

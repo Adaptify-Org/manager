@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -32,7 +34,9 @@ type Resident struct {
 var unavailable = errors.New("agent_unavailable")
 
 // Bind the endpoint to the approved profile. Detect executable replacement or
-// env-file rotation without reading provider secrets into Manager.
+// env-file rotation without reading provider secrets into Manager. The
+// account of a provider on another account is bound the same way, so an
+// edit to any account of the connection ends its grants and sessions.
 func (c connection) binding() string {
 	env, err := c.envFile()
 	if err != nil {
@@ -44,20 +48,40 @@ func (c connection) binding() string {
 	}
 	hash := sha256.New()
 	hash.Write(material)
-	for _, path := range []string{c.Executable, env} {
+	if !stamp(hash, c.Executable, env) {
+		return ""
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.logins)) {
+		if name == c.Providers[0].Account {
+			continue
+		}
+		login := c.logins[name]
+		env, err := connection{ConfigDir: login.ConfigDir}.envFile()
+		material, _ := json.Marshal([]any{name, login})
+		hash.Write(material)
+		if err != nil || !stamp(hash, login.Executable, env) {
+			return ""
+		}
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// stamp adds each file's identity, size and change time to the hash.
+func stamp(hash io.Writer, paths ...string) bool {
+	for _, path := range paths {
 		if path == "" {
 			continue
 		}
 		info, err := os.Stat(path)
 		if err != nil {
-			return ""
+			return false
 		}
 		stat := info.Sys().(*syscall.Stat_t)
 		if json.NewEncoder(hash).Encode([]any{stat.Dev, stat.Ino, info.Size(), info.ModTime().UnixNano()}) != nil {
-			return ""
+			return false
 		}
 	}
-	return hex.EncodeToString(hash.Sum(nil))
+	return true
 }
 
 func (t *Task) Binding() string { return t.profile.binding() }
@@ -166,7 +190,7 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 	if err != nil {
 		return nil, err
 	}
-	if c.Driver == "claude" {
+	if c.online() != nil {
 		return nil, errors.New("resident_unsupported")
 	}
 	dir, err := os.MkdirTemp("", "manager-agent-")

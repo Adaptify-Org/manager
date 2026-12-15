@@ -77,7 +77,7 @@ type Meter interface {
 // Ready checks the engine's version, or the Claude CLI's login, in an
 // engine process. The caller runs it after each refusal that needs none.
 func (t *Task) Ready(ctx context.Context) error {
-	return t.profile.ready(ctx)
+	return t.login().ready(ctx)
 }
 
 // Prepare checks the request and host policy before reserving a Process,
@@ -171,7 +171,7 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 				}
 				var out json.RawMessage
 				switch {
-				case t.profile.Driver == "claude":
+				case t.login().Driver == "claude":
 					out, err = t.runClaude(ctx, lease, body, schema)
 				case t.ResidentDir != "":
 					out, err = t.runResident(ctx, body, schema)
