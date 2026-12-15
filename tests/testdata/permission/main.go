@@ -67,7 +67,7 @@ type server struct {
 // stream-json lines: the first event lists exactly those tools, and the
 // CLI's StructuredOutput tool first with --json-schema, whose call carries
 // the answer as {"reply": answer} to the result's structured_output.
-func claude(args []string) (sets []server, start, call, answered, say string, finish func(string)) {
+func claude(args []string) (sets []server, start, call, answered string, finish func(string)) {
 	flag := func(name string) string {
 		i := slices.Index(args, name)
 		if i < 0 || i+1 >= len(args) {
@@ -101,7 +101,6 @@ func claude(args []string) (sets []server, start, call, answered, say string, fi
 	return sets, string(first),
 		`{"type":"assistant","session_id":"` + session + `","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__%s","input":{}}]}}`,
 		`{"type":"user","session_id":"` + session + `","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}`,
-		`{"type":"stream_event","session_id":"` + session + `","event":{"delta":{"type":"text_delta","text":%q}}}`,
 		func(answer string) {
 			output := ""
 			if shaped {
@@ -141,13 +140,10 @@ func main() {
 		tool = "read"
 	} else if strings.Contains(string(data), "show meter") {
 		tool = "list"
-	} else if strings.Contains(string(data), "continue fixture") {
-		tool = "continue"
 	}
 	start, call, answered := `{"type":"stream_started","session_id":"01234567-abcd-1234-dead-0123456789ab"}`,
 		`{"type":"tool_call","tool_call":{"id":"a","function":{"name":"%s"}}}`,
 		`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`
-	say := `{"type":"agent_choice","content":%q}`
 	finish := func(answer string) {
 		fmt.Printf(`{"type":"agent_choice","content":%q}`+"\n", answer)
 		fmt.Println(`{"type":"token_usage","usage":{"last_message":{"input_tokens":11,"output_tokens":4}}}`)
@@ -155,13 +151,14 @@ func main() {
 	}
 	var sets []server
 	var allow []string
+	notes := strings.Contains(string(data), `"memory":`)
 	if args[0] == "-p" {
-		sets, start, call, answered, say, finish = claude(args)
+		sets, start, call, answered, finish = claude(args)
 		if len(sets) == 1 {
 			allow = sets[0].Tools
 		}
-		// The CLI's own compaction is off exactly where continue is offered.
-		if (os.Getenv("DISABLE_AUTO_COMPACT") == "1") != slices.Contains(allow, "continue") {
+		// The CLI's own compaction is off exactly where the run starts on notes.
+		if (os.Getenv("DISABLE_AUTO_COMPACT") == "1") != notes {
 			os.Exit(24)
 		}
 	} else {
@@ -174,8 +171,8 @@ func main() {
 			os.Exit(2)
 		}
 		sets, allow = doc.Agents["root"].Toolsets, doc.Permissions.Allow
-		// Docker Agent's compaction is off exactly where continue is offered.
-		if strings.Contains(string(cfg), `"session_compaction":false`) != slices.Contains(allow, "continue") {
+		// Docker Agent's compaction is off exactly where the run starts on notes.
+		if strings.Contains(string(cfg), `"session_compaction":false`) != notes {
 			os.Exit(24)
 		}
 	}
@@ -197,10 +194,6 @@ func main() {
 		os.Exit(3)
 	}
 	s := sets[0]
-	if tool == "continue" {
-		// Text before a continue call stays a preview.
-		fmt.Printf(say+"\n", "Saving notes. ")
-	}
 	fmt.Printf(call+"\n", tool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -209,61 +202,6 @@ func main() {
 	cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: manager}, nil)
 	if err != nil {
 		os.Exit(4)
-	}
-	if tool == "continue" {
-		// Run 1 ends on its notes and run 2 replies from them. Forever
-		// continues until Manager ends the chain, or until run 10 when held,
-		// which waits there. Only the prompt asks for it, since the notes it
-		// leaves reach later tasks' input too.
-		call := func(name, command string) string {
-			args := map[string]string{}
-			if name == "shell" {
-				args["command"] = command
-			}
-			res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
-			if err != nil || res.IsError || len(res.Content) == 0 {
-				os.Exit(20)
-			}
-			return res.Content[0].(*mcp.TextContent).Text
-		}
-		answer := "final reply"
-		switch {
-		case strings.Contains(string(data), "held in run 10") && strings.Contains(string(data), "This is run 10 of the same task"):
-			time.Sleep(time.Minute)
-			os.Exit(23)
-		case strings.Contains(string(data), "continue fixture forever"):
-			call("shell", "echo forever >$HOME/MEMORY.md")
-			answer = call("continue", "")
-		case !strings.Contains(string(data), "This is run 2 of the same task"):
-			if call("shell", "rm -f $HOME/MEMORY.md") != "exit=0\n" || !strings.HasPrefix(call("continue", ""), "Not continued: Manager found no") ||
-				call("shell", "printf private-notes-5150 >$HOME/MEMORY.md; exit 3") != "exit=3\n" ||
-				!strings.HasPrefix(call("continue", ""), "Kept your workspace and notes.") || !strings.HasPrefix(call("shell", "echo late"), "Refused: this run is ending") {
-				os.Exit(21)
-			}
-			answer = "discarded-reply-8812"
-		case !strings.Contains(string(data), "private-notes-5150"):
-			os.Exit(22)
-		default:
-			// The fresh run works on in the same workspace.
-			if call("shell", "echo run-2 >chained") != "exit=0\n" {
-				os.Exit(26)
-			}
-		}
-		cs.Close()
-		if args[0] == "-p" {
-			// The CLI's heartbeats for a call of 30 and 60 seconds.
-			session := args[slices.Index(args, "--session-id")+1]
-			for _, s := range []int{30, 60} {
-				fmt.Printf(`{"type":"tool_progress","tool_use_id":"a-heartbeat-%d","tool_name":"mcp__manager__%s","parent_tool_use_id":"a","elapsed_time_seconds":%d,"heartbeat":true,"session_id":%q}`+"\n", s, tool, s, session)
-			}
-		}
-		fmt.Println(answered)
-		if args[0] == "-p" {
-			// The CLI streams the reply before its result.
-			fmt.Printf(say+"\n", answer)
-		}
-		finish(answer)
-		return
 	}
 	if long {
 		// Name Manager's tool server for the test, then start a development
@@ -400,19 +338,16 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 	}
 	if tool == "shell" {
 		persist := strings.Contains(string(data), "saved workspace")
-		// A saved workspace also offers continue, listed first.
 		list, err := cs.ListTools(ctx, nil)
-		if err != nil || len(list.Tools) == 0 || len(list.Tools) > 2 || list.Tools[0].Name != "shell" && list.Tools[0].Name != "continue" ||
-			list.Tools[len(list.Tools)-1].Name != "shell" ||
-			!handoff && strings.Contains(list.Tools[len(list.Tools)-1].Description, "untrusted handoff notes") != persist ||
-			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Each command starts at the repository root; there is no /work.") ||
-			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Longer output shows its start and end and names a file holding all of it, to read in parts. A command past its deadline or 8 MiB of output is stopped; the run continues.") {
+		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "shell" ||
+			!handoff && strings.Contains(list.Tools[0].Description, "untrusted notes from your earlier runs") != persist ||
+			handoff != strings.Contains(list.Tools[0].Description, "Each command starts at the repository root; there is no /work.") ||
+			handoff != strings.Contains(list.Tools[0].Description, "Longer output shows its start and end and names a file holding all of it, to read in parts. A command past its deadline or 8 MiB of output is stopped; the run continues.") {
 			os.Exit(8)
 		}
-		// A development copy starts on its notes and offers continue; a
-		// review copy has neither.
+		// A development copy starts on its notes; a review copy does not.
 		review := strings.Contains(string(data), "git diff --cached")
-		if handoff && (review == (len(list.Tools) == 2) || review == strings.Contains(string(data), `"memory":`)) {
+		if handoff && review == notes {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"

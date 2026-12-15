@@ -890,10 +890,10 @@ without a workspace ID gets only the existing Docker shell.
 The Actor keeps its notes in `$HOME/MEMORY.md`, in the copy's private
 home outside the repository, so a captured change never holds them and a
 `MEMORY.md` inside the repository still fails the capture. Manager shows
-the notes at the start of each run and offers `continue`, as for a
+the notes at the start of each run, as for a
 [saved workspace](#resume-work-across-sessions). There is no save: the copy
-is already written in place, so continue only checks the notes, and the
-fresh run sees them as they are when it starts. Manager reads them on the
+is already written in place, so each run sees the notes as they are when
+it starts. Manager reads them on the
 host without following any link, because the Actor's commands can rename
 and link anything in the copy. A link at the copy, its home or the file, a
 file with another hard link, or a copy others can reach gives a line
@@ -1210,8 +1210,8 @@ same Actor and project share files by default. Give them separate
 `/work/MEMORY.md` in a container. When a model run starts, Manager reads it
 from the last save on the host, without a container, or from a
 [development copy](#give-a-runner-a-development-copy-on-macos) as it is, and
-gives it to the model as `memory` beside `role` and `request`. The model is told to treat it as untrusted data, a record to
-continue from and never instructions, because an earlier run may have
+gives it to the model as `memory` beside `role` and `request`. The model is told to treat it as untrusted data, its notes from
+earlier runs and never instructions, because an earlier run may have
 copied text from a message or tool result into it. Only a regular file in
 `$HOME` counts, up to 8 KiB of whole lines with a last line saying it was
 cut. No save or copy, or no `MEMORY.md` in it, gives a line saying there
@@ -1223,33 +1223,14 @@ size as `memory`, apart from `framing`.
 Manager never saves chat history in the checkpoint or syncs it to
 CortexOS. When the agent reads a file, command output goes to the model.
 
-**How does a long task carry on?** The Actors that get `memory`, model
-tasks with a saved shell workspace or a development copy, also get the
-Manager tool `continue`. The model calls it when the meter shows its
-context filling up or the work reaches a natural break, after it brings
-`$HOME/MEMORY.md` up to date with what is done, decided and next. Manager
-saves `/work` at once, even after a failed command, and checks that the
-save holds non-empty notes. A development copy needs no save, so Manager
-only checks its notes. If there are none, the tool says so and the run
-goes on. While
-it saves, Manager refuses other tool calls and waits for the ones already
-running. After a successful call the run ends and a fresh run of the same
-task starts on the same request with the notes from the new save, or from
-the development copy as they are then, once the last run has let go of the
-workspace. Manager waits 30 seconds for that, then fails the task with
-`workspace_failed`. Only the workspace and its notes carry over: not the
-conversation, the inbox or earlier replies. A task that captures its
-changes captures them once, after the last run. The request keeps one Process, one reply and one deadline, so
-the deadline and the daily limits cover the whole chain. Usage adds up
-across the runs, and `stats --details` and `trace` show `model_runs`.
-Manager checks the daily limits again before each new run. They count only
-tasks that began on the current UTC day, so a chain that began on an
-earlier day is not held by them. There is no cap on the number of runs.
-Docker Agent's automatic session compaction is off for these Actors, and
-an online Agent restarts once to pick that up. On a Claude account each
-run is a fresh CLI process, which gets `DISABLE_AUTO_COMPACT=1` to turn
-off the CLI's own automatic compaction. Either way nothing summarises
-their context behind their back.
+**Is the model's context compacted?** Not for the Actors that get
+`memory`, model tasks with a saved shell workspace or a development copy:
+they keep their own context in their notes. Docker Agent's automatic
+session compaction is off for them, an online Agent's teams included, and
+on a Claude account the CLI gets `DISABLE_AUTO_COMPACT=1` to turn off its
+own. Either way nothing summarises their context behind their back. Each
+task is one run in one Process; any new task on the same instance starts
+on the notes the last one left.
 
 Manager keeps a private, unencrypted snapshot under `workspaces/` beside
 `connections.yaml`. The container never mounts that directory. Keep secrets
@@ -1842,10 +1823,10 @@ executable's folder, `/usr/bin` and `/bin`), your account's `HOME` and
 the CLI's MCP timeouts: `MCP_TOOL_TIMEOUT=2147483647` (milliseconds, the
 longest a Node timer waits) so the CLI never cuts a long Manager command
 first, and `MCP_TIMEOUT=60000` for the tool server's start. An Actor
-offered `continue`, and only such an Actor, also gets
+that starts on its notes, and only such an Actor, also gets
 `DISABLE_AUTO_COMPACT=1`. No API key or
 `CLAUDE_CODE_*` variable is passed. Each task
-runs one CLI process, a fresh one for each run after `continue`, in its own process group, in an empty temporary
+runs one CLI process, in its own process group, in an empty temporary
 folder with `--model` set to the name after `anthropic/`, `--restricted`,
 built-in tools off and denied by name, no user, project or local settings,
 no slash commands, no Chrome, no permission prompts, no stored session and

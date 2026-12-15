@@ -69,9 +69,6 @@ func printAccounting(w io.Writer, run stats.Run, indent string, trace bool) {
 		if u.ModelCalls > 0 {
 			fmt.Fprint(w, " model_calls=", u.ModelCalls)
 		}
-		if u.ModelRuns > 1 {
-			fmt.Fprint(w, " model_runs=", u.ModelRuns)
-		}
 		if u.ContextTokens != nil || u.ContextLimit != nil {
 			fmt.Fprintf(w, " context=%s/%s", number(u.ContextTokens), number(u.ContextLimit))
 		}

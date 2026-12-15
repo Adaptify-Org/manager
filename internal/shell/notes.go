@@ -32,18 +32,11 @@ const (
 // errUnusable stands for notes that exist but must not be shown.
 var errUnusable = errors.New("notes cannot be shown")
 
-// Notebook reports whether runs start on notes from this workspace and may
-// carry on from them: a persistent workspace, saved or a development copy,
-// that is not a review copy.
+// Notebook reports whether runs start on notes from this workspace: a
+// persistent workspace, saved or a development copy, that is not a review
+// copy.
 func (c Config) Notebook() bool {
 	return c.Persist && !c.review && filepath.IsAbs(c.store)
-}
-
-// HasNotes reports whether a fresh run can start from notes: a readable
-// $HOME/MEMORY.md with more than white space.
-func (c Config) HasNotes() bool {
-	notes, ok := c.Notes()
-	return ok && notes != notesNone && notes != notesHidden && strings.TrimSpace(notes) != ""
 }
 
 // Notes reads the Actor's notes on the host, with no container and nothing

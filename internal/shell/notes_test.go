@@ -149,7 +149,7 @@ func TestNotesDevelopmentCopy(t *testing.T) {
 				t.Fatal(i, err)
 			}
 		}
-		if got, ok := c.Notes(); !ok || got != test.want || c.HasNotes() != (got == "continue\n") {
+		if got, ok := c.Notes(); !ok || got != test.want {
 			t.Errorf("case %d: got %q", i, got)
 		}
 		if _, err := os.Lstat(filepath.Dir(c.store)); test.change == nil && !errors.Is(err, os.ErrNotExist) {

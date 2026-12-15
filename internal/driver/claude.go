@@ -239,15 +239,14 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	if err != nil {
 		return nil, err
 	}
-	// An Actor offered continue manages its own context, so the CLI's
+	// An Actor that starts on its notes keeps its own context, so the CLI's
 	// automatic compaction is off for it alone.
-	if slices.Contains(t.MCP.Tools, "continue") {
+	if t.onNotes() {
 		cmd.Env = append(cmd.Env, "DISABLE_AUTO_COMPACT=1")
 	}
 	body = claudeInput(body)
 	t.Usage.frame(len(claudeInstruction(envelope.Request.Schema)) + len(body))
-	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]string), calls: make(map[string]bool),
-		earlier: t.Usage.Tokens.clone(), invalid: t.Usage.InvalidCounters, shaped: schema != nil}
+	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]string), calls: make(map[string]bool), shaped: schema != nil}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
 	err = cmd.Run()
 	// What the CLI left running, its tool server included, gets the grace
@@ -285,12 +284,6 @@ type claudeEvents struct {
 	started bool
 	done    bool
 	failure error
-	// earlier and invalid hold what a continued task's earlier runs counted.
-	// ended marks a run whose continue call Manager recorded: its later text
-	// is never streamed.
-	earlier *Tokens
-	invalid bool
-	ended   bool
 	// shaped marks a run with a schema: its answer is the CLI's structured
 	// output, never the model's text.
 	shaped bool
@@ -463,7 +456,7 @@ func (w *claudeEvents) consume(line []byte) {
 			w.failure = invalid
 		}
 	case "stream_event":
-		if text := e.Event.Delta.Text; e.Event.Delta.Type == "text_delta" && text != "" && !w.ended && t.stream != nil && t.stream.preview {
+		if text := e.Event.Delta.Text; e.Event.Delta.Type == "text_delta" && text != "" && t.stream != nil && t.stream.preview {
 			t.stream.Emit("delta", text)
 		}
 	case "assistant", "user":
@@ -510,9 +503,6 @@ func (w *claudeEvents) consume(line []byte) {
 					w.failure = errors.New("tool_failed")
 					return
 				}
-				if tool == "continue" && t.Chain != nil {
-					w.ended = w.ended || t.Chain.Recorded()
-				}
 			case "text", "thinking", "redacted_thinking":
 			default:
 				w.failure = errors.New("unexpected_tool")
@@ -525,22 +515,17 @@ func (w *claudeEvents) consume(line []byte) {
 			return
 		}
 		w.done = true
-		// The run's total replaces the running sum of its model calls,
-		// added to what a continued task's earlier runs counted.
+		// The cumulative total replaces the running sum of model calls.
 		if len(e.Usage) != 0 {
 			var total Usage
 			total.report(claudeReading(e.Usage, e.Cost, false))
-			t.Usage.Tokens, t.Usage.InvalidCounters = w.earlier.plus(total.Tokens), w.invalid || total.InvalidCounters
-			if t.Usage.InvalidCounters {
-				t.Usage.Tokens = nil
-			}
+			t.Usage.Tokens, t.Usage.InvalidCounters = total.Tokens, total.InvalidCounters
 			if total.CostUSD != nil {
-				cost := t.Usage.spent + *total.CostUSD
-				t.Usage.CostUSD = &cost
+				t.Usage.CostUSD = total.CostUSD
 			}
 		}
 		// Past the CLI's own retries a shaped run has no answer, and fails
-		// as a mismatch would unless it ended on continue.
+		// as a mismatch would.
 		retried := w.shaped && e.Subtype == "error_max_structured_output_retries"
 		if (e.Failed || e.Subtype != "success") && !retried {
 			w.failure = errors.New("driver_failed")
@@ -571,12 +556,6 @@ func (w *claudeEvents) result(schema *jsonschema.Resolved) (json.RawMessage, err
 	}
 	if !w.started {
 		return nil, errors.New("init_missing")
-	}
-	// A run that recorded continue ends here. Its reply is never read.
-	if c := w.task.Chain; w.done && c != nil {
-		if more, err := c.Next(); err != nil || more {
-			return nil, cmp.Or(err, errContinued)
-		}
 	}
 	// Manager checks a shaped run's object itself; absent, it is no result.
 	if !w.done || !w.shaped && strings.TrimSpace(w.answer) == "" {
