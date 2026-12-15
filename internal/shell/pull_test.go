@@ -453,4 +453,87 @@ git status --porcelain 2>/dev/null`, quote(outside))
 			t.Fatal("Git ran outside the sandbox", files, err)
 		}
 	})
+
+	// Each command sees in $MANAGER_BASE the commit Manager recorded beside
+	// the copy: its start, its new start after a move, and in a review copy
+	// the change's base. Git in the copy reads it. No command can read or
+	// write the record, and rewriting the copy's FETCH_HEAD changes nothing.
+	// A copy made by an earlier build takes it once from that file and
+	// keeps it, or keeps none.
+	// Verifies: S1.21.1.
+	t.Run("base", func(t *testing.T) {
+		start, older := git("rev-parse", "HEAD"), git("rev-parse", "HEAD^")
+		fetch := func(commit string) string {
+			return `printf '%s\t\tbranch \047main\047 of %s\n' ` + commit + " " + quote(source) + " >.git/FETCH_HEAD"
+		}
+		c := newCopy()
+		record := quote(c.store + ".base")
+		p := begin(c)
+		if got := run(p, c, `echo "$MANAGER_BASE"; ! cat `+record+` 2>/dev/null && ! (echo `+older+` >`+record+`) 2>/dev/null && `+fetch(older)); got != "exit=0\n"+start+"\n" {
+			t.Fatal("start", got)
+		}
+		if got := run(p, c, `echo "$MANAGER_BASE"; `+fetch(start)); got != "exit=0\n"+start+"\n" {
+			t.Fatal("after a rewrite", got)
+		}
+		p.s.Close()
+		if info, err := os.Lstat(c.store + ".base"); err != nil || info.Mode() != 0600 {
+			t.Fatal("the record is not private", err)
+		}
+		head = advance("nine")
+		p = begin(c)
+		if got := run(p, c, `echo "$MANAGER_BASE"; cat nine`); got != "exit=0\n"+head+"\nnine\n" {
+			t.Fatal("after the move", got)
+		}
+		if got := run(p, c, `echo more >>hello && git commit -qam more && echo new >new && git add new && git diff --name-only "$MANAGER_BASE"`); got != "exit=0\nhello\nnew\n" {
+			t.Fatal("diff", got)
+		}
+		p.s.Close()
+		change, err := c.Capture(t.Context())
+		if err != nil || change.base != head {
+			t.Fatal("capture", err)
+		}
+		review := c.Bind(tmp, [32]byte{201}).Review("base")
+		cleanup, err := review.Stage(t.Context(), change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := begin(review)
+		run(r, review, `printf '%s\t\t\047%s\047 of %s\n' `+start+" "+start+" "+quote(source)+" >.git/FETCH_HEAD")
+		if got := run(r, review, `echo "$MANAGER_BASE"; git diff --cached --name-only "$MANAGER_BASE"`); got != "exit=0\n"+head+"\nhello\nnew\n" {
+			t.Fatal("review", got)
+		}
+		r.s.Close()
+		cleanup()
+		if _, err := os.Lstat(review.store + ".base"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("kept a review copy's record", err)
+		}
+		// Copies as an earlier build left them: one whose FETCH_HEAD is as
+		// Manager fetched it, and one whose FETCH_HEAD a command rewrote.
+		earlier := func(setup string) (Config, task) {
+			c := newCopy()
+			p := begin(c)
+			run(p, c, setup)
+			p.s.Close()
+			if err := os.Remove(c.store + ".base"); err != nil {
+				t.Fatal(err)
+			}
+			return c, begin(c)
+		}
+		c, p = earlier("true")
+		if got := run(p, c, `echo "$MANAGER_BASE"; `+fetch(start)); got != "exit=0\n"+head+"\n" {
+			t.Fatal("earlier copy", got)
+		}
+		if got := run(p, c, `echo "$MANAGER_BASE"`); got != "exit=0\n"+head+"\n" {
+			t.Fatal("earlier copy after a rewrite", got)
+		}
+		p.s.Close()
+		c, p = earlier("git commit -q --allow-empty -m mine && " + fetch(`"$(git rev-parse HEAD)"`))
+		if got := run(p, c, `test "${MANAGER_BASE-absent}" = absent && `+fetch(head)); got != "exit=0\n" {
+			t.Fatal("earlier copy that a command rewrote", got)
+		}
+		if got := run(p, c, `test "${MANAGER_BASE-absent}" = absent && echo ran`); got != "exit=0\nran\n" {
+			t.Fatal("took a later rewrite", got)
+		}
+		p.s.Close()
+	})
 }

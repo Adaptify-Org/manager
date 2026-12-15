@@ -7,6 +7,7 @@ package shell
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -128,15 +129,29 @@ func (d Checkout) move(ctx context.Context, store, head string) {
 	// Fetch the branch by name, as when the copy was made, so the next
 	// check reads FETCH_HEAD the same way. A branch that moved on since the
 	// check waits for the next task.
-	fetched, err := os.ReadFile(filepath.Join(dir, "repo", ".git", "FETCH_HEAD"))
-	if err != nil || !bytes.HasPrefix(fetched, []byte(head+"\t")) {
+	if got, ok := fetched(dir); !ok || got != head {
 		return
 	}
 	repo := filepath.Join(root, "repo")
 	if info, err := os.Lstat(repo); err != nil || !info.IsDir() || ctx.Err() != nil {
 		return
 	}
-	_ = swap(filepath.Join(dir, "repo"), repo)
+	// Manager's record of the copy's commit holds none until the swap is
+	// done, so a failure between them never leaves the old commit beside
+	// the new repository. A failed swap puts back what was there.
+	old, err := readBase(root)
+	if keepBase(root, "") != nil {
+		return
+	}
+	if swap(filepath.Join(dir, "repo"), repo) != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			_ = os.Remove(baseFile(root))
+		} else {
+			_ = keepBase(root, old)
+		}
+		return
+	}
+	_ = keepBase(root, head)
 }
 
 // startCommit reads the copy's starting commit from its FETCH_HEAD on the

@@ -151,7 +151,25 @@ func (d Checkout) prepareAt(ctx context.Context, root, base string) error {
 	if err := d.build(ctx, tmp, "runner/"+filepath.Base(root)[:16], ref); err != nil {
 		return err
 	}
+	// Manager records the commit it fetched, for a review copy the
+	// change's base, before the copy exists, so every copy it makes has
+	// its record. A record left by a failed rename goes with the next copy.
+	start, ok := fetched(tmp)
+	if !ok || (base != "" && start != base) {
+		return unavailable
+	}
+	if err := keepBase(root, start); err != nil {
+		return err
+	}
 	return os.Rename(tmp, root)
+}
+
+// fetched reads the commit Manager's own fetch wrote in dir's new
+// repository, before any command can run there.
+func fetched(dir string) (string, bool) {
+	data, err := os.ReadFile(filepath.Join(dir, "repo", ".git", "FETCH_HEAD"))
+	commit, _, found := strings.Cut(string(data), "\t")
+	return commit, err == nil && found && gitObject.MatchString(commit)
 }
 
 // build makes a copy's repository in dir/repo, with dir/home as Git's
@@ -373,6 +391,9 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	}
 	if !config.review {
 		cmd.Env = append(cmd.Env, recordEnv+"="+records(root))
+	}
+	if base, ok := config.base(ctx); ok {
+		cmd.Env = append(cmd.Env, baseEnv+"="+base)
 	}
 	out := &output{cancel: cancel, marker: true, keep: true, shown: s.call.Shown, path: filepath.Join(outputs(root), s.outputName())}
 	cmd.Stdout = out
