@@ -2,6 +2,7 @@ package shell
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -212,4 +213,46 @@ func TestCandidateHandover(t *testing.T) {
 		saved.Mode() != 0600 {
 		t.Fatal(n, err, problem, string(data))
 	}
+	// A copy that fails part-way leaves no file behind, but a file that took
+	// the partial copy's place in the meantime is left alone.
+	partial := filepath.Join(out, "partial.bundle")
+	failed := &Handover{file: failing{data: []byte(header), step: func() {}}, size: 1 << 20}
+	if n, err := failed.Save(partial, info); n != 0 || err == nil || err.Error() != "write_failed" {
+		t.Fatal(n, err)
+	}
+	if _, err := os.Lstat(partial); !os.IsNotExist(err) {
+		t.Fatal("kept a partial copy", err)
+	}
+	aside := filepath.Join(out, "aside.bundle")
+	failed.file = failing{data: []byte(header), step: func() {
+		if err := os.Rename(partial, aside); err != nil || os.WriteFile(partial, []byte("other"), 0600) != nil {
+			t.Error(err)
+		}
+	}}
+	if n, err := failed.Save(partial, info); n != 0 || err == nil || err.Error() != "write_failed" {
+		t.Fatal(n, err)
+	}
+	if data, err := os.ReadFile(partial); err != nil || string(data) != "other" {
+		t.Fatal("removed a file it did not create", string(data), err)
+	}
+	if data, err := os.ReadFile(aside); err != nil || string(data) != header {
+		t.Fatal(string(data), err)
+	}
 }
+
+// failing serves its data once, then runs step and fails, as a disk that
+// fills under a copy would.
+type failing struct {
+	data []byte
+	step func()
+}
+
+func (f failing) ReadAt(p []byte, off int64) (int, error) {
+	if off > 0 {
+		f.step()
+		return 0, errors.New("read failed")
+	}
+	return copy(p, f.data), nil
+}
+
+func (failing) Close() error { return nil }

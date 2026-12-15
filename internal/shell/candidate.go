@@ -94,7 +94,10 @@ func workspaces(home string) string { return filepath.Join(home, "workspaces") }
 // Satisfies: S1.21.2.
 type Handover struct {
 	Base string
-	file *os.File
+	file interface {
+		io.ReaderAt
+		io.Closer
+	}
 	size int64
 }
 
@@ -173,19 +176,17 @@ func (h *Handover) Save(path string, home os.FileInfo) (int64, error) {
 	if err != nil {
 		return 0, writeFailed
 	}
-	created, err := f.Stat()
-	var n int64
-	if err == nil {
-		n, err = io.Copy(f, io.NewSectionReader(h.file, 0, h.size))
-	}
+	n, err := io.Copy(f, io.NewSectionReader(h.file, 0, h.size))
 	if err == nil {
 		err = f.Sync()
 	}
+	// Only the open file can say which file is ours, so ask it before Close.
+	created, unknown := f.Stat()
 	if problem := f.Close(); err == nil {
 		err = problem
 	}
 	if err != nil || n != h.size {
-		if now, problem := os.Lstat(path); created != nil && problem == nil && os.SameFile(created, now) {
+		if now, problem := os.Lstat(path); unknown == nil && problem == nil && os.SameFile(created, now) {
 			_ = os.Remove(path)
 		}
 		return 0, writeFailed

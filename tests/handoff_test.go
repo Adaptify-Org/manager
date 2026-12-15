@@ -348,16 +348,21 @@ connections:
 		t.Fatal(got)
 	}
 	// A session turn captures like a one-shot task, and a one-shot review
-	// takes its change. A session turn that asks for a review is refused
-	// before admission, so it is no turn of either runner.
+	// takes its change. A session turn that asks for a review or checks,
+	// with or without capture, is refused before admission, so it is no
+	// turn of either runner.
 	chat := strings.Replace(capture, `"build"`, `"chat-build"`, 1)
 	turn := s.converse("builder", strings.Replace(chat, "handoff fixture", "second handoff fixture", 1))[0]
 	if turn.Status != "succeeded" || len(turn.ChangeID) != 64 || turn.ChangeID == first.ChangeID {
 		t.Fatal(turn)
 	}
 	chatReview := strings.NewReplacer(first.ProcessID, turn.ProcessID, first.ChangeID, turn.ChangeID, `"review","project"`, `"chat-review","project"`).Replace(check)
-	if got := s.converse("builder", chatReview)[0]; got.Error != "handoff_unavailable" || got.ProcessID != "" {
-		t.Fatal(got)
+	verifyOnly := fmt.Sprintf(`{"version":1,"request_id":"chat-verify","verify_changes":true,"project":"app","workspace_id":%q,"input":{"prompt":"git diff --cached handoff fixture"}}`, blue)
+	reviewCapture := strings.Replace(chatReview, `"chat-review"`, `"chat-review-capture","capture_changes":true`, 1)
+	for _, got := range s.converse("builder", verifyOnly, reviewCapture, chatReview) {
+		if got.Error != "handoff_unavailable" || got.ProcessID != "" {
+			t.Fatal(got)
+		}
 	}
 	if got := s.task("builder", chatReview, true); got.ChangeID != turn.ChangeID || string(got.Result) != `"isolated"` {
 		t.Fatal(got)

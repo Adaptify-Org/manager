@@ -936,7 +936,11 @@ Check `supports_candidate_handover`, then run
 candidate's Git bundle to FILE, a new file with mode 0600, and writes one
 JSON object to stdout. It reads the bundle's header itself, runs no Git on
 it and never prints the base commit's subject. Models and peers have no
-tool for this command.
+tool for this command. It hands over any candidate that a succeeded review
+recorded in the registry that `-p` names, whichever Actor or development
+project it came from. Choose FILE in a folder that no agent can write:
+Manager checks the folder before it creates the file and cannot hold that
+check against someone who can rename the folder's parents.
 
 ```json
 {"status":"succeeded","candidate":"<40 hex>","base":"<40 hex>","bytes":2048}
