@@ -16,6 +16,7 @@ import (
 
 	"manager/agent"
 	"manager/internal/shell"
+	"manager/internal/volume"
 )
 
 // The same application project can use several Actors and private logins.
@@ -115,15 +116,6 @@ func TestWorkspaceScope(t *testing.T) {
 		if !ok || !otherOK || len(names) != 1 || names[0] != "app" || shared.Checkout.Root != "" || other.Checkout.Root != "" || authorized.Checkout.Root != source {
 			t.Fatal("wrong project or workspace scope")
 		}
-		// Another repository's checkout never finds this copy.
-		elsewhere, err := filepath.EvalSymlinks(t.TempDir())
-		profile.Development = map[string]shell.Checkout{"app": {Root: elsewhere, Branch: "feature/example"}}
-		if err != nil || store(resolve(home, "app", "openai/model", "primary", profile)) == store(shared) {
-			t.Fatal("workspace crossed checkout boundary")
-		}
-		if moved, ok := Shell(home, "builder", "app", strings.Repeat("a", 64), a); !ok || store(moved) == store(authorized) {
-			t.Fatal("runner copy crossed checkout boundary")
-		}
 	}
 	if base != resolve(home, "app", "openai/model", "primary", c) {
 		t.Fatal("same binding cannot resume")
@@ -154,6 +146,47 @@ func TestWorkspaceScope(t *testing.T) {
 }
 
 func store(c shell.Config) string { return reflect.ValueOf(c).FieldByName("store").String() }
+
+// Each grant and checkout is part of the saved-workspace key on every
+// platform, and the account and model are not.
+// Verifies: F1.20, F1.21.
+func TestWorkspaceKeyGrants(t *testing.T) {
+	key := func(change func(*connection)) [sha256.Size]byte {
+		t.Helper()
+		c := connection{
+			Name: "primary", Actor: "builder", Identity: "team", Role: "builder", Networks: []string{"team"},
+			Driver: "docker-agent", Executable: "/bin/sh", ConfigDir: "/login", Model: "openai/gpt-5",
+			MCP:         map[string][]string{"manager": {"shell"}},
+			Shell:       &shell.Config{Persist: true, Executable: "/bin/sh", Socket: "/docker.sock", Image: "sha256:" + strings.Repeat("a", 64)},
+			Volumes:     map[string]volume.Storage{"docs": {Root: "/docs", Files: []string{"README.md"}}},
+			Development: map[string]shell.Checkout{"app": {Root: "/repo", Branch: "feature/example"}},
+		}
+		change(&c)
+		sum, err := c.workspaceKey("app", strings.Repeat("a", 64), shell.Terminal{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	base := key(func(*connection) {})
+	for name, change := range map[string]func(*connection){
+		"volume":   func(c *connection) { c.Volumes["docs"] = volume.Storage{Root: "/other", Files: []string{"README.md"}} },
+		"network":  func(c *connection) { c.Networks = append(c.Networks, "web") },
+		"tool":     func(c *connection) { c.MCP["manager"] = append(c.MCP["manager"], "read") },
+		"checkout": func(c *connection) { c.Development["app"] = shell.Checkout{Root: "/other", Branch: "feature/example"} },
+		"branch":   func(c *connection) { c.Development["app"] = shell.Checkout{Root: "/repo", Branch: "feature/other"} },
+		"shell":    func(c *connection) { c.Shell.Image = "sha256:" + strings.Repeat("b", 64) },
+	} {
+		if key(change) == base {
+			t.Errorf("the workspace key leaves out the %s", name)
+		}
+	}
+	if key(func(c *connection) {
+		c.Driver, c.Executable, c.ConfigDir, c.Model = "claude", "/bin/claude", "/other", "anthropic/claude-test"
+	}) != base {
+		t.Error("the account or model moved the workspace")
+	}
+}
 
 // Master wrote the inbox key inputs for the version 1 form of the profile
 // below, before accounts and providers existed, with its login folder as @DIR@.

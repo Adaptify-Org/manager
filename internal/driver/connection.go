@@ -427,30 +427,37 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		config.Checkout = profile.Development[project]
 	}
 	if config.Persist {
-		// Every provider shares exactly the original Actor workspace. Keep
-		// them in the admission and tool binding, outside the storage key.
-		profile.Providers = nil
-		// Adding a terminal to one project must not orphan other workspaces.
-		profile.Terminals = nil
-		// The workspace belongs to the Actor, so whichever model and account
-		// run it find the same files. The Actor's name keeps Actors apart.
-		// Saves under the earlier key, which held both, are never read.
-		profile.Driver, profile.Executable, profile.ConfigDir, profile.Model = "", "", "", ""
-		key := []any{"work-v2", project, profile}
-		if config.Terminal.Workspace != "" {
-			key = append(key, config.Terminal)
-		}
-		// A runner scope is added only where it applies.
-		if workspaceScope != "" {
-			key = append(key, workspaceScope)
-		}
-		data, err := json.Marshal(key)
+		key, err := profile.workspaceKey(project, workspaceScope, config.Terminal)
 		if err != nil {
 			return shell.Config{}, false
 		}
-		config = config.Bind(home, sha256.Sum256(data))
+		config = config.Bind(home, key)
 	}
 	return config, true
+}
+
+// workspaceKey names the saved workspace by the project, the Actor and its
+// connection with every grant. Saves under the earlier key, which also held
+// the model and the account, are never read.
+func (c connection) workspaceKey(project, scope string, terminal shell.Terminal) ([sha256.Size]byte, error) {
+	// Every provider shares exactly the original Actor workspace. Keep
+	// them in the admission and tool binding, outside the storage key.
+	c.Providers = nil
+	// Adding a terminal to one project must not orphan other workspaces.
+	c.Terminals = nil
+	// The workspace belongs to the Actor, so whichever model and account
+	// run it find the same files. The Actor's name keeps Actors apart.
+	c.Driver, c.Executable, c.ConfigDir, c.Model = "", "", "", ""
+	key := []any{"work-v2", project, c}
+	if terminal.Workspace != "" {
+		key = append(key, terminal)
+	}
+	// A runner scope is added only where it applies.
+	if scope != "" {
+		key = append(key, scope)
+	}
+	data, err := json.Marshal(key)
+	return sha256.Sum256(data), err
 }
 
 // BoundStorage pins a file decision to the configured profile
