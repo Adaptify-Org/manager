@@ -286,6 +286,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.Error = "terminal_unavailable"
 		return res
 	}
+	if err := task.Ready(ctx); err != nil {
+		res.Error = err.Error()
+		return res
+	}
 	var lease *os.File
 	err = h.locked(func(r *Registry) error {
 		slot, ok := res.admit(r, name, runner)

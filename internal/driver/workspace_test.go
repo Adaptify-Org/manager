@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -15,10 +16,12 @@ import (
 
 	"manager/agent"
 	"manager/internal/shell"
+	"manager/internal/volume"
 )
 
 // The same application project can use several Actors and private logins.
-// Only the same binding in the same registry may recover a prior save.
+// Only the same Actor and grants in the same registry may recover a prior
+// save, whichever model and login run it.
 // Verifies: F1.20, F1.21, S1.20.3.
 func TestWorkspaceScope(t *testing.T) {
 	// Keep the socket path below the macOS Unix socket length limit.
@@ -100,13 +103,17 @@ func TestWorkspaceScope(t *testing.T) {
 	base := resolve(home, "app", "openai/model", "primary", c)
 	if runtime.GOOS == "darwin" {
 		profile := c
-		profile.Development = map[string]shell.Checkout{"app": {Root: home, Branch: "feature/example"}}
+		source, err := filepath.EvalSymlinks(t.TempDir()) // A checkout apart from the registry.
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile.Development = map[string]shell.Checkout{"app": {Root: source, Branch: "feature/example"}}
 		shared := resolve(home, "app", "openai/model", "primary", profile)
 		a := agent.Actor{Identity: profile.Identity, Role: profile.Role, Connection: "primary", Networks: profile.Networks, Agent: agent.Agentfile{Driver: profile.Driver, Model: "openai/model", MCP: profile.MCP}}
 		names := DevelopmentProjects(home, "builder", a)
 		authorized, ok := Shell(home, "builder", "app", strings.Repeat("a", 64), a)
 		other, otherOK := Shell(home, "builder", "other", strings.Repeat("a", 64), a)
-		if !ok || !otherOK || len(names) != 1 || names[0] != "app" || shared.Checkout.Root != "" || other.Checkout.Root != "" || authorized.Checkout.Root != home {
+		if !ok || !otherOK || len(names) != 1 || names[0] != "app" || shared.Checkout.Root != "" || other.Checkout.Root != "" || authorized.Checkout.Root != source {
 			t.Fatal("wrong project or workspace scope")
 		}
 	}
@@ -119,24 +126,75 @@ func TestWorkspaceScope(t *testing.T) {
 		"actor":    resolve(home, "app", "openai/model", "primary", actor),
 		"identity": resolve(home, "app", "openai/model", "primary", identity),
 		"role":     resolve(home, "app", "openai/model", "primary", role),
-		"login":    resolve(home, "app", "openai/model", "primary", login),
 		"alias":    resolve(home, "app", "openai/model", "backup", c),
 		"registry": resolve(t.TempDir(), "app", "openai/model", "primary", c),
 		"project":  resolve(home, "other", "openai/model", "primary", c),
-		"model":    resolve(home, "app", "openai/other", "primary", c),
 	} {
-		if other == base {
+		if store(other) == store(base) {
 			t.Errorf("workspace crossed %s boundary", key)
+		}
+	}
+	// The workspace follows the Actor to another login or model.
+	for key, same := range map[string]shell.Config{
+		"login": resolve(home, "app", "openai/model", "primary", login),
+		"model": resolve(home, "app", "openai/other", "primary", c),
+	} {
+		if same != base {
+			t.Errorf("workspace did not follow the Actor to another %s", key)
 		}
 	}
 }
 
-// Master wrote these key inputs for the version 1 form of the profile below,
-// before accounts and providers existed, with its login folder as @DIR@.
+func store(c shell.Config) string { return reflect.ValueOf(c).FieldByName("store").String() }
+
+// Each grant and checkout is part of the saved-workspace key on every
+// platform, and the account and model are not.
+// Verifies: F1.20, F1.21.
+func TestWorkspaceKeyGrants(t *testing.T) {
+	key := func(change func(*connection)) [sha256.Size]byte {
+		t.Helper()
+		c := connection{
+			Name: "primary", Actor: "builder", Identity: "team", Role: "builder", Networks: []string{"team"},
+			Driver: "docker-agent", Executable: "/bin/sh", ConfigDir: "/login", Model: "openai/gpt-5",
+			MCP:         map[string][]string{"manager": {"shell"}},
+			Shell:       &shell.Config{Persist: true, Executable: "/bin/sh", Socket: "/docker.sock", Image: "sha256:" + strings.Repeat("a", 64)},
+			Volumes:     map[string]volume.Storage{"docs": {Root: "/docs", Files: []string{"README.md"}}},
+			Development: map[string]shell.Checkout{"app": {Root: "/repo", Branch: "feature/example"}},
+		}
+		change(&c)
+		sum, err := c.workspaceKey("app", strings.Repeat("a", 64), shell.Terminal{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	base := key(func(*connection) {})
+	for name, change := range map[string]func(*connection){
+		"volume":   func(c *connection) { c.Volumes["docs"] = volume.Storage{Root: "/other", Files: []string{"README.md"}} },
+		"network":  func(c *connection) { c.Networks = append(c.Networks, "web") },
+		"tool":     func(c *connection) { c.MCP["manager"] = append(c.MCP["manager"], "read") },
+		"checkout": func(c *connection) { c.Development["app"] = shell.Checkout{Root: "/other", Branch: "feature/example"} },
+		"branch":   func(c *connection) { c.Development["app"] = shell.Checkout{Root: "/repo", Branch: "feature/other"} },
+		"shell":    func(c *connection) { c.Shell.Image = "sha256:" + strings.Repeat("b", 64) },
+	} {
+		if key(change) == base {
+			t.Errorf("the workspace key leaves out the %s", name)
+		}
+	}
+	if key(func(c *connection) {
+		c.Driver, c.Executable, c.ConfigDir, c.Model = "claude", "/bin/claude", "/other", "anthropic/claude-test"
+	}) != base {
+		t.Error("the account or model moved the workspace")
+	}
+}
+
+// Master wrote the inbox key inputs for the version 1 form of the profile
+// below, before accounts and providers existed, with its login folder as @DIR@.
 // The keys hold the folder's path, so the test writes the path of its own
-// temporary folder there instead of using a fixed path.
+// temporary folder there instead of using a fixed path. workAfter is the
+// workspace key, which leaves out the model and the account.
 const (
-	workBefore   = `["work-v1","app","openai/gpt-5",{"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":null,"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"@DIR@","Model":"openai/gpt-5","Socket":"","AnswerReader":""}]`
+	workAfter    = `["work-v2","app",{"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":null,"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox"]},"Driver":"","Actor":"builder","Identity":"team","Role":"builder","Executable":"","ConfigDir":"","Model":"","Socket":"","AnswerReader":""}]`
 	inboxBefore  = `["inbox-v1","openai/gpt-5",{"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":null,"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"@DIR@","Model":"openai/gpt-5","Socket":"","AnswerReader":""}]`
 	inboxEngines = `["inbox-v1","openai/gpt-5",{"Engines":{"claude":{"Model":"anthropic/claude-test","Share":true},"codex":{"Model":"openai/gpt-5","Share":true}},"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":null,"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"@DIR@","Model":"openai/gpt-5","Socket":"","AnswerReader":""}]`
 )
@@ -174,9 +232,9 @@ connections:
 	return home, dir
 }
 
-// A saved workspace and a queued inbox keep their keys when the profile is
-// rewritten in the version 2 form with the same values: one provider for a
-// connection without engines, two for its engines map.
+// A queued inbox keeps its key when the profile is rewritten in the version 2
+// form with the same values: one provider for a connection without engines,
+// two for its engines map. Both forms find the same workspace.
 // Verifies: F1.20, S1.20.3, S1.7.2.
 func TestWorkspaceKeyPinned(t *testing.T) {
 	a := agent.Actor{Identity: "team", Role: "builder", Connection: "primary", Networks: []string{"team"},
@@ -190,13 +248,13 @@ func TestWorkspaceKeyPinned(t *testing.T) {
 			return sha256.Sum256([]byte(strings.ReplaceAll(input, "@DIR@", dir)))
 		}
 		for _, scope := range []string{"", strings.Repeat("a", 64)} {
-			input := workBefore
+			key := workAfter
 			if scope != "" {
-				input = strings.TrimSuffix(input, "]") + `,"` + scope + `"]`
+				key = strings.TrimSuffix(key, "]") + `,"` + scope + `"]`
 			}
 			config, ok := Shell(home, "builder", "app", scope, a)
 			pinned := shell.Config{Persist: true, Executable: "/bin/sh", Socket: dir + "/docker.sock", Image: "sha256:" + strings.Repeat("a", 64)}
-			if !ok || config != pinned.Bind(home, before(input)) {
+			if !ok || config != pinned.Bind(home, before(key)) {
 				t.Fatalf("workspace key moved: %+v", config)
 			}
 		}

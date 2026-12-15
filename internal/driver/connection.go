@@ -29,7 +29,8 @@ import (
 // request a name but cannot choose an executable, profile or operator socket.
 // Driver, Executable, ConfigDir and Model are resolved from the account and
 // the default provider, so every binding reads the values, never names alone.
-// The field order and names are part of the saved-workspace key.
+// The field order and names are part of the saved-workspace key, which
+// leaves out the account and model.
 type connection struct {
 	Terminals    map[string]terminalProfile `yaml:"terminals,omitempty" json:",omitempty"`
 	Providers    []Provider                 `yaml:"providers,omitempty" json:",omitempty"`
@@ -151,7 +152,68 @@ func load(home, name string, a agent.Actor) (connection, error) {
 		}
 	}
 	c.Name = a.Connection
-	return c, c.validate()
+	err = c.validate()
+	if err == nil {
+		err = c.apart(home, file.Accounts)
+	}
+	return c, err
+}
+
+// apart refuses a path granted to commands, as a volume, development copy,
+// toolchain or terminal checkout, that is, holds or lies inside an
+// account's login folder or the Manager home, before anything starts.
+// Satisfies: F1.8.
+func (c connection) apart(home string, accounts map[string]account) error {
+	var granted []string
+	for _, storage := range c.Volumes {
+		granted = append(granted, storage.Root)
+	}
+	for _, d := range c.Development {
+		granted = append(granted, d.Root, d.Go, d.Node, d.Modules, d.Dependencies)
+	}
+	for _, terminal := range c.Terminals {
+		granted = append(granted, terminal.Root)
+		for _, extra := range terminal.Volumes {
+			granted = append(granted, extra.Root)
+		}
+	}
+	private := []string{canonical(home)}
+	for _, login := range accounts {
+		if login.ConfigDir != "" {
+			private = append(private, canonical(login.ConfigDir))
+		}
+	}
+	for _, path := range granted {
+		if path == "" {
+			continue
+		}
+		path = canonical(path)
+		for _, p := range private {
+			if path == p || within(path, p) || within(p, path) {
+				return errors.New("connection_unsafe")
+			}
+		}
+	}
+	return nil
+}
+
+// canonical resolves the longest existing part of a path through its links.
+func canonical(path string) string {
+	path, _ = filepath.Abs(path)
+	rest := ""
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		if dir == filepath.Dir(dir) {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+	}
+}
+
+func within(path, dir string) bool {
+	return strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
 
 func executable(path string) bool {
@@ -365,26 +427,37 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		config.Checkout = profile.Development[project]
 	}
 	if config.Persist {
-		// Every provider shares exactly the original Actor workspace. Keep
-		// them in the admission and tool binding, outside the storage key.
-		profile.Providers = nil
-		// Adding a terminal to one project must not orphan other workspaces.
-		profile.Terminals = nil
-		key := []any{"work-v1", project, a.Agent.Model, profile}
-		if config.Terminal.Workspace != "" {
-			key = append(key, config.Terminal)
-		}
-		// Leave the key for existing callers byte-for-byte unchanged.
-		if workspaceScope != "" {
-			key = append(key, workspaceScope)
-		}
-		data, err := json.Marshal(key)
+		key, err := profile.workspaceKey(project, workspaceScope, config.Terminal)
 		if err != nil {
 			return shell.Config{}, false
 		}
-		config = config.Bind(home, sha256.Sum256(data))
+		config = config.Bind(home, key)
 	}
 	return config, true
+}
+
+// workspaceKey names the saved workspace by the project, the Actor and its
+// connection with every grant. Saves under the earlier key, which also held
+// the model and the account, are never read.
+func (c connection) workspaceKey(project, scope string, terminal shell.Terminal) ([sha256.Size]byte, error) {
+	// Every provider shares exactly the original Actor workspace. Keep
+	// them in the admission and tool binding, outside the storage key.
+	c.Providers = nil
+	// Adding a terminal to one project must not orphan other workspaces.
+	c.Terminals = nil
+	// The workspace belongs to the Actor, so whichever model and account
+	// run it find the same files. The Actor's name keeps Actors apart.
+	c.Driver, c.Executable, c.ConfigDir, c.Model = "", "", "", ""
+	key := []any{"work-v2", project, c}
+	if terminal.Workspace != "" {
+		key = append(key, terminal)
+	}
+	// A runner scope is added only where it applies.
+	if scope != "" {
+		key = append(key, scope)
+	}
+	data, err := json.Marshal(key)
+	return sha256.Sum256(data), err
 }
 
 // BoundStorage pins a file decision to the configured profile

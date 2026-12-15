@@ -21,7 +21,7 @@ import (
 // end. The Claude engine's stop or timeout sends the server SIGTERM with the
 // CLI's group. Either way the server ends the command's own group, then
 // exits. Neither engine's login folder, HOME or host file is readable there.
-// Verifies: F1.21, S1.9.2.
+// Verifies: F1.21, S1.9.2, F1.19.
 func TestStopDevelopment(t *testing.T) {
 	if goruntime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
@@ -64,6 +64,7 @@ func TestStopDevelopment(t *testing.T) {
 	write(t, filepath.Join(s.dir, "compose.yaml"), string(team)+"    runner_instances: true\n")
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
+	agentLogin := realDir(t)
 	host := fmt.Sprintf(`version: 2
 accounts:
   main:
@@ -81,7 +82,7 @@ connections:
     shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}
     development:
       app: {root: %q, branch: feature/example}
-`, provider, root, s.exe+".sock", strings.Repeat("a", 64), root)
+`, provider, agentLogin, s.exe+".sock", strings.Repeat("a", 64), root)
 	write(t, path, host)
 	pid := func(file string) int {
 		data, err := os.ReadFile(file)
@@ -91,7 +92,7 @@ connections:
 		}
 		return n
 	}
-	serverFile := filepath.Join(root, "server")
+	serverFile := filepath.Join(agentLogin, "server")
 	commandFiles := filepath.Join(filepath.Dir(path), "workspaces", "*.dev", "home", "command")
 	// The same workspace each time: a lock left behind would refuse the next.
 	body := `{"version":1,"request_id":%q,"project":"app","workspace_id":"` + strings.Repeat("b", 64) + `","input":{"prompt":"stop long command"}}`
@@ -153,7 +154,7 @@ connections:
 	login := realDir(t)
 	serverFile = filepath.Join(login, "server")
 	claude("90")
-	write(t, path, strings.NewReplacer("driver: docker-agent", "driver: claude", fmt.Sprintf("config_dir: %q", root), fmt.Sprintf("config_dir: %q", login),
+	write(t, path, strings.NewReplacer("driver: docker-agent", "driver: claude", fmt.Sprintf("config_dir: %q", agentLogin), fmt.Sprintf("config_dir: %q", login),
 		"openai/gpt-5", "anthropic/claude-sonnet-4-5").Replace(host))
 	stop("claude-stop")
 	claude("5")

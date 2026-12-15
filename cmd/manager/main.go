@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 
 	"manager/internal/cli"
@@ -16,6 +17,10 @@ import (
 )
 
 func main() {
+	if err := closeInherited(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	args := os.Args[1:]
 	var err error
 	if len(args) == 2 && args[0] == "__worker" {
@@ -51,4 +56,23 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// closeInherited marks each inherited descriptor above standard error
+// close-on-exec. This process still uses them, but a command it starts gets
+// only the files it is handed: the task lease that an engine passes on to
+// Manager's tool server never reaches a shell, development, terminal or
+// container command, which could unlock it or hold it for good.
+// Satisfies: F1.19.
+func closeInherited() error {
+	open, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		return err
+	}
+	for _, entry := range open {
+		if fd, err := strconv.Atoi(entry.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
+	return nil
 }

@@ -81,6 +81,11 @@ func claude(args []string) (sets []server, start, call, answered, say string, fi
 
 func main() {
 	args := os.Args[1:]
+	// Each start is counted, so a test sees which refusals come before any.
+	if count, err := os.OpenFile(filepath.Join(os.Getenv("DOCKER_AGENT_DATA_DIR")+os.Getenv("CLAUDE_CONFIG_DIR"), "started"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); err == nil {
+		fmt.Fprintln(count, args[0])
+		count.Close()
+	}
 	if args[0] == "version" {
 		return
 	}
@@ -216,8 +221,9 @@ func main() {
 			os.Exit(17)
 		}
 		// The sandbox reads neither the engine's login folder and HOME nor
-		// Manager's private host file.
-		probe := fmt.Sprintf("{ ! cat %q && ! ls %q && ! ls %q && ! cat %q; } 2>/dev/null", filepath.Join(login, "server"), login,
+		// Manager's private host file, and the command holds no descriptor
+		// beyond the standard three: the engine's lease stays outside.
+		probe := fmt.Sprintf("for n in 3 4 5 6 7 8 9; do test ! -e /dev/fd/$n || exit 9; done; { ! cat %q && ! ls %q && ! ls %q && ! cat %q; } 2>/dev/null", filepath.Join(login, "server"), login,
 			os.Getenv("HOME"), filepath.Join(s.Args[1], "connections.yaml"))
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": probe}})
 		if answer, ok := served(res); err != nil || !ok || answer != "exit=0\n" {
@@ -310,7 +316,8 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		list, err := cs.ListTools(ctx, nil)
 		if err != nil || len(list.Tools) == 0 || len(list.Tools) > 2 || list.Tools[0].Name != "shell" && list.Tools[0].Name != "continue" ||
 			list.Tools[len(list.Tools)-1].Name != "shell" ||
-			!handoff && strings.Contains(list.Tools[len(list.Tools)-1].Description, "untrusted handoff notes") != persist {
+			!handoff && strings.Contains(list.Tools[len(list.Tools)-1].Description, "untrusted handoff notes") != persist ||
+			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Each command starts at the repository root; there is no /work.") {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
@@ -333,6 +340,8 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			} else if strings.Contains(string(data), "second handoff fixture") {
 				command = `test -f untracked && sh check.sh >note && echo second >second`
 			}
+			// Development and review commands start where the description says.
+			command = `test "$(git rev-parse --show-toplevel)" = "$(pwd -P)" && ` + command
 		}
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{
 			"command": command,

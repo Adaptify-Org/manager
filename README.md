@@ -2,9 +2,31 @@
 
 **Docker made applications deployable. Manager makes agents deployable.**
 
-Manager is an open-source **registry and runtime for agents**. Describe
-an agent in an [Agentfile](examples/tasks/Agentfile), assemble a team in
-[compose.yaml](examples/tasks/compose.yaml), and run `manager up`.
+Manager is the **registry and runtime for agents**. It registers Actors
+from declarative files, keeps each Actor's environment, runs each admitted
+task as its own Process on an approved engine, and returns a checked result
+with a record of what the run did and spent. Between Actors it carries
+messages, board notes and exact changes, and proves who wrote them.
+Manager answers two questions about a run: may it, and what did it do?
+The application chooses everything else: which task, Actor and runner,
+when, in what order, what extra context the model sees, and what follows
+from the result.
+
+**Boundary test:**
+
+1. Choosing among allowed options goes to the application. A model
+   choosing within its grants counts as the application choosing.
+2. Anything that needs a fact only the runtime can prove (a live Process,
+   the real caller, sandbox contents, spend), or that must hold against
+   the model, goes to Manager.
+3. Anything that needs an application's vocabulary or repository layout
+   goes to the application, whatever line 2 says.
+
+There are two kinds of approval: Manager approves what a run may touch,
+and the application approves what a result causes.
+
+Describe an agent in an [Agentfile](examples/tasks/Agentfile), assemble a
+team in [compose.yaml](examples/tasks/compose.yaml), and run `manager up`.
 You can deploy a team without writing orchestration code.
 
 - The **registry** pairs an Identity with a Role to create an **Actor**,
@@ -16,7 +38,8 @@ You can deploy a team without writing orchestration code.
 Run `manager ps` from any directory to see which Actors are ready, online
 or working. Use `manager down` to stop a team's idle workers and keep its history.
 
-**Docker Agent runs every model task.** Manager supplies the Role and approved
+**Docker Agent runs each model task, or the [Claude CLI](#claude-subscription-through-the-claude-cli)
+does for an account with `driver: claude`.** Manager supplies the Role and approved
 [MCP tools](https://docs.docker.com/ai/docker-agent/tools/mcp/), checks the answer,
 and records usage. Existing teams need the [migration steps](#moving-an-existing-team-to-docker-agent).
 
@@ -885,7 +908,7 @@ On success, `checks` is `passed` and `candidate` names a private commit.
 Find the Git bundle in the registry's `workspaces/<candidate>.bundle`.
 Its `refs/heads/candidate` is based on the original project commit.
 The commit records a proposed tree. Review findings and release decisions
-still belong to the caller. Manager never updates the original branch.
+still belong to the application. Manager never updates the original branch.
 On the next capture, include `previous_change` with the last change ID
 to refuse a missing or different source before launching the provider.
 
@@ -1098,8 +1121,14 @@ save keeps the previous checkpoint. A damaged checkpoint stops the session.
 The 64 MiB limit still applies. Files in `/tmp` disappear with the container.
 
 **Who shares the files?** Manager separates work by registry, Actor,
-Identity, Role, configured model, private connection profile and the
-application's `project` field. Omitting `project` selects a separate
+Identity, Role, the connection's name, shell, development checkouts and
+grants, and the application's `project` field. The model and the account
+are not part of it, so the Actor keeps its files whichever provider runs
+it. Saves and development copies from earlier versions, whose key also held
+the model and account, are not read: their files stay in `workspaces/`
+untouched and the Actor starts empty, as a new Actor does. A `change_id`
+from an earlier version fails with `handoff_unavailable`. Omitting
+`project` selects a separate
 workspace. The application must supply a trusted project name. Only one
 session can use the same saved workspace at a time. Runners using the
 same Actor and project share files by default. Give them separate
@@ -1203,7 +1232,8 @@ while the existing Actor concurrency limit applies.
 
 ### Choose a model per turn
 
-Docker Agent runs every turn. A **provider** is one account with one model.
+The Actor's engine runs every turn: Docker Agent, or the Claude CLI for a
+`claude` account. A **provider** is one account with one model.
 Each connection in `connections.yaml` lists its providers by name, and the
 first is the default. To let a trusted application choose a model, add
 providers to the Actor's **private** connection. For example, the
@@ -1650,7 +1680,10 @@ this entry to its `connections` map. An account holds the `driver`,
 `executable` and `config_dir` once. Each provider of a connection names
 the account it runs on, and all of one connection's providers name the same
 account. Several connections may share an account. Use a dedicated private
-directory for each account.
+directory for each account. Before anything starts, Manager refuses with
+`connection_unsafe` a connection whose volume, development copy, toolchain
+or terminal checkout is, holds or lies inside any account's `config_dir`
+or the Manager home.
 
 ```yaml
 version: 2
@@ -1751,14 +1784,16 @@ one by name as with Docker Agent. A connection on this account may hold a
 does. The CLI sees them only as the Manager tool `mcp__manager__shell` in
 `--allowedTools`. Manager's tool server runs the container or the macOS
 development sandbox from your connection and approvals, as for Docker
-Agent, and neither gets `config_dir`, the CLI's `HOME` or this host file
-unless you approve one of them as a checkout, volume or toolchain. The
-saved workspace belongs to the account: the same Actor on a Docker Agent
-account and on a claude account has two separate `/work` saves and
+Agent. Neither gets `config_dir` or this host file, which no grant may
+overlap, nor the CLI's `HOME` unless you grant a folder in it, and a
+command gets no open file beyond its standard input, output and error. The
+saved workspace belongs to the Actor: the same Actor on a Docker Agent
+account and on a claude account resumes the same `/work` save and
 development copies. Each run is bound to the account's executable file as
-it was at the start, so if `claude` is updated during a run, that run's
-next Manager tool call fails, a terminal's shell included; the next run
-uses the new file. The Actor cannot stay online with `manager up`.
+it was at the start, so point the account's `executable` at a pinned copy
+of the CLI that does not update itself: an update during a run fails that
+run's next Manager tool call and closes an open terminal. The Actor cannot
+stay online with `manager up`.
 Sessions and live usage work as with Docker Agent; the context
 limit stays unknown. A run that ends before the CLI's final total, such
 as a stopped one, keeps its counts marked partial: reports and budgets
@@ -1893,8 +1928,8 @@ and capacity measurements.
 
 ## Running a task from an application
 
-The application chooses the task and the Actor. Manager
-looks up that Actor, runs one Process and returns the result to the caller.
+The application chooses the task, the Actor and the runner. Manager
+looks up that Actor, runs one Process and returns a checked result to the caller.
 
 ```mermaid
 C4Container
@@ -1952,8 +1987,9 @@ This can incur usage charges. Applications should pipe requests directly.
   Manager's wait. CortexOS may still be supervising the review. Check
   its backend ID before trying again.
 
-Applications own masking, conversation memory, approval and any actions derived from
-the result. The [integration plan](docs/PLAN.md#application-integration)
+Manager approves only what a run may touch. Applications own masking,
+conversation memory, approval of what a result causes and any actions
+derived from the result. The [integration plan](docs/PLAN.md#application-integration)
 covers the review adapter and what remains to verify with real accounts.
 
 ### Local application API
