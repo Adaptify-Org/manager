@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"manager/internal/testenv"
 )
 
 // Manager's own Git work in a copy ends at gitWait.
@@ -17,6 +19,8 @@ func TestGitWait(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
 	}
+	// Without the sandbox the Git work fails at once and proves nothing.
+	testenv.NeedSandbox(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

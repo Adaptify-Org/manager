@@ -59,6 +59,9 @@ func TestForegroundSpared(t *testing.T) {
 		}
 		return
 	}
+	// KillGroup finds the foreground group by /dev/tty, as the run again
+	// does.
+	testenv.NeedControllingTerminal(t)
 	var out bytes.Buffer
 	cmd := exec.Command(os.Args[0], "-test.run=^TestForegroundSpared$", "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), "MANAGER_FOREGROUND_CHECK=1")

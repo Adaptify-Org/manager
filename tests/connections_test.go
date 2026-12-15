@@ -3,7 +3,6 @@ package tests
 import (
 	"os"
 	"path/filepath"
-	goruntime "runtime"
 	"strings"
 	"testing"
 )
@@ -74,15 +73,13 @@ func TestEngineBinding(t *testing.T) {
 	// inspect prints its text view only on a terminal, as an operator
 	// sees it; piped, it prints JSON. ps prints text unless given --json.
 	// Its own subtest, so that where no pseudo terminal opens this part
-	// reports a skip; elsewhere no terminal is opened, as before.
-	if goruntime.GOOS == "darwin" {
-		t.Run("terminal view", func(t *testing.T) {
-			onTerminal := s
-			onTerminal.t = t
-			out, _ := onTerminal.onTerminal("inspect", "chat", "--check")
-			contains(t, out, "\nCheck  ", "connection requires version 3", "\nNext  ", next)
-		})
-	}
+	// reports a skip.
+	t.Run("terminal view", func(t *testing.T) {
+		onTerminal := s
+		onTerminal.t = t
+		out := onTerminal.onTerminal("inspect", "chat", "--check")
+		contains(t, out, "\nCheck  ", "connection requires version 3", "\nNext  ", next)
+	})
 	contains(t, s.run("ps", "--check"), "connection requires version 3", "\n  chat: "+next)
 	for _, args := range [][]string{{"inspect", "chat", "--check", "--json"}, {"ps", "--check", "--json"}} {
 		if out := s.run(args...); !strings.Contains(out, `"reason": "connection_requires_version_3"`) || strings.Contains(out, "rewrite") {

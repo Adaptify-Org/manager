@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"manager/internal/services"
+	"manager/internal/testenv"
 )
 
 // gateFixture is a gate: it writes its working folder, its arguments and
@@ -92,6 +93,8 @@ func gateRepository(t *testing.T) (root, base, commit, bundle, script string) {
 // its file keeps all it wrote.
 // Verifies: S1.21.2.
 func TestGatePasses(t *testing.T) {
+	// The gate runs as the operator, whose home the system account names.
+	testenv.NeedUserName(t)
 	root, base, commit, bundle, script := gateRepository(t)
 	dir, file := realPath(t, t.TempDir()), filepath.Join(t.TempDir(), "out.gate")
 	t.Setenv("MANAGER_LEAK", "caller")
@@ -150,6 +153,8 @@ func realPath(t *testing.T, dir string) string {
 // gate's own PATH.
 // Verifies: S1.21.2.
 func TestGateFails(t *testing.T) {
+	// The gate runs as the operator, whose home the system account names.
+	testenv.NeedUserName(t)
 	root, base, commit, bundle, script := gateRepository(t)
 	d := Checkout{Root: root, Branch: "main", Gate: []string{script, "fail"}}
 	g := d.gate(t.Context(), realPath(t, t.TempDir()), base, commit, bundle, "", "")
@@ -234,6 +239,8 @@ func TestGateHeld(t *testing.T) {
 // fails as timed out.
 // Verifies: S1.21.2.
 func TestGateDeadline(t *testing.T) {
+	// The gate runs as the operator, whose home the system account names.
+	testenv.NeedUserName(t)
 	root, base, commit, bundle, script := gateRepository(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	d := Checkout{Root: root, Branch: "main", Gate: []string{script, "slow", pidFile}}
@@ -261,6 +268,8 @@ func TestGateDeadline(t *testing.T) {
 // listed is ended and counts as not run.
 // Verifies: S1.21.2, S1.13.1.
 func TestGateListed(t *testing.T) {
+	// The gate runs as the operator, whose home the system account names.
+	testenv.NeedUserName(t)
 	root, base, commit, bundle, script := gateRepository(t)
 	groups := filepath.Join(realPath(t, t.TempDir()), "run.groups")
 	if err := os.Mkdir(groups, 0700); err != nil {
@@ -293,18 +302,22 @@ func TestGateOneAtATime(t *testing.T) {
 	root, base, commit, bundle, script := gateRepository(t)
 	dir, log := realPath(t, t.TempDir()), filepath.Join(t.TempDir(), "log")
 	d := Checkout{Root: root, Branch: "main", Gate: []string{script, "turn", log}}
-	var wg sync.WaitGroup
-	results := make([]*services.Gate, 2)
-	for i := range results {
-		wg.Go(func() { results[i] = d.gate(t.Context(), dir, base, commit, bundle, "", "") })
-	}
-	wg.Wait()
-	data, _ := os.ReadFile(log)
-	turns := strings.Fields(string(data))
-	if !Passed(results[0]) || !Passed(results[1]) || len(turns) != 8 || turns[0] != "start" || turns[2] != "end" || turns[1] != turns[3] ||
-		turns[4] != "start" || turns[6] != "end" || turns[5] != turns[7] {
-		t.Fatal(string(data))
-	}
+	t.Run("one after the other", func(t *testing.T) {
+		// The gate runs as the operator, whose home the system account names.
+		testenv.NeedUserName(t)
+		var wg sync.WaitGroup
+		results := make([]*services.Gate, 2)
+		for i := range results {
+			wg.Go(func() { results[i] = d.gate(t.Context(), dir, base, commit, bundle, "", "") })
+		}
+		wg.Wait()
+		data, _ := os.ReadFile(log)
+		turns := strings.Fields(string(data))
+		if !Passed(results[0]) || !Passed(results[1]) || len(turns) != 8 || turns[0] != "start" || turns[2] != "end" || turns[1] != turns[3] ||
+			turns[4] != "start" || turns[6] != "end" || turns[5] != turns[7] {
+			t.Fatal(string(data))
+		}
+	})
 	unlock, err := lockGate(t.Context(), filepath.Join(dir, gateLock))
 	if err != nil {
 		t.Fatal(err)
@@ -324,11 +337,15 @@ func TestGateOutputEnd(t *testing.T) {
 	root, base, commit, bundle, script := gateRepository(t)
 	file := filepath.Join(t.TempDir(), "out.gate")
 	d := Checkout{Root: root, Branch: "main", Gate: []string{script, "loud"}}
-	g := d.gate(t.Context(), realPath(t, t.TempDir()), base, commit, bundle, file, "")
-	info, err := os.Stat(file)
-	if !Passed(g) || g.Output != strings.Repeat("x", limit) || err != nil || info.Size() != g.Bytes || g.Bytes < 40000 {
-		t.Fatalf("%d %d %v", len(g.Output), g.Bytes, err)
-	}
+	t.Run("gate", func(t *testing.T) {
+		// The gate runs as the operator, whose home the system account names.
+		testenv.NeedUserName(t)
+		g := d.gate(t.Context(), realPath(t, t.TempDir()), base, commit, bundle, file, "")
+		info, err := os.Stat(file)
+		if !Passed(g) || g.Output != strings.Repeat("x", limit) || err != nil || info.Size() != g.Bytes || g.Bytes < 40000 {
+			t.Fatalf("%d %d %v", len(g.Output), g.Bytes, err)
+		}
+	})
 	// The cut falls inside é, whose second byte alone is no character.
 	w := &gateOutput{}
 	w.Write([]byte("é" + strings.Repeat("a", limit-1)))

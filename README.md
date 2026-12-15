@@ -3257,8 +3257,8 @@ and [project tests](tests/project_test.go) build the real CLI and launch
 workers with private Unix sockets in temporary registries. In a
 development copy the tests use its private `TMPDIR`, keep each socket
 path short, and skip only the test or subtest that needs a nested
-sandbox, a pseudo terminal or the system account's name, naming the
-refusal; any other error fails. Set
+sandbox, a pseudo terminal, the controlling terminal by `/dev/tty` or the
+system account's name, naming the refusal; any other error fails. Set
 `MANAGER_TEST_AGENT` to an absolute Docker Agent binary path to include
 the [loopback MCP test](tests/engine_test.go). It uses test credentials.
 The optional shell checks use `MANAGER_TEST_DOCKER` (an absolute CLI path),

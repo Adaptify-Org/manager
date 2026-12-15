@@ -77,7 +77,7 @@ func Listen(t testing.TB, path string) net.Listener {
 	return listener
 }
 
-var sandbox, terminal, name struct {
+var sandbox, terminal, controlling, name struct {
 	once   sync.Once
 	reason string
 	err    error
@@ -86,11 +86,11 @@ var sandbox, terminal, name struct {
 // The probes below skip a test only for a refusal that this process's own
 // sandbox makes. Only the nested-sandbox probe shows such a sandbox: the
 // kernel refuses to apply a profile, with sandbox_apply's "Operation not
-// permitted", only inside one. A pseudo terminal refused with EPERM or an
-// own uid the account cannot name skips only when that probe has shown
-// the sandbox. Wherever a sandbox can be applied, or off macOS, those
-// refusals fail the test with the original error, as does any error a
-// probe does not expect.
+// permitted", only inside one. A pseudo terminal or /dev/tty refused
+// with EPERM or an own uid the account cannot name skips only when that
+// probe has shown the sandbox. Wherever a sandbox can be applied, or off
+// macOS, those refusals fail the test with the original error, as does
+// any error a probe does not expect.
 
 // inSandbox applies the smallest macOS profile once and tells whether the
 // kernel refused it because this process is already inside a sandbox.
@@ -160,6 +160,34 @@ func NeedTerminal(t testing.TB) {
 		refused(t, terminal.reason, terminal.err)
 	case terminal.err != nil:
 		t.Fatal(terminal.err)
+	}
+}
+
+// NeedControllingTerminal opens /dev/tty once, the path by which a
+// process reaches its controlling terminal, which a development copy's
+// sandbox refuses by path even to a process that has one. Its EPERM skips
+// t only inside a sandbox; a process without a controlling terminal, ENXIO,
+// passes, and any other failure fails t.
+func NeedControllingTerminal(t testing.TB) {
+	t.Helper()
+	controlling.once.Do(func() {
+		tty, err := os.Open("/dev/tty")
+		switch {
+		case err == nil:
+			tty.Close()
+		case errors.Is(err, syscall.ENXIO):
+		case errors.Is(err, syscall.EPERM):
+			controlling.reason = "its controlling terminal by /dev/tty"
+			controlling.err = err
+		default:
+			controlling.err = err
+		}
+	})
+	switch {
+	case controlling.reason != "":
+		refused(t, controlling.reason, controlling.err)
+	case controlling.err != nil:
+		t.Fatal(controlling.err)
 	}
 }
 

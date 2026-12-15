@@ -11,7 +11,7 @@ import (
 // pseudo terminal, as an operator runs it at a prompt, and returns what
 // the terminal shows with its line ends as "\n". Only there does inspect
 // print its text view: piped, it prints JSON.
-func (s sandbox) onTerminal(args ...string) (string, bool) {
+func (s sandbox) onTerminal(args ...string) string {
 	s.t.Helper()
 	testenv.NeedTerminal(s.t)
 	keys, tty := pseudoTerminal(s.t)
@@ -25,5 +25,5 @@ func (s sandbox) onTerminal(args ...string) (string, bool) {
 	if err := cmd.Wait(); err != nil {
 		s.t.Fatalf("%v: %s %v", args, screen, err)
 	}
-	return strings.ReplaceAll(string(screen), "\r\n", "\n"), true
+	return strings.ReplaceAll(string(screen), "\r\n", "\n")
 }
