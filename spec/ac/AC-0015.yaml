@@ -1,0 +1,14 @@
+id: AC-0015
+story: teams
+born: 58
+title: Hand a recorded candidate to the application as a new file
+touches:
+  - Manager.candidate
+  - Manager.show
+checked_by: test
+tests:
+  - tests/handoff_test.go
+  - internal/shell/candidate_test.go
+given: Two instances of the builder Actor share a development project. One captures its changes and the other's checked review records a candidate. A later checked review fails and clears its own, leaving its bundle on disk.
+when: The application inspects the Actor and runs manager candidate for the recorded candidate into a new file, then into that file, a link, a folder reached through a link, a relative path and the Manager home, and for an unknown, malformed or cleared candidate.
+then: Inspect shows both flags. The first call writes a 0600 bundle that fetches on its base and prints the candidate, base and bytes without the base subject. Every other call exits nonzero with its error code and writes nothing.

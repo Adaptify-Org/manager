@@ -5,6 +5,7 @@ Public:
 - Manager.select
 - Manager.plan
 - Manager.run
+- Manager.candidate
 - Manager.show
 Code:
 - cmd/manager/main.go

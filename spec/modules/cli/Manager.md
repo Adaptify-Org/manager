@@ -46,6 +46,23 @@ Ensures:
 
 Stamp: 4d55f5a7828a
 
+## candidate
+
+    candidate(project, id, file) -> Ok(handover) | Err(reason)
+    reads   projects
+
+Requires: none
+
+Ensures:
+- Writes the Git bundle of any candidate that a succeeded review recorded in the project's registry, whichever Actor or development project it came from, to file as a new file with mode 0600. Prints one JSON object with status succeeded, the candidate, its base commit and the bytes written (AC-0015)
+- Reads the bundle's header itself, runs no Git on it and never prints the base commit's subject. No model or peer tool reaches it (AC-0015)
+- Answers every refusal as one JSON object with status refused and one error code, and exits nonzero. A copy that fails answers status failed with write_failed and removes the partial file only while it is still the one Manager created (AC-0015)
+- Answers invalid_request unless given exactly an id and a file, and registry_unavailable when the project or the Manager home cannot be read (AC-0015)
+- Answers candidate_unavailable and writes nothing for a malformed, unknown or cleared id, or for a stored bundle that is not a private regular file with exactly the expected Git header (AC-0015)
+- Answers file_invalid when file is not absolute and clean or its folder is missing or reached through a link, file_in_manager_home when it would sit inside the Manager home, and file_exists when anything, a link included, is already there (AC-0015)
+
+Stamp: 3702b735dc0c
+
 ## show
 
     show(project, query) -> Ok(report) | Err(reason)
@@ -60,5 +77,6 @@ Ensures:
 - Live stats show a running task's tokens, estimated cost, model calls, context size and limit, and deadline as partial. Totals, averages and peaks count only final counts, and a task that ended without them reports its tokens as missing (AC-0010)
 - Inspect names the Claude CLI engine when an Actor's private profile selects it, without the profile's paths
 - Inspect lists a model Actor's providers by name, account and model, and stats can group runs by provider, without private paths
+- Inspect reports supports_candidate_handover for an Actor with separate instances, a persistent shell and a development project, and supports_session_capture when that Actor is also a model Actor (AC-0015)
 
-Stamp: 3aa9808f7369
+Stamp: d7c4f227df3d
