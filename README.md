@@ -1782,8 +1782,11 @@ built-in plugins, no skills or slash commands and the default output
 style. Do not add `--safe-mode`: it drops Manager's MCP server. Manager fails the task, and stops the CLI with every
 child it started, if that check fails, a hook runs (managed settings can
 still load hooks), the CLI reports any other tool, a result without a
-call or another session, one line of its output passes 2 MiB, or no
-final result arrives. The run's total output is bounded only by its
+call, another session or an event type Manager does not know, one line
+of its output passes 2 MiB, or no final result arrives. The CLI's
+heartbeat every 30 seconds of a long tool call passes when it names an
+open call and that call's tool, and `auth_status` and
+`tool_use_summary` events are ignored. The run's total output is bounded only by its
 deadline, as the CLI's stream repeats each tool result. To stop the CLI,
 for a stop, a timeout or a failure, Manager sends SIGTERM to its process
 group, waits up to 3 seconds while Manager's tool server ends any running

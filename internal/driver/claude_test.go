@@ -37,6 +37,11 @@ func TestClaudeTranscript(t *testing.T) {
 	const use = `{"type":"assistant","session_id":"abc","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__list","input":{"q":"private"}}]}}` + "\n"
 	const reply = `{"type":"user","session_id":"abc","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}` + "\n"
 	const end = `{"type":"result","subtype":"success","session_id":"abc","result":"93"}` + "\n"
+	// The CLI's heartbeat, as 2.1.328 sends it every 30 seconds of a call.
+	beat := func(seconds string) string {
+		return `{"type":"tool_progress","tool_use_id":"a-heartbeat-` + seconds + `","tool_name":"mcp__manager__list","parent_tool_use_id":"a",` +
+			`"elapsed_time_seconds":` + seconds + `,"heartbeat":true,"session_id":"abc","uuid":"u"}` + "\n"
+	}
 	for _, tc := range []struct{ stream, code string }{
 		{strings.Replace(start, "mcp__manager__list", "Bash", 1) + end, "init_tools"},
 		{strings.Replace(start, "__list", "__send", 1) + end, "init_tools"},
@@ -74,6 +79,13 @@ func TestClaudeTranscript(t *testing.T) {
 		{start + strings.Replace(use, "abc", "def", 1) + reply + end, "invalid_response"},
 		{start + `{"type":"tool_progress","session_id":"abc","tool_use_id":"a"}` + "\n" + end, "invalid_response"},
 		{start + `{"type":"other","session_id":"abc"}` + "\n" + end, "invalid_response"},
+		{start + use + `{"type":"tool_digest","session_id":"abc"}` + "\n" + reply + end, "invalid_response"},
+		// A heartbeat for another tool, a hook or no open call.
+		{start + use + strings.Replace(beat("30"), "__list", "__send", 1) + reply + end, "unexpected_tool"},
+		{start + use + strings.Replace(beat("30"), "mcp__manager__list", "StructuredOutput", 1) + reply + end, "unexpected_tool"},
+		{start + use + strings.Replace(beat("30"), `"a-heartbeat-30"`, `"hook-1"`, 1) + reply + end, "hook_event"},
+		{start + beat("30") + end, "invalid_response"},
+		{start + use + reply + beat("30") + end, "invalid_response"},
 		{start + end + end, "invalid_response"},
 		{start + `{"type":"result","subtype":"error_max_turns","session_id":"abc","is_error":true}`, "driver_failed"},
 		{start + `{"type":"result","subtype":"success","session_id":"abc","is_error":true,"result":"Not logged in · Please run /login","total_cost_usd":0}`, "login_required"},
@@ -119,6 +131,17 @@ func TestClaudeTranscript(t *testing.T) {
 	}
 	if result, err := w.result(nil); err != nil || string(result) != `"93"` || w.task.Usage.Tools["manager.list"] != 1 {
 		t.Fatal(string(result), err)
+	}
+	// A long call's heartbeats, and the CLI's auth and tool summary events,
+	// end nothing; nothing from them is counted or streamed.
+	w, _ = claudeRun("list")
+	var streamed []string
+	w.task.stream = &Stream{Emit: func(kind, value string) { streamed = append(streamed, kind+" "+value) }, preview: true}
+	w.Write([]byte(start + use + beat("30") + beat("60") + reply + `{"type":"auth_status","isAuthenticating":false,"output":["private"],"session_id":"abc"}` + "\n" +
+		`{"type":"tool_use_summary","summary":"private","preceding_tool_use_ids":["a"],"session_id":"abc"}` + "\n" + end))
+	if result, err := w.result(nil); err != nil || string(result) != `"93"` || !w.done || !maps.Equal(w.task.Usage.Tools, map[string]int{"manager.list": 1}) ||
+		!slices.Equal(streamed, []string{"tool manager.list"}) {
+		t.Fatal(string(result), err, w.task.Usage.Tools, streamed)
 	}
 	w, _ = claudeRun()
 	if w.Write([]byte(claudeFree + end)); w.failure != nil {

@@ -47,7 +47,12 @@ case "$input" in
     case "$input" in *outside*) tool=Bash;; esac
     emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":["mcp__manager__list"],"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5","plugins":[{"name":"cc-plugin-privacy","path":"/secret-plugin-path","source":"cc-plugin-privacy@builtin"}],"skills":[],"slash_commands":[],"output_style":"default"}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"'$tool'","input":{}}]}}' "$2"
+    for s in 30 60; do
+      emit '{"type":"tool_progress","tool_use_id":"t1-heartbeat-'$s'","tool_name":"mcp__manager__list","parent_tool_use_id":"t1","elapsed_time_seconds":'$s',"heartbeat":true,"session_id":"SESSION","uuid":"u'$s'"}' "$2"
+    done
     emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"secret-teammates"}]}}' "$2"
+    emit '{"type":"auth_status","isAuthenticating":false,"output":[],"session_id":"SESSION"}' "$2"
+    emit '{"type":"tool_use_summary","summary":"secret-summary","preceding_tool_use_ids":["t1"],"session_id":"SESSION"}' "$2"
     emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"done"}' "$2";;
   *'"prompt":"shaped'*)
     # As CLI 2.1.328 does: --json-schema adds its own tool, the CLI sends

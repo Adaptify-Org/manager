@@ -326,6 +326,8 @@ type claudeEvent struct {
 	Type, Subtype  string
 	Session        string `json:"session_id"`
 	CallID         string `json:"tool_use_id"`
+	Parent         string `json:"parent_tool_use_id"`
+	ToolName       string `json:"tool_name"`
 	Tools          []string
 	MCPServers     []struct{ Name, Status string } `json:"mcp_servers"`
 	PermissionMode string                          `json:"permissionMode"`
@@ -428,7 +430,7 @@ func (w *claudeEvents) consume(line []byte) {
 		return
 	}
 	// Managed settings still load hooks, which would see the prompt.
-	if strings.HasPrefix(e.Subtype, "hook_") || e.HookID != "" || e.HookEvent != "" {
+	if strings.HasPrefix(e.Subtype, "hook_") || e.HookID != "" || e.HookEvent != "" || strings.HasPrefix(e.CallID, "hook-") {
 		w.failure = errors.New("hook_event")
 		return
 	}
@@ -450,9 +452,14 @@ func (w *claudeEvents) consume(line []byte) {
 		if e.Subtype == "init" {
 			w.failure = w.checkInit(e)
 		}
-	case "rate_limit_event":
+	case "rate_limit_event", "auth_status", "tool_use_summary":
 	case "tool_progress":
-		if w.pending[e.CallID] == "" {
+		// A call running 30 seconds or more gets a heartbeat every 30
+		// seconds, under its own id, naming the call as parent and its tool.
+		tool, ok := w.tool(e.ToolName)
+		if e.ToolName != "" && !ok && (!w.shaped || e.ToolName != claudeShape) {
+			w.failure = errors.New("unexpected_tool")
+		} else if call := cmp.Or(e.Parent, e.CallID); w.pending[call] == "" || e.ToolName != "" && w.pending[call] != tool {
 			w.failure = invalid
 		}
 	case "stream_event":

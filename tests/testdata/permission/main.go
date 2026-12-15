@@ -217,6 +217,13 @@ func main() {
 			os.Exit(22)
 		}
 		cs.Close()
+		if args[0] == "-p" {
+			// The CLI's heartbeats for a call of 30 and 60 seconds.
+			session := args[slices.Index(args, "--session-id")+1]
+			for _, s := range []int{30, 60} {
+				fmt.Printf(`{"type":"tool_progress","tool_use_id":"a-heartbeat-%d","tool_name":"mcp__manager__%s","parent_tool_use_id":"a","elapsed_time_seconds":%d,"heartbeat":true,"session_id":%q}`+"\n", s, tool, s, session)
+			}
+		}
 		fmt.Println(answered)
 		if args[0] == "-p" {
 			// The CLI streams the reply before its result.
