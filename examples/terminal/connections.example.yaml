@@ -1,0 +1,25 @@
+# Store privately at the path printed by manager -p terminal connection
+# path, mode 0600.
+#
+# host_shell gives this one Actor your own computer: every command runs as
+# you, through your login shell, in the folder where you start manager
+# session, with your files, your environment and your network, and no
+# sandbox. That includes Manager's own files and its record, so the record
+# is a log, not evidence, and no limit can be enforced. Only a foreground
+# manager session in text mode can run this Actor.
+version: 3
+accounts:
+  claude-login:
+    provider: anthropic
+    driver: claude
+    executable: /absolute/path/to/claude
+    config_dir: /absolute/path/to/claude-profile
+connections:
+  terminal:
+    actor: terminal
+    identity: operator
+    role: terminal
+    accounts: [claude-login]
+    networks: [local]
+    mcp: {manager: [shell]}
+    host_shell: true

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"manager/agent"
+	"manager/internal/driver"
 	"manager/internal/project"
 	"manager/runtime"
 )
@@ -26,6 +28,7 @@ type options struct {
 	count                            int
 	detach                           bool
 	resume, closeID                  string
+	model, account                   string
 	by                               string
 	since                            time.Duration
 	today                            bool
@@ -79,6 +82,20 @@ func (o *options) flags(f *flag.FlagSet) {
 		f.BoolVar(&o.detach, "detach", false, "start a session in the background")
 		f.Func("resume", "attach to a live session", required(&o.resume))
 		f.Func("close", "close a detached session", required(&o.closeID))
+		f.Func("model", "model for this conversation", func(s string) error {
+			if !agent.ValidModel(s) {
+				return errors.New("use --model PROVIDER/MODEL, such as anthropic/claude-sonnet-4-5")
+			}
+			o.model = s
+			return nil
+		})
+		f.Func("account", "account for this conversation", func(s string) error {
+			if !driver.ValidName(s) {
+				return errors.New("use --account with the name of an account in your connections file")
+			}
+			o.account = s
+			return nil
+		})
 	}
 	if o.action == "ps" || o.action == "inspect" {
 		f.BoolVar(&o.check, "check", false, "check capacity, budget and local engine")

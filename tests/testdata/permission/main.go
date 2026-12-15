@@ -143,7 +143,8 @@ func main() {
 	long := strings.Contains(string(data), "stop long command")
 	parallel := strings.Contains(string(data), "parallel shell fixture")
 	record := strings.Contains(string(data), "record fixture")
-	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff || long || parallel || record {
+	hostShell := strings.Contains(string(data), "host fixture")
+	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff || long || parallel || record || hostShell {
 		tool = "shell"
 	} else if strings.Contains(string(data), "inspect workspace") {
 		tool = "workspace"
@@ -327,6 +328,50 @@ func main() {
 		if strings.Contains(string(data), "record fixture marker") {
 			answer = `{"secret-marker":1}`
 		}
+		fmt.Println(answered)
+		finish(answer)
+		return
+	}
+	if hostShell {
+		// The tool says whose computer it runs on and where notes go.
+		listed, err := cs.ListTools(ctx, nil)
+		described := false
+		for _, t := range listed.Tools {
+			described = described || t.Name == "shell" && strings.Contains(t.Description, "operator's own computer") && strings.Contains(t.Description, "$MANAGER_NOTES")
+		}
+		if err != nil || !described {
+			os.Exit(35)
+		}
+		run := func(command string) string {
+			res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": command}})
+			answer, ok := served(res)
+			if err != nil || !ok {
+				os.Exit(36)
+			}
+			return answer
+		}
+		var answer string
+		switch {
+		case strings.Contains(string(data), "host fixture hold"):
+			// A command that only Ctrl-C ends names its process first.
+			run("echo $$ >held; exec sleep 600")
+			os.Exit(37)
+		case strings.Contains(string(data), "host fixture notes"):
+			// The notes an earlier run wrote come back at this start.
+			if !strings.Contains(string(data), "host-note-marker") {
+				os.Exit(34)
+			}
+			answer = strings.ReplaceAll(run("exit 3"), "\n", " ") + "notes seen"
+		default:
+			// The start folder and the login profile, a long output kept
+			// in a file, and notes for the next run.
+			answer = run("pwd\necho \"$PROFILE_MARK\"")
+			if long := run("head -c 17000 /dev/zero | tr '\\0' x"); !strings.Contains(long, "[Full output: ") {
+				os.Exit(38)
+			}
+			run("printf 'host-note-marker\\n' >\"$MANAGER_NOTES\"")
+		}
+		cs.Close()
 		fmt.Println(answered)
 		finish(answer)
 		return

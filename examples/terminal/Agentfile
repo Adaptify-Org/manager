@@ -1,0 +1,8 @@
+version: 1
+driver: docker-agent
+model: anthropic/claude-sonnet-4-5
+# Fifteen minutes: one turn at a terminal may read, build and test before it
+# answers. Ctrl-C ends a turn sooner and keeps the conversation.
+timeout_seconds: 900
+permissions: [mcp.call]
+mcp: {manager: [shell]}

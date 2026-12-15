@@ -205,10 +205,12 @@ func (c Config) startCommit() (string, bool) {
 	return string(line[:40]), true
 }
 
-// opening reports whether this Process's record shows no shell call yet: a
-// regular file of whole entries, none of them a command. A tool server that
-// restarts mid-task opens a new session, and this keeps it from moving the
-// copy. A missing, cut or malformed file reads as a call.
+// opening reports whether this Process's record shows no shell call yet
+// but the one now starting: a regular file of whole entries, with no result
+// or error, and no command but its last entry, which each call records as
+// it starts. A tool server that restarts mid-task opens a new session, and
+// this keeps it from moving the copy. A missing, cut or malformed file
+// reads as a call.
 func (r Record) opening() bool {
 	if r.name == "" || project.CheckHome(r.dir) != nil {
 		return false
@@ -229,11 +231,11 @@ func (r Record) opening() bool {
 	for len(data) > 0 {
 		line, rest, _ := bytes.Cut(data, []byte("\n"))
 		fields := strings.Fields(string(line))
-		if len(fields) != 5 || fields[0] != "===" || fields[4] != "bytes" || fields[1] == "command" || fields[1] == "cut" {
+		if len(fields) != 5 || fields[0] != "===" || fields[4] != "bytes" || slices.Contains([]string{"cut", "result", "error"}, fields[1]) {
 			return false
 		}
 		size, err := strconv.Atoi(fields[3])
-		if err != nil || size < 0 || size >= len(rest) || rest[size] != '\n' {
+		if err != nil || size < 0 || size >= len(rest) || rest[size] != '\n' || fields[1] == "command" && size+1 != len(rest) {
 			return false
 		}
 		data = rest[size+1:]

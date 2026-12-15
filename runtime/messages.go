@@ -243,6 +243,10 @@ func (m messenger) DevelopmentShell() bool { return m.binding.Checkout.Root != "
 
 func (m messenger) ReviewShell() bool { return m.review }
 
+// HostShell identifies a shell on the operator's own computer.
+// Satisfies: S1.21.5.
+func (m messenger) HostShell() bool { return m.binding.Host }
+
 // TerminalShell describes the active project's grant without its location.
 func (m messenger) TerminalShell() (live, network bool) {
 	return m.binding.Terminal.Root != "", m.binding.Terminal.Network
@@ -261,9 +265,11 @@ func (m messenger) Shell(ctx context.Context, command string, wait time.Duration
 		return "", unavailable
 	}
 	defer release()
-	// The record of a development copy keeps each call that had its turn,
-	// with the answer this tool returns, before the next call runs.
-	defer func() { m.record.Shell(command, answer, err) }()
+	// The record of a development copy or host shell keeps each call that
+	// had its turn as it starts, so a session can show it running, and the
+	// answer this tool returns before the next call runs.
+	m.record.Command(command)
+	defer func() { m.record.Result(answer, err) }()
 	r, err := m.host.Snapshot()
 	if err != nil {
 		return "", unavailable

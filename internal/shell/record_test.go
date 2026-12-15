@@ -119,11 +119,14 @@ func TestRecord(t *testing.T) {
 	fake := "=== end 2026-12-15T09:00:00.000Z 2 bytes\n{}\n"
 	r.Start("main", "openai/gpt-5")
 	r.Request([]byte(`{"prompt":"look"}`))
-	r.Shell("printf fake", "exit=0\n"+fake, nil)
-	r.Shell("false", "", errors.New("Actor messaging unavailable"))
+	r.Command("printf fake")
+	r.Result("exit=0\n"+fake, nil)
+	r.Command("false")
+	r.Result("", errors.New("Actor messaging unavailable"))
 	r.Answer(json.RawMessage(`"done"`))
 	r.End("succeeded", "", nil)
-	r.Shell("echo late", "exit=0\nlate\n", nil)
+	r.Command("echo late")
+	r.Result("exit=0\nlate\n", nil)
 	r.Answer(json.RawMessage(`"late"`))
 	path := filepath.Join(c.store+".record", "20261215T090000.123Z-"+firstProcess+".txt")
 	want := []recorded{
@@ -152,7 +155,8 @@ func TestRecord(t *testing.T) {
 	big.Start("main", "openai/gpt-5")
 	chunk := strings.Repeat("y", 1<<20)
 	for range 10 {
-		big.Shell("yes", chunk, nil)
+		big.Command("yes")
+		big.Result(chunk, nil)
 	}
 	big.Answer(json.RawMessage(`"late"`))
 	big.End("failed", "timeout", nil)

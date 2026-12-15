@@ -70,14 +70,14 @@ type Record struct {
 }
 
 // Recorded reports whether runs on this configuration keep a record: a
-// development copy, not a review copy. A copy that also names a terminal
-// never runs, so it keeps none either.
+// development copy, not a review copy, or a host shell. A copy that also
+// names a terminal never runs, so it keeps none either.
 func (c Config) Recorded() bool {
-	return c.Binding() != "" && c.Terminal == (Terminal{})
+	return (c.Binding() != "" || c.Host && filepath.IsAbs(c.store)) && c.Terminal == (Terminal{})
 }
 
-// Record returns the file of one Process of this development copy. It is
-// empty for any other workspace. It does not write anything.
+// Record returns the file of one Process of this development copy or host
+// shell. It is empty for any other workspace. It does not write anything.
 func (c Config) Record(process string, started time.Time) Record {
 	if !c.Recorded() || !processID.MatchString(process) {
 		return Record{}
@@ -146,14 +146,60 @@ func (r Record) End(status, code string, cause json.RawMessage) {
 	r.add(false, part{"end", body})
 }
 
-// Shell records one shell call and the answer the model saw: the result,
-// or the error text of a call that failed.
-func (r Record) Shell(command, result string, err error) {
+// Command records one shell call as it starts, so that a session can show
+// it while it runs. Result follows it once the call ends.
+func (r Record) Command(command string) {
+	r.add(false, part{"command", []byte(command)})
+}
+
+// Result records the answer the model saw for the call before it: the
+// result, or the error text of a call that failed.
+func (r Record) Result(result string, err error) {
 	answer := part{"result", []byte(result)}
 	if err != nil {
 		answer = part{"error", []byte(err.Error())}
 	}
-	r.add(false, part{"command", []byte(command)}, answer)
+	r.add(false, answer)
+}
+
+// Entry is one entry of a run's record: its kind and its body.
+type Entry struct{ Kind, Body string }
+
+// Since reads the whole entries of this Process's record from offset on,
+// and the offset past them. An entry still being written waits for the
+// next read. A record that is missing, a link or not regular reads as no
+// entries.
+func (r Record) Since(offset int64) ([]Entry, int64) {
+	if r.name == "" || project.CheckHome(r.dir) != nil {
+		return nil, offset
+	}
+	f, err := os.OpenFile(filepath.Join(r.dir, r.name), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, offset
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= offset {
+		return nil, offset
+	}
+	data := make([]byte, info.Size()-offset)
+	n, _ := f.ReadAt(data, offset)
+	data = data[:n]
+	var entries []Entry
+	for {
+		line, rest, ok := bytes.Cut(data, []byte("\n"))
+		var kind, at string
+		var size int
+		if !ok {
+			return entries, offset
+		}
+		if _, err := fmt.Sscanf(string(line), "=== %s %s %d bytes", &kind, &at, &size); err != nil || size < 0 || len(rest) < size+1 {
+			return entries, offset
+		}
+		entries = append(entries, Entry{kind, string(rest[:size])})
+		used := len(line) + 1 + size + 1
+		offset, data = offset+int64(used), data[used:]
+	}
 }
 
 type part struct {

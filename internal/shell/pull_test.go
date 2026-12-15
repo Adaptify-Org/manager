@@ -68,7 +68,8 @@ func TestPull(t *testing.T) {
 		return c
 	}
 	// A task is a new Process: its record opens with no shell call, and
-	// each command it runs is recorded as the tool server records it.
+	// each command it runs is recorded as the tool server records it: as
+	// it starts, and its answer once it ends.
 	type task struct {
 		s *Session
 		r Record
@@ -84,11 +85,12 @@ func TestPull(t *testing.T) {
 	}
 	run := func(p task, c Config, script string) string {
 		t.Helper()
+		p.r.Command(script)
 		got, err := p.s.develop(t.Context(), c, script)
 		if err != nil {
 			t.Fatal(script, err)
 		}
-		p.r.Shell(script, got, nil)
+		p.r.Result(got, nil)
 		return got
 	}
 	// at returns the copy's starting commit and its repo folder.

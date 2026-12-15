@@ -14,6 +14,7 @@ import (
 
 	"manager/agent"
 	"manager/internal/driver"
+	"manager/internal/shell"
 )
 
 var idPattern = regexp.MustCompile("^[A-Z2-7]{26}$")
@@ -45,6 +46,9 @@ type Process struct {
 	InboxBinding    string       `json:"inbox_binding,omitempty"`
 	Volumes         []string     `json:"volumes,omitempty"`
 	Permissions     []Permission `json:"permissions,omitempty"`
+	// Operator binds a host shell to the folder and session of the
+	// foreground command that started this run, until it ends.
+	Operator *shell.Operator `json:"operator,omitempty"`
 
 	ID         string        `json:"id"`
 	Actor      string        `json:"actor"`
@@ -104,6 +108,7 @@ func (p *Process) finish(status string) {
 		p.Handoff.Binding = ""
 	}
 	p.InboxBinding = ""
+	p.Operator = nil
 	p.Deadline = nil
 	p.ToolFailures = nil
 	now := time.Now().UTC()

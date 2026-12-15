@@ -75,11 +75,14 @@ func StayOnline(home, name string, a agent.Actor) error {
 }
 
 // online refuses an Agent kept online for a connection of several accounts,
-// and for a Claude CLI login. An Agent kept online serves only the Actor's
+// for a Claude CLI login and for a host shell, which only a foreground
+// session may run. An Agent kept online serves only the Actor's
 // own model on its account, and a task on another model runs in a process
 // of its own.
 func (c connection) online() error {
 	switch {
+	case c.HostShell:
+		return errors.New("a host shell runs only in manager session ACTOR on the operator's own terminal and cannot keep an Agent online; talk to the Actor there")
 	case len(c.logins) > 1:
 		return errors.New("a connection of several accounts runs one process per task and cannot keep an Agent online")
 	case c.Driver == "claude":

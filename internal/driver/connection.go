@@ -51,6 +51,10 @@ type connection struct {
 	Model        string                     `yaml:"-"`
 	Socket       string                     `yaml:"socket"`
 	AnswerReader string                     `yaml:"answer_reader"`
+	// HostShell grants a shell on the operator's own computer, as the
+	// operator, in the folder of a foreground session. Absent, it leaves
+	// the encoded form, and so every key made from it, as it was.
+	HostShell bool `yaml:"host_shell,omitempty" json:",omitempty"`
 	// logins holds each approved account by its name. account and provider
 	// name the account these values come from.
 	logins   map[string]account
@@ -206,7 +210,7 @@ func load(home, name string, a agent.Actor) (connection, error) {
 	// The host must approve each requested tool for this profile.
 	if len(a.Networks) != 0 {
 		for _, tool := range a.Agent.MCP["manager"] {
-			if !slices.Contains(c.MCP["manager"], tool) || tool == "shell" && c.Shell == nil {
+			if !slices.Contains(c.MCP["manager"], tool) || tool == "shell" && c.Shell == nil && !c.HostShell {
 				return connection{}, fail("connection_denied", "tool")
 			}
 		}
@@ -409,6 +413,14 @@ func (c connection) ready(ctx context.Context) error {
 }
 
 func (c connection) validate() error {
+	// A host shell is the operator's own computer, so no container,
+	// terminal or development copy on the same connection may read as a
+	// limit on it, and no inbox brings it work from an application.
+	if c.HostShell && (c.Shell != nil || len(c.Terminals) != 0 || len(c.Development) != 0 ||
+		c.Driver != "docker-agent" && c.Driver != "claude" ||
+		!slices.Contains(c.MCP["manager"], "shell") || slices.Contains(c.MCP["manager"], "inbox")) {
+		return fail("connection_invalid", "host_shell")
+	}
 	for project, terminal := range c.Terminals {
 		_, duplicate := c.Development[project]
 		if duplicate || !volume.ValidName(project) || !terminal.Valid() || c.Shell == nil || !slices.Contains(c.MCP["manager"], "shell") {
@@ -497,6 +509,9 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		len(a.Networks) == 0 || !slices.Contains(a.Agent.MCP["manager"], "shell") {
 		return shell.Config{}, false
 	}
+	if profile.HostShell {
+		return profile.hostShell(home)
+	}
 	config := *profile.Shell
 	if terminal, ok := profile.Terminals[project]; ok {
 		if terminalScope(terminal) != workspaceScope {
@@ -519,6 +534,24 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		config = config.Bind(home, key)
 	}
 	return config, true
+}
+
+// HostShell reports whether the Actor's connection grants a host shell.
+// Satisfies: S1.21.5.
+func HostShell(home, name string, a agent.Actor) bool {
+	c, err := load(home, name, a)
+	return err == nil && c.HostShell
+}
+
+// hostShell keeps a host shell's notes, output files and record under the
+// Manager home, keyed by the Actor alone: they belong to the Actor, not to
+// a folder or a project, whichever folder its sessions start in.
+func (c connection) hostShell(home string) (shell.Config, bool) {
+	key, err := json.Marshal([]string{"host-v1", c.Actor})
+	if err != nil {
+		return shell.Config{}, false
+	}
+	return shell.Config{Host: true, Persist: true}.Bind(home, sha256.Sum256(key)), true
 }
 
 // workspaceKey names the saved workspace by the project, the Actor and its

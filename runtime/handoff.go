@@ -114,8 +114,14 @@ func (q taskRequest) source(r Registry, target string) *Process {
 
 func (p Process) shellBinding(home string) (shell.Config, bool) {
 	config, ok := driver.Shell(home, p.Actor, p.Project, p.WorkspaceScope, p.Definition)
-	if config.TerminalKey != p.TerminalBinding {
+	if config.TerminalKey != p.TerminalBinding || config.Host && p.Operator == nil {
 		return shell.Config{}, false
+	}
+	if config.Host {
+		// The folder and session of the foreground command that started
+		// this run, never anything the model or the team chose.
+		at := *p.Operator
+		config.Operator = &at
 	}
 	if p.Handoff == nil {
 		return config, ok

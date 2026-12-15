@@ -264,6 +264,13 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.Error = "revision_changed"
 		return res
 	}
+	host := driver.HostShell(h.home, name, before.Actors[name])
+	if host {
+		if err := q.hostShell(before.Actors[name], from); err != nil {
+			res.refuse(err)
+			return res
+		}
+	}
 	runner := q.runnerID(name, before.Actors[name])
 	if before.Actors[name].RunnerInstances && runner == "" {
 		res.Error = "workspace_required"
@@ -298,6 +305,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		// turn if the two disagree.
 		probe := before.newProcess(name)
 		probe.Project, probe.WorkspaceScope, probe.Handoff = q.Project, q.WorkspaceID.scope(), transfer
+		if host {
+			probe.Operator = q.session.operator
+		}
 		config, ok := probe.shellTool(h.home, before.modelTools(&probe))
 		stream.Recorded = ok && config.Recorded()
 	}
@@ -366,6 +376,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		if q.session != nil {
 			p.SessionID = q.session.id
 		}
+		if host {
+			p.Operator = q.session.operator
+		}
 		var tools []string
 		if from == nil && a.Agent.ModelTask() {
 			tools = r.modelTools(&p)
@@ -433,12 +446,17 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if q.started != nil {
 		q.started(res.ProcessID)
 	}
+	shown := func() {}
 	if stream != nil {
 		stream.Emit("started", res.ProcessID)
+		if task.Record.Kept() {
+			shown = follow(task.Record, stream.Emit)
+		}
 	}
 	result, runErr := taskWithHandoff(ctx, h, name, q, &res, func() (json.RawMessage, error) {
 		return task.Run(ctx, lease)
 	})
+	shown()
 	err = h.locked(func(r *Registry) error {
 		p := r.live(name, res.ProcessID)
 		if p == nil {
@@ -502,4 +520,28 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	}
 	task.Record.End(res.Status, res.Error, cause)
 	return res
+}
+
+// hostShell refuses every way in for an Actor with a host shell but a turn
+// of the operator's own foreground session, before anything starts. The
+// reason names what was refused: message for another Actor's message,
+// board for board work, handoff for a capture, check or review, foreground
+// for any other way in, and instances for an Actor that may run more than
+// one task at once.
+// Satisfies: S1.21.5.
+func (q taskRequest) hostShell(a agent.Actor, from *messenger) error {
+	refuse := func(reason string) error { return driver.Fail("host_shell_refused", reason) }
+	switch {
+	case from != nil:
+		return refuse("message")
+	case q.Scope != "":
+		return refuse("board")
+	case q.CaptureChanges || q.VerifyChanges || q.Review != nil || q.Previous != "":
+		return refuse("handoff")
+	case q.session == nil || q.session.operator == nil:
+		return refuse("foreground")
+	case q.session.instances || a.Capacity() > 1:
+		return refuse("instances")
+	}
+	return nil
 }

@@ -40,6 +40,10 @@ type Config struct {
 	Persist     bool     `yaml:"persist,omitempty" json:",omitempty"`
 	store       string
 	review      bool
+	// Host runs each command on the operator's own computer, as the
+	// operator, where Operator says. Only a host shell grant sets it.
+	Host     bool      `yaml:"-" json:"-"`
+	Operator *Operator `yaml:"-" json:"-"`
 }
 
 var imageID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -341,8 +345,11 @@ func (s *Session) Call(ctx context.Context, config Config, script string, call C
 	defer s.mu.Unlock()
 	s.call = call
 	defer func() { s.call = Call{} }()
-	if s.closed || ctx.Err() != nil || !config.Valid() || (s.owner != nil || s.lock != nil) && !config.Equal(s.config) {
+	if s.closed || ctx.Err() != nil || !config.Host && !config.Valid() || (s.owner != nil || s.lock != nil) && !config.Equal(s.config) {
 		return "", unavailable
+	}
+	if config.Host {
+		return s.host(ctx, config, script)
 	}
 	if !config.Checkout.Equal(Checkout{}) {
 		return s.develop(ctx, config, script)

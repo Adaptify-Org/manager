@@ -2,11 +2,13 @@ package tests
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +51,20 @@ func (s sandbox) input(data string, args ...string) string {
 		s.t.Fatalf("%v: %s %v", args, out, err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// chat sends data to one text session and returns what it printed on
+// standard output and on standard error, each trimmed.
+func (s sandbox) chat(data string, args ...string) (answers, notes string) {
+	s.t.Helper()
+	cmd := s.command(s.t.Context(), args...)
+	cmd.Stdin = strings.NewReader(data)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		s.t.Fatalf("%v: %s %s %v", args, stdout.String(), stderr.String(), err)
+	}
+	return strings.TrimSpace(stdout.String()), strings.TrimSpace(stderr.String())
 }
 
 // backendID is the Docker Agent session ID that every engine fixture reports.
@@ -97,8 +113,11 @@ func (s sandbox) converse(actor string, requests ...string) []sessionTurn {
 func TestSessions(t *testing.T) {
 	s := newSandbox(t)
 	path := chatHost(t, s)
-	if got := s.input("secret-original\ninvalid request\nfollow-up\n", "session", "chat"); got != "secret-response\nunexpected_tool\nremembered" {
-		t.Fatal(got)
+	// Text mode prints each answer, and after every turn, a refused one
+	// too, one meter line.
+	answers, notes := s.chat("secret-original\ninvalid request\nfollow-up\n", "session", "chat")
+	if answers != "secret-response\nremembered" || !regexp.MustCompile(`^Manager meter: 1 model call, 65 tokens \(30 cached\), .*\d+s elapsed\nunexpected_tool\nManager meter: .*\d+s elapsed\nManager meter: 1 model call, 65 tokens \(30 cached\), .*\d+s elapsed$`).MatchString(notes) {
+		t.Fatal(answers, notes)
 	}
 	id := s.run("session", "chat", "--detach")
 	t.Cleanup(func() { s.command(context.Background(), "session", "chat", "--close", id).Run() })
@@ -113,7 +132,7 @@ func TestSessions(t *testing.T) {
 	contains(t, ask("is this new?"), "fresh")
 	contains(t, ask("secret-original"), "secret-response")
 	contains(t, ask("secret-original"), "remembered")
-	if got := s.input("is this new?", "session", "chat"); got != "fresh" {
+	if got, _ := s.chat("is this new?", "session", "chat"); got != "fresh" {
 		t.Fatal(got)
 	}
 	if s.command(t.Context(), "session", "other", "--resume", id).Run() == nil {

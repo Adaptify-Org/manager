@@ -1,4 +1,4 @@
-// implements Manager.select, Manager.plan, Manager.run, Manager.candidate, Manager.show, Manager.login
+// implements Manager.select, Manager.plan, Manager.run, Manager.candidate, Manager.show, Manager.login, Manager.session
 
 // Package cli interprets Manager commands and presents project state.
 // Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7, F2.8, F2.11, F2.12, F2.13, F2.14, F2.15.
@@ -31,7 +31,7 @@ Everyday
   manager shell ACTOR PROJECT
   manager api ACTOR
   manager board ACTOR PROJECT WORKSPACE_ID [--json]
-  manager session ACTOR [--detach | --resume ID | --close ID] [--json]
+  manager session ACTOR [--detach | --resume ID | --close ID] [--json] [--model M] [--account A]
   manager down
   manager ps [-a] [--check] [--details] [-q | --json] [--filter FIELD=VALUE]
   manager rename PROJECT_NAME_OR_ID DISPLAY_NAME
@@ -93,6 +93,10 @@ One project
   start ACTOR keeps Docker Agent online according to the Actor's strategy.
   done ACTOR releases an on-demand Agent after the assignment ends.
   api ACTOR serves a trusted application over MCP stdio for one Actor.
+  session ACTOR in text mode shows each shell command a recorded run starts,
+  its exit and a meter line after every turn. Ctrl-C ends the running turn;
+  the end of input ends the session. --model and --account choose for it.
+  It is the only way to talk to an Actor with a host shell.
   compose ps shows the current team, including idle Actors.
   Use -f FILE for its directory, -p NAME for a shared named project or
   --legacy for the original registry. These also limit ps, stats, trace, events and stop.

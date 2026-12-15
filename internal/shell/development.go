@@ -341,8 +341,13 @@ func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *ex
 		cmd.Env = append(cmd.Env, "GOMODCACHE="+d.Modules)
 	}
 	cmd.Stdin = strings.NewReader(script)
-	// A cancelled command ends with its whole group at once, before a
-	// stopped tool server releases the workspace.
+	return inGroup(cmd)
+}
+
+// inGroup runs a command in a process group of its own. A cancelled
+// command ends with its whole group at once, before a stopped tool server
+// releases the workspace.
+func inGroup(cmd *exec.Cmd) *exec.Cmd {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second

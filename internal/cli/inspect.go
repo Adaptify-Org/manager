@@ -111,6 +111,8 @@ func (o options) inspect() error {
 		switch {
 		case !ok:
 			workspace = "unavailable"
+		case config.Host:
+			workspace = "host"
 		case config.Persist:
 			workspace = "persistent"
 		default:
@@ -177,6 +179,10 @@ func (o options) inspect() error {
 			}
 			report["supports_runner_instances"] = true
 			report["runner_capacity"] = capacity
+		}
+		if workspace == "host" {
+			// The grant is shown plainly: commands run as the operator.
+			report["host_shell"] = true
 		}
 		if workspace != "" {
 			report["shell_workspace"] = workspace
@@ -348,7 +354,9 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 	}
 	slices.Sort(tools)
 	list("MCP tools", tools)
-	if workspace != "" {
+	if workspace == "host" {
+		field("Shell workspace", "host: your own computer, as you, in the folder you start manager session in, with no sandbox")
+	} else if workspace != "" {
 		field("Shell workspace", workspace)
 	}
 	field("Runs", row.Runs)
