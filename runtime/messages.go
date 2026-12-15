@@ -34,6 +34,8 @@ type messenger struct {
 	// output is the most of a command's output an answer shows, from the
 	// Agentfile, or zero for the default.
 	output int
+	// merged holds the candidates recorded for this instance's changes.
+	merged []string
 }
 
 var unavailable = errors.New("Actor messaging unavailable")
@@ -221,6 +223,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		if m.review {
 			return m, r.modelTools(p), nil
 		}
+		m.merged = r.merged(*p)
 	}
 	return m, p.managerTools(), nil
 }
@@ -305,6 +308,9 @@ func (h *Host) ServeMCP(ctx context.Context, name, id string) error {
 	if slices.Contains(tools, "shell") {
 		m.scratch = shell.NewSession(m.unlimited)
 		m.scratch.Record(m.record)
+		if !m.review {
+			m.scratch.Pull(m.merged)
+		}
 		defer m.scratch.Close()
 	}
 	return services.Serve(ctx, m, tools, m.observe, m.gauge)

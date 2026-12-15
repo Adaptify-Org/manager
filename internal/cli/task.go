@@ -7,18 +7,20 @@ import (
 	"os"
 	"path/filepath"
 
+	"manager/internal/driver"
 	"manager/runtime"
 )
 
 // Application calls exchange a single JSON document in each direction.
-// Connection checks never print provider output, including on failure.
-// Satisfies: F1.7, F1.8.
+// Connection checks never print provider output, including on failure. A
+// connection login hands the operator's terminal to the engine's own setup.
+// Satisfies: F1.7, F1.8, S1.10.1.
 func (o options) task() error {
 	if o.action == "run" && (!o.json || len(o.args) != 1) {
 		return errors.New("use manager run ACTOR --json with a request on stdin")
 	}
-	if o.action == "connection" && !(len(o.args) == 1 && o.args[0] == "path" || len(o.args) == 2 && o.args[0] == "check") {
-		return errors.New("use manager connection path or manager connection check ACTOR")
+	if o.action == "connection" && !(len(o.args) == 1 && o.args[0] == "path" || len(o.args) == 2 && (o.args[0] == "check" || o.args[0] == "login")) {
+		return errors.New("use manager connection path, manager connection check ACTOR or manager connection login ACCOUNT")
 	}
 	ctx, cancel := interrupt()
 	defer cancel()
@@ -33,6 +35,13 @@ func (o options) task() error {
 		}
 		if o.args[0] == "path" {
 			fmt.Println(filepath.Join(p.Dir, "connections.yaml"))
+			return nil
+		}
+		if o.args[0] == "login" {
+			if err := driver.SignIn(p.Dir, o.args[1], os.Environ(), os.Stdin, os.Stdout, os.Stderr); err != nil {
+				return err
+			}
+			fmt.Println("ready")
 			return nil
 		}
 		if err := h.CheckConnection(ctx, o.args[1]); err != nil {

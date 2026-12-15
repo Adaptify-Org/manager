@@ -42,7 +42,12 @@ func (t *Task) agentConfig() ([]byte, error) {
 	return json.Marshal(config)
 }
 
-func (c connection) engine(ctx context.Context, dir string, args ...string) *exec.Cmd {
+// engine starts Docker Agent in a temporary home with the account's login
+// folder as its data folder. An engine that serves a chatgpt/ model gets the
+// account's reserved folder, opened and scrubbed, as its config folder and
+// inherits it after the lease, so the folder's lock lasts as long as the
+// engine. Any other engine's config folder stays in its empty home.
+func (c connection) engine(ctx context.Context, dir string, folder *signin, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.Executable, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
@@ -51,10 +56,17 @@ func (c connection) engine(ctx context.Context, dir string, args ...string) *exe
 		"DOCKER_AGENT_DATA_DIR=" + c.ConfigDir,
 		"DOCKER_AGENT_AUTO_INSTALL=false", "TELEMETRY_ENABLED=false", "DO_NOT_TRACK=1",
 	}
+	if folder != nil {
+		cmd.Env = append(cmd.Env, "DOCKER_AGENT_CONFIG_DIR="+folder.path)
+		cmd.ExtraFiles = []*os.File{folder.dir}
+	}
 	return cmd
 }
 
 func (c connection) probeEngine(ctx context.Context) error {
+	if c.Driver == "docker-agent" && chatgptModel(c.Model) {
+		return c.chatgptReady()
+	}
 	dir, err := os.MkdirTemp("", "manager-check-")
 	if err != nil {
 		return err
@@ -90,7 +102,7 @@ func (c connection) agentLogin(ctx context.Context, dir string) error {
 	if env != "" {
 		args = append(args, "--env-from-file", env)
 	}
-	cmd := c.engine(ctx, dir, append(args, path)...)
+	cmd := c.engine(ctx, dir, nil, append(args, path)...)
 	var out limitedOutput
 	cmd.Stdout = &out
 	ran := cmd.Run()
@@ -166,18 +178,26 @@ func (t *Task) runAgent(ctx context.Context, lease *os.File, body []byte, schema
 		return nil, errors.New("workspace_failed")
 	}
 	args := []string{"run", "--exec", "--json", "--session-db", ":memory:", "--safety", "restricted"}
-	env, err := t.login().envFile()
+	login := t.login()
+	env, err := login.envFile()
 	if err != nil {
 		return nil, err
 	}
 	if env != "" {
 		args = append(args, "--env-from-file", env)
 	}
-	cmd := t.login().engine(ctx, dir, append(args, path, "-")...)
+	var folder *signin
+	if chatgptModel(login.Model) {
+		if folder, err = login.openSignin(); err != nil {
+			return nil, err
+		}
+		defer folder.Close()
+	}
+	cmd := login.engine(ctx, dir, folder, append(args, path, "-")...)
 	body = agentInput(body)
 	t.Usage.frame(len(instruction) + len(body))
 	events := &agentEvents{task: t, pending: make(map[string]string)}
-	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
+	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, append([]*os.File{lease}, cmd.ExtraFiles...)
 	if cmd.Run() != nil {
 		return nil, errors.New("driver_failed")
 	}

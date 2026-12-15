@@ -170,6 +170,7 @@ cd ../..
 | `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
 | `manager connection path` | Print the private path for this project's host configuration. |
 | `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Model Actors ask each account's engine, without a model call, whether its provider's login or key is there. |
+| `manager connection login ACCOUNT` | Sign a Docker Agent account in to ChatGPT for its `chatgpt/…` providers on your terminal. See [ChatGPT sign-in for Docker Agent](#chatgpt-sign-in-for-docker-agent). |
 | `manager ps` | Group agents by project and show recent activity, including idle agents. |
 | `manager ps --check` | Check available slots, task limits and local engine availability for the selected agents. |
 | `manager ps -a` | Include archived projects. |
@@ -911,8 +912,35 @@ tasks. `inspect ACTOR --json` reports `supports_read_folders` with
 creates a shallow Git copy on a separate runner branch under the registry's
 `workspaces` directory. Each command starts in that copy, with a private home.
 Uncommitted edits survive even on command failure. Later turns reuse the
-same copy, so compare its base with upstream before integrating changes.
-The host runs no Git command in a runner-modified tree.
+same copy. The host runs no Git command in a runner-modified tree.
+
+At the first shell command of each task or session turn, Manager moves a
+regular copy to the latest commit of its configured branch, but only when
+it can prove the copy holds nothing the branch lacks. Either the copy's
+content is exactly the commit it was made or last moved at, or it is
+exactly a candidate that a succeeded review recorded for a change of the
+same runner, project and Actor, made on that commit, and the branch now
+holds that candidate, for example through a merge commit. The branch must
+still descend from the copy's commit, which Manager reads from the copy's
+`.git/FETCH_HEAD` and accepts only as the one line Git writes when Manager
+fetches that commit from the grant's repository.
+Manager reads the copy's content in the sandbox and checks every commit in
+the grant's own repository. It builds a new repository at the branch's
+commit beside the copy and swaps it with the copy's repository folder in
+one step. The private home and its notes, the temp folder, the run record
+and the output files stay. Files the copy's Git ignores and everything
+else in its `.git` folder, such as settings, hooks and reflog, are gone,
+and the dependency folder is a new copy; nothing a capture would carry is
+lost. Any other edit, new file or local commit, a stash, a detached HEAD,
+another branch, tag or ref, a candidate the branch does not hold or a
+change no review recorded keeps the copy where it is, as do an error and a
+stop, and the command runs as before. A move has a limit of its own, one
+command's deadline, even when commands have none. If Manager cannot remove
+the old repository, for example because a command took a folder's write
+permission, it stays in a private folder beside the copy. Each task's
+first command tries to remove it again, and no move happens while it
+stays. A review copy never moves, a later command of the same
+task never moves its copy, and there is no command to move one.
 
 The macOS sandbox restricts writes to the copy and its private files,
 with no external networking. Each command has 90 seconds unless the
@@ -1020,8 +1048,9 @@ Every later turn of the same instance, even a failed one, makes its earlier
 change stale for review and fails a review already running. Hold all turns
 to that instance, session turns included, until the review returns.
 
-Manager reconstructs the cumulative changes since the original fetch,
-including local commits, edits and nonignored new files. It checks the ID,
+Manager reconstructs the cumulative changes since the commit the copy was
+made or last moved at, including local commits, edits and nonignored new
+files. It checks the ID,
 applies the patch in a disposable copy and verifies the staged Git tree.
 Keep private notes in `$HOME` and secrets out of the repository. The patch
 has a 72 MiB transfer limit. Ask the reviewer to inspect `git diff --cached`
@@ -1918,10 +1947,89 @@ it, so a revoked key still reads ready and the task fails. When the
 doctor lists no credential for the model, only `dmr` and `ollama`, which
 need none, read ready. Any other provider, such as `amazon-bedrock`,
 whose AWS keys the doctor does not list, or one it does not know, reads
-`engine_unavailable`. Docker Agent looks for a ChatGPT
-sign-in in its own config folder, which is the temporary home and not
-`config_dir`, so a `chatgpt/…` provider reads `login_required`, as its
-task would fail.
+`engine_unavailable`. A `chatgpt/…` provider is checked without the
+doctor, as the next section says.
+
+### ChatGPT sign-in for Docker Agent
+
+A `chatgpt/…` provider runs on a ChatGPT sign-in, not a key. The only way
+to sign a Docker Agent account in is:
+
+```sh
+manager -p support connection login ACCOUNT
+```
+
+ACCOUNT is a `docker-agent` account in the project's private file that at
+least one `chatgpt/…` provider names; any other answers
+`connection_invalid`, and a name the file does not define answers
+`account_unknown`. The command makes the folder `chatgpt` inside the
+account's `config_dir` with mode `0700` when it is missing, runs Docker
+Agent's own `setup` on your terminal with `DOCKER_AGENT_CONFIG_DIR` set to
+that folder, in a temporary home, then cleans the folder as before a run
+and prints `ready` when the sign-in is there. A setup that ends without one
+answers `login_required`; a setup that exits non-zero answers
+`login_failed`, and an earlier sign-in file stays. Sign in again the same
+way when a task fails because the provider no longer accepts the sign-in.
+
+Of your environment the setup gets only `TERM`, `LANG` and the `LC_…`
+variables, so that it can draw on your terminal and open your browser.
+Everything else it gets is what every Docker Agent start gets:
+`PATH=/usr/bin:/bin`, the temporary home as `HOME` and `TMPDIR`,
+`DOCKER_AGENT_DATA_DIR` set to the account's `config_dir`, and automatic
+installs and telemetry turned off.
+
+Only an engine that serves a `chatgpt/…` model gets
+`DOCKER_AGENT_CONFIG_DIR`, set to that folder: a task on such a provider,
+and an online Agent when any of its providers is one. Every other engine
+runs as before, and `DOCKER_AGENT_DATA_DIR` and `agent.env` stay where
+they are. Docker Agent also loads settings, aliases, hooks and an `.env`
+file from its config folder, so Manager keeps the folder to the engine's
+own files, `chatgpt-auth.json`, `.cagent_first_run` and `user-uuid`. Put
+nothing else there. Before each engine start on the account:
+
+- with no engine live on the folder, Manager removes every other entry,
+  by name inside the folder, never through a link and never outside it,
+  and refuses the start with `login_folder_unclean` if anything else is
+  still there;
+- with an engine live on it, Manager removes nothing, allows only the
+  temporary copy that engine writes while it saves a refreshed sign-in,
+  and refuses the start with `login_folder_unclean` for anything else.
+
+Only the exact names stay: `Config.yaml` or `HOOKS.D` goes like any other
+entry.
+
+Each engine holds a shared lock on the folder for as long as it or a
+child of it runs, and Manager reads the folder as idle when it can take an
+exclusive lock at once. Manager's own tool server inherits the lock from
+the engine but passes it to none of the shell, development, terminal or
+container commands it starts, so neither such a command nor a process it
+leaves running keeps the folder live. A process that the setup leaves
+running does keep it live: `connection login` then answers
+`login_folder_unclean` and removes nothing until that process ends.
+
+The folder must be a real directory you own, reached without a link, that
+group and others cannot write; the login folder must be reached without a
+link too. Otherwise a check, a start or the sign-in answers
+`connection_unsafe`. Manager assumes that only you can write in the login
+folder, since Docker Agent opens by name the folder that Manager checked
+and locked.
+
+Readiness for a `chatgpt/…` provider never runs Docker Agent: its
+credential lookup can refresh the sign-in, and a check cut off at 10
+seconds could lose the new one. Manager reads only
+`chatgpt/chatgpt-auth.json`: ready when it is a regular file you own with
+one link and mode `0600`, `login_required` otherwise. Ready means the
+file is there, not that the provider accepts it, as for an API key. The
+sign-in counts as a login of its own: `connection check` and
+`ps --check` check it also when a provider on a key comes first on the
+same account, and `inspect --check` gives each provider its own answer.
+The `chatgpt/` prefix is exact, as in Docker Agent: a provider whose model
+names it in another casing makes the connection `connection_invalid`.
+
+Not verified: whether the provider cancels a sign-in when two engines on
+one account refresh it at the same moment, such as two Actors or an online
+Agent and a task. Docker Agent locks its refresh only inside one process,
+and a refresh that fails reads the file again.
 
 ### Claude subscription through the Claude CLI
 

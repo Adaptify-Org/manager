@@ -251,6 +251,27 @@ func HandOver(managerHome, home, candidate, file string) CandidateResponse {
 	return CandidateResponse{Status: "succeeded", Candidate: candidate, Base: bundle.Base, Bytes: n}
 }
 
+// merged lists, newest first, the candidates that succeeded reviews
+// recorded for changes of p's instance: changes captured by a task of the
+// same runner, project and Actor. A task's end clears its handoff binding,
+// so the runner ID links them. Git proves which one, if any, a copy holds.
+func (r Registry) merged(p Process) []string {
+	if p.RunnerID == "" {
+		return nil
+	}
+	var candidates []string
+	for _, review := range slices.Backward(r.Processes) {
+		if review.Handoff == nil || review.Handoff.Source == "" || !r.recorded(review.Handoff.Candidate) {
+			continue
+		}
+		i := slices.IndexFunc(r.Processes, func(source Process) bool { return source.ID == review.Handoff.Source })
+		if i >= 0 && r.Processes[i].RunnerID == p.RunnerID && r.Processes[i].Project == p.Project && r.Processes[i].Actor == p.Actor {
+			candidates = append(candidates, review.Handoff.Candidate)
+		}
+	}
+	return candidates
+}
+
 func (r Registry) recorded(candidate string) bool {
 	return candidate != "" && slices.ContainsFunc(r.Processes, func(p Process) bool {
 		return p.Status == "succeeded" && p.Handoff != nil && p.Handoff.Source != "" && p.Handoff.Candidate == candidate

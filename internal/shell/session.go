@@ -89,6 +89,10 @@ type Session struct {
 	commands int
 	// record is the file of the Process this session serves.
 	record Record
+	// pulls lets the session move a regular copy as it first takes it,
+	// proving the copy's content against the candidates in merged.
+	pulls  bool
+	merged []string
 	// line orders the calls that share this session.
 	line turns
 	// saved is the size of the last save.
