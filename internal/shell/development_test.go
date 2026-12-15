@@ -246,6 +246,27 @@ ls $out`, out)
 	if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("kept the files of an earlier session")
 	}
+	// The note's example reads the file through the sandbox even when the
+	// path holds a space or a single quote.
+	for _, name := range []string{"with space", "it's"} {
+		home := filepath.Join(tmp, name)
+		if err := os.Mkdir(home, 0700); err != nil {
+			t.Fatal(err)
+		}
+		c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(home, [32]byte{5})
+		var s Session
+		defer s.Close()
+		answer, err := s.develop(t.Context(), c, "seq 1 100000")
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		first, last, notes := shortened(t, answer, "exit=0\n", whole)
+		end := fileNote(t, notes, c.store+".out/1.txt", len(whole), "100000 lines", first, last, "")
+		_, command, _ := strings.Cut(strings.TrimSuffix(notes, "]"), "for example: ")
+		if got, err := s.develop(t.Context(), c, command); err != nil || got != "exit=0\n"+strings.Join(lines(whole)[first-1:end], "") {
+			t.Fatal(name, command, err, got[:min(len(got), 200)])
+		}
+	}
 }
 
 // Verifies: F1.21, S1.21.2.

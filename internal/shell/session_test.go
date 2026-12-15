@@ -96,7 +96,7 @@ func shortened(t *testing.T, got, status, whole string) (int, int, string) {
 	return first, last, got[notes:]
 }
 
-var example = regexp.MustCompile(`^\[Full output: (/\S+), (\d+) bytes, (\d+ lines?)\. Read parts of it, for example: sed -n '(\d+),(\d+)p' (/\S+)\]`)
+var example = regexp.MustCompile(`^\[Full output: (/.+?), (\d+) bytes, (\d+ lines?)\. Read parts of it, for example: sed -n '(\d+),(\d+)p' ('.+')\]`)
 
 // fileNote checks a closing note that names the file: its path, the real
 // sizes and an example that reads from the first line left out, and returns
@@ -107,7 +107,7 @@ func fileNote(t *testing.T, notes, path string, size int, lines string, first, l
 	if stop != "" {
 		stop = "\n" + stop
 	}
-	if m == nil || m[1] != path || m[2] != strconv.Itoa(size) || m[3] != lines || m[4] != strconv.Itoa(first) || m[6] != path || notes != m[0]+stop {
+	if m == nil || m[1] != path || m[2] != strconv.Itoa(size) || m[3] != lines || m[4] != strconv.Itoa(first) || m[6] != quote(path) || notes != m[0]+stop {
 		t.Fatalf("%q", notes)
 	}
 	end, _ := strconv.Atoi(m[5])
@@ -312,7 +312,7 @@ func TestOutputFile(t *testing.T) {
 	}
 	got, ok := b.result(context.Canceled, t.Context(), t.Context(), -1, time.Minute)
 	if info, err := os.Lstat(path); err != nil || info.Size() != outputCap || !ok || !strings.HasPrefix(got, "exit=stopped\nzzz") ||
-		!strings.HasSuffix(got, "' "+path+"]\n"+capSaved) || len(got) > limit {
+		!strings.HasSuffix(got, " "+quote(path)+"]\n"+capSaved) || len(got) > limit {
 		t.Fatal(err, got[max(0, len(got)-300):])
 	}
 }

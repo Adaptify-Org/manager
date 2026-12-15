@@ -319,7 +319,7 @@ func (w *output) shorten(status, stop string) string {
 	notes := func(first, end int) string {
 		note := fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
 		if w.saved {
-			note = fmt.Sprintf("[Full output: %s, %d bytes, %s. Read parts of it, for example: sed -n '%d,%dp' %s]", w.path, w.size, plural(lines, "line"), first, end, w.path)
+			note = fmt.Sprintf("[Full output: %s, %d bytes, %s. Read parts of it, for example: sed -n '%d,%dp' %s]", w.path, w.size, plural(lines, "line"), first, end, quote(w.path))
 		}
 		if stop != "" {
 			note += "\n" + stop
@@ -375,6 +375,11 @@ func omission(first, last, size int) string {
 		return fmt.Sprintf("[line %d, %d bytes omitted]", first, size)
 	}
 	return fmt.Sprintf(omitted, first, last, size)
+}
+
+// quote makes a path one shell word, whatever characters it holds.
+func quote(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
 func plural(n int, unit string) string {
