@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -65,7 +64,7 @@ func permissionTurn(parent context.Context, project project.Project, in *input, 
 				seen = q.ID
 				if interactive {
 					if err := promptPermission(ctx, project, in, q, th); err != nil {
-						fmt.Fprintln(os.Stderr, visible(err.Error()))
+						th.say(visible(err.Error()) + "\n")
 					}
 				} else if err := write(sessionEvent{Type: "permission", Permission: &q}); err != nil {
 					cancel()
@@ -88,11 +87,7 @@ func promptPermission(ctx context.Context, p project.Project, in *input, q runti
 	code := q.ID[:6]
 	th.hold()
 	defer th.release()
-	if th != nil {
-		fmt.Fprint(os.Stderr, th.heading(permissionPrompt(p, q, code)))
-	} else {
-		fmt.Fprint(os.Stderr, permissionPrompt(p, q, code))
-	}
+	th.say(th.heading(permissionPrompt(p, q, code)))
 	in.ask()
 	defer in.withdraw()
 	// ended says whether the prompt got no line: the end of input or of
@@ -100,7 +95,7 @@ func promptPermission(ctx context.Context, p project.Project, in *input, q runti
 	ended := func(ok bool) bool {
 		if !ok {
 			in.withdraw()
-			fmt.Fprintln(os.Stderr)
+			th.say("\n")
 		}
 		return !ok
 	}
@@ -113,7 +108,7 @@ func promptPermission(ctx context.Context, p project.Project, in *input, q runti
 			decision = "run"
 		case "always " + code:
 			v := q.Preview()
-			fmt.Fprintf(os.Stderr, "New private file %s for all future runs\n%sType confirm %s to save > ", visible(v.File), visibleLines(v.Content), code)
+			th.say(fmt.Sprintf("New private file %s for all future runs\n%sType confirm %s to save > ", visible(v.File), visibleLines(v.Content), code))
 			if again, ok := in.answer(ctx); !ended(ok) && string(again) == "confirm "+code {
 				decision, confirm = "always", v.Confirm
 			}

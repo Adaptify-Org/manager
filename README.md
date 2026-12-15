@@ -562,7 +562,11 @@ place while a turn works, each tool call as one dim line with a green
 check and its time or a red cross and why, a notice that the
 conversation was lost or ended in amber, the answer after a bullet
 with its Markdown rendered a line at a time, and a footer such as
-`1 call · 3.7K tokens, 46% cached · est $0.0086 · 3s`; `--plain` keeps
+`1 call · 3.7K tokens, 46% cached · est $0.0086 · 3s`. The theme shows a
+command and the answer as they were written, tabs and backslashes
+kept, and any other control character in reverse video in caret
+notation such as `^[` for the escape character, so it can neither reach
+the terminal nor pass for the model's own text. `--plain` keeps
 the output described above, byte for byte, as everywhere else. A
 `--json` client gets only the events below.
 

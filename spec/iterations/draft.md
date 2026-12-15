@@ -16,4 +16,6 @@ Decisions:
 - chose a footer of the meter's numbers on one dim line, with the cost still marked est, over the meter line because the meter's words are there for scripts, and the cost is an estimate from list prices.
 - chose hiding the shell's tool name in a recorded run over its own line because each command's line already shows the call, and a call without a record keeps its name's line.
 - chose amber for a notice that the conversation was lost or ended over red because the session goes on and only its next turn starts over, and red is the turn's own failure, which follows on its own line.
+- chose showing a themed command and answer as written, a tab and a backslash kept and any other control character in reverse video in caret notation, over the escapes and doubled backslashes of the plain output because the operator reads and copies them, and the face alone tells a control character from the model's text.
+- chose measuring a line in terminal columns with a small table of wide characters from Unicode's East Asian width, emoji among them, and combining marks as none, over a new dependency because the table erring wide only cuts a line a column early.
 Meaning: Manager.session.

@@ -461,7 +461,7 @@ func (o options) session() error {
 		}
 		defer func() {
 			if err := local.End(); err != nil {
-				fmt.Fprintln(os.Stderr, visibleLines(err.Error()))
+				th.say(visibleLines(err.Error()) + "\n")
 			}
 		}()
 		if o.detach {
@@ -533,7 +533,7 @@ func (o options) session() error {
 					return
 				case again:
 					th.hold()
-					fmt.Fprint(os.Stderr, killedLines(runtime.KillRunning(), name))
+					th.say(killedLines(runtime.KillRunning(), name))
 					// 130 is 128 and SIGINT's number 2, the status a shell
 					// reports for a command that Ctrl-C ended.
 					os.Exit(130)
@@ -545,7 +545,7 @@ func (o options) session() error {
 	}
 	for {
 		if interactive && th != nil {
-			fmt.Fprint(os.Stderr, th.prompt())
+			th.say(th.prompt())
 		} else if interactive {
 			fmt.Fprint(os.Stderr, name, "> ")
 		}
@@ -553,7 +553,7 @@ func (o options) session() error {
 		if !ok && !o.json && ctx.Err() != nil {
 			// Ctrl-C or SIGTERM between turns ends the session cleanly.
 			if interactive {
-				fmt.Fprintln(os.Stderr)
+				th.say("\n")
 			}
 			return nil
 		}
@@ -617,7 +617,7 @@ func (o options) session() error {
 				// A warning, amber, and a blank line before the next turn.
 				said = th.warn(said) + "\n"
 			}
-			fmt.Fprintln(os.Stderr, said)
+			th.say(said + "\n")
 			continue
 		}
 		if err != nil {

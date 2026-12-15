@@ -2,11 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"manager/internal/driver"
+	"manager/internal/project"
 	"manager/runtime"
 )
 
@@ -93,7 +95,7 @@ func TestThemeFailedCommand(t *testing.T) {
 	}
 	if got, want := err.String(), "\x1b[35m$\x1b[0m \x1b[2mexit 3\x1b[0m  \x1b[31m✗ exit 3\x1b[0m\n"+
 		"\x1b[35m$\x1b[0m \x1b[2mfind / -name '*.go' -newer…\x1b[0m  \x1b[31m✗ stopped\x1b[0m\n"+
-		"\x1b[35m$\x1b[0m \x1b[2mmake\\x1b[2K\x1b[0m  \x1b[31m✗ host shell stopped or command limit exceeded\x1b[0m\n"+
+		"\x1b[35m$\x1b[0m \x1b[2mmake\x1b[7m^[\x1b[27m[2K\x1b[0m  \x1b[31m✗ host shell stopped or command limit exceeded\x1b[0m\n"+
 		"\x1b[35m$\x1b[0m \x1b[2msleep 600\x1b[0m  \x1b[31m✗ stopped\x1b[0m\n\n"; got != want {
 		t.Errorf("stderr:\n got %q\nwant %q", got, want)
 	}
@@ -120,7 +122,8 @@ func TestThemeRefusal(t *testing.T) {
 
 // The answer's Markdown renders a line at a time as it streams: headings
 // and **bold** bold, `code` and fenced blocks dim, the fences not shown,
-// list bullets kept, and the rest as it came, its escapes made visible.
+// list bullets kept, and the rest as it came, an escape in reverse-video
+// caret notation.
 // An answer that did not stream prints whole, the same way.
 // Verifies: S1.13.1.
 func TestThemeMarkdown(t *testing.T) {
@@ -135,7 +138,7 @@ func TestThemeMarkdown(t *testing.T) {
 		"\n" +
 		"  \x1b[2mfmt.Println(\"**x**\")\x1b[0m\n" +
 		"  - one\n" +
-		"  * two *stars*, an unpaired ** and \\x1b[31m\n" +
+		"  * two *stars*, an unpaired ** and \x1b[7m^[\x1b[27m[31m\n" +
 		"  1. #tag\n"
 	if got := out.String(); got != want {
 		t.Errorf("streamed:\n got %q\nwant %q", got, want)
@@ -160,6 +163,172 @@ func TestThemeInterrupted(t *testing.T) {
 		t.Errorf("stdout:\n got %q\nwant %q", got, want)
 	}
 	if got, want := err.String(), "\x1b[35m$\x1b[0m \x1b[2msleep 600\x1b[0m  \x1b[31m✗ stopped\x1b[0m\n"; got != want {
+		t.Errorf("stderr:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A themed answer or command shows as it was written: a tab stays a tab
+// and a backslash one backslash. Any other control character, a format
+// character, a separator and a byte that is not UTF-8 shows in reverse
+// video in caret notation, so the terminal gets none of them as it is.
+// Verifies: S1.13.1.
+func TestShown(t *testing.T) {
+	rev := func(s string) string { return "\x1b[7m" + s + "\x1b[27m" }
+	for in, want := range map[string]string{
+		"a\tb\\c \\x1b":            "a\tb\\c \\x1b",
+		"echo hi\x1b[2K\r$ ls":     "echo hi" + rev("^[") + "[2K" + rev("^M") + "$ ls",
+		"bell\x07 del\x7f nul\x00": "bell" + rev("^G") + " del" + rev("^?") + " nul" + rev("^@"),
+		"c1 \xc2\x9b2K":            "c1 " + rev("M-^[") + "2K",
+		"bad \xff byte":            "bad " + rev("M-^?") + " byte",
+		"rtl \xe2\x80\xaeobil":     "rtl " + rev("<U+202E>") + "obil",
+		"line\xe2\x80\xa8":         "line" + rev("<U+2028>"),
+		"plain ünïcode – 你好 😀":     "plain ünïcode – 你好 😀",
+	} {
+		if got := shown(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A line is measured in the columns a terminal gives it: two for a wide
+// character or an emoji, none for a combining mark, a tab at its widest,
+// and a control character as its notation. A cut keeps within them and
+// never parts a character from its combining mark.
+// Verifies: S1.13.1.
+func TestColumns(t *testing.T) {
+	for in, want := range map[string]int{"abc": 3, "你好": 4, "😀!": 3, "e\u0301": 1, "a\tb": 10, "\x1b[2K": 5,
+		"\u202e": 8, "한글": 4, "ｆｕｌｌ": 8, "✓ ✗ ● ·": 7} {
+		if got := columns(in); got != want {
+			t.Errorf("%q: got %d, want %d", in, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"你好世界", 8, "你好世界"},
+		{"你好世界", 5, "你好…"},
+		{"你好世界", 4, "你…"},
+		{"cafe\u0301 au lait", 5, "cafe\u0301…"},
+		{"ab😀cd", 4, "ab…"},
+		{"\x1b[2J", 3, "\x1b[7m^[\x1b[27m…"},
+	} {
+		if got := fit(tc.in, tc.n); got != tc.want {
+			t.Errorf("fit(%q, %d): got %q, want %q", tc.in, tc.n, got, tc.want)
+		}
+	}
+}
+
+// A command with wide characters is cut to the terminal's columns, on the
+// status line and on its tool line, so neither wraps and clearing the
+// status line erases all of it.
+// Verifies: S1.13.1.
+func TestThemeWide(t *testing.T) {
+	th, _, screen, _ := testTheme()
+	th.width = func() int { return 20 }
+	th.live = true
+	th.begin()
+	th.event(sessionEvent{Type: "command", Text: "echo 你好世界你好世界"})
+	th.event(sessionEvent{Type: "exit", Text: "exit 0"})
+	th.end()
+	if got, want := screen.String(), "\r\x1b[2K\x1b[2mthinking · 0s\x1b[0m"+
+		"\r\x1b[2K\x1b[2m$ echo 你好世… · 0s\x1b[0m"+
+		"\r\x1b[2K\x1b[35m$\x1b[0m \x1b[2mecho 你好世…\x1b[0m  \x1b[32m✓\x1b[0m \x1b[2m0.0s\x1b[0m\n"+
+		"\r\x1b[2K\x1b[2mthinking · 0s\x1b[0m\r\x1b[2K"; got != want {
+		t.Errorf("stderr:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A command that starts with blank lines shows its first line that holds
+// more than spaces, on the status line and on its tool line alike.
+// Verifies: S1.13.1.
+func TestThemeCommandNewline(t *testing.T) {
+	th, _, screen, _ := testTheme()
+	th.live = true
+	th.begin()
+	th.event(sessionEvent{Type: "command", Text: "\n  \ncd /tmp\r\n\nls\n"})
+	th.event(sessionEvent{Type: "exit", Text: "exit 1"})
+	th.end()
+	if got, want := screen.String(), "\r\x1b[2K\x1b[2mthinking · 0s\x1b[0m"+
+		"\r\x1b[2K\x1b[2m$ cd /tmp · 0s\x1b[0m"+
+		"\r\x1b[2K\x1b[35m$\x1b[0m \x1b[2mcd /tmp (+1 line)\x1b[0m  \x1b[31m✗ exit 1\x1b[0m\n"+
+		"\r\x1b[2K\x1b[2mthinking · 0s\x1b[0m\r\x1b[2K"; got != want {
+		t.Errorf("stderr:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A themed answer reads and copies as it was written: a tab stays a tab,
+// a backslash one backslash, and a carriage return at a line's end goes.
+// Verifies: S1.13.1.
+func TestThemeAnswerText(t *testing.T) {
+	th, out, _, _ := testTheme()
+	text := "Use C:\\temp\\new\r\n```\r\n\tfmt.Println(\"a\\tb\")\r\n```\r\nok\r"
+	th.event(sessionEvent{Type: "delta", Text: text})
+	th.event(answered(text))
+	if got, want := out.String(), "\x1b[35m●\x1b[0m Use C:\\temp\\new\n"+
+		"  \x1b[2m\tfmt.Println(\"a\\tb\")\x1b[0m\n"+
+		"  ok\n"; got != want {
+		t.Errorf("stdout:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A stream that ends inside a fenced block, with a result that differs
+// from it, prints the result whole from a fresh start: its own fences
+// hidden and the rest in its own face, not all dim. A turn's end forgets
+// a fence left open, so the next answer starts outside one.
+// Verifies: S1.13.1.
+func TestThemeOpenFence(t *testing.T) {
+	th, out, _, _ := testTheme()
+	th.event(sessionEvent{Type: "delta", Text: "```\nhalf"})
+	th.event(answered("## Done\n```\nx := 1\n```\nall **set**"))
+	th.begin()
+	th.event(sessionEvent{Type: "delta", Text: "~~~\nopen"})
+	th.end()
+	th.begin()
+	th.event(sessionEvent{Type: "delta", Text: "plain\n"})
+	if got, want := out.String(), "\x1b[35m●\x1b[0m \x1b[2mhalf\x1b[0m\n"+
+		"\x1b[35m●\x1b[0m \x1b[1mDone\x1b[0m\n"+
+		"  \x1b[2mx := 1\x1b[0m\n"+
+		"  all \x1b[1mset\x1b[0m\n"+
+		"\x1b[35m●\x1b[0m \x1b[2mopen\x1b[0m\n"+
+		"\x1b[35m●\x1b[0m plain\n"; got != want {
+		t.Errorf("stdout:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A permission request Manager cannot prompt for says so on its own line
+// in a themed session, written once the status line is cleared, so the
+// next redraw cannot erase it.
+// Verifies: S1.13.1.
+func TestThemePermissionError(t *testing.T) {
+	th, _, screen, _ := testTheme()
+	th.live = true
+	th.begin()
+	invoke := func(ctx context.Context, sink eventSink) error {
+		started := sessionEvent{Type: "started"}
+		started.ProcessID = "P1"
+		if err := sink(started); err != nil {
+			return err
+		}
+		// Long enough for the 250 ms check of pending requests to come
+		// twice.
+		time.Sleep(600 * time.Millisecond)
+		return nil
+	}
+	pending := func() []runtime.Permission {
+		return []runtime.Permission{{ID: "ABC", Process: "P1", State: "pending", Actor: "asker", Tool: "manager.read"}}
+	}
+	write := func(e sessionEvent) error {
+		th.event(e)
+		return nil
+	}
+	if err := permissionTurn(t.Context(), project.Project{Name: "one"}, newInput(), true, pending, invoke, write, th); err != nil {
+		t.Fatal(err)
+	}
+	th.end()
+	if got, want := screen.String(), "\r\x1b[2K\x1b[2mthinking · 0s\x1b[0m"+
+		"\r\x1b[2K"+`invalid permission ID "ABC": find it with manager permissions, then run manager approve or manager deny`+"\n"; got != want {
 		t.Errorf("stderr:\n got %q\nwant %q", got, want)
 	}
 }

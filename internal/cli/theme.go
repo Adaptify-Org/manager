@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
@@ -16,15 +18,19 @@ import (
 // dark terminal shows them in its own shades without being asked: bold,
 // dim for all that is not the answer, green for ok, red for an error,
 // yellow for a warning, and magenta as the one accent, for what the
-// person acts on. Each styled part ends with a reset.
+// person acts on. Each styled part ends with a reset. Reverse video marks
+// a character the terminal must not get as it is, and ends with its own
+// reset so the face around it goes on.
 const (
-	styleReset  = "\x1b[0m"
-	styleBold   = "\x1b[1m"
-	styleDim    = "\x1b[2m"
-	styleOK     = "\x1b[32m"
-	styleError  = "\x1b[31m"
-	styleWarn   = "\x1b[33m"
-	styleAccent = "\x1b[35m"
+	styleReset     = "\x1b[0m"
+	styleBold      = "\x1b[1m"
+	styleDim       = "\x1b[2m"
+	styleOK        = "\x1b[32m"
+	styleError     = "\x1b[31m"
+	styleWarn      = "\x1b[33m"
+	styleAccent    = "\x1b[35m"
+	styleReverse   = "\x1b[7m"
+	styleNoReverse = "\x1b[27m"
 	// clearLine moves to the start of the line and erases it.
 	clearLine = "\r\x1b[2K"
 )
@@ -34,7 +40,7 @@ const (
 const statusEvery = time.Second
 
 // commandShown is the least of a command's first line its tool line
-// shows: 12 characters are enough to know a command by. A failure too long
+// shows: 12 columns are enough to know a command by. A failure too long
 // to leave that much room makes the line wrap instead, as no part of the
 // failure is cut.
 const commandShown = 12
@@ -42,6 +48,11 @@ const commandShown = 12
 // defaultWidth is the width a terminal that reports none is taken to have:
 // the 80 columns terminals have opened with since the VT100.
 const defaultWidth = 80
+
+// tabColumns is the most columns a tab can take: a terminal's tab stops
+// are 8 columns apart unless it is told otherwise. A line is measured
+// with its tabs at their widest, so it never wraps.
+const tabColumns = 8
 
 // themed reports whether text mode draws its theme: only when standard
 // output and standard error are both terminals, NO_COLOR is unset or
@@ -72,10 +83,12 @@ func terminalWidth() int {
 // theme draws a text session on a terminal: the answer after an accent
 // bullet in the default face, with the Markdown models write rendered a
 // line at a time, each tool call as one dim line with its outcome, a
-// notice amber, a dim footer of what the turn cost, and one status line, redrawn in place
-// while the turn works and cleared before anything else is printed. Text
-// from a model or a run goes through visible first, so the theme's own
-// escapes are the only ones on screen. A nil theme draws nothing.
+// notice amber, a dim footer of what the turn cost, and one status line,
+// redrawn in place while the turn works. Every write to the terminal goes
+// through put, which clears the status line first. The answer and each
+// command show as they were written, through shown, so the theme's own
+// escapes are the only ones the terminal gets; other text from a model or
+// a run goes through visible. A nil theme draws nothing.
 // Satisfies: S1.13.1.
 type theme struct {
 	mu       sync.Mutex
@@ -122,7 +135,8 @@ func (t *theme) begin() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.working, t.since = true, t.now()
-	t.command, t.recorded, t.partial, t.answering, t.fence, t.footer = "", false, "", false, "", ""
+	t.command, t.recorded, t.footer = "", false, ""
+	t.restart()
 	t.preview.Reset()
 	t.draw()
 	if !t.live || t.tick <= 0 {
@@ -148,7 +162,7 @@ func (t *theme) begin() {
 
 // end ends the turn's status line. A turn that ended with no result,
 // as Ctrl-C ends one, still shows the answer's last line and its running
-// command, as stopped.
+// command, as stopped. The renderer forgets the turn's answer.
 func (t *theme) end() {
 	if t == nil {
 		return
@@ -160,11 +174,18 @@ func (t *theme) end() {
 		t.finish("")
 	}
 	t.clear()
+	t.restart()
 	t.working = false
 	if t.stop != nil {
 		close(t.stop)
 		t.stop = nil
 	}
+}
+
+// restart forgets what the renderer knew of an answer: the line still
+// coming, the item it is in and the fenced block it is in.
+func (t *theme) restart() {
+	t.partial, t.answering, t.fence = "", false, ""
 }
 
 // hold clears the status line for a prompt or a message that owns the
@@ -189,6 +210,26 @@ func (t *theme) release() {
 	t.draw()
 }
 
+// say writes text to standard error. On a themed terminal it clears the
+// status line first, which the next tick draws again below it; without
+// the theme it writes the text as it is.
+func (t *theme) say(text string) {
+	if t == nil {
+		fmt.Fprint(os.Stderr, text)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.put(t.err, text)
+}
+
+// put is the one place the theme writes to the terminal: it clears the
+// status line, if one is on screen, and writes text.
+func (t *theme) put(w io.Writer, text string) {
+	t.clear()
+	fmt.Fprint(w, text)
+}
+
 // draw puts the status line on screen: the running command's first line
 // and how long it has run, or what the model is doing and for how long.
 // It stays within the width, so that clearing it erases all of it.
@@ -196,14 +237,19 @@ func (t *theme) draw() {
 	if !t.live || !t.working || t.held {
 		return
 	}
-	text := "thinking · " + clock(t.now().Sub(t.since))
+	room := t.width() - 1
+	text := fit("thinking · "+clock(t.now().Sub(t.since)), room)
 	if t.command != "" {
-		first, _, _ := strings.Cut(strings.TrimLeft(t.command, "\n"), "\n")
-		text = "$ " + visible(first) + " · " + clock(t.now().Sub(t.commandAt))
+		first, _ := commandLines(t.command)
+		tail := " · " + clock(t.now().Sub(t.commandAt))
+		if left := room - columns("$ "+tail); left >= 1 {
+			text = "$ " + fit(first, left) + tail
+		} else {
+			text = fit("$ "+first, room)
+		}
 	} else if t.partial != "" {
-		text = "writing · " + clock(t.now().Sub(t.since))
+		text = fit("writing · "+clock(t.now().Sub(t.since)), room)
 	}
-	text = cut(text, t.width()-1)
 	if t.shown && text == t.drawn {
 		return
 	}
@@ -224,8 +270,7 @@ func (t *theme) event(e sessionEvent) {
 	defer t.mu.Unlock()
 	switch e.Type {
 	case "session", "closed":
-		t.clear()
-		fmt.Fprintln(t.out, e.SessionID)
+		t.put(t.out, e.SessionID+"\n")
 	case "record":
 		t.recorded = true
 	case "tool":
@@ -233,7 +278,7 @@ func (t *theme) event(e sessionEvent) {
 			break
 		}
 		t.flush()
-		t.toolLine(styleAccent + "•" + styleReset + " " + styleDim + cut(visible(e.Tool), t.width()-2) + styleReset)
+		t.toolLine(styleAccent + "•" + styleReset + " " + styleDim + fit(visible(e.Tool), t.width()-2) + styleReset)
 	case "command":
 		t.flush()
 		if t.command != "" {
@@ -276,9 +321,25 @@ func (t *theme) event(e sessionEvent) {
 // toolLine prints a finished tool call's line. The answer's next line
 // starts a new item.
 func (t *theme) toolLine(line string) {
-	t.clear()
-	fmt.Fprintln(t.err, line)
+	t.put(t.err, line+"\n")
 	t.answering = false
+}
+
+// commandLines is a command's first line that holds more than spaces,
+// without a carriage return at its end, and how many such lines follow
+// it.
+func commandLines(command string) (first string, more int) {
+	for _, line := range strings.Split(command, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		switch {
+		case strings.TrimSpace(line) == "":
+		case first == "":
+			first = line
+		default:
+			more++
+		}
+	}
+	return first, more
 }
 
 // finish prints the running command's one line: the accent $, its first
@@ -290,12 +351,12 @@ func (t *theme) finish(status string) {
 		t.toolLine(styleDim + visible(status) + styleReset)
 		return
 	}
-	first, rest, more := strings.Cut(strings.TrimRight(t.command, "\n"), "\n")
+	first, more := commandLines(t.command)
 	extra := ""
-	if n := strings.Count(rest, "\n") + 1; more && n == 1 {
+	if more == 1 {
 		extra = " (+1 line)"
-	} else if more {
-		extra = fmt.Sprintf(" (+%d lines)", n)
+	} else if more > 1 {
+		extra = fmt.Sprintf(" (+%d lines)", more)
 	}
 	outcome, plain := "", ""
 	switch failure, failed := strings.CutPrefix(status, "failed: "); {
@@ -313,8 +374,8 @@ func (t *theme) finish(status string) {
 	if outcome != "" {
 		outcome, plain = "  "+outcome, "  "+plain
 	}
-	room := max(t.width()-utf8.RuneCountInString("$ "+extra+plain), commandShown)
-	t.toolLine(styleAccent + "$" + styleReset + " " + styleDim + cut(visible(first), room) + extra + styleReset + outcome)
+	room := max(t.width()-columns("$ "+extra+plain), commandShown)
+	t.toolLine(styleAccent + "$" + styleReset + " " + styleDim + fit(first, room) + extra + styleReset + outcome)
 	t.command = ""
 }
 
@@ -328,20 +389,18 @@ func (t *theme) flush() {
 }
 
 // answerLine prints one line of the answer, rendered: the first after an
-// accent bullet, the rest indented under it.
+// accent bullet, the rest indented under it. A carriage return at the
+// line's end is dropped.
 func (t *theme) answerLine(raw string) {
-	line, show := t.markdown(visible(raw))
-	if !show {
-		return
-	}
-	t.clear()
+	line, show := t.markdown(shown(strings.TrimSuffix(raw, "\r")))
 	switch {
+	case !show:
 	case line == "":
-		fmt.Fprintln(t.out)
+		t.put(t.out, "\n")
 	case t.answering:
-		fmt.Fprintln(t.out, "  "+line)
+		t.put(t.out, "  "+line+"\n")
 	default:
-		fmt.Fprintln(t.out, styleAccent+"●"+styleReset+" "+line)
+		t.put(t.out, styleAccent+"●"+styleReset+" "+line+"\n")
 		t.answering = true
 	}
 }
@@ -398,34 +457,36 @@ func inline(s, base string) string {
 
 // result ends the turn: what is left of the answer, a command still
 // running as stopped, a refusal's first line red with what to do in the
-// default face, the dim footer and a blank line before the next turn.
+// default face, the dim footer and a blank line before the next turn. An
+// answer that differs from what streamed prints whole, rendered from a
+// fresh start, as no fence the stream left open holds it.
 func (t *theme) result(e sessionEvent) {
 	t.flush()
 	if t.command != "" {
 		t.finish("")
 	}
-	t.clear()
-	t.working = false
 	var answer string
 	if e.Error != "" {
 		head, next := refusalParts(e.Error, e.Cause)
-		fmt.Fprintln(t.err, styleError+"✗ "+visible(head)+styleReset)
+		t.put(t.err, styleError+"✗ "+visible(head)+styleReset+"\n")
 		if next != "" {
-			fmt.Fprintln(t.err, visible(next))
+			t.put(t.err, visible(next)+"\n")
 		}
 	} else if json.Unmarshal(e.Result, &answer) != nil {
-		t.answering = false
+		t.restart()
 		t.answerText(string(e.Result))
 	} else if answer != t.preview.String() {
-		t.answering = false
+		t.restart()
 		t.answerText(answer)
 	}
+	t.working = false
 	if t.footer != "" {
-		fmt.Fprintln(t.err, styleDim+visible(t.footer)+styleReset)
+		t.put(t.err, styleDim+visible(t.footer)+styleReset+"\n")
 	}
-	fmt.Fprintln(t.err)
+	t.put(t.err, "\n")
+	t.restart()
 	t.preview.Reset()
-	t.footer, t.fence = "", ""
+	t.footer = ""
 }
 
 // answerText prints a whole answer a line at a time.
@@ -441,8 +502,12 @@ func (t *theme) prompt() string {
 }
 
 // heading shows a permission prompt's first line, its heading, amber: it
-// warns that the model asks for more than it has.
+// warns that the model asks for more than it has. Without the theme the
+// prompt stays as it is.
 func (t *theme) heading(prompt string) string {
+	if t == nil {
+		return prompt
+	}
 	head, rest, _ := strings.Cut(strings.TrimPrefix(prompt, "\n"), "\n")
 	return "\n" + styleWarn + head + styleReset + "\n" + rest
 }
@@ -452,16 +517,187 @@ func (t *theme) warn(line string) string {
 	return styleWarn + line + styleReset
 }
 
-// cut shortens s to n characters, the last of them an ellipsis.
-func cut(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
+// shown is text from a model or a run as a themed terminal shows it: as
+// it was written, a tab as a tab and a backslash as one backslash, so a
+// command or a code block reads and copies as it was. Any other control
+// character, a format or direction character, a line or paragraph
+// separator and a byte that is not UTF-8 shows in reverse video, in caret
+// notation: ^[ for the escape character, M-^[ for its C1 form and for a
+// stray byte, and <U+202E> for a format character. Its face tells it from
+// the model's own text, and the terminal never gets it as it is.
+func shown(s string) string {
+	var b strings.Builder
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		if mark := notation(r, s[0], size); mark != "" {
+			b.WriteString(styleReverse + mark + styleNoReverse)
+		} else {
+			b.WriteString(s[:size])
+		}
+		s = s[size:]
+	}
+	return b.String()
+}
+
+// notation is how shown writes one character the terminal must not get
+// as it is, and empty for one it may. first is the character's first
+// byte, and size its length, 1 for a byte that is not UTF-8.
+func notation(r rune, first byte, size int) string {
+	switch {
+	case r == '\t':
+		return ""
+	case r == utf8.RuneError && size == 1:
+		return "M-" + caret(rune(first&0x7f))
+	case r < 0x20 || r == 0x7f:
+		return caret(r)
+	case r >= 0x80 && r < 0xa0:
+		return "M-" + caret(r-0x80)
+	case unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp):
+		return fmt.Sprintf("<U+%04X>", r)
+	}
+	return ""
+}
+
+// caret writes a character below 0x80 as cat -v does: ^@ to ^_ for a
+// control character, ^? for DEL, and any other as itself.
+func caret(r rune) string {
+	switch {
+	case r < 0x20:
+		return "^" + string(r+'@')
+	case r == 0x7f:
+		return "^?"
+	}
+	return string(r)
+}
+
+// columns is how many terminal columns text takes once shown: two for an
+// East Asian wide or full-width character or an emoji, none for a
+// combining mark, tabColumns for a tab, the length of its notation for a
+// character shown in caret notation, and one for any other.
+func columns(s string) int {
+	n := 0
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		n += runeColumns(r, s[0], size)
+		s = s[size:]
+	}
+	return n
+}
+
+func runeColumns(r rune, first byte, size int) int {
+	if r == '\t' {
+		return tabColumns
+	}
+	if mark := notation(r, first, size); mark != "" {
+		return len(mark)
+	}
+	switch {
+	case unicode.In(r, unicode.Mn, unicode.Me):
+		return 0
+	case unicode.Is(wideRunes, r):
+		return 2
+	}
+	return 1
+}
+
+// fit shows text in at most n columns, cut with an ellipsis when it is
+// wider. A cut never splits a character from its combining marks.
+func fit(s string, n int) string {
+	if columns(s) <= n {
+		return shown(s)
 	}
 	if n < 1 {
 		return ""
 	}
-	runes := []rune(s)
-	return string(runes[:n-1]) + "…"
+	used, end := 0, 0
+	for end < len(s) {
+		r, size := utf8.DecodeRuneInString(s[end:])
+		w := runeColumns(r, s[end], size)
+		if used+w > n-1 {
+			break
+		}
+		used += w
+		end += size
+	}
+	return shown(s[:end]) + "…"
+}
+
+// wideRunes are the characters a terminal shows two columns wide: those
+// Unicode 15.1's EastAsianWidth.txt marks W or F, the emoji among them,
+// with a few neighbouring blocks taken whole. Taking a narrow symbol
+// there as wide only cuts its line a column early.
+var wideRunes = &unicode.RangeTable{
+	R16: []unicode.Range16{
+		{Lo: 0x1100, Hi: 0x115f, Stride: 1}, // Hangul Jamo initial consonants
+		{Lo: 0x231a, Hi: 0x231b, Stride: 1}, // watch, hourglass
+		{Lo: 0x2329, Hi: 0x232a, Stride: 1}, // angle brackets
+		{Lo: 0x23e9, Hi: 0x23ec, Stride: 1}, // emoji arrows
+		{Lo: 0x23f0, Hi: 0x23f0, Stride: 1},
+		{Lo: 0x23f3, Hi: 0x23f3, Stride: 1},
+		{Lo: 0x25fd, Hi: 0x25fe, Stride: 1},
+		{Lo: 0x2614, Hi: 0x2615, Stride: 1},
+		{Lo: 0x2648, Hi: 0x2653, Stride: 1}, // zodiac
+		{Lo: 0x267f, Hi: 0x267f, Stride: 1},
+		{Lo: 0x2693, Hi: 0x2693, Stride: 1},
+		{Lo: 0x26a1, Hi: 0x26a1, Stride: 1},
+		{Lo: 0x26aa, Hi: 0x26ab, Stride: 1},
+		{Lo: 0x26bd, Hi: 0x26be, Stride: 1},
+		{Lo: 0x26c4, Hi: 0x26c5, Stride: 1},
+		{Lo: 0x26ce, Hi: 0x26ce, Stride: 1},
+		{Lo: 0x26d4, Hi: 0x26d4, Stride: 1},
+		{Lo: 0x26ea, Hi: 0x26ea, Stride: 1},
+		{Lo: 0x26f2, Hi: 0x26f3, Stride: 1},
+		{Lo: 0x26f5, Hi: 0x26f5, Stride: 1},
+		{Lo: 0x26fa, Hi: 0x26fa, Stride: 1},
+		{Lo: 0x26fd, Hi: 0x26fd, Stride: 1},
+		{Lo: 0x2705, Hi: 0x2705, Stride: 1}, // the emoji check mark, not ✓
+		{Lo: 0x270a, Hi: 0x270b, Stride: 1},
+		{Lo: 0x2728, Hi: 0x2728, Stride: 1},
+		{Lo: 0x274c, Hi: 0x274c, Stride: 1}, // the emoji cross mark, not ✗
+		{Lo: 0x274e, Hi: 0x274e, Stride: 1},
+		{Lo: 0x2753, Hi: 0x2755, Stride: 1},
+		{Lo: 0x2757, Hi: 0x2757, Stride: 1},
+		{Lo: 0x2795, Hi: 0x2797, Stride: 1},
+		{Lo: 0x27b0, Hi: 0x27b0, Stride: 1},
+		{Lo: 0x27bf, Hi: 0x27bf, Stride: 1},
+		{Lo: 0x2b1b, Hi: 0x2b1c, Stride: 1},
+		{Lo: 0x2b50, Hi: 0x2b50, Stride: 1},
+		{Lo: 0x2b55, Hi: 0x2b55, Stride: 1},
+		{Lo: 0x2e80, Hi: 0x303e, Stride: 1}, // CJK radicals, symbols and punctuation
+		{Lo: 0x3041, Hi: 0x4dbf, Stride: 1}, // kana, Bopomofo, Hangul compatibility, CJK extension A
+		{Lo: 0x4e00, Hi: 0xa4cf, Stride: 1}, // CJK unified ideographs, Yi
+		{Lo: 0xa960, Hi: 0xa97f, Stride: 1}, // Hangul Jamo extended A
+		{Lo: 0xac00, Hi: 0xd7a3, Stride: 1}, // Hangul syllables
+		{Lo: 0xf900, Hi: 0xfaff, Stride: 1}, // CJK compatibility ideographs
+		{Lo: 0xfe10, Hi: 0xfe19, Stride: 1}, // vertical forms
+		{Lo: 0xfe30, Hi: 0xfe6f, Stride: 1}, // CJK compatibility and small forms
+		{Lo: 0xff00, Hi: 0xff60, Stride: 1}, // full-width forms
+		{Lo: 0xffe0, Hi: 0xffe6, Stride: 1}, // full-width signs
+	},
+	R32: []unicode.Range32{
+		{Lo: 0x16fe0, Hi: 0x16fe4, Stride: 1},
+		{Lo: 0x16ff0, Hi: 0x16ff1, Stride: 1},
+		{Lo: 0x17000, Hi: 0x18cd5, Stride: 1}, // Tangut, Khitan
+		{Lo: 0x18d00, Hi: 0x18d08, Stride: 1},
+		{Lo: 0x1aff0, Hi: 0x1b2fb, Stride: 1}, // kana supplements, Nushu
+		{Lo: 0x1f004, Hi: 0x1f004, Stride: 1},
+		{Lo: 0x1f0cf, Hi: 0x1f0cf, Stride: 1},
+		{Lo: 0x1f18e, Hi: 0x1f18e, Stride: 1},
+		{Lo: 0x1f191, Hi: 0x1f19a, Stride: 1},
+		{Lo: 0x1f200, Hi: 0x1f202, Stride: 1},
+		{Lo: 0x1f210, Hi: 0x1f23b, Stride: 1},
+		{Lo: 0x1f240, Hi: 0x1f248, Stride: 1},
+		{Lo: 0x1f250, Hi: 0x1f251, Stride: 1},
+		{Lo: 0x1f260, Hi: 0x1f265, Stride: 1},
+		{Lo: 0x1f300, Hi: 0x1f64f, Stride: 1}, // pictographs, emoticons
+		{Lo: 0x1f680, Hi: 0x1f6ff, Stride: 1}, // transport and map symbols
+		{Lo: 0x1f7e0, Hi: 0x1f7eb, Stride: 1},
+		{Lo: 0x1f7f0, Hi: 0x1f7f0, Stride: 1},
+		{Lo: 0x1f90c, Hi: 0x1f9ff, Stride: 1}, // supplemental pictographs
+		{Lo: 0x1fa70, Hi: 0x1faff, Stride: 1}, // pictographs extended A
+		{Lo: 0x20000, Hi: 0x2fffd, Stride: 1}, // CJK extensions B to F
+		{Lo: 0x30000, Hi: 0x3fffd, Stride: 1}, // CJK extensions G and H
+	},
 }
 
 // clock writes whole seconds as 45s or 2m05s.
