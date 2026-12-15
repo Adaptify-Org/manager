@@ -5,11 +5,16 @@ package shell
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
+
+	"manager/internal/project"
 )
 
 // Check the exact submission in a fresh sandbox. Make a Git bundle before
@@ -67,6 +72,129 @@ func (c Config) bundle(ctx context.Context, checks []string) (string, string) {
 	}
 	return string(out), "passed"
 }
+
+var (
+	candidateUnavailable = errors.New("candidate_unavailable")
+	fileInvalid          = errors.New("file_invalid")
+	fileInManagerHome    = errors.New("file_in_manager_home")
+	fileExists           = errors.New("file_exists")
+	writeFailed          = errors.New("write_failed")
+)
+
+// The header of a stored bundle is short. Its prerequisite line ends in
+// the base commit's subject, so bound the read and refuse a longer header.
+const bundleHeader = 64 << 10
+
+// workspaces holds each copy, its lock and every stored candidate.
+func workspaces(home string) string { return filepath.Join(home, "workspaces") }
+
+// A Handover is one stored candidate bundle, opened once and checked before
+// any of its bytes are used. Only its base commit and its bytes leave
+// Manager. The base commit's subject in its header never does.
+// Satisfies: S1.21.2.
+type Handover struct {
+	Base string
+	file *os.File
+	size int64
+}
+
+// OpenCandidate opens the bundle a passing check stored for this commit,
+// the way snapshot opens a save. The caller first confirms that a
+// succeeded review recorded the commit. No Git runs on the file.
+func OpenCandidate(home, commit string) (*Handover, error) {
+	dir := workspaces(home)
+	if !gitObject.MatchString(commit) || project.CheckHome(dir) != nil {
+		return nil, candidateUnavailable
+	}
+	f, err := os.OpenFile(filepath.Join(dir, commit+".bundle"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, candidateUnavailable
+	}
+	info, err := f.Stat()
+	base, ok := "", false
+	if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0 &&
+		info.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) {
+		base, ok = bundleBase(f, info.Size(), commit)
+	}
+	if !ok {
+		f.Close()
+		return nil, candidateUnavailable
+	}
+	return &Handover{Base: base, file: f, size: info.Size()}, nil
+}
+
+// Accept exactly the header makeBundle writes: the v2 signature, the base
+// as the one prerequisite, the candidate branch at this commit, a blank
+// line and the pack. Git writes a space after the base ID even when the
+// subject is empty.
+func bundleBase(f io.ReaderAt, size int64, commit string) (string, bool) {
+	head := make([]byte, min(size, bundleHeader))
+	if _, err := f.ReadAt(head, 0); err != nil {
+		return "", false
+	}
+	lines := bytes.SplitN(head, []byte("\n"), 5)
+	if len(lines) != 5 || string(lines[0]) != "# v2 git bundle" || string(lines[2]) != commit+" refs/heads/candidate" ||
+		len(lines[3]) != 0 || !bytes.HasPrefix(lines[4], []byte("PACK")) {
+		return "", false
+	}
+	base := lines[1]
+	if len(base) < 42 || base[0] != '-' || base[41] != ' ' || !gitObject.Match(base[1:41]) {
+		return "", false
+	}
+	return string(base[1:41]), true
+}
+
+// Save copies the open bundle to a new private file at path, outside the
+// Manager home. It never follows a link or replaces a file, and removes a
+// partial copy only while that copy is still the file it created.
+func (h *Handover) Save(path string, home os.FileInfo) (int64, error) {
+	parent := filepath.Dir(path)
+	real, err := filepath.EvalSymlinks(parent)
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || err != nil || real != parent {
+		return 0, fileInvalid
+	}
+	// Compare files, not names: a volume may ignore case.
+	for dir := parent; ; dir = filepath.Dir(dir) {
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return 0, fileInvalid
+		}
+		if os.SameFile(info, home) {
+			return 0, fileInManagerHome
+		}
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+	if errors.Is(err, os.ErrExist) || errors.Is(err, syscall.ELOOP) {
+		return 0, fileExists
+	}
+	if err != nil {
+		return 0, writeFailed
+	}
+	created, err := f.Stat()
+	var n int64
+	if err == nil {
+		n, err = io.Copy(f, io.NewSectionReader(h.file, 0, h.size))
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if problem := f.Close(); err == nil {
+		err = problem
+	}
+	if err != nil || n != h.size {
+		if now, problem := os.Lstat(path); created != nil && problem == nil && os.SameFile(created, now) {
+			_ = os.Remove(path)
+		}
+		return 0, writeFailed
+	}
+	return n, nil
+}
+
+// Close releases the stored bundle.
+func (h *Handover) Close() error { return h.file.Close() }
 
 // Only fixed checks over simple relative paths. Any project code they run
 // inherits the same offline development sandbox as the original executor.

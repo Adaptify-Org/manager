@@ -164,6 +164,7 @@ cd ../..
 | `manager plan [ACTOR ...]` | Preview registration changes, grants, revocations, starts, reused Processes and pending restarts. A blocked change explains why and exits nonzero. No files or workers change. |
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
 | `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
+| `manager candidate CANDIDATE FILE` | Write a [checked candidate](#take-a-checked-candidate)'s Git bundle to a new file outside the Manager home. Write one JSON object to stdout. |
 | `manager shell ACTOR PROJECT` | Open the approved [Docker terminal](#give-one-runner-a-live-terminal) without calling a model. |
 | `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Docker Agent Actor. |
 | `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
@@ -908,12 +909,43 @@ checks for shell and JavaScript files. If there are no companion tests,
 Manager runs the full Go package. Module changes run all Go tests. Other files
 get the Git check alone. These checks run in a separate offline copy.
 On success, `checks` is `passed` and `candidate` names a private commit.
-Find the Git bundle in the registry's `workspaces/<candidate>.bundle`.
-Its `refs/heads/candidate` is based on the original project commit.
+Take its Git bundle with `manager -p PROJECT candidate CANDIDATE FILE`.
+Its `refs/heads/candidate` is based on the original project commit,
+which a repository fetching it must already have.
 The commit records a proposed tree. Review findings and release decisions
 still belong to the application. Manager never updates the original branch.
 On the next capture, include `previous_change` with the last change ID
 to refuse a missing or different source before launching the provider.
+
+### Take a checked candidate
+
+Check `supports_candidate_handover`, then run
+`manager -p PROJECT candidate CANDIDATE FILE`. Manager copies the
+candidate's Git bundle to FILE, a new file with mode 0600, and writes one
+JSON object to stdout. It reads the bundle's header itself, runs no Git on
+it and never prints the base commit's subject. Models and peers have no
+tool for this command.
+
+```json
+{"status":"succeeded","candidate":"<40 hex>","base":"<40 hex>","bytes":2048}
+```
+
+`base` is the commit the candidate builds on. Fetch the file with
+`git fetch FILE refs/heads/candidate` in a repository that has that commit.
+Only a candidate that a succeeded review recorded is handed over. A review
+that fails or stops after its checks clears its candidate. Its bundle stays
+on disk, unused. A refusal exits nonzero with status `refused` and one
+error code:
+
+| Error | When |
+| --- | --- |
+| `invalid_request` | The command does not name exactly CANDIDATE and FILE. |
+| `registry_unavailable` | The project or the Manager home cannot be read. |
+| `candidate_unavailable` | The ID is malformed, unknown or cleared, or its stored bundle fails Manager's checks. Nothing is written. |
+| `file_invalid` | FILE is not absolute or not in its plain form, or its folder is missing or reached through a link. On macOS, `/tmp` is a link to `/private/tmp`. |
+| `file_in_manager_home` | FILE would sit inside the Manager home. |
+| `file_exists` | Something already exists at FILE, including a link. Manager leaves it as it was. |
+| `write_failed` | The copy failed. Status is `failed`. Manager removes the partial file only while it is still the file Manager created. |
 
 ### Give an agent a shell
 

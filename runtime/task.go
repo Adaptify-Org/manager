@@ -431,7 +431,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			p.finish("failed")
 		} else {
 			if p.Handoff != nil {
-				p.Handoff.ChangeID = res.ChangeID
+				// Only a recorded candidate can be handed over later.
+				p.Handoff.ChangeID, p.Handoff.Candidate = res.ChangeID, res.Candidate
 			}
 			p.finish("succeeded")
 		}

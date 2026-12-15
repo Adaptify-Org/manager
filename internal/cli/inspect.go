@@ -182,6 +182,7 @@ func (o options) inspect() error {
 				if a.RunnerInstances {
 					report["supports_review_handoff"] = true
 					report["supports_checked_candidate"] = true
+					report["supports_candidate_handover"] = true
 				}
 			}
 		}

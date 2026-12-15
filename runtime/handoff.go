@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 
 	"manager/internal/driver"
@@ -21,10 +22,11 @@ type review struct {
 }
 
 type handoff struct {
-	Binding  string `json:"binding,omitempty"`
-	Source   string `json:"source,omitempty"`
-	ChangeID string `json:"change_id,omitempty"`
-	Opened   bool   `json:"opened,omitempty"`
+	Binding   string `json:"binding,omitempty"`
+	Source    string `json:"source,omitempty"`
+	ChangeID  string `json:"change_id,omitempty"`
+	Candidate string `json:"candidate,omitempty"`
+	Opened    bool   `json:"opened,omitempty"`
 }
 
 var handoffUnavailable = errors.New("handoff_unavailable")
@@ -195,4 +197,53 @@ func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, r
 		res.ChangeID = "unavailable"
 	}
 	return result, nil
+}
+
+// CandidateResponse answers manager candidate in one JSON object. On
+// success it holds the candidate, its base commit and the bytes written.
+// Satisfies: S1.21.2.
+type CandidateResponse struct {
+	Status    string `json:"status"`
+	Candidate string `json:"candidate,omitempty"`
+	Base      string `json:"base,omitempty"`
+	Bytes     int64  `json:"bytes,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// HandOver writes the bundle of a candidate that a succeeded review
+// recorded to a new file outside the Manager home. A failed or stopped
+// review records none, so a bundle it left on disk is never handed over.
+func HandOver(managerHome, home, candidate, file string) CandidateResponse {
+	res := CandidateResponse{Status: "refused"}
+	root, err := os.Stat(managerHome)
+	r, problem := Read(home)
+	if err != nil || problem != nil || !root.IsDir() {
+		res.Error = "registry_unavailable"
+		return res
+	}
+	if !r.recorded(candidate) {
+		res.Error = "candidate_unavailable"
+		return res
+	}
+	bundle, err := shell.OpenCandidate(home, candidate)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	defer bundle.Close()
+	n, err := bundle.Save(file, root)
+	if err != nil {
+		res.Error = err.Error()
+		if res.Error == "write_failed" {
+			res.Status = "failed"
+		}
+		return res
+	}
+	return CandidateResponse{Status: "succeeded", Candidate: candidate, Base: bundle.Base, Bytes: n}
+}
+
+func (r Registry) recorded(candidate string) bool {
+	return candidate != "" && slices.ContainsFunc(r.Processes, func(p Process) bool {
+		return p.Status == "succeeded" && p.Handoff != nil && p.Handoff.Source != "" && p.Handoff.Candidate == candidate
+	})
 }

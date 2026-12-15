@@ -53,3 +53,28 @@ func (o options) task() error {
 	}
 	return nil
 }
+
+// The application takes a recorded candidate as one new file. Like run, the
+// command answers in one JSON object. No model tool reaches it.
+// Satisfies: S1.21.2.
+func (o options) candidate() error {
+	res := runtime.CandidateResponse{Status: "refused", Error: "invalid_request"}
+	if len(o.args) == 2 {
+		res.Error = "registry_unavailable"
+		p, err := o.project()
+		home, problem := managerHome()
+		if err == nil && problem == nil {
+			res = runtime.HandOver(home, p.Dir, o.args[0], o.args[1])
+		}
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(res); err != nil {
+		return err
+	}
+	if res.Error == "invalid_request" {
+		return errors.New("use manager candidate CANDIDATE FILE")
+	}
+	if res.Error != "" {
+		return errors.New(res.Error)
+	}
+	return nil
+}

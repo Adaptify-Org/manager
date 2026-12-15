@@ -31,7 +31,7 @@ var (
 // Satisfies: F1.20.
 func (c Config) Bind(home string, scope [sha256.Size]byte) Config {
 	if c.Persist {
-		c.store = filepath.Join(home, "workspaces", fmt.Sprintf("%x", scope))
+		c.store = filepath.Join(workspaces(home), fmt.Sprintf("%x", scope))
 	}
 	return c
 }

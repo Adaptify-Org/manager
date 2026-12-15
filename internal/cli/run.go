@@ -27,6 +27,7 @@ const usage = `Manager registers Actors and runs their Processes.
 Everyday
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
+  manager candidate CANDIDATE FILE
   manager shell ACTOR PROJECT
   manager api ACTOR
   manager board ACTOR PROJECT WORKSPACE_ID [--json]
@@ -228,6 +229,8 @@ func Run(args []string) error {
 		return o.session()
 	case "connection", "run":
 		return o.task()
+	case "candidate":
+		return o.candidate()
 	case "check", "config", "apply", "plan", "up":
 		return o.compose()
 	case "ps":

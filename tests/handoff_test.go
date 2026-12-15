@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,14 +45,20 @@ func reviewHandoff(t *testing.T, account string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	git := func(args ...string) {
+	gitIn := func(dir string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("/usr/bin/git", args...)
-		cmd.Dir = root
+		cmd.Dir = dir
 		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + root, "GIT_CONFIG_NOSYSTEM=1"}
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		if err != nil {
 			t.Fatal(string(out), err)
 		}
+		return string(out)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		gitIn(root, args...)
 	}
 	git("init", "-b", "feature/example")
 	commit := func() {
@@ -117,11 +124,12 @@ connections:
 			Workspace   string   `json:"shell_workspace"`
 			Development []string `json:"development_projects"`
 			Handoff     bool     `json:"supports_review_handoff"`
+			Handover    bool     `json:"supports_candidate_handover"`
 		}
 		raw := s.run(append([]string{"inspect", "builder"}, check...)...)
 		if json.Unmarshal([]byte(raw), &report) != nil || report.Project != "cortexos" || report.Actor.Role != "builder" || report.Activity.Role != "builder" ||
 			strings.Join(report.Engines, ",") != "codex" || len(report.Terminals) != 1 || report.Terminals["scratch"].Live ||
-			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff ||
+			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff || !report.Handover ||
 			strings.Contains(raw, root) {
 			t.Fatal(raw)
 		}
@@ -153,11 +161,66 @@ connections:
 	if len(got.Candidate) != 40 || got.Checks != "passed" || got.ChangeID != first.ChangeID {
 		t.Fatal(got)
 	}
-	bundle := filepath.Join(filepath.Dir(path), "workspaces", got.Candidate+".bundle")
-	git("bundle", "verify", bundle)
-	git("fetch", bundle, "refs/heads/candidate")
-	git("cat-file", "-e", got.Candidate+":untracked")
+	// The application takes the recorded candidate as a new private file and
+	// fetches it into a repository of its own. The base commit's subject,
+	// "example", never reaches the answer.
+	out := realDir(t)
+	bundle := filepath.Join(out, "candidate.bundle")
+	raw := s.run("candidate", got.Candidate, bundle)
+	var handed runtime.CandidateResponse
+	if json.Unmarshal([]byte(raw), &handed) != nil || handed.Status != "succeeded" || handed.Candidate != got.Candidate ||
+		len(handed.Base) != 40 || handed.Bytes < 1 || handed.Error != "" || strings.Contains(raw, "example") {
+		t.Fatal(raw)
+	}
+	if info, err := os.Lstat(bundle); err != nil || info.Mode() != 0600 || info.Size() != handed.Bytes {
+		t.Fatal(info, err)
+	}
+	scratch := realDir(t)
+	gitIn(scratch, "init", "-q", "-b", "scratch")
+	gitIn(scratch, "fetch", "-q", root, "feature/example")
+	gitIn(scratch, "bundle", "verify", bundle)
+	gitIn(scratch, "fetch", "-q", bundle, "refs/heads/candidate")
+	gitIn(scratch, "cat-file", "-e", got.Candidate+":untracked")
+	if parent := gitIn(scratch, "rev-parse", got.Candidate+"^"); parent != handed.Base+"\n" {
+		t.Fatal(parent, handed.Base)
+	}
 	git("diff", "--exit-code", "HEAD")
+	// A refusal is one JSON object too, and writes nothing.
+	refused := func(args ...string) string {
+		t.Helper()
+		data, err := s.command(t.Context(), append([]string{"candidate"}, args...)...).Output()
+		var res runtime.CandidateResponse
+		if err == nil || json.Unmarshal(data, &res) != nil || res.Status != "refused" || res.Candidate != "" || res.Base != "" || res.Bytes != 0 {
+			t.Fatal(string(data), err)
+		}
+		return res.Error
+	}
+	link, via := filepath.Join(out, "link.bundle"), filepath.Join(realDir(t), "via")
+	if err := os.Symlink(filepath.Join(out, "target.bundle"), link); err != nil || os.Symlink(out, via) != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{
+		bundle: "file_exists", link: "file_exists",
+		filepath.Join(s.home, "candidate.bundle"): "file_in_manager_home",
+		filepath.Join(via, "new.bundle"):          "file_invalid",
+		"new.bundle":                              "file_invalid",
+	} {
+		if code := refused(got.Candidate, file); code != want {
+			t.Fatal(file, code)
+		}
+	}
+	unknown := filepath.Join(out, "unknown.bundle")
+	for _, id := range []string{strings.Repeat("e", 40), "../" + got.Candidate[3:], first.ChangeID} {
+		if code := refused(id, unknown); code != "candidate_unavailable" {
+			t.Fatal(id, code)
+		}
+	}
+	if code := refused(got.Candidate); code != "invalid_request" {
+		t.Fatal(code)
+	}
+	if files, err := os.ReadDir(out); err != nil || len(files) != 2 {
+		t.Fatal("refusals wrote files", files, err)
+	}
 	// And through the MCP control API, with lifecycle progress.
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
@@ -221,6 +284,31 @@ connections:
 	}
 	if got := s.task("builder", strings.ReplaceAll(strings.Replace(check, `"review","project"`, `"skipped","project"`, 1), "git diff --cached", "skip"), false); got.Error != "review_incomplete" {
 		t.Fatal(got)
+	}
+	// A checked review that then fails clears its candidate. The bundle it
+	// stored stays on disk and is never handed over. It starts in a new
+	// second, so its commit differs from the recorded ones.
+	stored := func() []string {
+		files, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "workspaces", "*.bundle"))
+		return files
+	}
+	earlier := stored()
+	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
+	cleared := strings.ReplaceAll(strings.Replace(verify, `"checked"`, `"cleared"`, 1), "git diff --cached", "skip")
+	if got := s.task("builder", cleared, false); got.Error != "review_incomplete" || got.Candidate != "" || got.Checks != "" {
+		t.Fatal(got)
+	}
+	var left []string
+	for _, file := range stored() {
+		if !slices.Contains(earlier, file) {
+			left = append(left, strings.TrimSuffix(filepath.Base(file), ".bundle"))
+		}
+	}
+	if len(left) != 1 {
+		t.Fatal("no cleared bundle on disk", earlier, left)
+	}
+	if code := refused(left[0], filepath.Join(out, "cleared.bundle")); code != "candidate_unavailable" {
+		t.Fatal(code)
 	}
 	for i, bad := range []string{
 		strings.Replace(check, red, blue, 1), strings.Replace(check, blue, red, 1),
