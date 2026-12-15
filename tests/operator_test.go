@@ -68,7 +68,8 @@ func TestReadinessIsOptIn(t *testing.T) {
 	exe := script(t, dir, "private-cli", `echo "$1" >> "$DOCKER_AGENT_DATA_DIR/calls"
 echo secret-message >&2
 test "$1" = doctor
-echo '{"user_config":{"path":"secret-provider-output"},"agent_file":{"requirements":[{"env_var":"SECRET_KEY","found":true,"source":"secret-source"}]}}'`)
+for team; do :; done
+printf '{"user_config":{"path":"secret-provider-output"},"agent_file":{"ref":"%s","requirements":[{"env_var":"SECRET_KEY","found":true,"source":"secret-source"}]}}\n' "$team"`)
 	write(t, path, fmt.Sprintf(`version: 2
 accounts:
   main: {driver: docker-agent, executable: %q, config_dir: %q}

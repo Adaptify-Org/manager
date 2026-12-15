@@ -117,7 +117,8 @@ actors:
 // A login folder holding signed-out lacks the provider's credential.
 const agentDoctor = `if test "$1" = doctor; then
   found=true; test ! -f "$DOCKER_AGENT_DATA_DIR/signed-out" || found=false
-  printf '{"agent_file":{"requirements":[{"env_var":"PROVIDER_KEY","required_by":"models","found":%s}]}}\n' "$found"
+  for team; do :; done
+  printf '{"agent_file":{"ref":"%s","requirements":[{"env_var":"PROVIDER_KEY","required_by":"models","found":%s}]}}\n' "$team" "$found"
   test "$found" = true; exit
 fi
 `

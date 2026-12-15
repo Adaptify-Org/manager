@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -67,9 +68,14 @@ func (c connection) probeEngine(ctx context.Context) error {
 
 // agentLogin asks Docker Agent's doctor, in the environment a run gets,
 // whether this account holds the credential the provider's model needs. The
-// doctor sends no prompt. Only each requirement's found flag is read; the
-// rest names the account's files and never leaves this function. A model
-// whose provider lists no credential stays ready, as the doctor cannot say.
+// doctor sends no prompt. Only its answer about the check file is read: the
+// file's name, its error, each requirement's found flag and whether an issue
+// names it. The rest names the account's files and never leaves this function.
+// For a file it cannot load the doctor prints only an error on stderr and
+// exits 1. For a provider it does not know, and for one whose credential it
+// cannot see, such as amazon-bedrock, it lists nothing to find, so nothing to
+// find reads ready only for dmr and ollama, the providers its catalog gives no
+// credential.
 func (c connection) agentLogin(ctx context.Context, dir string) error {
 	team, err := json.Marshal(map[string]any{"agents": map[string]any{"root": map[string]any{"model": c.Model}}})
 	path := filepath.Join(dir, "check.yaml")
@@ -90,16 +96,20 @@ func (c connection) agentLogin(ctx context.Context, dir string) error {
 	ran := cmd.Run()
 	var report struct {
 		AgentFile *struct {
+			Ref          string `json:"ref"`
+			Error        string `json:"tool_check_error"`
 			Requirements []struct {
 				Found *bool `json:"found"`
 			} `json:"requirements"`
 		} `json:"agent_file"`
+		Issues []string `json:"issues"`
 	}
 	// The doctor exits 1 for any issue it lists, also one of no concern to
 	// this provider, such as no model for its own automatic choice.
 	var exit *exec.ExitError
 	if ran != nil && (!errors.As(ran, &exit) || exit.ExitCode() != 1) || out.overflow ||
-		json.Unmarshal(out.buf.Bytes(), &report) != nil || report.AgentFile == nil {
+		json.Unmarshal(out.buf.Bytes(), &report) != nil || report.AgentFile == nil ||
+		report.AgentFile.Ref != path || report.AgentFile.Error != "" {
 		return errEngine
 	}
 	for _, need := range report.AgentFile.Requirements {
@@ -108,6 +118,15 @@ func (c connection) agentLogin(ctx context.Context, dir string) error {
 		}
 		if !*need.Found {
 			return errLogin
+		}
+	}
+	provider, _, _ := strings.Cut(c.Model, "/")
+	if len(report.AgentFile.Requirements) == 0 && provider != "dmr" && provider != "ollama" {
+		return errEngine
+	}
+	for _, issue := range report.Issues {
+		if strings.Contains(issue, path) {
+			return errEngine
 		}
 	}
 	return nil

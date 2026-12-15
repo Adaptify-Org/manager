@@ -121,7 +121,7 @@ func main() {
 		count.Close()
 	}
 	if args[0] == "doctor" {
-		fmt.Println(`{"agent_file":{"requirements":[{"env_var":"PROVIDER_KEY","required_by":"models","found":true}]}}`)
+		fmt.Printf(`{"agent_file":{"ref":%q,"requirements":[{"env_var":"PROVIDER_KEY","required_by":"models","found":true}]}}`+"\n", args[len(args)-1])
 		return
 	}
 	if args[0] == "auth" {

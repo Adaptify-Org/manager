@@ -630,7 +630,7 @@ reserves a slot or verifies remaining provider quota.
 | `ready` | The local checks passed. Another request can still take the slot. |
 | `busy` | The Actor has no free slots. |
 | `concurrency limit`, `token limit` or `cost limit` | A configured limit is blocking new work. |
-| `engine unavailable` | The configured Docker Agent binary failed its version check. |
+| `engine unavailable` | The configured Docker Agent binary failed its doctor check, or the doctor cannot show the credential the model needs. |
 | `agent starting` | The supervisor has reserved the Actor and is waiting for Docker Agent. |
 | `agent restart required` | The private binding changed. Finish active work and restart the Actor. |
 | `agent unavailable` | Manager cannot use the resident Agent. Check its history and restart after active work ends. |
@@ -1788,14 +1788,19 @@ out of the environment. The private profile can optionally allow
 `manager -p support connection check chat` checks the private binding and
 runs `docker-agent doctor --json` in the environment a task gets, with
 `--env-from-file` when `agent.env` exists, on a team file that names only
-the provider's model. The doctor sends no prompt and also looks for a
-local Docker Model Runner, which Manager ignores. Manager reads only
-whether each credential that model needs was found: a missing one reads
-`login_required`, and an answer Manager cannot read, or no answer within
-10 seconds, never reads ready. The doctor sees whether a key is there, not
-whether the provider accepts it, so a revoked key still reads ready and
-the task fails. A model whose provider needs no credential the doctor
-knows reads ready after the doctor runs. Docker Agent looks for a ChatGPT
+the provider's model. Readiness for Docker Agent runs this doctor at
+admission too, before each task starts. The doctor sends no prompt and
+also looks for a local Docker Model Runner, which Manager ignores. Manager
+reads only the doctor's answer about that team file and whether each
+credential that model needs was found: a missing one reads
+`login_required`. An answer Manager cannot read or that does not show the
+team file was loaded, or no answer within 10 seconds, never reads ready.
+The doctor sees whether a key is there, not whether the provider accepts
+it, so a revoked key still reads ready and the task fails. When the
+doctor lists no credential for the model, only `dmr` and `ollama`, which
+need none, read ready. Any other provider, such as `amazon-bedrock`,
+whose AWS keys the doctor does not list, or one it does not know, reads
+`engine_unavailable`. Docker Agent looks for a ChatGPT
 sign-in in its own config folder, which is the temporary home and not
 `config_dir`, so a `chatgpt/…` provider reads `login_required`, as its
 task would fail.
