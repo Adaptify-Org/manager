@@ -113,20 +113,6 @@ func TestDevelopment(t *testing.T) {
 		if _, err := c.Capture(t.Context()); err == nil {
 			t.Fatal("accepted private file")
 		}
-		// Adoption moves the copy with its work. Its change names the new
-		// folder, so a change captured before adoption is never matched.
-		var moved Session
-		defer moved.Close()
-		adopted := c.Bind(tmp, [32]byte{4}).Adopt(tmp, [32]byte{1})
-		run(&moved, adopted, "rm -r private-dir; cat note", "exit=0\nunstaged\n")
-		moved.Close()
-		after, err := adopted.Capture(t.Context())
-		if err != nil || after.ID == change.ID || after.base != change.base || after.tree != change.tree {
-			t.Fatal("adopted change", err)
-		}
-		if _, err := c.Capture(t.Context()); err == nil {
-			t.Fatal("captured the earlier copy after adoption")
-		}
 	})
 }
 

@@ -1101,7 +1101,11 @@ The 64 MiB limit still applies. Files in `/tmp` disappear with the container.
 Identity, Role, the connection's name, shell, development checkouts and
 grants, and the application's `project` field. The model and the account
 are not part of it, so the Actor keeps its files whichever provider runs
-it. Omitting `project` selects a separate
+it. Saves and development copies from earlier versions, whose key also held
+the model and account, are not read: their files stay in `workspaces/`
+untouched and the Actor starts empty, as a new Actor does. A `change_id`
+from an earlier version fails with `handoff_unavailable`. Omitting
+`project` selects a separate
 workspace. The application must supply a trusted project name. Only one
 session can use the same saved workspace at a time. Runners using the
 same Actor and project share files by default. Give them separate
@@ -1128,19 +1132,6 @@ Manager keeps a private, unencrypted snapshot under `workspaces/` beside
 and one-time disclosures out of `/work`, including copies from approved
 volumes. Setting `persist: false` stops saving and restoring files. The
 previous snapshot remains available if you enable the same profile again.
-
-**After upgrading.** Earlier versions also chose the workspace by the model
-and the account. The first time a shell, terminal or handoff opens a
-workspace with nothing saved, Manager looks for the earlier save of the
-connection's current default provider. It checks that save, writes a copy
-under the new name and keeps the old file; it moves a development copy.
-Until then, a run's notes come from that earlier save. While another
-session holds the old workspace the new one reports it busy, and a damaged
-old save stops the session as a damaged checkpoint does. If you changed the
-model or the account in the same edit, Manager finds no earlier save and
-the Actor starts empty, as a new Actor does. To keep the files, run the
-Actor once before that edit. A `change_id` captured before the upgrade
-fails with `handoff_unavailable`; capture the change again.
 
 ### Separate runners of the same Actor
 

@@ -371,35 +371,25 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		profile.Providers = nil
 		// Adding a terminal to one project must not orphan other workspaces.
 		profile.Terminals = nil
-		// The earlier key also held the model and the account. Its save is
-		// what the workspace adopts on first use.
-		before, err := workspaceKey(config.Terminal, workspaceScope, "work-v1", project, a.Agent.Model, profile)
-		if err != nil {
-			return shell.Config{}, false
-		}
 		// The workspace belongs to the Actor, so whichever model and account
 		// run it find the same files. The Actor's name keeps Actors apart.
+		// Saves under the earlier key, which held both, are never read.
 		profile.Driver, profile.Executable, profile.ConfigDir, profile.Model = "", "", "", ""
-		key, err := workspaceKey(config.Terminal, workspaceScope, "work-v2", project, profile)
+		key := []any{"work-v2", project, profile}
+		if config.Terminal.Workspace != "" {
+			key = append(key, config.Terminal)
+		}
+		// A runner scope is added only where it applies.
+		if workspaceScope != "" {
+			key = append(key, workspaceScope)
+		}
+		data, err := json.Marshal(key)
 		if err != nil {
 			return shell.Config{}, false
 		}
-		config = config.Bind(home, key).Adopt(home, before)
+		config = config.Bind(home, sha256.Sum256(data))
 	}
 	return config, true
-}
-
-// workspaceKey adds a terminal and a runner scope only where they apply,
-// which left the key of the first callers unchanged.
-func workspaceKey(terminal shell.Terminal, scope string, key ...any) ([sha256.Size]byte, error) {
-	if terminal.Workspace != "" {
-		key = append(key, terminal)
-	}
-	if scope != "" {
-		key = append(key, scope)
-	}
-	data, err := json.Marshal(key)
-	return sha256.Sum256(data), err
 }
 
 // BoundStorage pins a file decision to the configured profile

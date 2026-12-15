@@ -40,10 +40,6 @@ func (c Config) Notes() (string, bool) {
 	var n int64
 	if err == nil {
 		f, n, err = c.snapshot()
-		// Until the shell adopts the earlier save, show the notes it restores.
-		if errors.Is(err, os.ErrNotExist) && c.legacy != "" {
-			f, n, err = Config{store: c.legacy}.snapshot()
-		}
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		return notesNone, true
