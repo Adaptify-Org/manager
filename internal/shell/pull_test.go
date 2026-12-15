@@ -12,7 +12,97 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"manager/internal/services"
 )
+
+// The note names the copy's commit and the branch's head in 12 digits,
+// the branch, why the copy stays and what lets it follow, one line in
+// Manager's voice; each reason has its own words.
+// Verifies: S1.21.4.
+func TestBehindNote(t *testing.T) {
+	base, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	want := "[Manager kept your copy at aaaaaaaaaaaa, behind its branch main at bbbbbbbbbbbb: its content, the files a capture would carry, is not the content of a commit Manager finds in the branch; Manager compares content, not commits, and a move discards your local commit history. It follows the branch at a later task's first command once the branch holds exactly that content, for example when your application merges a candidate of it, or once its files are exactly $MANAGER_BASE again because you no longer need that work: git reset --hard $MANAGER_BASE and git clean -fd, which discard your local commits and new files.]"
+	if got := behindNote(base, "main", head, keptChanges); got != want {
+		t.Fatal(got)
+	}
+	seen := map[string]bool{}
+	for _, word := range []string{keptChanges, keptRefs, keptDiverged, keptLeftover, keptUnproven} {
+		note := behindNote(base, "feature/x", head, word)
+		if !strings.HasPrefix(note, "[Manager kept your copy at aaaaaaaaaaaa, behind its branch feature/x at bbbbbbbbbbbb: ") ||
+			!strings.HasSuffix(note, ".]") || strings.Contains(note, "\n") || seen[note] {
+			t.Fatal(word, note)
+		}
+		seen[note] = true
+	}
+}
+
+// The branch holds a copy's content when a commit after the copy's start,
+// and never the start itself or a commit only on another branch, has
+// exactly its tree. A walk that reaches its bound, or a Git error, proves
+// nothing either way.
+// Verifies: S1.21.4.
+func TestHolds(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = dir
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "TMPDIR=" + os.TempDir(), "GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@localhost", "GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@localhost"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatal(args, err, string(out))
+		}
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(name string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		git("add", name)
+		git("commit", "-qm", name)
+		return git("rev-parse", "HEAD")
+	}
+	git("init", "-q", "-b", "main")
+	start := commit("hello")
+	// The copy's content, first only on another branch.
+	git("checkout", "-q", "-b", "side")
+	side := commit("work")
+	tree := git("rev-parse", side+"^{tree}")
+	git("checkout", "-q", "main")
+	again := git("commit-tree", start+"^{tree}", "-p", start, "-m", "same files")
+	git("reset", "-q", "--hard", again)
+	d := Checkout{Root: dir, Branch: "main"}
+	if found, walked := d.holds(t.Context(), start, again, tree); found || !walked {
+		t.Fatal("found the content only another branch holds", found, walked)
+	}
+	// Taken again under another message, then built on.
+	git("cherry-pick", side)
+	squash := git("rev-parse", "HEAD")
+	head := commit("later")
+	if found, walked := d.holds(t.Context(), start, head, tree); !found || !walked || squash == side {
+		t.Fatal("missed the squash", found, walked)
+	}
+	if found, walked := d.holds(t.Context(), squash, head, tree); found || !walked {
+		t.Fatal("counted the copy's own start", found, walked)
+	}
+	defer func(n int) { branchWalk = n }(branchWalk)
+	branchWalk = 1
+	if found, walked := d.holds(t.Context(), start, head, tree); found || walked {
+		t.Fatal("a cut walk proved", found, walked)
+	}
+	branchWalk = 2
+	if found, walked := d.holds(t.Context(), start, head, tree); !found || !walked {
+		t.Fatal("missed the squash within the bound", found, walked)
+	}
+	for _, ids := range [][3]string{{"nonsense", head, tree}, {strings.Repeat("e", 40), head, tree}, {start, head, "HEAD"}} {
+		if found, walked := d.holds(t.Context(), ids[0], ids[1], ids[2]); found || walked {
+			t.Fatal("proved with", ids, found, walked)
+		}
+	}
+}
 
 // A record opens a task only while its one command is its last entry: a
 // command that started and never ended followed by a new one, or a
@@ -165,6 +255,28 @@ func TestPull(t *testing.T) {
 			t.Fatal("the copy did not move", now, start)
 		}
 	}
+	// kept checks that a task's first command, which answered got, said
+	// that it kept the copy behind its branch for the reason word: to the
+	// agent after the answer and once to the application. said checks that
+	// it said nothing.
+	kept := func(p task, c Config, got, answer, word string) {
+		t.Helper()
+		base, _ := readBase(c.store + ".dev")
+		head := git("rev-parse", "main")
+		behind := p.s.Behind()
+		if behind == nil || *behind != (services.Copy{Base: base, Head: head, Kept: word}) || p.s.Behind() != nil {
+			t.Fatal("the application learned", behind, "not", word)
+		}
+		if got != answer+behindNote(base, "main", head, word) {
+			t.Fatal("the agent saw", got)
+		}
+	}
+	said := func(p task) {
+		t.Helper()
+		if behind := p.s.Behind(); behind != nil {
+			t.Fatal("said the copy is behind", *behind)
+		}
+	}
 
 	t.Run("clean", func(t *testing.T) {
 		c := newCopy()
@@ -178,7 +290,10 @@ func TestPull(t *testing.T) {
 		}
 		// A copy at the branch's latest commit stays.
 		p = begin(c)
-		run(p, c, "true")
+		if got := run(p, c, "true"); got != "exit=0\n" {
+			t.Fatal("said something of a copy that is not behind", got)
+		}
+		said(p)
 		p.s.Close()
 		stays(c, start, repo)
 		head = advance("one")
@@ -193,6 +308,7 @@ func TestPull(t *testing.T) {
 			t.Fatal(got)
 		}
 		moved(c, head, repo)
+		said(p)
 		for name, before := range folders {
 			if after, err := os.Lstat(name); err != nil || !os.SameFile(before, after) {
 				t.Fatal("replaced", name, err)
@@ -211,7 +327,10 @@ func TestPull(t *testing.T) {
 		// a new session of a Process that has made a shell call.
 		_, repo = at(c)
 		advance("two")
-		run(p, c, "test ! -e two")
+		if got := run(p, c, "test ! -e two"); got != "exit=0\n" {
+			t.Fatal("a later command said", got)
+		}
+		said(p)
 		p.s.Close()
 		again := &Session{}
 		defer again.Close()
@@ -263,15 +382,23 @@ func TestPull(t *testing.T) {
 			starts[name], before[name] = at(c)
 		}
 		advance("three")
+		// Each copy says why it stays: its content, its refs, or a word
+		// that trusts nothing a command wrote.
+		words := map[string]string{
+			"edit": keptChanges, "new file": keptChanges, "local commit": keptChanges,
+			"stash": keptRefs, "branch": keptRefs, "detached": keptRefs, "tag": keptRefs, "other ref": keptRefs,
+			"malformed start": keptUnproven, "own start": keptUnproven, "linked start": keptUnproven,
+			"other source": keptUnproven, "refused file": keptUnproven,
+		}
 		for name, c := range copies {
 			p := begin(c)
-			run(p, c, "true")
+			kept(p, c, run(p, c, "true"), "exit=0\n", words[name])
 			p.s.Close()
 			if now, info := at(c); now != starts[name] || !os.SameFile(info, before[name]) {
 				t.Fatal(name, "moved")
 			}
 		}
-		if got := run(begin(copies["stash"], ""), copies["stash"], "git stash list | wc -l | tr -d ' '"); got != "exit=0\n1\n" {
+		if got := run(begin(copies["stash"], ""), copies["stash"], "git stash list | wc -l | tr -d ' '"); !strings.HasPrefix(got, "exit=0\n1\n[Manager kept your copy at ") {
 			t.Fatal("lost the stash", got)
 		}
 	})
@@ -294,17 +421,20 @@ func TestPull(t *testing.T) {
 		// A candidate that the branch has not merged leaves the copy.
 		advance("four")
 		p = begin(c, candidate)
-		run(p, c, "true")
+		kept(p, c, run(p, c, "true"), "exit=0\n", keptChanges)
 		p.s.Close()
 		stays(c, start, repo)
-		// The application merges it as a merge commit. A captured change
-		// that no review recorded still leaves the copy, even though the
-		// branch holds its content, as does a candidate that is not one.
+		// The application merges it as a merge commit. With a walk that
+		// reads only the merge, which never has the copy's tree, a captured
+		// change that no review recorded leaves the copy, as does a
+		// candidate that is not one, and the candidate alone moves it.
 		git("fetch", "-q", filepath.Join(filepath.Dir(c.store), candidate+".bundle"), "refs/heads/candidate")
 		git("merge", "-q", "--no-ff", "-m", "merge", candidate)
 		merge := git("rev-parse", "HEAD")
+		defer func(n int) { branchWalk = n }(branchWalk)
+		branchWalk = 1
 		p = begin(c, strings.Repeat("e", 40), "../"+candidate[3:])
-		run(p, c, "true")
+		kept(p, c, run(p, c, "true"), "exit=0\n", keptUnproven)
 		p.s.Close()
 		stays(c, start, repo)
 		p = begin(c, strings.Repeat("e", 40), candidate)
@@ -333,7 +463,10 @@ func TestPull(t *testing.T) {
 			t.Fatal("review start", string(before), err)
 		}
 		p = begin(review)
-		run(p, review, "true")
+		if got := run(p, review, "true"); got != "exit=0\n" {
+			t.Fatal("a review copy said", got)
+		}
+		said(p)
 		if after, err := os.ReadFile(fetched); err != nil || string(after) != string(before) {
 			t.Fatal("the review copy moved", string(after), err)
 		}
@@ -358,6 +491,11 @@ func TestPull(t *testing.T) {
 		two := git("commit-tree", tree, "-p", start, "-p", other, "-m", "two parents")
 		files := git("commit-tree", start+"^{tree}", "-p", start, "-m", "other files")
 		git("merge", "-q", "-s", "ours", "--no-ff", "-m", "hold", parent, two, files)
+		// The branch now holds the copy's tree in parent and two, so only
+		// a walk that reads no further than the head leaves the candidates
+		// to prove the copy alone.
+		defer func(n int) { branchWalk = n }(branchWalk)
+		branchWalk = 1
 		p = begin(c, parent, two, files)
 		run(p, c, "true")
 		p.s.Close()
@@ -368,6 +506,36 @@ func TestPull(t *testing.T) {
 		if got := run(p, c, "cat shaped"); got != "exit=0\nshaped\n" {
 			t.Fatal(got)
 		}
+		p.s.Close()
+		moved(c, head, repo)
+	})
+
+	// Someone takes the copy's work as a squash, one commit of its tree
+	// under a message of their own, and builds on it: the copy moves. While
+	// only another branch holds that tree, it stays.
+	t.Run("squash", func(t *testing.T) {
+		start := git("rev-parse", "HEAD")
+		c := newCopy()
+		p := begin(c)
+		run(p, c, "echo squashed >squashed && git add squashed && git commit -qm mine")
+		p.s.Close()
+		_, repo := at(c)
+		git("checkout", "-q", "-b", "squash-side")
+		side := advance("squashed")
+		git("checkout", "-q", "main")
+		again := git("commit-tree", start+"^{tree}", "-p", start, "-m", "same files")
+		git("reset", "-q", "--hard", again)
+		p = begin(c)
+		kept(p, c, run(p, c, "true"), "exit=0\n", keptChanges)
+		p.s.Close()
+		stays(c, start, repo)
+		git("cherry-pick", side)
+		head = advance("built")
+		p = begin(c)
+		if got := run(p, c, "cat squashed built; git status --porcelain"); got != "exit=0\nsquashed\nbuilt\n" {
+			t.Fatal(got)
+		}
+		said(p)
 		p.s.Close()
 		moved(c, head, repo)
 	})
@@ -399,7 +567,7 @@ func TestPull(t *testing.T) {
 		_, repo = at(c)
 		next := advance("eight")
 		p = begin(c)
-		run(p, c, "test ! -e eight")
+		kept(p, c, run(p, c, "test ! -e eight"), "exit=0\n", keptLeftover)
 		p.s.Close()
 		stays(c, head, repo)
 		if err := os.Chmod(left+"/repo/locked", 0700); err != nil {
@@ -452,7 +620,7 @@ func TestPull(t *testing.T) {
 		orphan := git("commit-tree", head+"^{tree}", "-m", "orphan")
 		git("update-ref", "refs/heads/main", orphan)
 		p = begin(c)
-		run(p, c, "true")
+		kept(p, c, run(p, c, "true"), "exit=0\n", keptDiverged)
 		p.s.Close()
 		stays(c, start, repo)
 		git("update-ref", "refs/heads/main", head)

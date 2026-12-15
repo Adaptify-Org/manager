@@ -10,6 +10,7 @@ import (
 
 	"manager/internal/driver"
 	"manager/internal/project"
+	"manager/internal/services"
 	"manager/runtime"
 )
 
@@ -102,9 +103,12 @@ type Run struct {
 	Connection string        `json:"connection,omitempty"`
 	// Checks is what a succeeded review answered for its candidate's
 	// fixed checks, not_run when the review asked for none.
-	Checks string        `json:"checks,omitempty"`
-	Tokens *int64        `json:"tokens"`
-	Usage  *driver.Usage `json:"usage,omitempty"`
+	Checks string `json:"checks,omitempty"`
+	// Copy is the regular development copy the run's first shell command
+	// kept behind its branch, as the task's result names it.
+	Copy   *services.Copy `json:"copy,omitempty"`
+	Tokens *int64         `json:"tokens"`
+	Usage  *driver.Usage  `json:"usage,omitempty"`
 }
 
 func add[T int64 | float64](sum **T, n *T) {
@@ -197,6 +201,7 @@ func describe(project project.Project, p runtime.Process) Run {
 		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage, Deadline: p.Deadline,
 	}
 	run.account()
+	run.Copy = p.Copy
 	if p.Handoff != nil {
 		run.Checks = p.Handoff.Checks
 	}

@@ -14,6 +14,7 @@ import (
 
 	"manager/agent"
 	"manager/internal/driver"
+	"manager/internal/services"
 	"manager/internal/shell"
 )
 
@@ -49,6 +50,9 @@ type Process struct {
 	// Operator binds a host shell to the folder and session of the
 	// foreground command that started this run, until it ends.
 	Operator *shell.Operator `json:"operator,omitempty"`
+	// Copy is the regular development copy that this run's first shell
+	// command kept behind its branch, if it did.
+	Copy *services.Copy `json:"copy,omitempty"`
 
 	ID         string        `json:"id"`
 	Actor      string        `json:"actor"`

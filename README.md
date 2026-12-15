@@ -1074,27 +1074,57 @@ it can prove the copy holds nothing the branch lacks. Either the copy's
 content is exactly the commit it was made or last moved at, or it is
 exactly a candidate that a succeeded review recorded for a change of the
 same instance, project and Actor, made on that commit, and the branch now
-holds that candidate, for example through a merge commit. The branch must
+holds that candidate, for example through a merge commit. Or the branch
+holds, after the copy's commit, a commit whose tree is exactly the copy's
+content, as when someone took the work as one commit of their own, a
+squash; Manager reads up to 10,000 of those commits, newest first. Manager
+compares the copy's content, the files a capture would carry, never its
+commit history: local commits are kept only through their content, and a
+move discards the copy's own commit history. The branch must
 still descend from the copy's commit, which Manager reads from the copy's
 `.git/FETCH_HEAD` and accepts only as the one line Git writes when Manager
 fetches that commit from the grant's repository.
-Manager reads the copy's content in the sandbox and checks every commit in
-the grant's own repository. It builds a new repository at the branch's
+Manager reads the copy's content in the sandbox and checks each commit it
+compares in the grant's own repository. It builds a new repository at the branch's
 commit beside the copy and swaps it with the copy's repository folder in
 one step. The private home and its notes, the temp folder, the run record
 and the output files stay. Files the copy's Git ignores and everything
 else in its `.git` folder, such as settings, hooks and reflog, are gone,
 and the dependency folder is a new copy; nothing a capture would carry is
-lost. Any other edit, new file or local commit, a stash, a detached HEAD,
-another branch, tag or ref, a candidate the branch does not hold or a
-change no review recorded keeps the copy where it is, as do an error and a
-stop, and the command runs as before. A move has a limit of its own, one
-command's deadline, even when commands have none. If Manager cannot remove
-the old repository, for example because a command took a folder's write
+lost. Content the branch does not hold, whether edits, new files or local
+commits made it, keeps the copy where it is, as do a stash, a detached
+HEAD, another branch, tag or ref, an error and a stop, and the command
+runs as before. A move has a limit of its own, one command's deadline,
+even when commands have none. If Manager cannot remove the old
+repository, for example because a command took a folder's write
 permission, it stays in a private folder beside the copy. Each task's
 first command tries to remove it again, and no move happens while it
 stays. A review copy never moves, a later command of the same
 task never moves its copy, and there is no command to move one.
+
+When a task's first command finds the branch ahead of a regular copy and
+the copy stays, Manager says so and nothing else changes. The agent sees
+one line after that command's answer, in Manager's voice: the copy's
+commit, the branch and its head in 12 digits, why the copy stayed and
+what lets it follow the branch. The task's result, from `run --json` or a
+session turn, holds `copy` with `base`, the copy's commit as
+`$MANAGER_BASE` gives it, `head`, the branch's head, both 40 digits, and
+`kept`, one word. `manager history` shows it on the Process and
+`manager trace` as `copy=` and the word. A review copy, a copy at the
+branch's head, a later command and a task without a shell command say
+nothing, and the result has no `copy`.
+
+| `kept` | The copy stayed because | What lets it follow the branch |
+| --- | --- | --- |
+| `local_changes` | its content, the files a capture would carry, is neither its commit nor a tree Manager finds in the branch | merge a candidate of that work, or make the copy's files exactly `$MANAGER_BASE` again: `git reset --hard "$MANAGER_BASE"` and `git clean -fd` |
+| `other_refs` | its content could move, but it has a detached HEAD, a stash, or a branch, tag or ref beside its own | check out its own branch and remove the rest |
+| `diverged` | the branch no longer descends from the copy's commit | nothing moves it: take the work you need and give the instance a new `workspace_id` |
+| `move_leftover` | an earlier move's old repository is still beside it | remove the folder ending in `.moving` beside the copy under `workspaces` |
+| `unproven` | anything else Manager could not prove: an error, a stop, a `.git/FETCH_HEAD` not as Manager wrote it, a file a capture refuses, or a branch past 10,000 new commits without the content | each task's first command checks again; remove such files and leave `.git/FETCH_HEAD` alone |
+
+A word that would rest on something a command can write, such as the
+copy's `.git/FETCH_HEAD` where it differs from Manager's own record, is
+`unproven`.
 Each command finds in `$MANAGER_BASE` the commit Manager recorded, in a
 private file beside the copy, when it made or last moved the copy, or in a
 review copy the base of the change under review, and nothing a command

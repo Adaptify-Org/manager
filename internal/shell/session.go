@@ -97,6 +97,9 @@ type Session struct {
 	// proving the copy's content against the candidates in merged.
 	pulls  bool
 	merged []string
+	// behind holds, until Behind takes it, the copy that this session's
+	// first command kept behind its branch.
+	behind atomic.Pointer[services.Copy]
 	// line orders the calls that share this session.
 	line turns
 	// saved is the size of the last save.

@@ -1,12 +1,17 @@
 package runtime
 
 import (
+	"crypto/rand"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"manager/agent"
 	"manager/internal/driver"
+	"manager/internal/services"
 )
 
 // The MCP server may still have the final call when a provider exits.
@@ -109,5 +114,53 @@ func TestMeterLine(t *testing.T) {
 	}
 	if line := (messenger{host: &Host{home: home}, name: "runner", id: "X"}).gauge(); line != "" {
 		t.Fatal("meter from an unreadable registry", line)
+	}
+}
+
+// The result names the copy that the task's first shell command kept
+// behind its branch once the tool server observes it, even for a run with
+// no usage yet, and has no copy field before.
+// Verifies: S1.21.4.
+func TestObserveCopy(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.Mkdir(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	h, err := Open(home, filepath.Join(home, "worker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := agent.Load("../examples/team/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "alice-dev"
+	p := Process{ID: rand.Text(), Actor: name, Status: "running", Definition: c.Actors[name], Revision: 1}
+	if err := h.save(&Registry{Team: c.Team, Revision: 1, Processes: []Process{p}}); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := h.lease(name)
+	if err != nil || owner == nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	result := func() string {
+		t.Helper()
+		r, err := h.Snapshot()
+		if err != nil || len(r.Processes) != 1 {
+			t.Fatal(err)
+		}
+		var res TaskResponse
+		res.bind(r.Processes[0])
+		data, _ := json.Marshal(res)
+		return string(data)
+	}
+	if got := result(); strings.Contains(got, `"copy"`) {
+		t.Fatal(got)
+	}
+	kept := services.Copy{Base: strings.Repeat("a", 40), Head: strings.Repeat("b", 40), Kept: "diverged"}
+	messenger{host: h, name: name, id: p.ID}.observe(services.Observation{Copy: &kept})
+	if got := result(); !strings.Contains(got, `"copy":{"base":"`+kept.Base+`","head":"`+kept.Head+`","kept":"diverged"}`) {
+		t.Fatal(got)
 	}
 }
