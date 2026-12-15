@@ -263,3 +263,95 @@ func TestWorkspaceKeyPinned(t *testing.T) {
 		}
 	}
 }
+
+// Master wrote these hash inputs for the profile of pinnedDevelopment, with
+// a development checkout, before read folders existed. @DIR@ stands for the
+// test's own folder. bindingBefore is the material of the tool binding,
+// before the executable's stamp.
+const (
+	workDevelopment    = `["work-v2","app",{"Development":{"app":{"Root":"@DIR@/repo","Branch":"main","Go":"","Modules":"","Node":"","Dependencies":""}},"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":{"docs":{"Root":"@DIR@/docs","Files":["README.md"]}},"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox","read"]},"Driver":"","Actor":"builder","Identity":"team","Role":"builder","Executable":"","ConfigDir":"","Model":"","Socket":"","AnswerReader":""},"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]`
+	inboxDevelopment   = `["inbox-v1","openai/gpt-5",{"Development":{"app":{"Root":"@DIR@/repo","Branch":"main","Go":"","Modules":"","Node":"","Dependencies":""}},"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":{"docs":{"Root":"@DIR@/docs","Files":["README.md"]}},"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox","read"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"@DIR@/login","Model":"openai/gpt-5","Socket":"","AnswerReader":""}]`
+	storageDevelopment = `{"Providers":[{"name":"codex","account":"main","model":"openai/gpt-5"}],"Development":{"app":{"Root":"@DIR@/repo","Branch":"main","Go":"","Modules":"","Node":"","Dependencies":""}},"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":null,"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox","read"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"@DIR@/login","Model":"openai/gpt-5","Socket":"","AnswerReader":""}`
+	bindingDevelopment = `{"Providers":[{"name":"codex","account":"main","model":"openai/gpt-5"}],"Development":{"app":{"Root":"@DIR@/repo","Branch":"main","Go":"","Modules":"","Node":"","Dependencies":""}},"Shell":{"Executable":"/bin/sh","Socket":"@DIR@/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":{"docs":{"Root":"@DIR@/docs","Files":["README.md"]}},"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox","read"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"@DIR@/login","Model":"openai/gpt-5","Socket":"","AnswerReader":""}`
+)
+
+// pinnedDevelopment writes a connection with a development checkout, a
+// volume and the inbox and read tools, adding grant to the checkout.
+func pinnedDevelopment(t *testing.T, dir, home, grant string) {
+	t.Helper()
+	profile := `version: 2
+accounts:
+  main: {driver: docker-agent, executable: /bin/sh, config_dir: ` + dir + `/login}
+connections:
+  primary:
+    actor: builder
+    identity: team
+    role: builder
+    providers: [{name: codex, account: main, model: openai/gpt-5}]
+    networks: [team]
+    mcp: {manager: [shell, inbox, read]}
+    shell: {persist: true, executable: /bin/sh, socket: ` + dir + `/docker.sock, image: "sha256:` + strings.Repeat("a", 64) + `"}
+    volumes: {docs: {root: ` + dir + `/docs, files: [README.md]}}
+    development:
+      app: {root: ` + dir + `/repo, branch: main` + grant + `}
+`
+	if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(profile), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A connection with a development checkout and no read folders keeps the
+// workspace key, the inbox queue, the read-approval pin and the tool
+// binding that master gave it.
+// Verifies: F1.20, F1.21, S1.7.2.
+func TestDevelopmentKeysPinned(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("development checkouts need macOS")
+	}
+	// A short folder of this test's own, as a socket path has a length limit.
+	dir, err := os.MkdirTemp("/tmp", "mgr-pin-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"login", "repo"} {
+		if err := os.Mkdir(filepath.Join(dir, sub), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listener, err := net.Listen("unix", filepath.Join(dir, "docker.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	home := t.TempDir()
+	pinnedDevelopment(t, dir, home, "")
+	a := agent.Actor{Identity: "team", Role: "builder", Connection: "primary", Networks: []string{"team"},
+		Agent: agent.Agentfile{Driver: "docker-agent", Model: "openai/gpt-5", MCP: map[string][]string{"manager": {"shell", "inbox", "read"}}}}
+	sum := func(input string) [sha256.Size]byte {
+		return sha256.Sum256([]byte(strings.ReplaceAll(input, "@DIR@", dir)))
+	}
+	work, inbox, storage := sum(workDevelopment), sum(inboxDevelopment), sum(storageDevelopment)
+	hash := sha256.New()
+	hash.Write([]byte(strings.ReplaceAll(bindingDevelopment, "@DIR@", dir)))
+	if !stamp(hash, "/bin/sh") {
+		t.Fatal("cannot stamp the executable")
+	}
+	binding := hex.EncodeToString(hash.Sum(nil))
+	config, ok := Shell(home, "builder", "app", strings.Repeat("a", 64), a)
+	if !ok || store(config) != filepath.Join(home, "workspaces", hex.EncodeToString(work[:])) {
+		t.Fatal("workspace key moved")
+	}
+	if InboxBinding(home, "builder", a) != hex.EncodeToString(inbox[:]) {
+		t.Fatal("inbox queue moved")
+	}
+	if pin, ok := Storage(home, "builder", a, "docs"); !ok || pin.Profiles != storage {
+		t.Fatal("read-approval pin moved")
+	}
+	if profile, err := load(home, "builder", a); err != nil || profile.binding() != binding {
+		t.Fatal("tool binding moved", err)
+	}
+}
