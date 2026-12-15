@@ -391,3 +391,34 @@ func TestThemeStatus(t *testing.T) {
 		t.Errorf("stderr:\n got %q\nwant %q", got, want)
 	}
 }
+
+// An old connections file is refused with its code alone, and text for a
+// person adds the rewrite and the README heading that shows it: a turn's
+// line, a themed turn, and the line below ps --check's table that names the
+// Actors it blocks. Any other refusal stays as it was.
+// Verifies: F1.10.
+func TestVersionThreeNext(t *testing.T) {
+	next := `rewrite the private connections file in the version 3 form (manager connection path shows where it is); the README shows the before and after under "Upgrade to a version 3 connections.yaml"`
+	if got := refusal("connection_requires_version_3", nil); got != "connection_requires_version_3: "+next {
+		t.Errorf("refusal %q", got)
+	}
+	if got := refusal("connection_invalid", &driver.Cause{Reason: "format"}); got != "connection_invalid" {
+		t.Errorf("other refusal %q", got)
+	}
+	th, _, err, _ := testTheme()
+	th.event(sessionEvent{Type: "result", TaskResponse: runtime.TaskResponse{Status: "refused", Error: "connection_requires_version_3"}})
+	if got, want := err.String(), "\x1b[31m✗ connection_requires_version_3\x1b[0m\n"+next+"\n\n"; got != want {
+		t.Errorf("stderr:\n got %q\nwant %q", got, want)
+	}
+	var out bytes.Buffer
+	old := runtime.Readiness{State: "blocked", Reason: "connection_requires_version_3"}
+	printNext(&out, []actorStatus{
+		{Actor: "chat", Readiness: &old},
+		{Actor: "review", Readiness: &runtime.Readiness{State: "blocked", Reason: "login_required"}},
+		{Actor: "build", Readiness: &old},
+		{Actor: "guest"},
+	})
+	if got, want := out.String(), "  chat, build: "+next+"\n"; got != want {
+		t.Errorf("ps:\n got %q\nwant %q", got, want)
+	}
+}

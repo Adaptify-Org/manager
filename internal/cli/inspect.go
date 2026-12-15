@@ -298,6 +298,9 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 			desc += " (quota unknown)"
 		}
 		field("Check", desc)
+		if _, next := refusalParts(check.Reason, check.Cause); next != "" {
+			field("Next", next)
+		}
 	}
 	status := row.Status
 	if row.State != "" {

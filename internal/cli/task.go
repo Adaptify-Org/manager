@@ -14,7 +14,7 @@ import (
 // Application calls exchange a single JSON document in each direction.
 // Connection checks never print provider output, including on failure. A
 // connection login hands the operator's terminal to the engine's own setup.
-// Satisfies: F1.7, F1.8, S1.10.1.
+// Satisfies: F1.7, F1.8, F1.10, S1.10.1.
 func (o options) task() error {
 	if o.action == "run" && (!o.json || len(o.args) != 1) {
 		return errors.New("use manager run ACTOR --json with a request on stdin")
@@ -39,13 +39,13 @@ func (o options) task() error {
 		}
 		if o.args[0] == "login" {
 			if err := driver.SignIn(p.Dir, o.args[1], os.Environ(), os.Stdin, os.Stdout, os.Stderr); err != nil {
-				return errors.New(err.Error() + driver.CauseOf(err).Text())
+				return connectionError(err)
 			}
 			fmt.Println("ready")
 			return nil
 		}
 		if err := h.CheckConnection(ctx, o.args[1]); err != nil {
-			return errors.New(err.Error() + driver.CauseOf(err).Text())
+			return connectionError(err)
 		}
 		fmt.Println("ready")
 		return nil
@@ -61,6 +61,17 @@ func (o options) task() error {
 		return errors.New(res.Error)
 	}
 	return nil
+}
+
+// connectionError is a failed connection check or login as a person reads
+// it: the code, its cause and, when Manager knows it, what to do instead.
+// Satisfies: F1.10.
+func connectionError(err error) error {
+	text := err.Error() + driver.CauseOf(err).Text()
+	if _, next := refusalParts(err.Error(), driver.CauseOf(err)); next != "" {
+		text += ": " + next
+	}
+	return errors.New(text)
 }
 
 // The application takes a recorded candidate as one new file. Like run, the

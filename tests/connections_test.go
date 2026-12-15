@@ -38,7 +38,8 @@ func TestEngineRequired(t *testing.T) {
 // A connection whose accounts serve no provider of the Actor's own model,
 // a claude account that declares another provider and a file in the old
 // form are refused before a Process exists. The old form has a code of its
-// own that names the remedy, and Manager converts nothing.
+// own, which text for a person follows with the remedy, and Manager
+// converts nothing.
 // Verifies: S1.9.1, F1.10.
 func TestEngineBinding(t *testing.T) {
 	s := newSandbox(t)
@@ -60,6 +61,25 @@ func TestEngineBinding(t *testing.T) {
 	}
 	if read(t, path) != old {
 		t.Fatal("Manager changed an old-form file")
+	}
+	// Text for a person says what to do with the old form; JSON keeps the
+	// code alone.
+	next := `rewrite the private connections file in the version 3 form (manager connection path shows where it is); the README shows the before and after under "Upgrade to a version 3 connections.yaml"`
+	for _, args := range [][]string{{"connection", "check", "chat"}, {"connection", "login", "main"}} {
+		if out, err := s.command(t.Context(), args...).CombinedOutput(); err == nil || strings.TrimSpace(string(out)) != "connection_requires_version_3: "+next {
+			t.Fatalf("%v: %s %v", args, out, err)
+		}
+	}
+	// inspect prints its text view only on a terminal, as an operator
+	// sees it; piped, it prints JSON. ps prints text unless given --json.
+	if out, ok := s.onTerminal("inspect", "chat", "--check"); ok {
+		contains(t, out, "\nCheck  ", "connection requires version 3", "\nNext  ", next)
+	}
+	contains(t, s.run("ps", "--check"), "connection requires version 3", "\n  chat: "+next)
+	for _, args := range [][]string{{"inspect", "chat", "--check", "--json"}, {"ps", "--check", "--json"}} {
+		if out := s.run(args...); !strings.Contains(out, `"reason": "connection_requires_version_3"`) || strings.Contains(out, "rewrite") {
+			t.Fatal(args, out)
+		}
 	}
 	write(t, path, host)
 	env := filepath.Join(dir, "agent.env")
