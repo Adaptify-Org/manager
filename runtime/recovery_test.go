@@ -2,12 +2,18 @@ package runtime
 
 import (
 	"crypto/rand"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"manager/agent"
+	"manager/internal/driver"
+	"manager/internal/shell"
 )
 
 // A worker that owns a lease but has no socket may still be starting.
@@ -91,5 +97,71 @@ func TestRefuseDamagedState(t *testing.T) {
 		if err != nil || string(data) != body {
 			t.Fatalf("registry was changed: %q, %v", data, err)
 		}
+	}
+}
+
+// A reply that recovery finds abandoned after the Manager that ran it
+// ended without its cleanup, as on a crash, ends exited without the
+// record of its sender's end, so its partial usage stays a gap in the
+// daily budget. Recovery also ends what the run left listed: a group
+// whose leader is still the process its entry names gets SIGKILL, and the
+// folder goes.
+// Verifies: F1.11, F1.14, S1.13.1.
+func TestRecoverAbandonedReply(t *testing.T) {
+	home, err := os.MkdirTemp("/tmp", "ar-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(home)
+	h, err := Open(home, filepath.Join(home, "worker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := agent.Load("../examples/team/compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "alice-dev"
+	a := c.Actors[name]
+	a.Agent.Driver = "docker-agent"
+	p := Process{ID: rand.Text(), Actor: name, Definition: a, Started: time.Now(), Status: "running", RequestID: "message-1",
+		From: "lead", ParentID: rand.Text(), Usage: &driver.Usage{Partial: true, Tokens: &driver.Tokens{Input: 1, Output: 1}}, Revision: 1}
+	if err := h.save(&Registry{Team: c.Team, Revision: 1, Processes: []Process{p}}); err != nil {
+		t.Fatal(err)
+	}
+	dir := h.groupsPath(p.ID)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	left := exec.Command("/bin/sleep", "600")
+	left.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := left.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer left.Process.Kill()
+	ended := make(chan struct{})
+	go func() {
+		left.Wait()
+		close(ended)
+	}()
+	if _, err := shell.ListGroup(dir, left.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	r, err := h.Snapshot()
+	if err != nil || r.Processes[0].Status != "exited" || r.Processes[0].EndedBySender {
+		t.Fatalf("%+v %v", r.Processes, err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("recovery left the listed group running")
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("recovery left the folder of groups:", err)
+	}
+	tokens := int64(50)
+	r.Actors[name] = agent.Actor{Agent: a.Agent, Limits: &agent.Limits{Tokens: &tokens}}
+	if got := r.limit(name, time.Now()); got != "tokens_unavailable" {
+		t.Fatal("a recovered reply counted as measured:", got)
 	}
 }

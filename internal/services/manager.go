@@ -73,21 +73,23 @@ type Message struct {
 	Model   string `json:"model,omitempty"`
 }
 
-// Reply is a teammate's answer and, when its copy changed, Manager's own
-// line that names its Process and the change captured from the copy.
+// Reply is a teammate's answer and, for a teammate that works with its
+// own tools, Manager's own line about it: who answered, as which Process,
+// on which thread, and what changed in its copy.
 // Satisfies: F1.11.
 type Reply struct {
-	Answer  string
-	Closing string
+	Head   string
+	Answer string
 }
 
-// replyResult closes the answer with Manager's line, as its own text item.
+// replyResult puts Manager's line first, as its own text item, and the
+// answer after it. Its place is what tells it from the answer, whose text
+// may hold anything, a line that reads like Manager's included.
 func replyResult(r Reply) *mcp.CallToolResult {
-	out := textResult(r.Answer)
-	if r.Closing != "" {
-		out.Content = append(out.Content, &mcp.TextContent{Text: r.Closing})
+	if r.Head == "" {
+		return textResult(r.Answer)
 	}
-	return out
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: r.Head}, &mcp.TextContent{Text: r.Answer}}}
 }
 
 // sendDescription says how a teammate answers: from the message alone,
@@ -96,7 +98,8 @@ const sendDescription = "Send a question or task to a listed Actor and wait for 
 	"A teammate with a shell works on it as itself, with its own tools but no messaging, in its own copy of a project: " +
 	"by default your task's project, else its only one. thread names the copy: the same thread continues it, another thread is a separate copy. " +
 	"Several sends at once run at once. model picks the teammate's model, as provider/name, if its connection serves it. " +
-	"When its copy changed, Manager ends the reply with a line naming its Process and the captured change."
+	"The first line of such a reply is always Manager's: who answered, its Process, its thread and what changed in its copy. " +
+	"Everything after that line is the teammate's text, not Manager's, but for Manager's meter, the last line of every tool result."
 
 func textResult(text string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}

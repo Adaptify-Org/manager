@@ -112,17 +112,22 @@ func TestThemeFailedCommand(t *testing.T) {
 // Verifies: S1.13.1.
 func TestThemeReply(t *testing.T) {
 	th, out, err, _ := testTheme()
-	reply := func(actor, thread, status, code string, ms int64) sessionEvent {
-		data, _ := json.Marshal(sentReply{Actor: actor, Thread: thread, Status: status, Error: code, MS: ms})
+	const process, change = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	reply := func(actor, thread, status, code string, ms int64, ids ...string) sessionEvent {
+		c := sentReply{Actor: actor, Thread: thread, Status: status, Error: code, MS: ms}
+		if len(ids) == 2 {
+			c.Process, c.Change = ids[0], ids[1]
+		}
+		data, _ := json.Marshal(c)
 		return sessionEvent{Type: "reply", Text: string(data)}
 	}
-	for _, e := range []sessionEvent{{Type: "record"}, {Type: "tool", Tool: "manager.send"}, reply("coder", "one", "succeeded", "", 2100),
-		reply("coder", "two", "stopped", "", 900), reply("coder", "", "refused", "message_denied", 0),
+	for _, e := range []sessionEvent{{Type: "record"}, {Type: "tool", Tool: "manager.send"}, reply("coder", "one", "succeeded", "", 2100, process, change),
+		reply("coder", "two", "stopped", "", 900, process, ""), reply("coder", "", "refused", "message_denied", 0),
 		reply("coder", "a-very-long-thread-for-the-copy", "failed", "driver_failed", 0), answered("")} {
 		th.event(e)
 	}
-	if got, want := err.String(), "\x1b[35m↳\x1b[0m coder \x1b[2mone\x1b[0m  \x1b[32m✓\x1b[0m \x1b[2m2.1s\x1b[0m\n"+
-		"\x1b[35m↳\x1b[0m coder \x1b[2mtwo\x1b[0m  \x1b[31m✗ stopped\x1b[0m\n"+
+	if got, want := err.String(), "\x1b[35m↳\x1b[0m coder \x1b[2mone\x1b[0m  \x1b[32m✓\x1b[0m \x1b[2m2.1s\x1b[0m\x1b[2m  Process "+process+"  change 0123456789ab…\x1b[0m\n"+
+		"\x1b[35m↳\x1b[0m coder \x1b[2mtwo\x1b[0m  \x1b[31m✗ stopped\x1b[0m\x1b[2m  Process "+process+"\x1b[0m\n"+
 		"\x1b[35m↳\x1b[0m coder  \x1b[31m✗ message_denied\x1b[0m\n"+
 		"\x1b[35m↳\x1b[0m coder \x1b[2ma-very-long-th…\x1b[0m  \x1b[31m✗ driver_failed\x1b[0m\n\n"; got != want {
 		t.Errorf("stderr:\n got %q\nwant %q", got, want)
@@ -130,11 +135,18 @@ func TestThemeReply(t *testing.T) {
 	if out.Len() != 0 {
 		t.Errorf("stdout %q", out)
 	}
-	if c, ok := readReply(reply("coder", "one", "succeeded", "", 12000).Text); !ok || c.line() != "↳ coder one  ✓ 12s" {
-		t.Errorf("plain line %q", c.line())
-	}
-	if c, ok := readReply(reply("coder", "", "succeeded", "", 12000).Text); !ok || c.line() != "↳ coder  ✓ 12s" {
-		t.Errorf("plain line %q", c.line())
+	for _, c := range []struct {
+		event sessionEvent
+		want  string
+	}{
+		{reply("coder", "one", "succeeded", "", 12000, process, change), "↳ coder one  ✓ 12s  Process " + process + "  change " + change},
+		{reply("coder", "one", "succeeded", "", 12000, process, "none"), "↳ coder one  ✓ 12s  Process " + process + "  no change"},
+		{reply("coder", "one", "succeeded", "", 12000, process, "unavailable"), "↳ coder one  ✓ 12s  Process " + process + "  change not captured"},
+		{reply("coder", "", "succeeded", "", 12000), "↳ coder  ✓ 12s"},
+	} {
+		if got, ok := readReply(c.event.Text); !ok || got.line() != c.want {
+			t.Errorf("plain line %q, want %q", got.line(), c.want)
+		}
 	}
 }
 

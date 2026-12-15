@@ -3,9 +3,11 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
 	"manager/internal/driver"
@@ -13,6 +15,11 @@ import (
 )
 
 var errStopped = errors.New("stop requested")
+
+// errSenderEnded stops a reply because its sender's call ended. It is a
+// stop like any other, and the reply's Process records that its sender's
+// end, not the task, chose when it ended.
+var errSenderEnded = fmt.Errorf("%w: its sender ended", errStopped)
 
 // A private, empty marker belongs to a single reservation. The task owner
 // cancels its own driver context, preserving provider cleanup and accounting.
@@ -29,11 +36,18 @@ func (h *Host) groupsPath(id string) string {
 }
 
 // runs holds the folder of groups of each Process whose run a task of this
-// Manager process holds, until the run has ended.
+// Manager process holds, with its Host and Process ID, until the run has
+// ended.
 var runs = struct {
 	sync.Mutex
-	dirs map[string]bool
-}{dirs: make(map[string]bool)}
+	dirs map[string]heldRun
+}{dirs: make(map[string]heldRun)}
+
+// heldRun is a run that a task of this Manager process holds.
+type heldRun struct {
+	host *Host
+	id   string
+}
 
 // holdRun keeps a run's folder of groups in runs until the returned
 // function is called at the run's end, which ends any command group its
@@ -41,7 +55,7 @@ var runs = struct {
 func (h *Host) holdRun(id string) func() {
 	dir := h.groupsPath(id)
 	runs.Lock()
-	runs.dirs[dir] = true
+	runs.dirs[dir] = heldRun{h, id}
 	runs.Unlock()
 	return func() {
 		runs.Lock()
@@ -62,17 +76,55 @@ type Killed struct {
 // process has started: each engine's process group, Manager's tool server
 // and every command group the tool server lists. It is for an operator who
 // ends Manager before a turn has ended. A command inside a container and a
-// process that left its command's group are out of its reach.
-// Satisfies: S1.13.1.
+// process that left its command's group are out of its reach. Before the
+// signal it records, as the stop path does, that its sender's end stopped
+// each running reply to a message of those runs. It waits at most
+// markWait for the registry. A reply it could not mark keeps the
+// fail-closed rule of every task.
+// Satisfies: S1.13.1, F1.14.
 func KillRunning() Killed {
-	k := Killed{Engines: driver.KillGroups()}
 	runs.Lock()
 	defer runs.Unlock()
+	for _, run := range runs.dirs {
+		_ = run.host.markReplies(run.id)
+	}
+	k := Killed{Engines: driver.KillGroups()}
 	for dir := range runs.dirs {
 		servers, commands, running := shell.KillListed(dir)
 		k.Servers, k.Commands, k.Running = k.Servers+servers, k.Commands+commands, k.Running+running
 	}
 	return k
+}
+
+// markWait bounds how long a forced stop waits for the registry to mark
+// the replies it is about to kill: a lock held that long would hold up an
+// operator who asked to end Manager at once.
+const markWait = time.Second
+
+// markReplies records, on each running reply to a message of the Process
+// parent, that its sender's end stopped it. It takes the registry only if
+// it is free within markWait.
+func (h *Host) markReplies(parent string) error {
+	end := time.Now().Add(markWait)
+	for {
+		err := h.withLock(syscall.LOCK_EX|syscall.LOCK_NB, func(r *Registry) error {
+			marked := false
+			for i := range r.Processes {
+				p := &r.Processes[i]
+				if p.active() && p.From != "" && p.ParentID == parent {
+					p.EndedBySender, marked = true, true
+				}
+			}
+			if !marked {
+				return nil
+			}
+			return h.save(r)
+		})
+		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(end) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (h *Host) watchStop(parent context.Context, id string) (context.Context, func()) {

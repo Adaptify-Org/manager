@@ -21,15 +21,21 @@ func (r Registry) limit(name string, now time.Time) string {
 	return r.checkLimits(a.Limits, name, start)
 }
 
-// cut reports a reply to a message that its sender's end stopped, or
-// that ended with the Manager that ran it, as on a second Ctrl-C. Its
-// sender chose when it ended, not the task, so its daily limits count the
-// usage its meter measured until then, and a call the cut left without its
-// final count counts no more. That undercounts the cut call; the other
-// way, one cut would refuse every task of the Actor that day.
+// cut reports a reply to a message that its sender's end stopped, as its
+// Process records: the stop path when the sender's call ends, or a forced
+// stop, such as a second Ctrl-C, just before it kills the run. Its sender
+// chose when it ended, not the task, so its daily limits count the usage
+// its meter measured until then, and a call the cut left without its
+// final count counts no more. That undercounts: at most the one model
+// call that was running when the sender ended goes uncounted, and the
+// teammate cannot end its sender's call: the operator, the application,
+// or the sender's own deadline or engine does. The other way, one
+// cut would refuse every task of the Actor that day. A reply that ended
+// any other way, a crash that recovery found or a manager stop among
+// them, keeps the fail-closed rule of every task.
 // Satisfies: F1.14.
 func (p Process) cut() bool {
-	return p.From != "" && (p.Status == "stopped" || p.Status == "exited")
+	return p.From != "" && p.EndedBySender
 }
 
 func (r Registry) checkLimits(l *agent.Limits, actor string, start time.Time) string {

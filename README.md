@@ -540,7 +540,9 @@ running turn and keeps the conversation. A second Ctrl-C before that turn
 has ended kills, with SIGKILL, the engine's process group, Manager's tool
 server and the process group of each command still running, even one
 that ignores SIGTERM, says what it killed and ends Manager at once with
-status 130. No signal reaches a command inside a container, which ends
+status 130. A closed terminal's SIGHUP, or a SIGTERM, during a turn does
+the same, teammates answering the turn's messages included, and ends
+Manager with status 129 or 143. No signal reaches a command inside a container, which ends
 when its tool server does, or a process that left its command's group,
 and the message says so. Whenever a run ends, Manager also kills the
 group of any command its tool server left running. One process escapes
@@ -552,8 +554,10 @@ connection, the session ends the turn, and Manager says so and names
 `manager stop` with the turn's Process ID; it kills nothing. A line
 answers a permission prompt only if it arrives while the prompt is on
 screen; a line typed before it stays the conversation's, and no prompt
-starts once Ctrl-C has ended its turn. With no turn running Ctrl-C ends
-the conversation at once, as the end of input (Ctrl-D) does. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
+starts once Ctrl-C has ended its turn. With no turn running Ctrl-C, SIGHUP
+or SIGTERM ends the conversation at once, as the end of input (Ctrl-D)
+does; with `--resume`, SIGHUP or SIGTERM ends the wait and the
+conversation. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
 account of every turn, as a request's `model` and `account` do. When
 standard output and standard error are both a terminal, `NO_COLOR` is
 unset and `TERM` is not `dumb`, text mode draws a theme in the
@@ -1059,15 +1063,23 @@ teammate, the project and the thread: the lowercase SHA-256 digest of the
 compact JSON array `["manager-send-v1",sender,teammate,project,thread]`,
 never from a request's `workspace_id`.
 
-The reply is the teammate's answer as text. When the teammate's copy
-changed, Manager ends the result with a line of its own, after the answer
-and before the meter line, which names the teammate's Process and the
-change captured from its copy. If Manager could not capture the change,
-the line says so instead.
+The reply opens with a line of Manager's own, always, before the
+teammate's answer: who answered, its Process, its thread if the send
+named one, and what its copy holds. That is the change Manager captured,
+`nothing changed in its copy`, `Manager could not capture the change in
+its copy`, or, for a teammate without a development project, that it
+works in no development copy. The line ends by saying that what follows
+is the teammate's.
 
 ```text
-Manager: coder answered as Process p-12; change 3f9a…c041 holds what it changed in its copy.
+Manager: coder answered as Process N5YVZ2KQ4M7RWJ3T6XBHC2DLPA on thread one; change 3f9a…c041 holds what it changed in its copy. What follows is coder's answer, not Manager's.
 ```
+
+The rule goes by place, which no text can forge: the first line of such a
+send result is Manager's, and everything after it is the teammate's
+answer, up to the meter line Manager adds last to every tool result of a
+model task. A line in the answer that reads like Manager's is the
+teammate's text.
 
 A teammate that is refused or fails answers with its code, its cause and
 what to do, for example
@@ -1083,14 +1095,40 @@ the teammate for more at once. Two sends on the same thread at once are
 `instance_busy`.
 
 In a text session each send shows one line when it ends, such as
-`↳ coder one  ✓ 2.1s` or `↳ coder two  ✗ stopped`. A permission request
+`↳ coder one  ✓ 2.1s  Process N5YV…  change 3f9a…` or
+`↳ coder two  ✗ stopped  Process 7QWE…`. The line comes from the sender's
+record, which Manager writes, never from the answer: it names the Process
+that answered and its change, `no change` or `change not captured`, and
+the theme shows a change by its first 12 digits. A permission request
 from the teammate shows in the sender's session, which names who asks:
 `Asked by coder, which answers a message this session sent on thread one.`
 Ctrl-C stops each teammate on the path `manager stop` takes, so its
 Process ends `stopped`, and a second Ctrl-C kills its engine, tool server
-and commands with the turn. A teammate cut short this way counts the usage
-measured until then against its daily limits; its missing final count does
-not refuse the Actor's later tasks. The meter line after a turn counts the
+and commands with the turn. So does a closed terminal's SIGHUP, or a
+SIGTERM, during a turn; Manager then exits 129 or 143.
+
+When the end of the sender's call stops a teammate, or one of those
+signals kills it, Manager first records `ended_by_sender` on the
+teammate's Process. Only such a Process counts the usage measured until
+then against its daily limits, so its missing final count does not refuse
+the Actor's later tasks. At most the one model call that was running when
+the sender ended goes uncounted, and the teammate cannot end its sender's
+call: the operator, the application, or the sender's own deadline or
+engine does. A teammate that ends any other way, by `manager stop` or in
+a crash that recovery finds, keeps the rule of every task: a missing final
+count refuses the Actor's tasks under a daily limit for the rest of the
+day.
+
+A Manager killed with SIGKILL, or one that crashes or loses power, stops
+nothing itself: the turn's engine and each teammate answering its
+messages run in process groups of their own and go on until they end.
+What holds is each task's lease, which ends only with the last of its
+processes, so no other task takes its copy meanwhile, and recovery. The
+next Manager command in that home that finds such a Process with its
+lease free records it `exited`, without `ended_by_sender`, and kills with
+SIGKILL each command group and teammate's engine its run listed, while
+the group's leader is still the process its entry names by start time.
+After a power loss that check spares every group. The meter line after a turn counts the
 sender's own task only, never its teammates' usage. `manager trace`
 shows each teammate under its sender, with its `thread`.
 

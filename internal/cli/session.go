@@ -276,10 +276,11 @@ func (in *input) failure() error {
 	return in.err
 }
 
-// killedLines is what text mode says after a second Ctrl-C: what got
-// SIGKILL and nothing more, then what no signal reaches.
+// killedLines is what text mode says after a second Ctrl-C, or the
+// SIGHUP or SIGTERM why names, ended a turn: what got SIGKILL and nothing
+// more, then what no signal reaches.
 // Satisfies: S1.13.1.
-func killedLines(k runtime.Killed, name string) string {
+func killedLines(k runtime.Killed, name, why string) string {
 	var parts []string
 	if k.Engines > 0 {
 		parts = append(parts, "the engine's process group")
@@ -300,11 +301,20 @@ func killedLines(k runtime.Killed, name string) string {
 			what = "killed: " + strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
 		}
 	}
-	text := fmt.Sprintf("\n%s; a second Ctrl-C ended Manager. Run manager session %s to talk again\n", what, name)
+	text := fmt.Sprintf("\n%s; %s ended Manager. Run manager session %s to talk again\n", what, why, name)
 	if k.Running > 0 {
 		text += "Manager's tool server still ran a second after its SIGKILL; the command groups it listed got theirs all the same\n"
 	}
 	return text + "A signal reaches no command inside a container and no process that left its command's group\n"
+}
+
+// signalName names SIGHUP, which a terminal sends as it closes, or
+// SIGTERM.
+func signalName(sig os.Signal) string {
+	if sig == syscall.SIGHUP {
+		return "SIGHUP"
+	}
+	return "SIGTERM"
 }
 
 // detachedInterrupted is what text mode says when Ctrl-C ends the wait for
@@ -333,11 +343,19 @@ func (o options) session() error {
 	}
 	name := o.args[0]
 	// In text mode Ctrl-C ends the running turn alone, below, and with no
-	// turn running it ends the session, as SIGTERM and the end of input do.
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	// turn running it ends the session, as SIGHUP, SIGTERM and the end of
+	// input do. Signals that come before the session is ready wait for it.
+	ctx, cancel := context.WithCancel(context.Background())
+	sigs := make(chan os.Signal, 1)
 	if o.json {
 		cancel()
 		ctx, cancel = interrupt()
+	} else {
+		signal.Notify(sigs, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM)
+		defer func() {
+			signal.Stop(sigs)
+			close(sigs)
+		}()
 	}
 	defer cancel()
 	enc := json.NewEncoder(os.Stdout)
@@ -520,35 +538,45 @@ func (o options) session() error {
 	}
 	// Ctrl-C ends the running turn and keeps the session. A second Ctrl-C
 	// before that turn has ended kills what the turn started and ends
-	// Manager at once. A detached session's turn runs in that session's
-	// own process, which no signal from here reaches, so there each Ctrl-C
-	// only ends the wait for the turn. With no turn running Ctrl-C ends the
-	// session, and from then on Ctrl-C has its usual effect: Manager ends
-	// at once, however far its cleanup has got.
+	// Manager at once, and so does a closed terminal's SIGHUP or a SIGTERM
+	// during a turn, teammates answering its messages included. A detached
+	// session's turn runs in that session's own process, which no signal
+	// from here reaches, so there each Ctrl-C only ends the wait for the
+	// turn, and SIGHUP or SIGTERM ends the session too. With no turn
+	// running any of them ends the session, and from then on each has its
+	// usual effect: Manager ends at once, however far its cleanup has got.
+	// Satisfies: S1.13.1, F1.11.
 	if !o.json {
-		ints := make(chan os.Signal, 1)
-		signal.Notify(ints, os.Interrupt)
-		defer func() {
-			signal.Stop(ints)
-			close(ints)
-		}()
 		go func() {
-			for range ints {
+			for sig := range sigs {
 				mu.Lock()
 				stop, again := stopTurn, stopping
 				stopping = stop != nil && local != nil
 				mu.Unlock()
+				ending := sig != os.Interrupt
 				switch {
-				case stop == nil:
-					signal.Stop(ints)
+				case stop == nil || ending && local == nil:
+					signal.Stop(sigs)
 					cancel()
+					if stop != nil {
+						stop()
+					}
 					return
-				case again:
+				case again || ending:
 					th.hold()
-					th.say(killedLines(runtime.KillRunning(), name))
-					// 130 is 128 and SIGINT's number 2, the status a shell
-					// reports for a command that Ctrl-C ended.
-					os.Exit(130)
+					why := "a second Ctrl-C"
+					if ending {
+						why = signalName(sig)
+					}
+					th.say(killedLines(runtime.KillRunning(), name, why))
+					// 128 and the signal's number, the status a shell reports
+					// for a command a signal ended: 130 for Ctrl-C's SIGINT,
+					// 129 for SIGHUP and 143 for SIGTERM.
+					number := 2
+					if s, ok := sig.(syscall.Signal); ok {
+						number = int(s)
+					}
+					os.Exit(128 + number)
 				default:
 					stop()
 				}

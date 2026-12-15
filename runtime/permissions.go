@@ -211,13 +211,13 @@ func (m messenger) Request(ctx context.Context, actor, reason, message string) (
 		return services.Reply{}, fmt.Errorf("expected a teammate, review, clarification or assistance, and a message up to %d bytes", services.RequestLimit)
 	}
 	// An approved message is sent as send sends it, Manager's line and all.
-	var closing string
+	var head string
 	answer, err := m.authorize(ctx, Permission{Tool: "manager.send", Target: actor, Reason: reason}, func(m messenger) (string, error) {
 		reply, err := m.Send(ctx, services.Message{Actor: actor, Message: message})
-		closing = reply.Closing
+		head = reply.Head
 		return reply.Answer, err
 	})
-	return services.Reply{Answer: answer, Closing: closing}, err
+	return services.Reply{Head: head, Answer: answer}, err
 }
 
 func (m messenger) authorize(ctx context.Context, want Permission, perform func(messenger) (string, error)) (string, error) {

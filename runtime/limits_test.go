@@ -39,9 +39,11 @@ func TestDailyLimits(t *testing.T) {
 	}
 }
 
-// A reply its sender's end cut short counts the usage measured until
-// then, so a missing final count never refuses its Actor for the rest of
-// the day; the same gap on any other task still does.
+// A reply whose Process records that its sender's end stopped it counts
+// the usage measured until then, so a missing final count never refuses
+// its Actor for the rest of the day. The same gap on a reply without that
+// record, one a manager stop ended or recovery found exited after a
+// crash, and on any task of the Actor's own still does.
 // Verifies: F1.14, F1.11.
 func TestCutReplyUsage(t *testing.T) {
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
@@ -51,8 +53,8 @@ func TestCutReplyUsage(t *testing.T) {
 	reg.Actors["coder"] = a
 	partial := &driver.Usage{Partial: true, CostUSD: &price, Tokens: &driver.Tokens{Input: 10, Output: 2}}
 	for _, status := range []string{"stopped", "exited"} {
-		reg.Processes = []Process{{Actor: "coder", Definition: a, Started: now, Status: status, RequestID: "message-1", From: "lead", Thread: "one", Usage: partial},
-			{Actor: "coder", Definition: a, Started: now, Status: status, RequestID: "message-2", From: "lead"}}
+		reg.Processes = []Process{{Actor: "coder", Definition: a, Started: now, Status: status, RequestID: "message-1", From: "lead", Thread: "one", Usage: partial, EndedBySender: true},
+			{Actor: "coder", Definition: a, Started: now, Status: status, RequestID: "message-2", From: "lead", EndedBySender: true}}
 		if got := reg.limit("coder", now); got != "" {
 			t.Fatal("a cut reply refused its Actor:", status, got)
 		}
@@ -60,7 +62,11 @@ func TestCutReplyUsage(t *testing.T) {
 		if got := reg.limit("coder", now); got != "token_limit" {
 			t.Fatal("a cut reply's measured usage did not count:", status, got)
 		}
-		reg.Processes[0].Usage, reg.Processes[0].From = partial, ""
+		reg.Processes[0].Usage, reg.Processes[0].EndedBySender = partial, false
+		if got := reg.limit("coder", now); got != "tokens_unavailable" {
+			t.Fatal("a reply its sender's end did not stop counted as measured:", status, got)
+		}
+		reg.Processes[0].EndedBySender, reg.Processes[0].From = true, ""
 		if got := reg.limit("coder", now); got != "tokens_unavailable" {
 			t.Fatal("a cut task of the Actor's own counted as measured:", status, got)
 		}

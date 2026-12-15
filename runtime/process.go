@@ -79,6 +79,12 @@ type Process struct {
 	// Thread names, for a reply to a message from the Actor From, the copy
 	// a teammate with a shell works in: the same thread continues it.
 	Thread string `json:"thread,omitempty"`
+
+	// EndedBySender records that the end of its sender's call stopped this
+	// reply: the stop path when the call ends, or a forced stop just before
+	// it kills the run. Only such a reply counts its measured usage alone
+	// against its daily limits.
+	EndedBySender bool `json:"ended_by_sender,omitempty"`
 }
 
 func (p Process) active() bool { return p.Status == "running" || p.Status == "starting" }
@@ -168,6 +174,10 @@ func (h *Host) recover(r *Registry) error {
 			p.finish("exited")
 			_ = os.Remove(h.socket(p.ID))
 			_ = os.Remove(h.stopPath(p.ID))
+			// What a Manager that ended without its cleanup left listed:
+			// command groups and teammates' engines whose leaders are still
+			// the processes their entries name by start time.
+			shell.EndListed(h.groupsPath(p.ID))
 			changed = true
 		} else if p.Status == "starting" {
 			if _, err := h.exchange(p.ID, request{Op: "ping"}); err == nil {

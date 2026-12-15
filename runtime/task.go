@@ -522,8 +522,11 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		if p.InboxBinding != "" {
 			box = p.mailbox()
 		}
-		if runErr != nil && context.Cause(ctx) == errStopped && runErr.Error() == "interrupted" {
+		if runErr != nil && errors.Is(context.Cause(ctx), errStopped) && runErr.Error() == "interrupted" {
 			p.Failure = "interrupted"
+			// Only the stop its sender's end made lets a reply count the
+			// usage measured until then (Process.cut).
+			p.EndedBySender = p.EndedBySender || context.Cause(ctx) == errSenderEnded
 			p.finish("stopped")
 		} else if runErr != nil {
 			p.Failure, p.Cause = runErr.Error(), p.cause(runErr)

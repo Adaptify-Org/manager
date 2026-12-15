@@ -388,13 +388,16 @@ func (t *theme) finish(status string) {
 
 // sentReply is one manager.send call as the run's record keeps it when
 // the call ends: the teammate, the thread, the status and code its reply
-// ended with, and the milliseconds it took.
+// ended with, the milliseconds it took, and the Process that answered and
+// the change in its copy. Manager wrote each, never the teammate.
 type sentReply struct {
-	Actor  string `json:"actor"`
-	Thread string `json:"thread"`
-	Status string `json:"status"`
-	Error  string `json:"error"`
-	MS     int64  `json:"ms"`
+	Actor   string `json:"actor"`
+	Thread  string `json:"thread"`
+	Status  string `json:"status"`
+	Error   string `json:"error"`
+	MS      int64  `json:"ms"`
+	Process string `json:"process"`
+	Change  string `json:"change"`
 }
 
 func readReply(body string) (sentReply, bool) {
@@ -417,14 +420,37 @@ func (c sentReply) outcome() (bool, string) {
 }
 
 // line is the call's line without the theme: the teammate, the thread,
-// and a check with the time or a cross with the code.
+// a check with the time or a cross with the code, and the Process and its
+// change.
 func (c sentReply) line() string {
 	ok, text := c.outcome()
 	mark := "✗ "
 	if ok {
 		mark = "✓ "
 	}
-	return "↳ " + visible(c.Actor) + c.thread(visible(c.Thread)) + "  " + mark + visible(text)
+	return "↳ " + visible(c.Actor) + c.thread(visible(c.Thread)) + "  " + mark + visible(text) + c.ids(false)
+}
+
+// ids is the Process that answered and what changed in its copy, each
+// after two spaces, or nothing for a send no task answered. short gives a
+// change by its first 12 digits, as the theme shows it.
+func (c sentReply) ids(short bool) string {
+	if c.Process == "" {
+		return ""
+	}
+	text := "  Process " + visible(c.Process)
+	switch change := visible(c.Change); {
+	case change == "":
+	case change == "none":
+		text += "  no change"
+	case change == "unavailable":
+		text += "  change not captured"
+	case short && len(change) > 12:
+		text += "  change " + change[:12] + "…"
+	default:
+		text += "  change " + change
+	}
+	return text
 }
 
 // thread is the space and thread after the teammate, or nothing for a
@@ -438,7 +464,8 @@ func (c sentReply) thread(shown string) string {
 
 // replyLine prints a manager.send call's one line: the accent arrow, the
 // teammate, its thread dim, then a green check with the time it took, or
-// a red cross with stopped or the code.
+// a red cross with stopped or the code, and dim the Process and its
+// change.
 // Satisfies: S1.13.1.
 func (t *theme) replyLine(c sentReply) {
 	ok, text := c.outcome()
@@ -446,7 +473,11 @@ func (t *theme) replyLine(c sentReply) {
 	if ok {
 		outcome, plain = styleOK+"✓"+styleReset+" "+styleDim+text+styleReset, "✓ "+text
 	}
-	room := max(t.width()-columns("↳ "+visible(c.Actor)+"   "+plain), commandShown)
+	ids := c.ids(true)
+	if ids != "" {
+		outcome += styleDim + ids + styleReset
+	}
+	room := max(t.width()-columns("↳ "+visible(c.Actor)+"   "+plain+ids), commandShown)
 	t.toolLine(styleAccent + "↳" + styleReset + " " + visible(c.Actor) + c.thread(styleDim+fit(visible(c.Thread), room)+styleReset) + "  " + outcome)
 }
 
