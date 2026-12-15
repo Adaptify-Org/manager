@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"manager/internal/testenv"
 )
 
 // Verifies: F1.21, S1.21.1, F1.25.
@@ -20,6 +22,7 @@ func TestDevelopment(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS")
 	}
+	testenv.NeedSandbox(t)
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +163,7 @@ func TestDevelopmentLimits(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS")
 	}
+	testenv.NeedSandbox(t)
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -305,6 +309,7 @@ func TestDevelopmentTurns(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS")
 	}
+	testenv.NeedSandbox(t)
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -321,7 +326,7 @@ func TestDevelopmentTurns(t *testing.T) {
 			t.Fatal(err, string(out))
 		}
 	}
-	sockets, err := os.MkdirTemp("/tmp", "shell-turns-")
+	sockets, err := os.MkdirTemp(testenv.Temp(), "shell-turns-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,6 +386,7 @@ func TestDevelopmentTemp(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS")
 	}
+	testenv.NeedSandbox(t)
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -404,7 +410,7 @@ func TestDevelopmentTemp(t *testing.T) {
 	if len(link+"/app.sock") >= 104 || !strings.HasPrefix(link, "/private/tmp/m-") {
 		t.Fatal("long link", link)
 	}
-	outside, err := os.MkdirTemp("/tmp", "shell-temp-")
+	outside, err := os.MkdirTemp(testenv.Temp(), "shell-temp-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,6 +535,7 @@ func TestDevelopmentRead(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS")
 	}
+	testenv.NeedSandbox(t)
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

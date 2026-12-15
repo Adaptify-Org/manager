@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"manager/internal/testenv"
 	"manager/runtime"
 )
 
@@ -26,6 +27,7 @@ import (
 // application names its project and reaches the handoff through run and api,
 // once through Docker Agent and once through a claude account's Claude CLI.
 func TestReviewHandoff(t *testing.T) {
+	testenv.NeedSandbox(t)
 	for _, account := range []string{"docker-agent", "claude"} {
 		t.Run(account, func(t *testing.T) { reviewHandoff(t, account) })
 	}
@@ -88,6 +90,7 @@ func reviewHandoff(t *testing.T, account string) {
 	write(t, file, string(team)+"    instances: true\n")
 	model, agentfile := "openai/gpt-5", filepath.Join(s.dir, "Agentfile")
 	if account == "claude" {
+		testenv.NeedUserName(t)
 		model = "anthropic/claude-sonnet-4-5"
 		write(t, agentfile, "version: 1\ndriver: docker-agent\nmodel: "+model+"\ntimeout_seconds: 90\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 	}

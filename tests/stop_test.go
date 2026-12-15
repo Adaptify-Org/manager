@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"manager/internal/testenv"
 )
 
 // A run stopped during a long command in its development copy leaves
@@ -33,6 +35,8 @@ func TestStopDevelopment(t *testing.T) {
 	if goruntime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
 	}
+	testenv.NeedSandbox(t)
+	testenv.NeedUserName(t)
 	s := newSandbox(t)
 	parent, err := filepath.EvalSymlinks(filepath.Dir(s.home))
 	if err != nil {

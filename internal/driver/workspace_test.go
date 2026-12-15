@@ -15,6 +15,7 @@ import (
 
 	"manager/agent"
 	"manager/internal/shell"
+	"manager/internal/testenv"
 	"manager/internal/volume"
 )
 
@@ -24,7 +25,7 @@ import (
 // Verifies: F1.20, F1.21, S1.20.3.
 func TestWorkspaceScope(t *testing.T) {
 	// Keep the socket path below the macOS Unix socket length limit.
-	dir, err := os.MkdirTemp("/tmp", "mgr-scope-")
+	dir, err := os.MkdirTemp(testenv.Temp(), "mgr-scope-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +203,7 @@ const (
 func pinnedProfile(t *testing.T, list string) (string, string) {
 	t.Helper()
 	// A short folder of this test's own, as a socket path has a length limit.
-	dir, err := os.MkdirTemp("/tmp", "mgr-pin-")
+	dir, err := os.MkdirTemp(testenv.Temp(), "mgr-pin-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +315,7 @@ func TestDevelopmentKeysPinned(t *testing.T) {
 		t.Skip("development checkouts need macOS")
 	}
 	// A short folder of this test's own, as a socket path has a length limit.
-	dir, err := os.MkdirTemp("/tmp", "mgr-pin-")
+	dir, err := os.MkdirTemp(testenv.Temp(), "mgr-pin-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,11 +328,8 @@ func TestDevelopmentKeysPinned(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	listener, err := net.Listen("unix", filepath.Join(dir, "docker.sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
+	// Resolved, the folder may be too long for a socket.
+	testenv.Listen(t, filepath.Join(dir, "docker.sock"))
 	home := t.TempDir()
 	pinnedDevelopment(t, dir, home, "")
 	a := agent.Actor{Identity: "team", Role: "builder", Connection: "primary", Networks: []string{"team"},

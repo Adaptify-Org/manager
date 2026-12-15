@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"manager/internal/testenv"
 )
 
 const firstProcess, secondProcess = "AAAAAAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBBBBBB"
@@ -362,6 +364,7 @@ func TestOutputClean(t *testing.T) {
 // Process keeps its earlier files.
 // Verifies: F1.25.
 func TestRecordSandbox(t *testing.T) {
+	testenv.NeedSandbox(t)
 	tmp, source := developmentSource(t)
 	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{10})
 	other := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{11})

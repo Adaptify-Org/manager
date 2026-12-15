@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"manager/internal/testenv"
 )
 
 // pseudoTerminal opens a pseudo terminal, so that a session reading tty
@@ -22,6 +24,7 @@ import (
 // typed lines, and "\x04" at the start of a line, Ctrl-D, ends the input.
 func pseudoTerminal(t *testing.T) (keys, tty *os.File) {
 	t.Helper()
+	testenv.NeedTerminal(t)
 	keys, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)

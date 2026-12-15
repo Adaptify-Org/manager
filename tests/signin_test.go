@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"manager/internal/testenv"
 )
 
 // The operator signs a chatgpt account on Docker Agent in to ChatGPT with
@@ -129,7 +131,7 @@ func TestChatGPTShellLock(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
-	sockets, err := os.MkdirTemp("/tmp", "mgr-lock-")
+	sockets, err := os.MkdirTemp(testenv.Temp(), "mgr-lock-")
 	if err != nil {
 		t.Fatal(err)
 	}

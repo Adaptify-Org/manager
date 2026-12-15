@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"manager/internal/testenv"
 )
 
 // storedRun is one run of the protocol fixture that stored its
@@ -54,6 +56,7 @@ func gone(path string) bool {
 // starts on its notes.
 // Verifies: F1.13, S1.9.2, F1.14, F1.23.
 func TestConversation(t *testing.T) {
+	testenv.NeedUserName(t)
 	s, path, login, folder, env := hostSandbox(t)
 	home := filepath.Dir(path)
 	// Four turns of 15 tokens and $0.25 stay under these limits and a
@@ -106,6 +109,7 @@ func TestConversation(t *testing.T) {
 // conversation with the notes and the record line, as a first turn does.
 // Verifies: F1.13, S1.9.2.
 func TestConversationLost(t *testing.T) {
+	testenv.NeedUserName(t)
 	s, _, login, folder, env := hostSandbox(t)
 	var out bytes.Buffer
 	cmd := talk(t.Context(), s, folder, env, &out)
@@ -151,6 +155,7 @@ host fixture turn
 // Actor's folder stay, and the operator is told of the link.
 // Verifies: F1.13.
 func TestConversationLeftovers(t *testing.T) {
+	testenv.NeedUserName(t)
 	s, path, login, folder, env := hostSandbox(t)
 	home := filepath.Dir(path)
 	session := func() string {
@@ -209,6 +214,7 @@ func TestConversationLeftovers(t *testing.T) {
 // its own, with every other argument the same.
 // Verifies: F1.13, S1.9.2.
 func TestConversationScope(t *testing.T) {
+	testenv.NeedUserName(t)
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent\nmodel: anthropic/claude-sonnet-4-5")
 	dir := realDir(t)

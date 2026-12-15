@@ -9,6 +9,7 @@ import (
 
 	"manager/agent"
 	"manager/internal/driver"
+	"manager/internal/testenv"
 )
 
 // Failed calls and delegated calls count against the applicable budgets.
@@ -79,7 +80,7 @@ func TestCutReplyUsage(t *testing.T) {
 // never a measurement that could admit more work.
 // Verifies: F1.14, F2.17.
 func TestKilledOwnerUsage(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "ar-")
+	home, err := os.MkdirTemp(testenv.Temp(), "ar-")
 	if err != nil {
 		t.Fatal(err)
 	}

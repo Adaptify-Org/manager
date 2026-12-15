@@ -15,6 +15,7 @@ import (
 	"manager/agent"
 	"manager/internal/driver"
 	"manager/internal/shell"
+	"manager/internal/testenv"
 )
 
 // A worker that owns a lease but has no socket may still be starting.
@@ -22,7 +23,7 @@ import (
 // Read-only previews must observe the exit without persisting recovery.
 // Verifies: F1.3, F2.3.
 func TestRecovery(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "ar-")
+	home, err := os.MkdirTemp(testenv.Temp(), "ar-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestRefuseDamagedState(t *testing.T) {
 // spared, and the folder goes.
 // Verifies: F1.11, F1.14, S1.13.1.
 func TestRecoverAbandonedReply(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "ar-")
+	home, err := os.MkdirTemp(testenv.Temp(), "ar-")
 	if err != nil {
 		t.Fatal(err)
 	}

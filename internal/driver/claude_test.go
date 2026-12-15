@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"manager/internal/testenv"
+
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -190,31 +192,35 @@ func TestClaudeCommand(t *testing.T) {
 	if args, err := task.claudeArgs("abc", json.RawMessage(shape)); err != nil || !slices.Equal(args, shaped) {
 		t.Fatal(args, err)
 	}
-	// The caller's HOME and USER never reach the CLI.
-	t.Setenv("HOME", "/caller/home")
-	t.Setenv("USER", "caller-user")
-	account, err := user.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd, err := task.profile.claude(t.Context(), dir, args...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, v := range cmd.Env {
-		name, _, _ := strings.Cut(v, "=")
-		names = append(names, name)
-	}
-	if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "USER", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT"}) ||
-		cmd.Env[7] != "MCP_TOOL_TIMEOUT=2147483647" || cmd.Env[8] != "MCP_TIMEOUT=60000" ||
-		cmd.Env[0] != "PATH=/opt/claude/bin:/usr/bin:/bin" || cmd.Env[1] != "HOME="+account.HomeDir || cmd.Env[3] != "CLAUDE_CONFIG_DIR="+dir ||
-		cmd.Env[6] != "USER="+account.Username || account.Username == "caller-user" || cmd.Dir != dir {
-		t.Fatal(cmd.Env)
-	}
-	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid || cmd.Cancel == nil {
-		t.Fatal("the CLI does not run in its own process group")
-	}
+	// Its own subtest, as it needs the system account's name.
+	t.Run("system account", func(t *testing.T) {
+		// The caller's HOME and USER never reach the CLI.
+		t.Setenv("HOME", "/caller/home")
+		t.Setenv("USER", "caller-user")
+		testenv.NeedUserName(t)
+		account, err := user.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd, err := task.profile.claude(t.Context(), dir, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, v := range cmd.Env {
+			name, _, _ := strings.Cut(v, "=")
+			names = append(names, name)
+		}
+		if !slices.Equal(names, []string{"PATH", "HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "ENABLE_TOOL_SEARCH", "DISABLE_AUTOUPDATER", "USER", "MCP_TOOL_TIMEOUT", "MCP_TIMEOUT"}) ||
+			cmd.Env[7] != "MCP_TOOL_TIMEOUT=2147483647" || cmd.Env[8] != "MCP_TIMEOUT=60000" ||
+			cmd.Env[0] != "PATH=/opt/claude/bin:/usr/bin:/bin" || cmd.Env[1] != "HOME="+account.HomeDir || cmd.Env[3] != "CLAUDE_CONFIG_DIR="+dir ||
+			cmd.Env[6] != "USER="+account.Username || account.Username == "caller-user" || cmd.Dir != dir {
+			t.Fatal(cmd.Env)
+		}
+		if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid || cmd.Cancel == nil {
+			t.Fatal("the CLI does not run in its own process group")
+		}
+	})
 	for _, name := range []string{"Bash", "REPL", "Monitor", "CronCreate", "EnterWorktree", "TaskStop", "SendMessage"} {
 		if !slices.Contains(strings.Split(claudeDenied, ","), name) {
 			t.Fatal("not denied by name:", name)

@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"manager/internal/driver"
+	"manager/internal/testenv"
 )
 
 // notesEngine stands in for Docker Agent. It needs the instruction that
@@ -52,7 +53,7 @@ func TestActorNotes(t *testing.T) {
 
 func actorNotes(t *testing.T, account string) {
 	s := newSandbox(t)
-	sockets, err := os.MkdirTemp("/tmp", "mgr-notes-")
+	sockets, err := os.MkdirTemp(testenv.Temp(), "mgr-notes-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +74,7 @@ actors:
 `)
 	model, engine := "openai/gpt-5", notesEngine
 	if account == "claude" {
+		testenv.NeedUserName(t)
 		model, engine = "anthropic/claude-sonnet-4-5", notesClaude
 	}
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")

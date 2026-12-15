@@ -9,6 +9,8 @@ import (
 	"testing"
 	"unsafe"
 
+	"manager/internal/testenv"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -16,6 +18,7 @@ import (
 // the test's own terminal, and returns its terminal end.
 func pseudoTerminal(t *testing.T) *os.File {
 	t.Helper()
+	testenv.NeedTerminal(t)
 	keys, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)

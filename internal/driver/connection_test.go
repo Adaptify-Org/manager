@@ -14,6 +14,7 @@ import (
 
 	"manager/agent"
 	"manager/internal/shell"
+	"manager/internal/testenv"
 )
 
 func builder(connection string) agent.Actor {
@@ -202,11 +203,8 @@ func TestGrantsApart(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		return
 	}
-	listener, err := net.Listen("unix", filepath.Join(base, "s"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
+	// Resolved, the folder may be too long for a socket.
+	testenv.Listen(t, filepath.Join(base, "s"))
 	shell := fmt.Sprintf(", mcp: {manager: [shell]}, shell: {persist: true, executable: %q, socket: %q, image: \"sha256:%s\"}", exe, filepath.Join(base, "s"), strings.Repeat("a", 64))
 	for checkout, want := range map[string]string{
 		fmt.Sprintf("{root: %q, branch: main}", work):                "",
@@ -242,11 +240,8 @@ func TestReadFoldersApart(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("unix", filepath.Join(base, "s"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
+	// Resolved, the folder may be too long for a socket.
+	testenv.Listen(t, filepath.Join(base, "s"))
 	extra := ""
 	check := func(read []string, want string) {
 		t.Helper()
@@ -311,7 +306,7 @@ func TestReadFoldersApart(t *testing.T) {
 // Verifies: F1.10, F1.20, S1.20.3.
 func TestModelAccounts(t *testing.T) {
 	// Keep the socket path below the macOS Unix socket length limit.
-	dir, err := os.MkdirTemp("/tmp", "mgr-accounts-")
+	dir, err := os.MkdirTemp(testenv.Temp(), "mgr-accounts-")
 	if err != nil {
 		t.Fatal(err)
 	}

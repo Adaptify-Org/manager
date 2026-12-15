@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"manager/internal/testenv"
 	"manager/runtime"
 )
 
@@ -23,6 +24,7 @@ import (
 // of its own model alone.
 // Verifies: F1.10, S1.20.3, F1.20, F2.14.
 func TestAccountTurns(t *testing.T) {
+	testenv.NeedUserName(t)
 	s := newSandbox(t)
 	accountHost(t, s)
 	agentDir, agentExe := agentLogin(t)
@@ -161,6 +163,7 @@ connections:
 // to a turn on the other account of the same instance.
 // Verifies: S1.20.3.
 func TestAccountApproval(t *testing.T) {
+	testenv.NeedUserName(t)
 	dir, login := t.TempDir(), realDir(t)
 	exe := filepath.Join(t.TempDir(), "provider")
 	if out, err := exec.Command("go", "build", "-o", exe, "./testdata/permission").CombinedOutput(); err != nil {
@@ -270,6 +273,7 @@ connections:
 // runs as its own process.
 // Verifies: F1.10.
 func TestAccountWake(t *testing.T) {
+	testenv.NeedUserName(t)
 	s := newSandbox(t)
 	agentDir, agentExe := agentLogin(t)
 	claudeDir, claudeExe := claudeLogin(t)

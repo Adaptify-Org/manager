@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"manager/internal/testenv"
 )
 
 // A downloaded archive contains a runnable team and all required notices.
@@ -47,7 +49,7 @@ func TestStandaloneInstallation(t *testing.T) {
 
 	// Keep the socket path short on macOS, even if the archive lives deep
 	// inside the build directory.
-	root, err := os.MkdirTemp("/tmp", "mgr-install-")
+	root, err := os.MkdirTemp(testenv.Temp(), "mgr-")
 	if err != nil {
 		t.Fatal(err)
 	}

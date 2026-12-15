@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"manager/internal/testenv"
 	"manager/runtime"
 )
 
@@ -32,6 +33,8 @@ func sendSandbox(t *testing.T, tools string) (s sandbox, path, login, folder str
 	if goruntime.GOOS != "darwin" {
 		t.Skip("macOS development copies")
 	}
+	testenv.NeedSandbox(t)
+	testenv.NeedUserName(t)
 	s = newSandbox(t)
 	parent, err := filepath.EvalSymlinks(filepath.Dir(s.home))
 	if err != nil {

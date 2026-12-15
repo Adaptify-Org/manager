@@ -3,6 +3,8 @@ package tests
 import (
 	"io"
 	"strings"
+
+	"manager/internal/testenv"
 )
 
 // onTerminal runs a command with its standard output and error on a
@@ -11,6 +13,7 @@ import (
 // print its text view: piped, it prints JSON.
 func (s sandbox) onTerminal(args ...string) (string, bool) {
 	s.t.Helper()
+	testenv.NeedTerminal(s.t)
 	keys, tty := pseudoTerminal(s.t)
 	cmd := s.command(s.t.Context(), args...)
 	cmd.Stdout, cmd.Stderr = tty, tty

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"manager/internal/services"
+	"manager/internal/testenv"
 )
 
 // The note names the copy's commit and the branch's head in 12 digits,
@@ -168,6 +169,7 @@ func TestPull(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS")
 	}
+	testenv.NeedSandbox(t)
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

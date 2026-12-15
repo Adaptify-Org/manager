@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"manager/internal/driver"
+	"manager/internal/testenv"
 )
 
 // failure is a code with the cause a failed run should carry.
@@ -117,70 +118,75 @@ session=$2
 			"empty": {"init_missing", driver.Cause{Reason: "empty"}},
 		})},
 	} {
-		s := newSandbox(t)
-		path := s.register("chat", "docker-agent\nmodel: "+engine.model)
-		dir := realDir(t)
-		for name, reply := range engine.replies {
-			write(t, filepath.Join(dir, name), reply)
-		}
-		write(t, path, fmt.Sprintf(`version: 3
+		t.Run(engine.driver, func(t *testing.T) {
+			if engine.driver == "claude" {
+				testenv.NeedUserName(t)
+			}
+			s := newSandbox(t)
+			path := s.register("chat", "docker-agent\nmodel: "+engine.model)
+			dir := realDir(t)
+			for name, reply := range engine.replies {
+				write(t, filepath.Join(dir, name), reply)
+			}
+			write(t, path, fmt.Sprintf(`version: 3
 accounts:
   main: {provider: %s, driver: %s, executable: %q, config_dir: %q}
 connections:
   approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, providerOf(engine.model), engine.driver, script(t, dir, engine.driver, engine.script), dir))
-		var outputs []string
-		for name, want := range engine.want {
-			r := s.task("chat", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":%q,"schema":%s}}`, name, name, schema), false)
-			data, _ := json.Marshal(r)
-			if r.Error != want.code || r.Cause == nil || *r.Cause != want.cause || r.ProcessID == "" {
-				t.Fatal(engine.driver, name, string(data))
-			}
-			outputs = append(outputs, string(data), s.run("events", "--process", r.ProcessID, "--json"), s.run("trace", name))
-		}
-		// Every place that shows the code shows the cause beside it.
-		var p string
-		for _, q := range s.registry().Processes {
-			if q.RequestID == "missing" {
-				if q.Failure != missing.code || q.Cause == nil || *q.Cause != missing.cause {
-					t.Fatal(engine.driver, q)
+			var outputs []string
+			for name, want := range engine.want {
+				r := s.task("chat", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":%q,"schema":%s}}`, name, name, schema), false)
+				data, _ := json.Marshal(r)
+				if r.Error != want.code || r.Cause == nil || *r.Cause != want.cause || r.ProcessID == "" {
+					t.Fatal(engine.driver, name, string(data))
 				}
-				p = q.ID
+				outputs = append(outputs, string(data), s.run("events", "--process", r.ProcessID, "--json"), s.run("trace", name))
 			}
-		}
-		contains(t, s.run("events", "--process", p, "--json"), `"error":"invalid_result","cause":{"reason":"missing","path":"/verdict"}`)
-		contains(t, s.run("events", "--process", p), "error=invalid_result cause=missing path=/verdict")
-		var stats bytes.Buffer
-		if err := json.Compact(&stats, []byte(s.run("stats", "--details", "--json"))); err != nil {
-			t.Fatal(err)
-		}
-		contains(t, stats.String(), `"failure":"invalid_result","cause":{"reason":"missing","path":"/verdict"}`)
-		for _, out := range []string{s.run("process", "inspect", p), s.run("history", "chat")} {
-			var flat bytes.Buffer
-			if err := json.Compact(&flat, []byte(out)); err != nil {
+			// Every place that shows the code shows the cause beside it.
+			var p string
+			for _, q := range s.registry().Processes {
+				if q.RequestID == "missing" {
+					if q.Failure != missing.code || q.Cause == nil || *q.Cause != missing.cause {
+						t.Fatal(engine.driver, q)
+					}
+					p = q.ID
+				}
+			}
+			contains(t, s.run("events", "--process", p, "--json"), `"error":"invalid_result","cause":{"reason":"missing","path":"/verdict"}`)
+			contains(t, s.run("events", "--process", p), "error=invalid_result cause=missing path=/verdict")
+			var stats bytes.Buffer
+			if err := json.Compact(&stats, []byte(s.run("stats", "--details", "--json"))); err != nil {
 				t.Fatal(err)
 			}
-			contains(t, flat.String(), `"failure":"invalid_result","cause":{"reason":"missing","path":"/verdict"}`)
-			outputs = append(outputs, out)
-		}
-		contains(t, s.run("stats", "chat"), "error=invalid_result cause=missing path=/verdict")
-		contains(t, s.run("trace", "missing"), "error=invalid_result cause=missing path=/verdict")
-		outputs = append(outputs, s.run("stats", "--details", "--json"), s.run("stats", "chat"), s.run("logs", "chat"))
-		for _, out := range outputs {
-			if strings.Contains(out, "marker") {
-				t.Fatal(engine.driver, "answer text in", out)
+			contains(t, stats.String(), `"failure":"invalid_result","cause":{"reason":"missing","path":"/verdict"}`)
+			for _, out := range []string{s.run("process", "inspect", p), s.run("history", "chat")} {
+				var flat bytes.Buffer
+				if err := json.Compact(&flat, []byte(out)); err != nil {
+					t.Fatal(err)
+				}
+				contains(t, flat.String(), `"failure":"invalid_result","cause":{"reason":"missing","path":"/verdict"}`)
+				outputs = append(outputs, out)
 			}
-		}
-		// What the engine said about its failure reaches only the
-		// operator's file that trace names, never an application.
-		contains(t, s.engineOutput("event"), "engine-words in its error event", "engine-words on stderr for event")
-		contains(t, s.engineOutput("broke"), "engine-words on stderr for broke")
-		for _, out := range append(outputs, s.run("trace", "event", "--json")) {
-			if strings.Contains(out, "engine-words") {
-				t.Fatal(engine.driver, "engine words in", out)
+			contains(t, s.run("stats", "chat"), "error=invalid_result cause=missing path=/verdict")
+			contains(t, s.run("trace", "missing"), "error=invalid_result cause=missing path=/verdict")
+			outputs = append(outputs, s.run("stats", "--details", "--json"), s.run("stats", "chat"), s.run("logs", "chat"))
+			for _, out := range outputs {
+				if strings.Contains(out, "marker") {
+					t.Fatal(engine.driver, "answer text in", out)
+				}
 			}
-		}
-		s.checkPrivate()
+			// What the engine said about its failure reaches only the
+			// operator's file that trace names, never an application.
+			contains(t, s.engineOutput("event"), "engine-words in its error event", "engine-words on stderr for event")
+			contains(t, s.engineOutput("broke"), "engine-words on stderr for broke")
+			for _, out := range append(outputs, s.run("trace", "event", "--json")) {
+				if strings.Contains(out, "engine-words") {
+					t.Fatal(engine.driver, "engine words in", out)
+				}
+			}
+			s.checkPrivate()
+		})
 	}
 }
 
@@ -219,31 +225,36 @@ func TestToolFailureCause(t *testing.T) {
 		{"docker-agent", "openai/gpt-5"},
 		{"claude", "anthropic/claude-sonnet-4-5"},
 	} {
-		s := newSandbox(t)
-		doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n", 1)
-		write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: "+engine.model+"\npermissions: [mcp.call]\nmcp: {manager: [list, send]}\n")
-		messageSetup(s, doc)
-		write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
+		t.Run(engine.driver, func(t *testing.T) {
+			if engine.driver == "claude" {
+				testenv.NeedUserName(t)
+			}
+			s := newSandbox(t)
+			doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n", 1)
+			write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: "+engine.model+"\npermissions: [mcp.call]\nmcp: {manager: [list, send]}\n")
+			messageSetup(s, doc)
+			write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
   main: {provider: %s, driver: %s, executable: %q, config_dir: %q}
 connections:
   work: {actor: runner, identity: app, role: builder, accounts: [main], networks: [team], mcp: {manager: [list, send]}}
 `, providerOf(engine.model), engine.driver, exe, realDir(t)))
-		// A later call of a tool that only the engine failed does not read
-		// as an earlier call the server failed.
-		for _, tc := range []struct{ prompt, tool, reason string }{
-			{"list", "list", "invalid_arguments"}, {"send", "send", "unavailable"}, {"stale", "list", "unreported"},
-		} {
-			r := s.task("runner", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":"tool error fixture %s"}}`, tc.prompt, tc.prompt), false)
-			if want := (driver.Cause{Reason: tc.reason, Tool: "manager." + tc.tool}); r.Error != "tool_failed" || r.Cause == nil || *r.Cause != want {
-				t.Fatal(engine.driver, r)
+			// A later call of a tool that only the engine failed does not read
+			// as an earlier call the server failed.
+			for _, tc := range []struct{ prompt, tool, reason string }{
+				{"list", "list", "invalid_arguments"}, {"send", "send", "unavailable"}, {"stale", "list", "unreported"},
+			} {
+				r := s.task("runner", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":"tool error fixture %s"}}`, tc.prompt, tc.prompt), false)
+				if want := (driver.Cause{Reason: tc.reason, Tool: "manager." + tc.tool}); r.Error != "tool_failed" || r.Cause == nil || *r.Cause != want {
+					t.Fatal(engine.driver, r)
+				}
 			}
-		}
-		for _, p := range s.registry().Processes {
-			if p.ToolFailures != nil {
-				t.Fatal(engine.driver, "a tool failure outlived its run", p.ToolFailures)
+			for _, p := range s.registry().Processes {
+				if p.ToolFailures != nil {
+					t.Fatal(engine.driver, "a tool failure outlived its run", p.ToolFailures)
+				}
 			}
-		}
-		s.checkPrivate()
+			s.checkPrivate()
+		})
 	}
 }

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"manager/internal/testenv"
 )
 
 // A session turn of an Actor whose shell is a development copy gets no
@@ -319,6 +321,7 @@ func TestConversationStore(t *testing.T) {
 // lost it.
 // Verifies: F1.13, S1.9.2.
 func TestConversationStopped(t *testing.T) {
+	testenv.NeedUserName(t)
 	home, config := t.TempDir(), t.TempDir()
 	cli := filepath.Join(t.TempDir(), "claude")
 	profile := claudeProfile("chat", config)

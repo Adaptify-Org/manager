@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"manager/internal/testenv"
 )
 
 // Verifies: S1.21.2.
@@ -26,52 +28,56 @@ func TestCandidateChecks(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
 	}
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := Config{store: filepath.Join(dir, "check"), review: true}
-	t.Cleanup(func() { dropTemp(c.store + ".dev") })
-	for _, sub := range []string{"repo", "home", "tmp"} {
-		if err := os.MkdirAll(filepath.Join(c.store+".dev", sub), 0700); err != nil {
+	// Its own subtest, as it needs a nested sandbox.
+	t.Run("sandboxed", func(t *testing.T) {
+		testenv.NeedSandbox(t)
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	_, err = c.transfer(t.Context(), `set -eu
+		c := Config{store: filepath.Join(dir, "check"), review: true}
+		t.Cleanup(func() { dropTemp(c.store + ".dev") })
+		for _, sub := range []string{"repo", "home", "tmp"} {
+			if err := os.MkdirAll(filepath.Join(c.store+".dev", sub), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err = c.transfer(t.Context(), `set -eu
 git init -q --template= -b instance
 git commit -qm base --allow-empty
 echo 'if' >bad.sh
 git add bad.sh
 `)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Manager's own Git work ends at gitWait. A fixed check runs on, as
-	// only the task's time bounds it.
-	bound := gitWait
-	defer func() { gitWait = bound }()
-	gitWait = 200 * time.Millisecond
-	if _, err := c.transfer(t.Context(), "sleep 1"); err == nil {
-		t.Fatal("Git work ran past gitWait")
-	}
-	if _, err := c.sandboxed(t.Context(), "sleep 1"); err != nil {
-		t.Fatal("a check stopped at gitWait", err)
-	}
-	gitWait = bound
-	cmds, _ = candidateChecks([]byte("bad.sh\x00"))
-	if id, status := c.bundle(t.Context(), true, cmds, "passed"); id != "" || status != "checks_failed" {
-		t.Fatal(id, status, strings.Join(cmds, ","))
-	}
-	if files, err := filepath.Glob(filepath.Join(dir, "*.bundle")); err != nil || len(files) != 0 {
-		t.Fatal("retained a failed candidate", files, err)
-	}
-	// Asked for no checks, the same change is stored as a candidate whose
-	// checks read not_run.
-	id, status := c.bundle(t.Context(), false, nil, NotRun)
-	if files, err := filepath.Glob(filepath.Join(dir, "*.bundle")); !gitObject.MatchString(id) || status != "not_run" ||
-		err != nil || len(files) != 1 || files[0] != filepath.Join(dir, id+".bundle") {
-		t.Fatal(id, status, files, err)
-	}
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Manager's own Git work ends at gitWait. A fixed check runs on, as
+		// only the task's time bounds it.
+		bound := gitWait
+		defer func() { gitWait = bound }()
+		gitWait = 200 * time.Millisecond
+		if _, err := c.transfer(t.Context(), "sleep 1"); err == nil {
+			t.Fatal("Git work ran past gitWait")
+		}
+		if _, err := c.sandboxed(t.Context(), "sleep 1"); err != nil {
+			t.Fatal("a check stopped at gitWait", err)
+		}
+		gitWait = bound
+		cmds, _ = candidateChecks([]byte("bad.sh\x00"))
+		if id, status := c.bundle(t.Context(), true, cmds, "passed"); id != "" || status != "checks_failed" {
+			t.Fatal(id, status, strings.Join(cmds, ","))
+		}
+		if files, err := filepath.Glob(filepath.Join(dir, "*.bundle")); err != nil || len(files) != 0 {
+			t.Fatal("retained a failed candidate", files, err)
+		}
+		// Asked for no checks, the same change is stored as a candidate whose
+		// checks read not_run.
+		id, status := c.bundle(t.Context(), false, nil, NotRun)
+		if files, err := filepath.Glob(filepath.Join(dir, "*.bundle")); !gitObject.MatchString(id) || status != "not_run" ||
+			err != nil || len(files) != 1 || files[0] != filepath.Join(dir, id+".bundle") {
+			t.Fatal(id, status, files, err)
+		}
+	})
 }
 
 // Verifies: S1.21.2.
@@ -81,6 +87,7 @@ func TestCandidateGoSelection(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
 	}
+	testenv.NeedSandbox(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

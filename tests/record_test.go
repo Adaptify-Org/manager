@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"manager/internal/driver"
+	"manager/internal/testenv"
 )
 
 type recordEntry struct{ kind, body string }
@@ -74,6 +75,7 @@ func endEntry(status, code string, cause *driver.Cause) recordEntry {
 // on the copy, so it keeps no record and its session keeps the replay.
 // Verifies: F1.25, F1.13.
 func TestRunRecord(t *testing.T) {
+	testenv.NeedSandbox(t)
 	if goruntime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
 	}

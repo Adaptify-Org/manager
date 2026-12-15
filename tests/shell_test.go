@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"manager/agent"
+	"manager/internal/testenv"
 )
 
 // Verify two model configurations, the actual MCP transport, and per-Process
@@ -157,7 +158,7 @@ func TestParallelShell(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
-	sockets, err := os.MkdirTemp("/tmp", "mgr-parallel-")
+	sockets, err := os.MkdirTemp(testenv.Temp(), "mgr-parallel-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +214,7 @@ connections:
 		if goruntime.GOOS != "darwin" {
 			t.Skip("macOS development sandbox")
 		}
+		testenv.NeedSandbox(t)
 		root := realDir(t)
 		for _, args := range [][]string{{"init", "-b", "feature/example"}, {"-c", "user.name=Tester", "-c", "user.email=t@localhost", "commit", "--allow-empty", "-m", "example"}} {
 			cmd := exec.Command("/usr/bin/git", args...)

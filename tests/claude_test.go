@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"manager/internal/driver"
+	"manager/internal/testenv"
 )
 
 // A stand-in for the Claude CLI. It records its arguments and environment
@@ -128,6 +129,7 @@ func after(args []string, flag string) string {
 // cannot support.
 // Verifies: S1.9.2.
 func TestClaudeEngine(t *testing.T) {
+	testenv.NeedUserName(t)
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent\nmodel: anthropic/claude-sonnet-4-5")
 	dir := realDir(t)
@@ -332,6 +334,7 @@ connections:
 // never with the model's text. A tool-free Actor gets the turns it needs.
 // Verifies: S1.9.2.
 func TestClaudeSchema(t *testing.T) {
+	testenv.NeedUserName(t)
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent\nmodel: anthropic/claude-sonnet-4-5")
 	dir := realDir(t)
@@ -388,6 +391,7 @@ connections:
 // fails the task with a safe code.
 // Verifies: S1.9.2.
 func TestClaudeTools(t *testing.T) {
+	testenv.NeedUserName(t)
 	s := newSandbox(t)
 	dir := realDir(t)
 	exe := script(t, dir, "claude", claudeCLI)

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"manager/internal/project"
+	"manager/internal/testenv"
 	"manager/runtime"
 )
 
@@ -25,7 +26,7 @@ type sandbox struct {
 
 func newSandbox(t *testing.T) sandbox {
 	t.Helper()
-	root, err := os.MkdirTemp("/tmp", "mgr-")
+	root, err := os.MkdirTemp(testenv.Temp(), "mgr-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +70,7 @@ func (s sandbox) command(ctx context.Context, args ...string) *exec.Cmd {
 	}
 	cmd := exec.CommandContext(ctx, s.exe, args...)
 	cmd.Dir = s.dir
-	cmd.Env = []string{"MANAGER_HOME=" + s.home}
+	cmd.Env = append([]string{"MANAGER_HOME=" + s.home}, testenv.Env()...)
 	return cmd
 }
 

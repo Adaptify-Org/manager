@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"manager/internal/testenv"
 )
 
 // hostSandbox registers the terminal example as the named project terminal,
@@ -85,6 +87,9 @@ const meterPattern = `^Manager meter: 1 model call, 15 tokens, .*\d+s elapsed$`
 func TestHostShellNames(t *testing.T) {
 	for _, engine := range []string{"claude", "docker-agent"} {
 		t.Run(engine, func(t *testing.T) {
+			if engine == "claude" {
+				testenv.NeedUserName(t)
+			}
 			s, path, login, folder, env := hostSandbox(t)
 			write(t, path, strings.Replace(read(t, path), "driver: claude", "driver: "+engine, 1))
 			var out bytes.Buffer
@@ -121,6 +126,7 @@ func TestHostShellNames(t *testing.T) {
 // start. Ctrl-C ends a turn and its command, and the next turn runs.
 // Verifies: S1.21.5, S1.13.1.
 func TestHostShell(t *testing.T) {
+	testenv.NeedUserName(t)
 	s, path, _, folder, env := hostSandbox(t)
 	var out bytes.Buffer
 	first := talk(t.Context(), s, folder, env, &out)
@@ -214,6 +220,9 @@ func TestHostShell(t *testing.T) {
 func TestHostShellSecondInterrupt(t *testing.T) {
 	for _, engine := range []string{"claude", "docker-agent"} {
 		t.Run(engine, func(t *testing.T) {
+			if engine == "claude" {
+				testenv.NeedUserName(t)
+			}
 			s, path, login, folder, env := hostSandbox(t)
 			write(t, path, strings.Replace(read(t, path), "driver: claude", "driver: "+engine, 1))
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
