@@ -70,8 +70,8 @@ func (l lineage) group(p runtime.Process, by string) string {
 			return p.Connection
 		}
 		return "(unknown)"
-	case "provider":
-		// A provider is one account with one model, whatever its name.
+	case "account":
+		// One row for each account and model it ran.
 		if p.Account == "" {
 			return "(unknown)"
 		}

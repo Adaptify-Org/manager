@@ -23,14 +23,16 @@ func (r Registry) ReadyLocally(home, name string) bool {
 }
 
 // CheckTask checks the same slot and daily limits as a new task before
-// asking the driver for the approved profile.
+// asking the driver for the approved profile. It checks the account that
+// serves the Actor's own model, as a request that names no model finds it,
+// so one other account signed out never blocks the Actor.
 func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
-	return r.CheckProvider(ctx, home, name, "")
+	return r.CheckAccount(ctx, home, name, "")
 }
 
-// CheckProvider runs the checks of CheckTask with the engine of the named
-// provider's own account, or the default's for none.
-func (r Registry) CheckProvider(ctx context.Context, home, name, engine string) Readiness {
+// CheckAccount runs the checks of CheckTask with the login of the named
+// approved account, or of the one that serves the Actor's own model for none.
+func (r Registry) CheckAccount(ctx context.Context, home, name, account string) Readiness {
 	a, ok := r.Actors[name]
 	if !ok {
 		return Readiness{State: "blocked", Reason: "unknown_actor"}
@@ -52,7 +54,7 @@ func (r Registry) CheckProvider(ctx context.Context, home, name, engine string) 
 			return Readiness{State: "blocked", Reason: err.Error()}
 		}
 	}
-	profile, err := driver.Probe(ctx, home, name, a, engine)
+	profile, err := driver.Probe(ctx, home, name, a, account)
 	if err != nil {
 		return Readiness{State: "blocked", Reason: err.Error(), Cause: driver.CauseOf(err)}
 	}

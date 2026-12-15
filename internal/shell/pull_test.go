@@ -75,7 +75,7 @@ func TestPull(t *testing.T) {
 	}
 	begin := func(c Config, candidates ...string) task {
 		r := c.Record(rand.Text(), time.Now())
-		r.Start("codex", "openai/gpt-5")
+		r.Start("main", "openai/gpt-5")
 		s := &Session{}
 		s.Record(r)
 		s.Pull(candidates)

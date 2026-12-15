@@ -219,8 +219,8 @@ func kept(name string, info fs.FileInfo, live bool) bool {
 // folder. Of the operator's environment env it passes on only TERM, LANG
 // and the LC_ variables. It scrubs that folder before and after, as before
 // an engine start. It returns nil only when the setup succeeds and the
-// sign-in file is there. The account must be a Docker Agent account that a
-// chatgpt/ provider names.
+// sign-in file is there. The account must be a Docker Agent account whose
+// provider is chatgpt.
 func SignIn(home, name string, env []string, in io.Reader, out, errOut io.Writer) error {
 	file, err := readConnections(home)
 	if err != nil {
@@ -230,12 +230,8 @@ func SignIn(home, name string, env []string, in io.Reader, out, errOut io.Writer
 	if !ok {
 		return errors.New("account_unknown")
 	}
-	served := false
-	for _, c := range file.Connections {
-		served = served || slices.ContainsFunc(c.Providers, func(p Provider) bool { return p.Account == name && chatgptModel(p.Model) })
-	}
-	c := connection{Driver: login.Driver, Executable: login.Executable, ConfigDir: login.ConfigDir}
-	if info, err := os.Stat(c.ConfigDir); !served || c.Driver != "docker-agent" || !executable(c.Executable) ||
+	c := connection{Driver: login.Driver, Executable: login.Executable, ConfigDir: login.ConfigDir, provider: login.Provider}
+	if info, err := os.Stat(c.ConfigDir); c.provider != "chatgpt" || c.Driver != "docker-agent" || !executable(c.Executable) ||
 		!filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() {
 		return errors.New("connection_invalid")
 	}

@@ -27,14 +27,15 @@ import (
 
 // Connections live in the private project directory. A Compose file can
 // request a name but cannot choose an executable, profile or operator socket.
-// Driver, Executable, ConfigDir and Model are resolved from the account and
-// the default provider, so every binding reads the values, never names alone.
-// A turn on a provider of another account runs on that account's values.
-// The field order and names are part of the saved-workspace key, which
-// leaves out the account and model.
+// Accounts lists the accounts the Actor may use, in the operator's order.
+// Driver, Executable, ConfigDir and Model are resolved from the account that
+// serves the Actor's own model and that model, so every binding reads the
+// values, never names alone. A task on another model runs on its own
+// account's values. The field order and names are part of the
+// saved-workspace key, which leaves out the accounts and the model.
 type connection struct {
 	Terminals    map[string]terminalProfile `yaml:"terminals,omitempty" json:",omitempty"`
-	Providers    []Provider                 `yaml:"providers,omitempty" json:",omitempty"`
+	Accounts     []string                   `yaml:"accounts,omitempty" json:",omitempty"`
 	Development  map[string]shell.Checkout  `yaml:"development" json:",omitempty"`
 	Shell        *shell.Config              `yaml:"shell" json:",omitempty"`
 	Volumes      map[string]volume.Storage  `yaml:"volumes"`
@@ -50,53 +51,65 @@ type connection struct {
 	Model        string                     `yaml:"-"`
 	Socket       string                     `yaml:"socket"`
 	AnswerReader string                     `yaml:"answer_reader"`
-	// logins holds the account of each provider, by the account's name.
-	logins map[string]account
+	// logins holds each approved account by its name. account and provider
+	// name the account these values come from.
+	logins   map[string]account
+	account  string
+	provider string
 }
 
-// An account is one signed-in login or credential on the host, written
-// once and named by each provider that uses it.
+// An account is one provider with one login or credential on the host,
+// written once and named by each connection that may use it. The provider
+// is declared, never read from a model, so a model of another provider
+// cannot spend a key the same env file holds.
 type account struct {
+	Provider   string `yaml:"provider"`
 	Driver     string `yaml:"driver"`
 	Executable string `yaml:"executable"`
 	ConfigDir  string `yaml:"config_dir"`
 }
 
-// resolve inlines the default provider's account and model and keeps every
-// provider's account for the turns that select it. A connection without
-// providers is an operator socket for a CortexOS review.
-func (c *connection) resolve(accounts map[string]account) error {
-	if len(c.Providers) == 0 {
-		if c.Socket == "" {
-			return fail("connection_invalid", "provider")
+// resolve keeps every approved account, by default the file's own list. A
+// connection with a socket is an operator socket for a CortexOS review and
+// takes no account.
+func (c *connection) resolve(file connectionsFile) error {
+	if c.Socket != "" {
+		if len(c.Accounts) != 0 {
+			return fail("connection_invalid", "socket")
 		}
 		c.Driver = "cortexos"
 		return nil
 	}
-	if c.Socket != "" || c.AnswerReader != "" {
-		return fail("connection_invalid", "provider")
+	if len(c.Accounts) == 0 {
+		c.Accounts = slices.Clone(file.DefaultAccounts)
+	}
+	if len(c.Accounts) == 0 || c.AnswerReader != "" {
+		return fail("connection_invalid", "account")
 	}
 	c.logins = make(map[string]account)
-	for _, p := range c.Providers {
-		if p.Model == "" {
+	for _, name := range c.Accounts {
+		login, ok := file.Accounts[name]
+		_, twice := c.logins[name]
+		switch {
+		case !ValidName(name) || twice:
+			return fail("connection_invalid", "account")
+		case !ok:
+			return errors.New("account_unknown")
+		case !login.valid():
 			return fail("connection_invalid", "provider")
 		}
-		login, ok := accounts[p.Account]
-		if !ok {
-			return errors.New("account_unknown")
-		}
-		c.logins[p.Account] = login
+		c.logins[name] = login
 	}
-	login := accounts[c.Providers[0].Account]
-	c.Driver, c.Executable, c.ConfigDir, c.Model = login.Driver, login.Executable, login.ConfigDir, c.Providers[0].Model
 	return nil
 }
 
-// connectionsFile is the private connections file as the operator writes it.
+// connectionsFile is the private connections file as the operator writes
+// it. DefaultAccounts serves each connection that lists no accounts.
 type connectionsFile struct {
-	Version     int                   `yaml:"version"`
-	Accounts    map[string]account    `yaml:"accounts"`
-	Connections map[string]connection `yaml:"connections"`
+	Version         int                   `yaml:"version"`
+	Accounts        map[string]account    `yaml:"accounts"`
+	DefaultAccounts []string              `yaml:"default_accounts"`
+	Connections     map[string]connection `yaml:"connections"`
 }
 
 // connectionsLimit bounds connections.yaml, which Manager reads whole and
@@ -107,7 +120,7 @@ const connectionsLimit = 1 << 20
 
 // readConnections reads the private connections file of a project: a
 // regular file of this user, reached without a final link, that no one else
-// can read, in the version 2 form, within connectionsLimit.
+// can read, in the version 3 form, within connectionsLimit.
 func readConnections(home string) (connectionsFile, error) {
 	var file connectionsFile
 	f, err := os.OpenFile(filepath.Join(home, "connections.yaml"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -130,16 +143,18 @@ func readConnections(home string) (connectionsFile, error) {
 	if len(data) > connectionsLimit {
 		return file, errors.New("connection_too_large")
 	}
-	// The first form had no accounts. It is never read, only named.
+	// The earlier forms named a model for each connection, the first without
+	// accounts. They are never read, only named, so the operator learns to
+	// rewrite the file.
 	var form struct {
 		Version int `yaml:"version"`
 	}
-	if yaml.Unmarshal(data, &form) == nil && form.Version == 1 {
-		return file, errors.New("connection_requires_version_2")
+	if yaml.Unmarshal(data, &form) == nil && (form.Version == 1 || form.Version == 2) {
+		return file, errors.New("connection_requires_version_3")
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if dec.Decode(&file) != nil || file.Version != 2 || dec.Decode(new(any)) != io.EOF {
+	if dec.Decode(&file) != nil || file.Version != 3 || dec.Decode(new(any)) != io.EOF {
 		return file, fail("connection_invalid", "format")
 	}
 	return file, nil
@@ -158,24 +173,30 @@ func load(home, name string, a agent.Actor) (connection, error) {
 	if !ok || c.Actor != name || c.Identity != a.Identity || c.Role != a.Role {
 		return connection{}, fail("connection_denied", "unmatched")
 	}
-	if err := c.resolve(file.Accounts); err != nil {
+	if err := c.resolve(file); err != nil {
 		return connection{}, err
 	}
 	// Only the private profile can move a docker-agent Actor to the Claude
-	// CLI, and the account of every provider keeps to the same rule.
+	// CLI, and every approved account keeps to the same rule.
 	engine := func(driver string) bool {
 		return driver == a.Agent.Driver || driver == "claude" && a.Agent.Driver == "docker-agent"
 	}
-	if !engine(c.Driver) {
+	if c.Driver == "cortexos" && !engine(c.Driver) {
 		return connection{}, fail("connection_denied", "engine")
-	}
-	if c.Model != a.Agent.Model {
-		return connection{}, fail("connection_denied", "model")
 	}
 	for _, login := range c.logins {
 		if !engine(login.Driver) {
 			return connection{}, fail("connection_denied", "engine")
 		}
+	}
+	// The Actor's own model needs an approved account of its provider, the
+	// first in the operator's order. It serves a request that names no model.
+	if c.Driver != "cortexos" {
+		account, err := c.serve(a.Agent.Model, "")
+		if err != nil {
+			return connection{}, fail("connection_denied", "model")
+		}
+		c = c.on(account, a.Agent.Model)
 	}
 	for _, network := range a.Networks {
 		if !slices.Contains(c.Networks, network) {
@@ -294,11 +315,17 @@ func InboxBinding(home, name string, a agent.Actor) string {
 	return inboxBinding(a, profile)
 }
 
+// inboxBinding names the queue after the connection's grants alone. The
+// accounts and the model stay out, as in the workspace key, so an edit to
+// them keeps the queue, and so do read folders.
 func inboxBinding(a agent.Actor, profile connection) string {
 	if !a.Agent.ModelTask() || len(a.Networks) == 0 || !slices.Contains(a.Agent.MCP["manager"], "inbox") {
 		return ""
 	}
-	data, err := json.Marshal([]any{"inbox-v1", a.Agent.Model, profile.firstForm()})
+	profile.Accounts = nil
+	profile.Development = withoutRead(profile.Development)
+	profile.Driver, profile.Executable, profile.ConfigDir, profile.Model = "", "", "", ""
+	data, err := json.Marshal([]any{"inbox-v2", profile})
 	if err != nil {
 		return ""
 	}
@@ -306,62 +333,34 @@ func inboxBinding(a agent.Actor, profile connection) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// firstForm is a connection as the version 1 file held it. The inbox queue
-// file is named after it, so a file rewritten in version 2 form with the same
-// values finds the same queue. One provider was a connection without
-// engines, and several were an engines map that shared the runner.
-type firstForm struct {
-	Terminals    map[string]terminalProfile `json:",omitempty"`
-	Engines      map[string]firstGrant      `json:",omitempty"`
-	Development  map[string]shell.Checkout  `json:",omitempty"`
-	Shell        *shell.Config              `json:",omitempty"`
-	Volumes      map[string]volume.Storage
-	Name         string
-	Networks     []string
-	MCP          map[string][]string
-	Driver       string
-	Actor        string
-	Identity     string
-	Role         string
-	Executable   string
-	ConfigDir    string
-	Model        string
-	Socket       string
-	AnswerReader string
-}
-
-type firstGrant struct {
-	Model string
-	Share bool
-}
-
-func (c connection) firstForm() firstForm {
-	f := firstForm{Terminals: c.Terminals, Development: withoutRead(c.Development), Shell: c.Shell, Volumes: c.Volumes, Name: c.Name,
-		Networks: c.Networks, MCP: c.MCP, Driver: c.Driver, Actor: c.Actor, Identity: c.Identity, Role: c.Role,
-		Executable: c.Executable, ConfigDir: c.ConfigDir, Model: c.Model, Socket: c.Socket, AnswerReader: c.AnswerReader}
-	if len(c.Providers) > 1 {
-		f.Engines = map[string]firstGrant{}
-		for _, p := range c.Providers {
-			f.Engines[p.Name] = firstGrant{Model: p.Model, Share: true}
+// Check verifies the local engine and every approved account's login, in
+// the operator's order, without passing a prompt. A failure names its
+// account.
+func Check(ctx context.Context, home, name string, a agent.Actor) error {
+	if !a.Agent.ModelTask() {
+		_, err := Probe(ctx, home, name, a, "")
+		return err
+	}
+	c, err := load(home, name, a)
+	if err != nil {
+		return err
+	}
+	for _, account := range c.Accounts {
+		if _, err := Probe(ctx, home, name, a, account); err != nil {
+			return err
 		}
 	}
-	return f
+	return nil
 }
 
-// Check verifies the local engine and each account's login without passing a prompt.
-func Check(ctx context.Context, home, name string, a agent.Actor) error {
-	_, err := Probe(ctx, home, name, a, "")
-	return err
-}
-
-// Probe exposes only the approved alias. It checks the engine of the named
-// provider's account, or for none every account the providers name, the
-// default's first. A Docker Agent account's ChatGPT sign-in is a login of its
-// own beside the account's keys, so for none it is checked too when a
-// chatgpt/ provider uses it. A successful check says nothing about whether
-// the remote provider accepts the credential or has quota left.
+// Probe exposes only the approved connection name. It checks the login of
+// the named approved account, or for none of the account that serves the
+// Actor's own model, as a request that names no model would find it.
+// Readiness is the account's, whatever model a task picks. A failure names
+// its account. A successful check says nothing about whether the remote
+// provider accepts the credential or has quota left.
 // Satisfies: F2.14.
-func Probe(ctx context.Context, home, name string, a agent.Actor, engine string) (string, error) {
+func Probe(ctx context.Context, home, name string, a agent.Actor, account string) (string, error) {
 	switch a.Agent.Driver {
 	case "mcp":
 		return "", errors.New("client_required")
@@ -372,33 +371,22 @@ func Probe(ctx context.Context, home, name string, a agent.Actor, engine string)
 	if err != nil {
 		return "", err
 	}
-	if _, ok := c.provider(engine); engine != "" && !ok {
-		return "", errEngine
+	if c.Driver == "cortexos" {
+		return c.Name, c.ready(ctx)
 	}
-	names := []string{engine}
-	if engine == "" && len(c.Providers) > 0 {
-		names = nil
-		seen := map[string]bool{}
-		for _, p := range c.Providers {
-			login := p.Account
-			if chatgptModel(p.Model) {
-				login += "\nchatgpt"
-			}
-			if !seen[login] {
-				seen[login] = true
-				names = append(names, p.Name)
-			}
-		}
+	if account == "" {
+		account = c.account
 	}
-	for _, name := range names {
-		if err := c.serving(name).ready(ctx); err != nil {
-			return "", err
-		}
+	if _, ok := c.logins[account]; !ok {
+		return "", errNoAccount
+	}
+	if err := c.on(account, "").ready(ctx); err != nil {
+		return "", forAccount(err, account)
 	}
 	return c.Name, nil
 }
 
-// ready checks the engine's login as a task would find it. The check is
+// ready checks the account's login as a task would find it. The check is
 // local work, like a resident engine's start, so it takes LocalWait: a
 // busy machine can delay a healthy engine by seconds, and the bound only
 // ends one that hangs.
@@ -427,9 +415,6 @@ func (c connection) validate() error {
 			return fail("connection_invalid", "terminal")
 		}
 	}
-	if !c.validProviders() {
-		return fail("connection_invalid", "provider")
-	}
 	for project, checkout := range c.Development {
 		if !volume.ValidName(project) || c.Shell == nil || !c.Shell.Persist || !checkout.Valid() {
 			return fail("connection_invalid", "development")
@@ -445,22 +430,20 @@ func (c connection) validate() error {
 			return fail("connection_invalid", "volume")
 		}
 	}
-	if err := c.validLogin(); err != nil {
-		return err
+	if c.Driver == "cortexos" {
+		return c.validLogin()
 	}
-	// A provider on another account meets the rules of that account's engine.
-	for _, p := range c.Providers {
-		if p.Account != c.Providers[0].Account {
-			if err := c.serving(p.Name).validLogin(); err != nil {
-				return err
-			}
+	// Each approved account meets the rules of its own engine.
+	for _, account := range c.Accounts {
+		if err := c.on(account, "").validLogin(); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// validLogin checks the engine, executable, login folder and model the
-// connection runs on.
+// validLogin checks the engine, executable and login folder the connection
+// runs on. Which models an account serves follows its provider.
 func (c connection) validLogin() error {
 	switch c.Driver {
 	case "docker-agent":
@@ -468,12 +451,12 @@ func (c connection) validLogin() error {
 			return err
 		}
 		info, err := os.Stat(c.ConfigDir)
-		if c.Model == "" || !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
+		if !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
 			return fail("connection_invalid", "account")
 		}
 	case "claude":
 		info, err := os.Lstat(c.ConfigDir)
-		if !strings.HasPrefix(c.Model, "anthropic/") || !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || c.Socket != "" || c.AnswerReader != "" {
+		if !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || c.Socket != "" || c.AnswerReader != "" {
 			return fail("connection_invalid", "account")
 		}
 		// The login lives here, so it gets the rules of the private files:
@@ -542,9 +525,10 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 // connection with every grant. Saves under the earlier key, which also held
 // the model and the account, are never read.
 func (c connection) workspaceKey(project, scope string, terminal shell.Terminal) ([sha256.Size]byte, error) {
-	// Every provider shares exactly the original Actor workspace. Keep
-	// them in the admission and tool binding, outside the storage key.
-	c.Providers = nil
+	// Every account shares exactly the original Actor workspace. Keep
+	// them in the admission and tool binding, outside the storage key, so
+	// adding or removing one keeps the files.
+	c.Accounts = nil
 	// Adding a terminal to one project must not orphan other workspaces.
 	c.Terminals = nil
 	// A read folder is checked on every command and exposes no earlier
@@ -565,8 +549,9 @@ func (c connection) workspaceKey(project, scope string, terminal shell.Terminal)
 	return sha256.Sum256(data), err
 }
 
-// BoundStorage pins a file decision to the configured profile
-// without including credentials or unrelated volumes in the decision.
+// BoundStorage pins a file decision to the configured profile without
+// including credentials, unrelated volumes or the accounts in the
+// decision. The account and model of the task that asks are bound beside it.
 type BoundStorage struct {
 	volume.Storage
 	Profiles [sha256.Size]byte
@@ -586,8 +571,9 @@ func Storage(home, name string, a agent.Actor, source string) (BoundStorage, boo
 	if !slices.Contains(profile.MCP["manager"], "read") {
 		return BoundStorage{}, false
 	}
-	profile.Volumes = nil
+	profile.Volumes, profile.Accounts = nil, nil
 	profile.Development = withoutRead(profile.Development)
+	profile.Driver, profile.Executable, profile.ConfigDir, profile.Model = "", "", "", ""
 	data, err := json.Marshal(profile)
 	return BoundStorage{Storage: v, Profiles: sha256.Sum256(data)}, err == nil
 }

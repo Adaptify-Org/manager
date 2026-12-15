@@ -78,7 +78,7 @@ Across this Manager home
   archive hides a project after you stop workers and close sessions.
   Use ps -a to include archived projects.
   stats ranks Actors by reported tokens. Name an Actor for individual runs.
-  Use --by actor, workflow, request, connection, model, identity, role or session.
+  Use --by actor, workflow, request, connection, account, model, identity, role or session.
   Use --since today for the UTC budget day or --since 24h for a rolling day.
   stats --live watches active tasks and completions until Ctrl-C. Set --since
   for a history window, --interval 1s for refresh or --count N to stop.

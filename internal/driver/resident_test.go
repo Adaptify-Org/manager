@@ -40,7 +40,7 @@ func TestNotesCompaction(t *testing.T) {
 		data, _ := os.ReadFile(filepath.Join(dir, name+".yaml"))
 		return string(data)
 	}
-	saved := connection{Model: "openai/gpt-5", ConfigDir: t.TempDir(), Shell: &shell.Config{Persist: true}, Providers: []Provider{{Name: "codex", Account: "main", Model: "openai/gpt-5"}}}
+	saved := connection{Model: "openai/gpt-5", ConfigDir: t.TempDir(), Shell: &shell.Config{Persist: true}, Accounts: []string{"main"}}
 	plain := saved
 	plain.Shell = &shell.Config{}
 	for _, k := range []struct {
@@ -58,9 +58,9 @@ func TestNotesCompaction(t *testing.T) {
 		for _, name := range names {
 			all += read(dir, name)
 		}
-		if err != nil || k.c.keepsNotes(k.tools) != k.notes || slices.Contains(names, "codex-tools-notes") != k.notes ||
-			strings.Contains(all, "session_compaction") != k.notes || strings.Contains(read(dir, "codex-tools"), "session_compaction") ||
-			k.notes != strings.Contains(read(dir, "codex-tools-notes"), `"session_compaction":false`) {
+		if err != nil || k.c.keepsNotes(k.tools) != k.notes || slices.Contains(names, "tools-notes") != k.notes ||
+			strings.Contains(all, "session_compaction") != k.notes || strings.Contains(read(dir, "tools"), "session_compaction") ||
+			k.notes != strings.Contains(read(dir, "tools-notes"), `"session_compaction":false`) {
 			t.Fatal(k.tools, names, err)
 		}
 		if unchanged := k.c.agentBinding(k.tools) == teamsBinding(k.c.binding(), instruction); unchanged == k.notes {

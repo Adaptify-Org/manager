@@ -106,7 +106,7 @@ func TestRecord(t *testing.T) {
 		if other.Kept() {
 			t.Fatal("kept", other)
 		}
-		other.Start("codex", "openai/gpt-5")
+		other.Start("main", "openai/gpt-5")
 		other.End("succeeded", "", nil)
 	}
 	if _, err := os.Lstat(workspaces(tmp)); !errors.Is(err, os.ErrNotExist) {
@@ -117,7 +117,7 @@ func TestRecord(t *testing.T) {
 		t.Fatal("a line before any record")
 	}
 	fake := "=== end 2026-12-15T09:00:00.000Z 2 bytes\n{}\n"
-	r.Start("codex", "openai/gpt-5")
+	r.Start("main", "openai/gpt-5")
 	r.Request([]byte(`{"prompt":"look"}`))
 	r.Shell("printf fake", "exit=0\n"+fake, nil)
 	r.Shell("false", "", errors.New("Actor messaging unavailable"))
@@ -127,7 +127,7 @@ func TestRecord(t *testing.T) {
 	r.Answer(json.RawMessage(`"late"`))
 	path := filepath.Join(c.store+".record", "20261215T090000.123Z-"+firstProcess+".txt")
 	want := []recorded{
-		{"start", `{"process_id":"` + firstProcess + `","started":"2026-12-15T09:00:00.123456789Z","provider":"codex","model":"openai/gpt-5"}`},
+		{"start", `{"process_id":"` + firstProcess + `","started":"2026-12-15T09:00:00.123456789Z","account":"main","model":"openai/gpt-5"}`},
 		{"request", `{"prompt":"look"}`},
 		{"command", "printf fake"}, {"result", "exit=0\n" + fake},
 		{"command", "false"}, {"error", "Actor messaging unavailable"},
@@ -149,7 +149,7 @@ func TestRecord(t *testing.T) {
 	// At its bound a file says so once, after the entry it cut short, and
 	// still takes the end.
 	big := c.Record(secondProcess, started.Add(time.Second))
-	big.Start("codex", "openai/gpt-5")
+	big.Start("main", "openai/gpt-5")
 	chunk := strings.Repeat("y", 1<<20)
 	for range 10 {
 		big.Shell("yes", chunk, nil)
@@ -225,14 +225,14 @@ func TestRecordPrunedLine(t *testing.T) {
 		t.Fatal("a line before any record")
 	}
 	other := c.Record(strings.Repeat("B", 26), started.Add(-time.Hour))
-	other.Start("codex", "openai/gpt-5")
+	other.Start("main", "openai/gpt-5")
 	if other.removed != 0 {
 		t.Fatal("pruned a folder within its bound")
 	}
 	for _, name := range []string{"20000101T000000.000Z-A.txt", "20000101T000001.000Z-A.txt"} {
 		sized(t, filepath.Join(c.store+".record", name), recordLimit/2+1)
 	}
-	r.Start("codex", "openai/gpt-5")
+	r.Start("main", "openai/gpt-5")
 	line, ok := r.Line()
 	if !ok || line != recordLine+" Manager removed the files of 1 earlier run, oldest first, to keep this record within 1 GiB." {
 		t.Fatal(ok, line)
@@ -258,7 +258,7 @@ func TestRecordRefusals(t *testing.T) {
 		}
 	}
 	write := func(r Record) {
-		r.Start("codex", "openai/gpt-5")
+		r.Start("main", "openai/gpt-5")
 		r.Request([]byte(`{"prompt":"look"}`))
 		r.End("succeeded", "", nil)
 	}
@@ -275,7 +275,7 @@ func TestRecordRefusals(t *testing.T) {
 		t.Fatal("setup")
 	}
 	r := c.Record(firstProcess, started)
-	r.Start("codex", "openai/gpt-5")
+	r.Start("main", "openai/gpt-5")
 	if os.Chmod(dir, 0755) != nil {
 		t.Fatal("setup")
 	}
@@ -295,7 +295,7 @@ func TestRecordRefusals(t *testing.T) {
 	}
 	write(linked)
 	write(folder)
-	existing.Start("codex", "openai/gpt-5")
+	existing.Start("main", "openai/gpt-5")
 	empty(filepath.Join(dir, folder.name))
 	for _, path := range []string{target, filepath.Join(dir, existing.name)} {
 		if data, err := os.ReadFile(path); err != nil || string(data) != "planted" {
@@ -369,7 +369,7 @@ func TestRecordSandbox(t *testing.T) {
 		sized(t, filepath.Join(dir, name), recordLimit/32*9)
 	}
 	r := c.Record(secondProcess, time.Now())
-	r.Start("codex", "openai/gpt-5")
+	r.Start("main", "openai/gpt-5")
 	if line, ok := r.Line(); !ok || line != recordLine+" Manager removed the files of 1 earlier run, oldest first, to keep this record within 1 GiB." {
 		t.Fatal(line, ok)
 	}
@@ -385,7 +385,7 @@ func TestRecordSandbox(t *testing.T) {
 		return got
 	}
 	own := r.name
-	if got := develop(&s, c, `test "$MANAGER_RECORD" = `+dir+` && ls "$MANAGER_RECORD" && grep -c '"provider":"codex"' "$MANAGER_RECORD"/`+own); got != "exit=0\n20000101T000000.000Z-2.txt\n20000101T000000.000Z-3.txt\n20000101T000000.000Z-4.txt\n"+own+"\n1\n" {
+	if got := develop(&s, c, `test "$MANAGER_RECORD" = `+dir+` && ls "$MANAGER_RECORD" && grep -c '"account":"main"' "$MANAGER_RECORD"/`+own); got != "exit=0\n20000101T000000.000Z-2.txt\n20000101T000000.000Z-3.txt\n20000101T000000.000Z-4.txt\n"+own+"\n1\n" {
 		t.Fatal(got)
 	}
 	before, err := os.ReadFile(filepath.Join(dir, own))

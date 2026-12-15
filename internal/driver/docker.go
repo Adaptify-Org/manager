@@ -64,7 +64,7 @@ func (c connection) engine(ctx context.Context, dir string, folder *signin, args
 }
 
 func (c connection) probeEngine(ctx context.Context) error {
-	if c.Driver == "docker-agent" && chatgptModel(c.Model) {
+	if c.Driver == "docker-agent" && c.provider == "chatgpt" {
 		return c.chatgptReady()
 	}
 	dir, err := os.MkdirTemp("", "manager-check-")
@@ -79,17 +79,24 @@ func (c connection) probeEngine(ctx context.Context) error {
 }
 
 // agentLogin asks Docker Agent's doctor, in the environment a run gets,
-// whether this account holds the credential the provider's model needs. The
-// doctor sends no prompt. Only its answer about the check file is read: the
-// file's name, its error, each requirement's found flag and whether an issue
-// names it. The rest names the account's files and never leaves this function.
+// whether this account holds the credential its provider needs. The doctor
+// sends no prompt. Only its answer about the check file is read: the file's
+// name, its error, each requirement's found flag and whether an issue names
+// it. The rest names the account's files and never leaves this function.
 // For a file it cannot load the doctor prints only an error on stderr and
 // exits 1. For a provider it does not know, and for one whose credential it
 // cannot see, such as amazon-bedrock, it lists nothing to find, so nothing to
 // find reads ready only for dmr and ollama, the providers its catalog gives no
 // credential.
+//
+// What the doctor finds a model needs follows the model's provider alone: a
+// provider's own key from its catalog, else the key of the API it speaks. So
+// the check file names the account's provider with checkModel, a model name
+// of no meaning, and the answer holds for any model the account serves. The
+// doctor's own table of providers is not read: it leaves out providers its
+// catalog gives no default model, such as xai, which a run still serves.
 func (c connection) agentLogin(ctx context.Context, dir string) error {
-	team, err := json.Marshal(map[string]any{"agents": map[string]any{"root": map[string]any{"model": c.Model}}})
+	team, err := json.Marshal(map[string]any{"agents": map[string]any{"root": map[string]any{"model": c.provider + "/" + checkModel}}})
 	path := filepath.Join(dir, "check.yaml")
 	if err != nil || os.WriteFile(path, team, 0600) != nil {
 		return errCheck
@@ -132,8 +139,7 @@ func (c connection) agentLogin(ctx context.Context, dir string) error {
 			return errLogin
 		}
 	}
-	provider, _, _ := strings.Cut(c.Model, "/")
-	if len(report.AgentFile.Requirements) == 0 && provider != "dmr" && provider != "ollama" {
+	if len(report.AgentFile.Requirements) == 0 && c.provider != "dmr" && c.provider != "ollama" {
 		return errNoCredential
 	}
 	for _, issue := range report.Issues {
@@ -143,6 +149,10 @@ func (c connection) agentLogin(ctx context.Context, dir string) error {
 	}
 	return nil
 }
+
+// checkModel is the model the account's check file names on the account's
+// provider. No provider is called with it.
+const checkModel = "account-check"
 
 // Docker Agent reads its own private env file. Never parse provider secrets
 // into Manager or forward the calling application's environment.

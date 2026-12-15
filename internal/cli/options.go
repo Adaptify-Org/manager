@@ -218,9 +218,9 @@ func parse(args []string) (options, error) {
 			o.interval = time.Second
 		}
 		switch o.by {
-		case "", "actor", "workflow", "request", "connection", "provider", "model", "identity", "role", "session":
+		case "", "actor", "workflow", "request", "connection", "account", "model", "identity", "role", "session":
 		default:
-			return o, errors.New("use --by actor, workflow, request, connection, provider, model, identity, role or session")
+			return o, errors.New("use --by actor, workflow, request, connection, account, model, identity, role or session")
 		}
 		if len(args) > 1 {
 			return o, errors.New("use manager stats [ACTOR] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]")

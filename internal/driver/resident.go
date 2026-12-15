@@ -44,9 +44,9 @@ var unavailable = errors.New("agent_unavailable")
 const LocalWait = 30 * time.Second
 
 // Bind the endpoint to the approved profile. Detect executable replacement or
-// env-file rotation without reading provider secrets into Manager. The
-// account of a provider on another account is bound the same way, so an
-// edit to any account of the connection ends its grants and sessions.
+// env-file rotation without reading provider secrets into Manager. Every
+// other approved account is bound the same way, so an edit to any account
+// of the connection ends its sessions and its Agent kept online.
 func (c connection) binding() string {
 	env, err := c.envFile()
 	if err != nil {
@@ -62,7 +62,7 @@ func (c connection) binding() string {
 		return ""
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.logins)) {
-		if name == c.Providers[0].Account {
+		if name == c.account {
 			continue
 		}
 		login := c.logins[name]
@@ -136,27 +136,25 @@ func ResidentBinding(home, name string, a agent.Actor, tools []string) string {
 	return c.agentBinding(tools)
 }
 
-// Docker Agent loads a fixed set of teams at startup. A delegated question
-// has no tools, a review only shell, and board needs a scoped workspace.
-// Each team still launches Manager MCP in the request's own working directory.
+// Docker Agent loads a fixed set of teams at startup, all on the Actor's
+// own model. A delegated question has no tools, a review only shell, and
+// board needs a scoped workspace. Each team still launches Manager MCP in
+// the request's own working directory.
 func (t *Task) teamName() string {
 	tools := t.MCP.Tools
-	prefix, suffix := "", ""
-	if t.Engine != "" {
-		prefix = t.Engine + "-"
-	}
+	suffix := ""
 	if t.onNotes() {
 		suffix = "-notes"
 	}
 	switch {
 	case len(tools) == 0:
-		return prefix + "plain"
+		return "plain"
 	case len(tools) == 1 && tools[0] == "shell":
-		return prefix + "review"
+		return "review"
 	case slices.Contains(tools, "board"):
-		return prefix + "scoped" + suffix
+		return "scoped" + suffix
 	default:
-		return prefix + "tools" + suffix
+		return "tools" + suffix
 	}
 }
 
@@ -181,20 +179,18 @@ func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
 	if slices.Contains(m.Tools, "shell") {
 		variants = append(variants, variant{tools: []string{"shell"}})
 	}
-	for _, alias := range c.aliases() {
-		for _, v := range variants {
-			m.Tools = v.tools
-			task := Task{profile: c, Engine: alias, MCP: m, notesTeam: v.notes}
-			name := task.teamName()
-			if slices.Contains(names, name) {
-				continue
-			}
-			data, err := task.agentConfig()
-			if err != nil || os.WriteFile(filepath.Join(dir, name+".yaml"), data, 0600) != nil {
-				return nil, unavailable
-			}
-			names = append(names, name)
+	for _, v := range variants {
+		m.Tools = v.tools
+		task := Task{profile: c, Account: c.account, model: c.Model, MCP: m, notesTeam: v.notes}
+		name := task.teamName()
+		if slices.Contains(names, name) {
+			continue
 		}
+		data, err := task.agentConfig()
+		if err != nil || os.WriteFile(filepath.Join(dir, name+".yaml"), data, 0600) != nil {
+			return nil, unavailable
+		}
+		names = append(names, name)
 	}
 	return names, nil
 }
@@ -234,11 +230,11 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 	if env != "" {
 		args = append(args, "--env-from-file", env)
 	}
-	// One engine serves every provider of the Agent, all on one account,
-	// so it gets the reserved folder when any of them is a chatgpt/ model.
-	// The engine keeps its own copy of the open folder and its lock.
+	// The engine serves the Actor's own model on its one account, so it
+	// gets the reserved folder when that account is a ChatGPT sign-in. The
+	// engine keeps its own copy of the open folder and its lock.
 	var folder *signin
-	if slices.ContainsFunc(c.Providers, func(p Provider) bool { return chatgptModel(p.Model) }) {
+	if c.provider == "chatgpt" {
 		if folder, err = c.openSignin(); err != nil {
 			return nil, err
 		}

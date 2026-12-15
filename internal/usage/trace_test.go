@@ -59,14 +59,15 @@ func TestLineage(t *testing.T) {
 	}
 }
 
-// Two projects that both name their login main keep separate provider rows.
+// Two projects that both name their login main keep separate account rows,
+// one for each account and model.
 // Verifies: F2.8.
-func TestProviderGroups(t *testing.T) {
+func TestAccountGroups(t *testing.T) {
 	var report Report
-	report.By = "provider"
+	report.By = "account"
 	for _, id := range []string{"first", "second"} {
 		reg := runtime.Registry{Processes: []runtime.Process{{ID: "p-" + id, Actor: "chat", RequestID: "r", Status: "succeeded",
-			Account: "main", EngineModel: "openai/gpt-5", Definition: agent.Actor{Agent: agent.Agentfile{Driver: "docker-agent", Model: "openai/gpt-5"}}}}}
+			Account: "main", Model: "openai/gpt-5", Definition: agent.Actor{Agent: agent.Agentfile{Driver: "docker-agent", Model: "openai/gpt-5"}}}}}
 		report.Include(project.Project{Name: id, ID: id}, reg, time.Time{}, false, func(runtime.Process) bool { return true })
 	}
 	if len(report.Actors) != 2 || report.Actors[0].ProjectID == report.Actors[1].ProjectID ||

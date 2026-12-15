@@ -46,7 +46,7 @@ func (m messenger) sender(r *Registry) *Process {
 		len(p.Access.MCP["manager"]) == 0 || !same(p.Access, r.AccessFor(m.name)) {
 		return nil
 	}
-	if p.Definition.Agent.ModelTask() && !driver.EnginePermitted(m.host.home, m.name, p.Definition, p.Engine, p.EngineBinding) {
+	if p.Definition.Agent.ModelTask() && !driver.AccountPermitted(m.host.home, m.name, p.Definition, p.Account, p.Model, p.AccountBinding) {
 		return nil
 	}
 	return p

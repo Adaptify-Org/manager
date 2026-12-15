@@ -17,8 +17,11 @@ import (
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
-	Engine        string
-	EngineBinding string
+	// Account names the approved account that serves this task, and
+	// AccountBinding binds its approvals to that account and the model.
+	Account        string
+	AccountBinding string
+	model          string
 
 	ResidentDir  string
 	OpenTurn     func() (*Turn, error)
@@ -60,19 +63,28 @@ type Meter interface {
 	Usage(Usage)
 }
 
-// Ready checks the login with Docker Agent's doctor or the Claude CLI, in an
-// engine process. The caller runs it after each refusal that needs none.
+// Ready checks the selected account's login with Docker Agent's doctor or
+// the Claude CLI, in an engine process. The caller runs it after each
+// refusal that needs none. A signed-out account refuses the model and
+// names the account, so the application can pick another model and the
+// operator knows which account to sign in.
 func (t *Task) Ready(ctx context.Context) error {
-	return t.login().ready(ctx)
+	err := t.login().ready(ctx)
+	if errors.Is(err, errLogin) {
+		return signedOut(t.Account)
+	}
+	return forAccount(err, t.Account)
 }
 
 // Prepare checks the request and host policy before reserving a Process,
-// without starting an engine process; Ready does that. The caller may
-// select only an approved alias on the existing connection.
-func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage, stream *Stream, timeout time.Duration, engine string) (*Task, error) {
+// without starting an engine process; Ready does that. The model is the
+// caller's free choice, the Actor's own for none. Its provider selects an
+// approved account, the one named when the caller names one. The caller
+// cannot reach another account or change one.
+func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage, stream *Stream, timeout time.Duration, model, account string) (*Task, error) {
 	t := &Task{timeout: timeout}
-	if engine != "" && !a.Agent.ModelTask() {
-		return nil, errEngine
+	if (model != "" || account != "") && !a.Agent.ModelTask() {
+		return nil, errNoAccount
 	}
 	if a.Agent.Driver == "echo" {
 		t.run = func(context.Context, *os.File) (json.RawMessage, error) { return input, nil }
@@ -125,11 +137,16 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	if err != nil {
 		return nil, err
 	}
-	if engine == "" {
-		engine = approved.defaultEngine()
+	if a.Agent.ModelTask() {
+		if model == "" {
+			model = a.Agent.Model
+		}
+		if t.Account, err = approved.serve(model, account); err != nil {
+			return nil, err
+		}
+		t.model = model
 	}
-	t.Engine = engine
-	t.EngineBinding, err = approved.engineKey(engine)
+	t.AccountBinding, err = approved.accountKey(t.Account, t.model)
 	if err != nil {
 		return nil, err
 	}

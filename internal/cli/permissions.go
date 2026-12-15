@@ -34,8 +34,8 @@ type permissionRow struct {
 }
 
 func (row permissionRow) requester() string {
-	if row.Engine != "" {
-		return fmt.Sprintf("%s (%s, %s)", row.Actor, row.Engine, row.Model)
+	if row.Account != "" {
+		return fmt.Sprintf("%s (%s, %s)", row.Actor, row.Account, row.Model)
 	}
 	return row.Actor
 }

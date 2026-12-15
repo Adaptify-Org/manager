@@ -86,7 +86,7 @@ func (o options) inspect() error {
 		return err
 	}
 	a := r.Actors[name]
-	hideEngineBindings(r)
+	hideAccountBindings(r)
 	access := r.AccessFor(name)
 	brief := r.Roles[a.Role].Brief
 	active := []runtime.Process{}
@@ -117,22 +117,20 @@ func (o options) inspect() error {
 			workspace = "temporary"
 		}
 	}
-	providers := driver.Providers(p.Dir, name, a)
-	engineChecks := make(map[string]runtime.Readiness)
+	accounts := driver.Accounts(p.Dir, name, a)
+	var accountChecks map[string]runtime.Readiness
 	if o.check {
 		ctx, cancel := interrupt()
 		defer cancel()
+		// The Actor's check is the account that serves its own model. Each
+		// other account is checked on its own login: a key in its env file,
+		// a ChatGPT sign-in or a Claude CLI login.
 		check := r.CheckTask(ctx, p.Dir, name)
-		// With one login the Actor's check answers for each provider. With
-		// several, each provider is checked on its own account's engine, and
-		// a chatgpt/ provider on its account's ChatGPT sign-in.
-		mixed := slices.ContainsFunc(providers, func(q driver.Provider) bool {
-			return q.Account != providers[0].Account || strings.HasPrefix(q.Model, "chatgpt/") != strings.HasPrefix(providers[0].Model, "chatgpt/")
-		})
-		for _, provider := range providers {
-			engineChecks[provider.Name] = check
-			if mixed {
-				engineChecks[provider.Name] = r.CheckProvider(ctx, p.Dir, name, provider.Name)
+		accountChecks = make(map[string]runtime.Readiness)
+		for _, account := range accounts {
+			accountChecks[account.Name] = check
+			if !account.Default {
+				accountChecks[account.Name] = r.CheckAccount(ctx, p.Dir, name, account.Name)
 			}
 		}
 		if ctx.Err() != nil {
@@ -157,15 +155,20 @@ func (o options) inspect() error {
 		if driver.ClaudeCLI(p.Dir, name, a) {
 			report["model_engine"] = "claude-cli"
 		}
-		if len(providers) > 0 {
-			var engines []string
-			for _, provider := range providers {
-				engines = append(engines, provider.Name)
+		if len(accounts) > 0 {
+			type accountView struct {
+				driver.Account
+				Readiness *runtime.Readiness `json:"readiness,omitempty"`
 			}
-			report["engines"], report["providers"] = engines, providers
-			if row.Readiness != nil {
-				report["engine_readiness"] = engineChecks
+			var views []accountView
+			for _, account := range accounts {
+				view := accountView{Account: account}
+				if check, ok := accountChecks[account.Name]; ok {
+					view.Readiness = &check
+				}
+				views = append(views, view)
 			}
+			report["accounts"] = views
 		}
 		if a.RunnerInstances {
 			capacity := a.Capacity()
@@ -201,7 +204,7 @@ func (o options) inspect() error {
 		}
 		return output(report)
 	}
-	return printInspection(p, r, row, access, lastRun, workspace)
+	return printInspection(p, r, row, access, lastRun, workspace, accountChecks)
 }
 
 func checkText(check runtime.Readiness) string {
@@ -219,7 +222,7 @@ func checkText(check runtime.Readiness) string {
 	}
 }
 
-func printInspection(p project.Project, r runtime.Registry, row actorStatus, access agent.Access, last *runtime.Process, workspace string) error {
+func printInspection(p project.Project, r runtime.Registry, row actorStatus, access agent.Access, last *runtime.Process, workspace string, checks map[string]runtime.Readiness) error {
 	a := r.Actors[row.Actor]
 	title := p.Display() + "/" + row.Actor
 	if row.Archived {
@@ -250,7 +253,7 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 	if driver.ClaudeCLI(p.Dir, row.Actor, a) {
 		field("Engine", "Claude CLI, one process per task")
 	} else if a.Agent.ModelTask() && driver.StayOnline(p.Dir, row.Actor, a) != nil {
-		field("Engine", "each provider's own account, one process per task")
+		field("Engine", "each account's own engine, one process per task")
 	}
 	terminals := driver.Terminals(p.Dir, row.Actor, a, access)
 	for _, name := range slices.Sorted(maps.Keys(terminals)) {
@@ -261,12 +264,21 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		}
 		field("Terminal", fmt.Sprintf("%s (live=%t, network=%t, memory=%s)", name, grant.Live, grant.Network, memory))
 	}
-	if providers := driver.Providers(p.Dir, row.Actor, a); len(providers) > 0 {
-		var engines []string
-		for _, provider := range providers {
-			engines = append(engines, fmt.Sprintf("%s (%s, %s)", provider.Name, provider.Account, provider.Model))
+	// Each approved account in the operator's order, with its provider,
+	// the one that serves the Actor's own model and, when checked, its state.
+	if accounts := driver.Accounts(p.Dir, row.Actor, a); len(accounts) > 0 {
+		var names []string
+		for _, account := range accounts {
+			about := account.Provider
+			if account.Default {
+				about += ", default"
+			}
+			if check, ok := checks[account.Name]; ok {
+				about += ", " + checkText(check)
+			}
+			names = append(names, fmt.Sprintf("%s (%s)", account.Name, about))
 		}
-		field("Engines", strings.Join(engines, ", ")+", default first")
+		field("Accounts", strings.Join(names, ", "))
 	}
 	if len(a.Connection) > 0 {
 		field("Profile", a.Connection)

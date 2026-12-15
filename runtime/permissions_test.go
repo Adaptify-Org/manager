@@ -5,17 +5,19 @@ import (
 	"time"
 )
 
+// A remembered approval holds one runner and one account and model. The
+// finished Process keeps its account and model but not the binding.
 // Verifies: S1.20.3.
-func TestEngineApproval(t *testing.T) {
+func TestAccountApproval(t *testing.T) {
 	first := Process{RunnerID: "one"}
-	second := Process{RunnerID: "one", Engine: "claude", EngineBinding: "login"}
-	other := Process{RunnerID: "two", Engine: "claude", EngineBinding: "login"}
+	second := Process{RunnerID: "one", Account: "cli", Model: "anthropic/claude-test", AccountBinding: "login"}
+	other := Process{RunnerID: "two", Account: "cli", Model: "anthropic/claude-test", AccountBinding: "login"}
 	if first.bindRunner("grant") == second.bindRunner("grant") || second.bindRunner("grant") == other.bindRunner("grant") {
-		t.Fatal("remembered permission crossed an engine or runner boundary")
+		t.Fatal("remembered permission crossed an account or runner boundary")
 	}
 	second.finish("succeeded")
-	if second.EngineBinding != "" || second.Engine != "claude" {
-		t.Fatal("history retained a private binding or lost the selected engine")
+	if second.AccountBinding != "" || second.Account != "cli" || second.Model != "anthropic/claude-test" {
+		t.Fatal("history retained a private binding or lost the selected account and model")
 	}
 }
 

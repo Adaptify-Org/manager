@@ -44,9 +44,9 @@ func resource[T any](items map[string]T, args []string) error {
 }
 
 // Strip the private grant fingerprint from an output-only snapshot.
-func hideEngineBindings(r runtime.Registry) {
+func hideAccountBindings(r runtime.Registry) {
 	for i := range r.Processes {
-		r.Processes[i].EngineBinding = ""
+		r.Processes[i].AccountBinding = ""
 	}
 }
 
@@ -59,7 +59,7 @@ func (o options) show() error {
 	if err != nil {
 		return err
 	}
-	hideEngineBindings(r)
+	hideAccountBindings(r)
 	switch o.action {
 	case "role":
 		return resource(r.Roles, o.args)
@@ -114,6 +114,10 @@ type event struct {
 	Volume     string `json:"volume,omitempty"`
 	Target     string `json:"target,omitempty"`
 	Scope      string `json:"scope,omitempty"`
+
+	// Account and Model name what ran the task, on its start and its end.
+	Account string `json:"account,omitempty"`
+	Model   string `json:"model,omitempty"`
 
 	CostUSD   *float64      `json:"estimated_cost_usd,omitempty"`
 	Failure   string        `json:"error,omitempty"`

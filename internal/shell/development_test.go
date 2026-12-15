@@ -122,7 +122,7 @@ func TestDevelopment(t *testing.T) {
 		defer source.Close()
 		// A review copy reads no record, not even its source's.
 		rec := c.Record(firstProcess, time.Now())
-		rec.Start("codex", "openai/gpt-5")
+		rec.Start("main", "openai/gpt-5")
 		run(&review, target, "test -z \"$MANAGER_RECORD\" && ! ls "+c.store+".record 2>/dev/null && git show :hello && git show :note && test $(wc -c < bytes) -eq 7 && test ! -f $HOME/MEMORY.md && test ! -f ignored && echo redone >hello", "exit=0\nchanged\nunstaged\n")
 		// The review copy's cleanup removes its output files too.
 		if got, err := review.develop(t.Context(), target, "seq 1 10000"); err != nil || !strings.Contains(got, "[Full output: "+target.store+".out/2.txt, ") {

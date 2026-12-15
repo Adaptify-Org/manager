@@ -109,14 +109,15 @@ func (r Record) Line() (string, bool) {
 }
 
 // Start makes the folder and the Process's file with its opening entry,
-// then removes the oldest files past recordLimit.
-func (r *Record) Start(provider, model string) {
+// which names the account and the model, then removes the oldest files
+// past recordLimit.
+func (r *Record) Start(account, model string) {
 	body, _ := json.Marshal(struct {
-		Process  string `json:"process_id"`
-		Started  string `json:"started"`
-		Provider string `json:"provider,omitempty"`
-		Model    string `json:"model,omitempty"`
-	}{r.process, r.started.UTC().Format(time.RFC3339Nano), provider, model})
+		Process string `json:"process_id"`
+		Started string `json:"started"`
+		Account string `json:"account,omitempty"`
+		Model   string `json:"model,omitempty"`
+	}{r.process, r.started.UTC().Format(time.RFC3339Nano), account, model})
 	r.add(true, part{"start", body})
 	if r.dir != "" {
 		r.removed = prune(r.dir, r.name)

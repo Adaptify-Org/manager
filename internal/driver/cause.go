@@ -19,14 +19,16 @@ import (
 
 // Cause says why a run failed, beside its unchanged code. Reason is one
 // fixed word from the small set its code allows. Path places a mismatch
-// with names from the request's own schema alone, and Tool names a granted
-// Manager tool. Nothing in a cause quotes or derives from the model's
-// text, a tool's output, a prompt or a credential.
+// with names from the request's own schema alone, Tool names a granted
+// Manager tool, and Account names the approved account a check was for.
+// Nothing in a cause quotes or derives from the model's text, a tool's
+// output, a prompt or a credential.
 // Satisfies: F1.7.
 type Cause struct {
-	Reason string `json:"reason"`
-	Path   string `json:"path,omitempty"`
-	Tool   string `json:"tool,omitempty"`
+	Reason  string `json:"reason"`
+	Path    string `json:"path,omitempty"`
+	Tool    string `json:"tool,omitempty"`
+	Account string `json:"account,omitempty"`
 }
 
 // Text writes the cause as words for a line of text output. A path that
@@ -45,6 +47,9 @@ func (c *Cause) Text() string {
 	}
 	if c.Tool != "" {
 		text += " tool=" + c.Tool
+	}
+	if c.Account != "" {
+		text += " account=" + c.Account
 	}
 	return text
 }

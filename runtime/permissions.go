@@ -20,7 +20,7 @@ import (
 type Permission struct {
 	Project   string    `json:"source_project,omitempty"`
 	Mode      string    `json:"mode,omitempty"`
-	Engine    string    `json:"engine,omitempty"`
+	Account   string    `json:"account,omitempty"`
 	Model     string    `json:"model,omitempty"`
 	RunnerID  string    `json:"runner_id,omitempty"`
 	Mount     string    `json:"mount,omitempty"`
@@ -60,11 +60,12 @@ func (p *Process) expirePermissions(now time.Time) {
 	}
 }
 
-// Scope remembered approvals even when two runners use the same policy.
-// Unscoped requests retain their original binding.
+// Scope remembered approvals to the account, the model and that account's
+// binding, and even when two runners use the same policy. Unscoped requests
+// retain their original binding.
 func (p *Process) bindRunner(binding string) string {
-	if p != nil && p.EngineBinding != "" {
-		binding = fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.EngineBinding)))
+	if p != nil && p.AccountBinding != "" {
+		binding = fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.AccountBinding)))
 	}
 	if p == nil || p.RunnerID == "" {
 		return binding
@@ -180,7 +181,7 @@ func (m messenger) beginRequest(want Permission) (Permission, error) {
 		}
 		now := time.Now().UTC()
 		request = want
-		request.Engine, request.Model = p.Engine, p.EngineModel
+		request.Account, request.Model = p.Account, p.Model
 		request.ID, request.Actor, request.Process, request.RequestID = rand.Text(), p.Actor, p.ID, p.RequestID
 		request.State, request.Created = "pending", now
 		if p.Deadline != nil {

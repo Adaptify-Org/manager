@@ -42,16 +42,29 @@ func (id *workspaceID) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Only an omitted selector may use the registered default implicitly. The
-// Actor's private connection decides which well-formed names exist.
-type engineName string
+// Only an omitted model uses the Actor's own model implicitly. The Actor's
+// private connection decides which well-formed model has an account.
+type modelName string
 
-func (e *engineName) UnmarshalJSON(data []byte) error {
+func (m *modelName) UnmarshalJSON(data []byte) error {
 	var value string
-	if *e != "" || json.Unmarshal(data, &value) != nil || !driver.ValidName(value) {
-		return errors.New("invalid engine")
+	if *m != "" || json.Unmarshal(data, &value) != nil || !agent.ValidModel(value) {
+		return errors.New("invalid model")
 	}
-	*e = engineName(value)
+	*m = modelName(value)
+	return nil
+}
+
+// Only an omitted account lets the operator's order choose. The private
+// connection decides which well-formed names it approves.
+type accountName string
+
+func (n *accountName) UnmarshalJSON(data []byte) error {
+	var value string
+	if *n != "" || json.Unmarshal(data, &value) != nil || !driver.ValidName(value) {
+		return errors.New("invalid account")
+	}
+	*n = accountName(value)
 	return nil
 }
 
@@ -59,7 +72,7 @@ func (e *engineName) UnmarshalJSON(data []byte) error {
 // status and safe failure codes are retained after completion.
 // Satisfies: F1.7.
 type TaskResponse struct {
-	Engine    string          `json:"engine,omitempty"`
+	Account   string          `json:"account,omitempty"`
 	Model     string          `json:"model,omitempty"`
 	Candidate string          `json:"candidate,omitempty"`
 	Checks    string          `json:"checks,omitempty"`
@@ -75,13 +88,14 @@ type TaskResponse struct {
 }
 
 func (res *TaskResponse) bind(p Process) {
-	res.Engine, res.Model = p.Engine, p.EngineModel
+	res.Account, res.Model = p.Account, p.Model
 	res.RunnerID = p.RunnerID
 	res.ProcessID, res.BackendID, res.Status = p.ID, p.BackendID, p.Status
 }
 
 type taskRequest struct {
-	Engine         engineName  `json:"engine,omitempty"`
+	Model          modelName   `json:"model,omitempty"`
+	Account        accountName `json:"account,omitempty"`
 	VerifyChanges  bool        `json:"verify_changes,omitempty"`
 	Previous       string      `json:"previous_change,omitempty"`
 	CaptureChanges bool        `json:"capture_changes,omitempty"`
@@ -287,7 +301,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		config, ok := probe.shellTool(h.home, before.modelTools(&probe))
 		stream.Recorded = ok && config.Recorded()
 	}
-	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name), string(q.Engine))
+	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name), string(q.Model), string(q.Account))
 	if err != nil {
 		res.refuse(err)
 		return res
@@ -320,8 +334,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return nil
 		}
 		if a.Agent.ModelTask() {
-			if task.Engine != "" && !driver.EnginePermitted(h.home, name, a, task.Engine, task.EngineBinding) {
-				res.refuse(driver.Fail("engine_unavailable", "not_approved"))
+			if !driver.AccountPermitted(h.home, name, a, task.Account, task.Model(), task.AccountBinding) {
+				res.refuse(driver.Fail("model_unavailable", "no_account"))
 				return nil
 			}
 			if err := h.attachAgent(r, name, task); err != nil {
@@ -331,9 +345,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		p := r.newProcess(name)
 		p.TerminalBinding = terminal
-		if task.Engine != "" {
-			p.Engine, p.Account, p.EngineModel, p.EngineBinding = task.Engine, task.Account(), task.Model(), task.EngineBinding
-		}
+		p.Account, p.Model, p.AccountBinding = task.Account, task.Model(), task.AccountBinding
 		task.ProcessID, p.RequestID = p.ID, q.RequestID
 		p.Handoff = transfer
 		p.RunnerID = runner
@@ -409,7 +421,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	}
 	// The task's own process writes the record's opening, request, answer
 	// and end entries; its tool server writes the shell calls.
-	task.Record.Start(task.Engine, task.Model())
+	task.Record.Start(task.Account, task.Model())
 	if a.Agent.ModelTask() {
 		var release, stopMeter func()
 		ctx, release = h.watchStop(ctx, res.ProcessID)

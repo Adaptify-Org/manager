@@ -11,11 +11,13 @@ import (
 )
 
 // A Docker Agent account is checked by the engine's own doctor, in the
-// environment a task gets and without a prompt. Every credential found for
-// the check file reads ready, and any one missing login_required. An answer
-// that does not prove the file was loaded with every credential found, or
-// that its provider needs none, never reads ready, nor does a slow, failed or
-// unreadable one, and nothing of the answer leaves the check.
+// environment a task gets and without a prompt, on a check file that names
+// the account's declared provider and no model of the Actor. Every
+// credential found for the check file reads ready, and any one missing
+// login_required. An answer that does not prove the file was loaded with
+// every credential found, or that its provider needs none, never reads
+// ready, nor does a slow, failed or unreadable one, and nothing of the
+// answer leaves the check.
 // Verifies: F2.14, S1.20.3.
 func TestAgentLogin(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -43,8 +45,8 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 	if err := os.Chmod(env, 0600); err != nil {
 		t.Fatal(err)
 	}
-	c := connection{Driver: "docker-agent", Executable: exe, ConfigDir: dir, Model: "openai/gpt-5.6"}
-	check := func(model, answer string, wait time.Duration) string {
+	c := connection{Driver: "docker-agent", Executable: exe, ConfigDir: dir, provider: "openai"}
+	check := func(provider, answer string, wait time.Duration) string {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, "answer"), []byte(answer), 0600); err != nil {
 			t.Fatal(err)
@@ -52,8 +54,8 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 		ctx, cancel := context.WithTimeout(t.Context(), wait)
 		defer cancel()
 		c := c
-		if model != "" {
-			c.Model = model
+		if provider != "" {
+			c.provider = provider
 		}
 		if err := c.ready(ctx); err != nil {
 			return err.Error() + CauseOf(err).Text()
@@ -73,16 +75,16 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 		return `,"requirements":[` + strings.Join(list, ",") + "]"
 	}
 	elsewhere := `,"issues":["no usable model"]`
-	for _, tc := range []struct{ name, model, answer, want string }{
+	for _, tc := range []struct{ name, provider, answer, want string }{
 		{"signed in", "", report(needs("true"), ""), "ready"},
 		{"signed out", "", report(needs("false"), "") + "; exit 1", "login_required"},
 		{"found false with exit 0", "", report(needs("false"), ""), "login_required"},
 		// An issue of no concern to the provider.
 		{"all found with exit 1", "", report(needs("true", "true"), elsewhere) + "; exit 1", "ready"},
 		{"mixed", "", report(needs("true", "false"), "") + "; exit 1", "login_required"},
-		{"needs none", "dmr/ai/qwen3", report("", elsewhere) + "; exit 1", "ready"},
+		{"needs none", "dmr", report("", elsewhere) + "; exit 1", "ready"},
 		{"nothing to find", "", report("", elsewhere) + "; exit 1", "engine_unavailable cause=no_credential"},
-		{"unknown provider", "nosuch/model", report("", elsewhere) + "; exit 1", "engine_unavailable cause=no_credential"},
+		{"unknown provider", "nosuch", report("", elsewhere) + "; exit 1", "engine_unavailable cause=no_credential"},
 		{"unloadable file", "", "echo 'Error: reading config file' >&2; exit 1", "engine_unavailable cause=check_failed"},
 		{"empty agent file", "", `echo '{"agent_file":{},"issues":["no usable model"]}'; exit 1`, "engine_unavailable cause=check_failed"},
 		{"another file", "", `echo '{"agent_file":{"ref":"other.yaml"` + needs("true") + `}}'`, "engine_unavailable cause=check_failed"},
@@ -100,13 +102,13 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 		if tc.name == "slow" {
 			wait = 300 * time.Millisecond
 		}
-		if got := check(tc.model, tc.answer, wait); got != tc.want {
+		if got := check(tc.provider, tc.answer, wait); got != tc.want {
 			t.Fatal(tc.name, got)
 		}
 	}
 
 	// The doctor read the account's env file and a team that names only
-	// the provider's model, got no input and ran in a temporary home that
+	// the provider's check model, got no input and ran in a temporary home that
 	// is gone afterwards, with the login folder as its data folder.
 	read := func(name string) string {
 		data, err := os.ReadFile(filepath.Join(dir, name))
@@ -120,7 +122,7 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 		t.Fatal(args)
 	}
 	home := filepath.Dir(args[4])
-	if read("team") != `{"agents":{"root":{"model":"openai/gpt-5.6"}}}` || read("stdin") != "" ||
+	if read("team") != `{"agents":{"root":{"model":"openai/account-check"}}}` || read("stdin") != "" ||
 		!strings.Contains(read("environment"), "DOCKER_AGENT_DATA_DIR="+dir+"\n") || !strings.Contains(read("environment"), "HOME="+home+"\n") {
 		t.Fatal("the doctor ran unlike a task")
 	}

@@ -74,12 +74,14 @@ func StayOnline(home, name string, a agent.Actor) error {
 	return c.online()
 }
 
-// online refuses an Agent kept online for providers on several accounts,
-// since one Agent holds one Docker Agent login, and for a Claude CLI login.
+// online refuses an Agent kept online for a connection of several accounts,
+// and for a Claude CLI login. An Agent kept online serves only the Actor's
+// own model on its account, and a task on another model runs in a process
+// of its own.
 func (c connection) online() error {
 	switch {
 	case len(c.logins) > 1:
-		return errors.New("providers on several accounts run one process per task and cannot keep an Agent online")
+		return errors.New("a connection of several accounts runs one process per task and cannot keep an Agent online")
 	case c.Driver == "claude":
 		return errors.New("the Claude CLI profile runs one process per task and cannot keep an Agent online")
 	}

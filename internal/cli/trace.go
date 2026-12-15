@@ -70,6 +70,9 @@ func printNode(n *stats.Node, indent, branch string) {
 	if n.Model != "" {
 		fmt.Print(" model=", n.Model)
 	}
+	if n.Account != "" {
+		fmt.Print(" account=", n.Account)
+	}
 	if n.Connection != "" {
 		fmt.Print(" connection=", n.Connection)
 	}

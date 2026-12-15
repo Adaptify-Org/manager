@@ -70,8 +70,13 @@ func (h *Host) Done(name string) error {
 
 // Ordinary registrations still accept one-shot runs. Once explicitly
 // started, an Actor wakes on new work until manually stopped. Never retry
-// on a second engine if an attached Agent fails or the binding changes.
+// on a second engine if an attached Agent fails or the binding changes. An
+// Agent kept online serves only the Actor's own model on its account, so a
+// task on another model or account runs in a process of its own.
 func (h *Host) attachAgent(r *Registry, name string, t *driver.Task) error {
+	if !t.OnDefault() {
+		return nil
+	}
 	p := r.worker(name)
 	if p == nil {
 		// A wake flag left from an Agent kept online under an earlier profile
