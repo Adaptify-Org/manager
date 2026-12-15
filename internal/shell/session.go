@@ -17,8 +17,11 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"manager/internal/project"
 )
 
 // Config belongs to a private connection. Never take Docker arguments,
@@ -60,6 +63,8 @@ func (c Config) Valid() bool {
 type Session struct {
 	unlimited bool
 	clientDir string
+	// commands numbers a development session's commands for their files.
+	commands int
 
 	mu             sync.Mutex
 	lock           *os.File
@@ -234,40 +239,154 @@ type output struct {
 	buf    bytes.Buffer
 	cancel context.CancelFunc
 	marker bool
-	// cut marks output past the limit: the part that fit is kept and the
-	// command is stopped.
-	cut bool
+	// cut marks output past the limit. A container command is stopped
+	// there with the part that fit. A development command (keep) runs on:
+	// buf keeps its first limit bytes, tail at least its last limit bytes,
+	// and the rest is only counted.
+	cut    bool
+	keep   bool
+	capped bool
+	tail   []byte
+	size   int
+	breaks int
+	last   byte
+	// path names the file that receives all of a development command's
+	// output once it passes the limit. saved reports that the file holds
+	// it all; lost that it could not.
+	path  string
+	file  *os.File
+	saved bool
+	lost  bool
 }
 
-// The model sees one of these last when Manager's own limit stopped a
-// development command, after the output that fit.
+// outputCap bounds all a development command may write. Past it Manager
+// stops the command, as it stops a container command past limit.
+const outputCap = 8 << 20
+
+// The model sees one of these last when Manager stopped a development
+// command, after its output.
 const (
-	outputCut   = "[Manager stopped this command because its output passed 16 KiB. Send long output to a file and read parts of it.]"
 	deadlineCut = "[Manager stopped this command at its %d-second deadline. Split long work into shorter commands.]"
+	capCut      = "[Manager stopped this command when its output passed 8 MiB.]"
+	capSaved    = "[Manager stopped this command when its output passed 8 MiB. The file holds what was written up to then.]"
 )
 
-// result answers for a finished command. Output past the limit, or the
-// command's own deadline while its parent's context held, stops it with an
-// answer: exit=stopped, the output that fits 16 KiB with the note, and the
-// note. A parent's stop, a shell that never started or a command that
-// could not run is not ok.
+// result answers for a finished development command. Its own deadline or
+// output past outputCap stops it with an answer: exit=stopped, its output
+// and a closing note. Otherwise it answers with its exit status. Output
+// past the limit is shortened to fit it. A parent's stop, a shell that
+// never started or a command that could not run is not ok.
 func (w *output) result(err error, ctx, parent context.Context, code int, deadline time.Duration) (string, bool) {
-	note := fmt.Sprintf(deadlineCut, int(deadline/time.Second))
+	w.close()
+	status, stop := fmt.Sprintf("exit=%d\n", code), ""
 	var exit *exec.ExitError
 	switch {
 	case w.marker || parent.Err() != nil:
 		return "", false
-	case w.cut:
-		note = outputCut
+	case w.capped && w.saved:
+		stop = capSaved
+	case w.capped:
+		stop = capCut
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		stop = fmt.Sprintf(deadlineCut, int(deadline/time.Second))
 	case ctx.Err() != nil || err != nil && !errors.As(err, &exit):
 		return "", false
-	default:
-		return fmt.Sprintf("exit=%d\n%s", code, strings.ToValidUTF8(w.buf.String(), "?")), true
 	}
-	const status = "exit=stopped\n"
-	text := w.buf.Bytes()[:min(w.buf.Len(), limit-len(status)-len(note)-1)]
-	return status + strings.ToValidUTF8(string(text), "?") + "\n" + note, true
+	if stop != "" {
+		status = "exit=stopped\n"
+	}
+	switch {
+	case w.cut:
+		return w.shorten(status, stop), true
+	case stop == "":
+		return status + strings.ToValidUTF8(w.buf.String(), "?"), true
+	}
+	text := w.buf.Bytes()[:min(w.buf.Len(), limit-len(status)-len(stop)-1)]
+	return status + strings.ToValidUTF8(string(text), "?") + "\n" + stop, true
+}
+
+// shorten fits output past the limit into it: the head up to a line
+// break, one marker naming what is left out in line numbers sed counts,
+// the tail from a line start, the real sizes and the file that holds it
+// all. A cut falls back to a whole character where a line would take more
+// than half its part.
+func (w *output) shorten(status, stop string) string {
+	lines := w.breaks
+	if w.last != '\n' {
+		lines++
+	}
+	// The example reads about half a limit from the first line left out.
+	notes := func(first, end int) string {
+		note := fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
+		if w.saved {
+			note = fmt.Sprintf("[Full output: %s, %d bytes, %s. Read parts of it, for example: sed -n '%d,%dp' %s]", w.path, w.size, plural(lines, "line"), first, end, quote(w.path))
+		}
+		if stop != "" {
+			note += "\n" + stop
+		}
+		return note
+	}
+	room := limit - len(status) - len(fmt.Sprintf(omitted, lines, lines, w.size)) - len(notes(lines, lines)) - 3
+	all := w.buf.Bytes()
+	head := all[:room/2]
+	if i := bytes.LastIndexByte(head, '\n'); i >= len(head)/2 {
+		head = head[:i+1]
+	} else {
+		for n := 1; n < utf8.UTFMax && len(head) > 0 && !utf8.RuneStart(all[len(head)]); n++ {
+			head = head[:len(head)-1]
+		}
+	}
+	tail := w.tail[len(w.tail)-(room-len(head)):]
+	if w.tail[len(w.tail)-len(tail)-1] != '\n' {
+		if i := bytes.IndexByte(tail, '\n'); i >= 0 && i < len(tail)/2 {
+			tail = tail[i+1:]
+		} else {
+			for n := 1; n < utf8.UTFMax && len(tail) > 0 && !utf8.RuneStart(tail[0]); n++ {
+				tail = tail[1:]
+			}
+		}
+	}
+	// Line numbers of the first and the last byte left out.
+	first := bytes.Count(head, []byte{'\n'}) + 1
+	last := w.breaks - bytes.Count(tail, []byte{'\n'}) + 1
+	if w.tail[len(w.tail)-len(tail)-1] == '\n' {
+		last--
+	}
+	var b strings.Builder
+	b.WriteString(status)
+	b.WriteString(strings.ToValidUTF8(string(head), "?"))
+	if len(head) > 0 && head[len(head)-1] != '\n' {
+		b.WriteByte('\n')
+	}
+	b.WriteString(omission(first, last, w.size-len(head)-len(tail)) + "\n")
+	b.WriteString(strings.ToValidUTF8(string(tail), "?"))
+	if len(tail) > 0 && tail[len(tail)-1] != '\n' {
+		b.WriteByte('\n')
+	}
+	left := w.size - len(head) - len(tail)
+	b.WriteString(notes(first, first+max(0, min(last-first, (limit/2)*(last-first+1)/left-1))))
+	return b.String()
+}
+
+const omitted = "[lines %d-%d, %d bytes omitted]"
+
+func omission(first, last, size int) string {
+	if first == last {
+		return fmt.Sprintf("[line %d, %d bytes omitted]", first, size)
+	}
+	return fmt.Sprintf(omitted, first, last, size)
+}
+
+// quote makes a path one shell word, whatever characters it holds.
+func quote(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
+
+func plural(n int, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
 }
 
 func (w *output) Write(p []byte) (int, error) {
@@ -280,6 +399,12 @@ func (w *output) Write(p []byte) (int, error) {
 		w.marker = false
 		p = p[1:]
 	}
+	if w.keep {
+		if err := w.count(p); err != nil {
+			return 0, err
+		}
+		return n, nil
+	}
 	if len(p) > limit-w.buf.Len() {
 		w.buf.Write(p[:limit-w.buf.Len()])
 		w.cut = true
@@ -288,4 +413,74 @@ func (w *output) Write(p []byte) (int, error) {
 	}
 	_, err := w.buf.Write(p)
 	return n, err
+}
+
+// count takes the output of a development command, which runs on past the
+// limit and stops only past outputCap. It holds a bounded head and tail,
+// never the whole output.
+func (w *output) count(p []byte) error {
+	var err error
+	if len(p) > outputCap-w.size {
+		p, err = p[:outputCap-w.size], unavailable
+		w.capped = true
+		w.cancel()
+	}
+	if w.size+len(p) > limit && w.file == nil && !w.lost && w.path != "" {
+		w.open()
+	}
+	if w.file != nil {
+		if _, err := w.file.Write(p); err != nil {
+			w.drop()
+		}
+	}
+	w.buf.Write(p[:min(len(p), limit-w.buf.Len())])
+	w.size += len(p)
+	w.cut = w.size > limit
+	w.breaks += bytes.Count(p, []byte{'\n'})
+	if len(p) > 0 {
+		w.last = p[len(p)-1]
+	}
+	w.tail = append(w.tail, p[max(0, len(p)-limit):]...)
+	if len(w.tail) > 2*limit {
+		w.tail = append(w.tail[:0], w.tail[len(w.tail)-limit:]...)
+	}
+	return err
+}
+
+// open starts the file with the output so far, in a folder of mode 0700,
+// as a new file of mode 0600 and never through a link. Any failure leaves
+// the output unsaved and the command running.
+func (w *output) open() {
+	dir := filepath.Dir(w.path)
+	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) || project.CheckHome(dir) != nil {
+		w.lost = true
+		return
+	}
+	f, err := os.OpenFile(w.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		w.lost = true
+		return
+	}
+	w.file = f
+	if _, err := f.Write(w.buf.Bytes()); err != nil {
+		w.drop()
+	}
+}
+
+// drop removes a file that cannot hold all the output.
+func (w *output) drop() {
+	w.file.Close()
+	os.Remove(w.path)
+	w.file, w.lost = nil, true
+}
+
+// close ends the file once the command can write no more.
+func (w *output) close() {
+	if w.file == nil {
+		return
+	}
+	if w.saved = w.file.Close() == nil; !w.saved {
+		os.Remove(w.path)
+	}
+	w.file = nil
 }

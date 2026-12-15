@@ -138,8 +138,15 @@ func (d Checkout) command(ctx context.Context, root, script string) *exec.Cmd {
 	return d.sandbox(ctx, root, script, wall)
 }
 
+// outputs names the folder beside a copy that holds the full output of
+// its commands. Outside the copy, a command may read it but never write
+// it, so it cannot plant a link that Manager's own writes would follow.
+func outputs(root string) string {
+	return strings.TrimSuffix(root, ".dev") + ".out"
+}
+
 func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *exec.Cmd {
-	args := []string{"-D", "WORK=" + root}
+	args := []string{"-D", "WORK=" + root, "-D", "OUTPUT=" + outputs(root)}
 	path := "/usr/bin:/bin:/usr/sbin:/sbin"
 	for _, dir := range []string{d.Go, d.Node} {
 		if dir != "" {
@@ -200,7 +207,10 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		if err := s.acquire(); err != nil {
 			return "", err
 		}
+		// Files of an earlier session go once it has released the copy.
+		_ = os.RemoveAll(outputs(root))
 	}
+	s.commands++
 	if config.review {
 		if project.CheckHome(root) != nil {
 			return "", unavailable
@@ -213,15 +223,16 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		return "", unavailable
 	}
 	cmd := config.Checkout.command(ctx, root, script)
-	out := &output{cancel: cancel, marker: true}
+	out := &output{cancel: cancel, marker: true, keep: true, path: filepath.Join(outputs(root), fmt.Sprintf("%d.txt", s.commands))}
 	cmd.Stdout = out
 	if cmd.Start() != nil {
 		return "", unavailable
 	}
 	err = cmd.Wait()
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	// Past its output limit or its own deadline a command is stopped with
-	// an answer, so the run goes on. Any other stop fails as before.
+	// Output past the limit is shortened, saved whole to its file and the
+	// command runs on. Past its own deadline or outputCap it is stopped
+	// with an answer, so the run goes on. Any other stop fails as before.
 	answer, ok := out.result(err, ctx, parent, cmd.ProcessState.ExitCode(), developDeadline)
 	if !ok {
 		return "", errors.New("development shell stopped or command limit exceeded")

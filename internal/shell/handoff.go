@@ -133,6 +133,7 @@ func (c Config) Stage(ctx context.Context, change Change) (func(), error) {
 	}
 	cleanup := func() {
 		_ = os.RemoveAll(root)
+		_ = os.RemoveAll(outputs(root))
 		_ = os.Remove(c.store + ".lock")
 	}
 	file := filepath.Join(root, "handoff.patch")
