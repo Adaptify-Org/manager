@@ -42,7 +42,8 @@ func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q 
 		return nil, true
 	}
 	a := r.Actors[name]
-	if from != nil || q.session != nil || q.Project == "" || q.WorkspaceID == "" || !a.RunnerInstances ||
+	// A session turn captures like a one-shot task. It never reviews.
+	if from != nil || q.session != nil && q.Review != nil || q.Project == "" || q.WorkspaceID == "" || !a.RunnerInstances ||
 		!slices.Contains(r.AccessFor(name).MCP["manager"], "shell") {
 		return nil, false
 	}

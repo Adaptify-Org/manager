@@ -484,6 +484,12 @@ request ID. Read one JSON event per line. Wait for `result` before sending
 the next turn. Ordinary `manager run ACTOR --json` stays single-response.
 If you [select a workspace](#separate-runners-of-the-same-actor), send the
 same `workspace_id` on every turn, including after reconnecting.
+When the Actor reports `supports_session_capture`, a turn can send
+`capture_changes: true` and `previous_change` to
+[capture its changes](#review-a-runners-changes) like a one-shot task.
+A turn that carries `review` is refused with `handoff_unavailable`. Send
+the review as a one-shot `run`, and send no turn to the captured instance
+until it returns.
 
 | Event | Meaning |
 | --- | --- |
@@ -877,11 +883,14 @@ without a workspace ID gets only the existing Docker shell.
 ### Review a runner's changes
 
 Use the trusted application's one-shot `run` request or its MCP equivalent.
+A [session turn](#stream-turns-from-an-application) can capture too when the
+Actor reports `supports_session_capture`. It cannot review.
 Check both Actors for `supports_review_handoff: true` and the selected project
 in `development_projects`. Send `capture_changes: true` alongside the source
 task's project and workspace ID. A successful result includes `change_id`.
 The value `none` means the task opened no shell or the copy has no changes.
-The value `unavailable` means capture failed. Only a 64-digit lowercase hex
+The value `unavailable` means capture failed, for example because a tool
+server from the turn still held the copy. Only a 64-digit lowercase hex
 ID can be reviewed.
 
 Send another runner a task in the same project with its own workspace ID.
@@ -889,6 +898,9 @@ Add a top-level `review` object containing the source task's `process_id`,
 `workspace_id` and `change_id`. Keep these fields outside the model input.
 Both runners must have the same provider, identity and approved source
 branch. The source must still be the latest turn of that runner.
+Every later turn of the same instance, even a failed one, makes its earlier
+change stale for review and fails a review already running. Hold all turns
+to that instance, session turns included, until the review returns.
 
 Manager reconstructs the cumulative changes since the original fetch,
 including local commits, edits and nonignored new files. It checks the ID,

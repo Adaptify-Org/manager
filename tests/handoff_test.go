@@ -11,6 +11,7 @@ import (
 	goruntime "runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -125,11 +126,12 @@ connections:
 			Development []string `json:"development_projects"`
 			Handoff     bool     `json:"supports_review_handoff"`
 			Handover    bool     `json:"supports_candidate_handover"`
+			Capture     bool     `json:"supports_session_capture"`
 		}
 		raw := s.run(append([]string{"inspect", "builder"}, check...)...)
 		if json.Unmarshal([]byte(raw), &report) != nil || report.Project != "cortexos" || report.Actor.Role != "builder" || report.Activity.Role != "builder" ||
 			strings.Join(report.Engines, ",") != "codex" || len(report.Terminals) != 1 || report.Terminals["scratch"].Live ||
-			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff || !report.Handover ||
+			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff || !report.Handover || !report.Capture ||
 			strings.Contains(raw, root) {
 			t.Fatal(raw)
 		}
@@ -150,6 +152,11 @@ connections:
 	first := s.task("builder", capture, true)
 	if len(first.ChangeID) != 64 || !backend(first.BackendID) || first.Engine != "codex" {
 		t.Fatalf("capture: %+v", first)
+	}
+	// Only red's development copy exists yet.
+	locks, err := filepath.Glob(filepath.Join(filepath.Dir(path), "workspaces", "*.lock"))
+	if err != nil || len(locks) != 1 {
+		t.Fatal(locks, err)
 	}
 	commit() // The upstream branch can move without changing the review.
 	check := fmt.Sprintf(`{"version":1,"request_id":"review","project":"app","workspace_id":%q,"review":{"process_id":%q,"workspace_id":%q,"change_id":%q},"input":{"prompt":"git diff --cached handoff fixture"}}`, blue, first.ProcessID, red, first.ChangeID)
@@ -338,6 +345,44 @@ connections:
 	later := strings.Replace(capture, `"build"`, `"later","previous_change":"`+first.ChangeID+`"`, 1)
 	s.task("builder", strings.Replace(later, "handoff fixture", "skip handoff fixture", 1), true)
 	if got := s.task("builder", strings.Replace(check, `"review","project"`, `"stale","project"`, 1), false); got.Error != "handoff_unavailable" {
+		t.Fatal(got)
+	}
+	// A session turn captures like a one-shot task, and a one-shot review
+	// takes its change. A session turn that asks for a review is refused
+	// before admission, so it is no turn of either runner.
+	chat := strings.Replace(capture, `"build"`, `"chat-build"`, 1)
+	turn := s.converse("builder", strings.Replace(chat, "handoff fixture", "second handoff fixture", 1))[0]
+	if turn.Status != "succeeded" || len(turn.ChangeID) != 64 || turn.ChangeID == first.ChangeID {
+		t.Fatal(turn)
+	}
+	chatReview := strings.NewReplacer(first.ProcessID, turn.ProcessID, first.ChangeID, turn.ChangeID, `"review","project"`, `"chat-review","project"`).Replace(check)
+	if got := s.converse("builder", chatReview)[0]; got.Error != "handoff_unavailable" || got.ProcessID != "" {
+		t.Fatal(got)
+	}
+	if got := s.task("builder", chatReview, true); got.ChangeID != turn.ChangeID || string(got.Result) != `"isolated"` {
+		t.Fatal(got)
+	}
+	// A copy still held when a turn ends, as by a tool server that outlives
+	// its run, gives no change.
+	release := filepath.Join(realDir(t), "release")
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0600) })
+	held := strings.NewReplacer("chat-build", "chat-held", "handoff fixture", "second handoff fixture, hold copy "+locks[0]+" until "+release+" now").Replace(chat)
+	if got := s.converse("builder", held)[0]; got.Status != "succeeded" || got.ChangeID != "unavailable" {
+		t.Fatal(got)
+	}
+	write(t, release, "")
+	lock, err := os.OpenFile(locks[0], os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil; {
+		if time.Now().After(deadline) {
+			t.Fatal("copy still held")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	lock.Close()
+	if got := s.converse("builder", strings.NewReplacer("chat-build", "chat-free", "handoff fixture", "second handoff fixture").Replace(chat))[0]; len(got.ChangeID) != 64 {
 		t.Fatal(got)
 	}
 	if files, err := filepath.Glob(filepath.Join(filepath.Dir(path), "workspaces", "*-review-*")); err != nil || len(files) > 0 {

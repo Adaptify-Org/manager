@@ -183,6 +183,9 @@ func (o options) inspect() error {
 					report["supports_review_handoff"] = true
 					report["supports_checked_candidate"] = true
 					report["supports_candidate_handover"] = true
+					if a.Agent.ModelTask() {
+						report["supports_session_capture"] = true
+					}
 				}
 			}
 		}

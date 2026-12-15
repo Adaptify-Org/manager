@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -32,6 +33,27 @@ func served(res *mcp.CallToolResult) (string, bool) {
 		return "", false
 	}
 	return answer.Text, true
+}
+
+// hold locks a development copy, as a tool server that outlives its run
+// would, and leaves a detached process holding it until release appears.
+func hold(lock, release string) bool {
+	f, err := os.OpenFile(lock, os.O_RDWR, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	// Manager's own tool server lets go of the copy as it exits.
+	for i := 0; syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil; i++ {
+		if i == 200 {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cmd := exec.Command("/bin/sh", "-c", `i=0; while test ! -e "$1" && test $i -lt 400; do sleep 0.05; i=$((i+1)); done`, "hold", release)
+	cmd.ExtraFiles = []*os.File{f}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return cmd.Start() == nil
 }
 
 type server struct {
@@ -391,6 +413,12 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		}
 	}
 	cs.Close()
+	if _, rest, ok := strings.Cut(string(data), "hold copy "); ok {
+		var lock, release string
+		if _, err := fmt.Sscanf(rest, "%s until %s", &lock, &release); err != nil || !hold(lock, release) {
+			os.Exit(26)
+		}
+	}
 	answer, ok := served(res)
 	if err != nil || !ok {
 		os.Exit(5)
