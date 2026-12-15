@@ -46,8 +46,14 @@ func TestResidentEndpoint(t *testing.T) {
 	const id = "01234567-abcd-1234-dead-0123456789ab"
 	var workdir atomic.Value
 	mux := http.NewServeMux()
+	teams := os.Args[len(os.Args)-1]
 	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `[{"name":"codex-plain"},{"name":"codex-tools"}]`)
+		files, _ := filepath.Glob(filepath.Join(teams, "*.yaml"))
+		var agents []map[string]string
+		for _, name := range files {
+			agents = append(agents, map[string]string{"name": strings.TrimSuffix(filepath.Base(name), ".yaml")})
+		}
+		json.NewEncoder(w).Encode(agents)
 	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"status":"ok"}`) })
 	mux.HandleFunc("POST /api/sessions", func(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +65,7 @@ func TestResidentEndpoint(t *testing.T) {
 		workdir.Store(data["working_dir"])
 		fmt.Fprintf(w, `{"id":%q,"safety_policy":"restricted"}`, id)
 	})
-	mux.HandleFunc("POST /api/sessions/"+id+"/agent/codex-tools", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/sessions/"+id+"/agent/{team}", func(w http.ResponseWriter, r *http.Request) {
 		var data struct{ Messages []struct{ Content string } }
 		if json.NewDecoder(r.Body).Decode(&data) != nil || len(data.Messages) != 1 {
 			http.Error(w, "bad turn", 400)
@@ -67,14 +73,16 @@ func TestResidentEndpoint(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "data: {\"type\":\"stream_started\",\"session_id\":%q}\n\n", id)
-		if strings.Contains(data.Messages[0].Content, "hold") {
+		if strings.Contains(data.Messages[0].Content, "hold") && !strings.Contains(data.Messages[0].Content, "continue fixture") {
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
 			return
 		}
 		answer := "answer"
 		if strings.Contains(data.Messages[0].Content, "meter") {
-			answer = residentMeter(r.Context(), w, os.Args[len(os.Args)-1], workdir.Load().(string))
+			answer = residentMeter(r.Context(), w, teams, workdir.Load().(string))
+		} else if strings.Contains(data.Messages[0].Content, "continue fixture") {
+			answer = residentContinue(r.Context(), teams, r.PathValue("team"), workdir.Load().(string), data.Messages[0].Content)
 		}
 		content, _ := json.Marshal(answer)
 		fmt.Fprintf(w, "data: {\"type\":\"agent_choice\",\"content\":%s}\n\n", content)

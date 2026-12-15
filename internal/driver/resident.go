@@ -87,8 +87,23 @@ func stamp(hash io.Writer, paths ...string) bool {
 func (t *Task) Binding() string { return t.profile.binding() }
 
 // An online Agent keeps the instruction its teams were written with at start,
-// so a changed instruction needs a restart, as a changed profile does.
-func (c connection) agentBinding() string { return teamsBinding(c.binding(), instruction) }
+// so a changed instruction needs a restart, as a changed profile does. So
+// does compaction, which is off for a task that continues from its notes.
+// Tools are the Agent's granted Manager tools, as it starts with them.
+func (c connection) agentBinding(tools []string) string {
+	policy := instruction
+	if c.continues(tools) {
+		policy += "\nsession_compaction: false"
+	}
+	return teamsBinding(c.binding(), policy)
+}
+
+// continues reports whether this Actor's tasks may carry on through
+// continue: its grant includes a saved shell. Every other Actor keeps its
+// teams and binding.
+func (c connection) continues(tools []string) bool {
+	return c.Shell != nil && c.Shell.Persist && slices.Contains(tools, "shell")
+}
 
 func teamsBinding(binding, policy string) string {
 	if binding == "" {
@@ -98,16 +113,17 @@ func teamsBinding(binding, policy string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AgentBinding is the binding an online Agent must have been started with.
-func (t *Task) AgentBinding() string { return t.profile.agentBinding() }
+// AgentBinding is the binding an online Agent granted these Manager tools
+// must have been started with.
+func (t *Task) AgentBinding(tools []string) string { return t.profile.agentBinding(tools) }
 
 // ResidentBinding checks private configuration without launching a model.
-func ResidentBinding(home, name string, a agent.Actor) string {
+func ResidentBinding(home, name string, a agent.Actor, tools []string) string {
 	c, err := load(home, name, a)
 	if err != nil {
 		return ""
 	}
-	return c.agentBinding()
+	return c.agentBinding(tools)
 }
 
 // Docker Agent loads a fixed set of teams at startup. A delegated question
@@ -115,9 +131,12 @@ func ResidentBinding(home, name string, a agent.Actor) string {
 // Each team still launches Manager MCP in the request's own working directory.
 func (t *Task) teamName() string {
 	tools := t.MCP.Tools
-	prefix := ""
+	prefix, suffix := "", ""
 	if t.Engine != "" {
 		prefix = t.Engine + "-"
+	}
+	if slices.Contains(tools, "continue") {
+		suffix = "-continue"
 	}
 	switch {
 	case len(tools) == 0:
@@ -125,9 +144,9 @@ func (t *Task) teamName() string {
 	case len(tools) == 1 && tools[0] == "shell":
 		return prefix + "review"
 	case slices.Contains(tools, "board"):
-		return prefix + "scoped"
+		return prefix + "scoped" + suffix
 	default:
-		return prefix + "tools"
+		return prefix + "tools" + suffix
 	}
 }
 
@@ -139,6 +158,11 @@ func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
 	variants := [][]string{nil, m.Tools}
 	if slices.Contains(m.Tools, "board") {
 		variants = append(variants, slices.DeleteFunc(slices.Clone(m.Tools), func(name string) bool { return name == "board" }))
+	}
+	if c.continues(m.Tools) {
+		for _, tools := range variants[1:] {
+			variants = append(variants, append(slices.Clone(tools), "continue"))
+		}
 	}
 	if slices.Contains(m.Tools, "shell") {
 		variants = append(variants, []string{"shell"})
@@ -177,7 +201,7 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 	}
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
-	server := &Resident{Dir: dir, Binding: c.agentBinding(), Done: done, cancel: cancel}
+	server := &Resident{Dir: dir, Binding: c.agentBinding(m.Tools), Done: done, cancel: cancel}
 	ready := false
 	defer func() {
 		if !ready {

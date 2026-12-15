@@ -1150,6 +1150,29 @@ size as `memory`, apart from `framing`.
 Manager never saves chat history in the checkpoint or syncs it to
 CortexOS. When the agent reads a file, command output goes to the model.
 
+**How does a long task carry on?** The Actors that get `memory`, model
+tasks with a saved, non-development shell workspace, also get the Manager
+tool `continue`. The model calls it when the meter shows its context
+filling up or the work reaches a natural break, after it brings
+`MEMORY.md` up to date with what is done, decided and next. Manager saves
+`/work` at once, even after a failed command, and checks that the save
+holds non-empty notes. If not, the tool says so and the run goes on. While
+it saves, Manager refuses other tool calls and waits for the ones already
+running. After a successful call the run ends and a fresh run of the same
+task starts on the same request with the notes from the new save, once the
+last run has let go of the workspace. Manager waits 30 seconds for that,
+then fails the task with `workspace_failed`. Only `/work` and its
+`MEMORY.md` carry over: not the conversation, the inbox or earlier
+replies. The request keeps one Process, one reply and one deadline, so
+the deadline and the daily limits cover the whole chain. Usage adds up
+across the runs, and `stats --details` and `trace` show `model_runs`.
+Manager checks the daily limits again before each new run, and a task has
+at most 8 runs. Docker Agent's automatic session compaction is off for
+these Actors, and an online Agent restarts once to pick that up. On a
+Claude account each run is a fresh CLI process, which gets
+`DISABLE_AUTO_COMPACT=1` to turn off the CLI's own automatic compaction.
+Either way nothing summarises their context behind their back.
+
 Manager keeps a private, unencrypted snapshot under `workspaces/` beside
 `connections.yaml`. The container never mounts that directory. Keep secrets
 and one-time disclosures out of `/work`, including copies from approved
@@ -1737,9 +1760,11 @@ executable's folder, `/usr/bin` and `/bin`), your account's `HOME` and
 `TMPDIR`, two switches that turn off tool search and self-update, and
 the CLI's MCP timeouts: `MCP_TOOL_TIMEOUT=2147483647` (milliseconds, the
 longest a Node timer waits) so the CLI never cuts a long Manager command
-first, and `MCP_TIMEOUT=60000` for the tool server's start. No API key or
+first, and `MCP_TIMEOUT=60000` for the tool server's start. An Actor
+offered `continue`, and only such an Actor, also gets
+`DISABLE_AUTO_COMPACT=1`. No API key or
 `CLAUDE_CODE_*` variable is passed. Each task
-runs one CLI process, in its own process group, in an empty temporary
+runs one CLI process, a fresh one for each run after `continue`, in its own process group, in an empty temporary
 folder with `--model` set to the name after `anthropic/`, `--restricted`,
 built-in tools off and denied by name, no user, project or local settings,
 no slash commands, no Chrome, no permission prompts, no stored session and

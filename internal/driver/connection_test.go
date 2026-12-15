@@ -1,14 +1,17 @@
 package driver
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"manager/agent"
 	"manager/internal/shell"
@@ -95,7 +98,7 @@ connections:
 			t.Fatal(err)
 		}
 		approval, err := c.engineKey(engine)
-		resident := ResidentBinding(home, actor, builder(actor))
+		resident := ResidentBinding(home, actor, builder(actor), nil)
 		if err != nil || approval == "" || resident == "" {
 			t.Fatal("missing binding", err)
 		}
@@ -115,7 +118,7 @@ connections:
 		set(exe, login, "anthropic/claude-test")
 		_ = os.Remove(env)
 		for _, g := range grants {
-			if !EnginePermitted(home, g.actor, builder(g.actor), g.engine, g.approval) || ResidentBinding(home, g.actor, builder(g.actor)) != g.resident {
+			if !EnginePermitted(home, g.actor, builder(g.actor), g.engine, g.approval) || ResidentBinding(home, g.actor, builder(g.actor), nil) != g.resident {
 				t.Fatal("unchanged profile lost its binding", g.actor)
 			}
 		}
@@ -126,7 +129,7 @@ connections:
 				t.Fatalf("%s edit refused the profile of %s", change, g.actor)
 			}
 			if EnginePermitted(home, g.actor, builder(g.actor), g.engine, g.approval) != kept ||
-				(ResidentBinding(home, g.actor, builder(g.actor)) == g.resident) != kept {
+				(ResidentBinding(home, g.actor, builder(g.actor), nil) == g.resident) != kept {
 				t.Errorf("%s edit: binding of %s kept %t", change, g.actor, !kept)
 			}
 		}
@@ -339,5 +342,62 @@ connections:
 	}
 	if _, err := load(home, "builder", actor("anthropic/claude-test")); fmt.Sprint(err) != "connection_unsafe" {
 		t.Fatal("an open env file was accepted", err)
+	}
+}
+
+// A continue chain on the provider whose account is not the default starts
+// every run with that account's executable and login folder, and the
+// default account's engine never starts.
+// Verifies: F1.10, F1.24.
+func TestContinueAccount(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	claudeDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentDir := t.TempDir()
+	claudeExe, agentExe := filepath.Join(claudeDir, "claude"), filepath.Join(agentDir, "docker-agent")
+	engine := strings.Replace(continueEngine, "test \"$*\" = version && exit 0\n",
+		"test \"$*\" = version && exit 0\necho \"$0 $DOCKER_AGENT_DATA_DIR\" >>\"$DOCKER_AGENT_DATA_DIR/runs\"\n", 1)
+	connections := fmt.Sprintf(`version: 2
+accounts:
+  cli: {driver: claude, executable: %q, config_dir: %q}
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: claude, account: cli, model: anthropic/claude-test}, {name: codex, account: main, model: openai/gpt-5}]}
+`, claudeExe, claudeDir, agentExe, agentDir)
+	if engine == continueEngine || os.WriteFile(agentExe, []byte(engine), 0700) != nil ||
+		os.WriteFile(claudeExe, []byte("#!/bin/sh\ntouch "+filepath.Join(claudeDir, "started")+"\nexit 1\n"), 0700) != nil ||
+		os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(connections), 0600) != nil {
+		t.Fatal("cannot write the fixture")
+	}
+	a := agent.Actor{Identity: "app", Role: "chat", Connection: "approved", Agent: agent.Agentfile{Driver: "docker-agent", Model: "anthropic/claude-test"}}
+	task, err := Prepare(t.Context(), home, "chat", a, "brief", json.RawMessage(`{"prompt":"go"}`), nil, time.Minute, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.MCP = MCP{Executable: "/manager", Tools: []string{"continue"}}
+	runs := func() []string {
+		data, _ := os.ReadFile(filepath.Join(agentDir, "runs"))
+		return strings.Split(strings.TrimSpace(string(data)), "\n")
+	}
+	task.Chain = &Chain{
+		Recorded: func() bool { return true },
+		Next:     func() (bool, error) { return len(runs()) == 1, nil },
+		Started:  func(int) error { return nil },
+	}
+	if err := task.Ready(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	out, err := task.Run(context.Background(), nil)
+	own := agentExe + " " + agentDir
+	if err != nil || string(out) != `"reply"` || task.Usage.ModelRuns != 2 || !slices.Equal(runs(), []string{own, own}) {
+		t.Fatal(string(out), err, runs())
+	}
+	if _, err := os.Stat(filepath.Join(claudeDir, "started")); err == nil {
+		t.Fatal("the default account's engine started")
 	}
 }

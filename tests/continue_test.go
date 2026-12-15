@@ -1,0 +1,245 @@
+package tests
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"manager/runtime"
+)
+
+// continueDocker keeps one container's /work in a host directory and runs
+// its commands there, as Docker would inside the container.
+const continueDocker = `W=%q
+shift 4
+case "$*" in
+image*) for last; do :; done; echo "$last ok linux";;
+"run "*) rm -rf "$W"; mkdir -p "$W"; echo ready; read -r done || exit 0;;
+*"test -x /bin/tar") ;;
+*"/bin/tar -xf -") tar -xf - -C "$W";;
+*"/bin/tar -cf - .") cd "$W"; COPYFILE_DISABLE=1 tar -cf - .;;
+*"/bin/sh -s 2>&1") cd "$W"; printf .; exec /bin/sh -s 2>&1;;
+*) exit 9;;
+esac
+`
+
+// An Actor with a saved workspace ends a run on its notes and the same task
+// goes on in a fresh run, through Docker Agent or a fresh Claude CLI
+// process: one Process, one reply, usage summed. Only the
+// last reply counts, the stream keeps its shape, and the daily limits and
+// the run cap end the chain.
+// Verifies: F1.24.
+func TestActorContinues(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "provider")
+	if out, err := exec.Command("go", "build", "-o", exe, "./testdata/permission").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	sockets, err := os.MkdirTemp("/tmp", "mgr-continue-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(sockets)
+	listener, err := net.Listen("unix", filepath.Join(sockets, "docker.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	shell := fmt.Sprintf(`{persist: true, executable: %q, socket: %q, image: "sha256:%s"}`,
+		script(t, dir, "docker", fmt.Sprintf(continueDocker, filepath.Join(dir, "work"))), filepath.Join(sockets, "docker.sock"), strings.Repeat("a", 64))
+	compose := `version: 1
+identities: {app: {}}
+roles: {builder: {brief: Registered instructions., permissions: [mcp.call]}}
+assignments: {app: [builder]}
+networks: {local: {services: [manager]}}
+actors:
+  builder: {identity: app, role: builder, connection: approved, agentfile: Agentfile, networks: [local]}
+`
+	process := func(s sandbox, request string) (found []runtime.Process) {
+		for _, p := range s.registry().Processes {
+			if p.RequestID == request {
+				found = append(found, p)
+			}
+		}
+		return found
+	}
+	// chain runs a task that continues once and one that reaches the cap
+	// through the given engine.
+	chain := func(t *testing.T, account, model string) sandbox {
+		s := newSandbox(t)
+		write(t, filepath.Join(s.dir, "compose.yaml"), compose)
+		write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+		s.run("compose", "apply")
+		write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: %s, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: builder, identity: app, role: builder, providers: [{name: codex, account: main, model: %s}], networks: [local], mcp: {manager: [shell]}, shell: %s}
+`, account, exe, realDir(t), model, shell))
+		res := s.task("builder", `{"version":1,"request_id":"chain","input":{"prompt":"continue fixture"}}`, true)
+		runs := process(s, "chain")
+		if string(res.Result) != `"final reply"` || len(runs) != 1 || runs[0].Status != "succeeded" {
+			t.Fatal(res, runs)
+		}
+		if u := runs[0].Usage; u.ModelRuns != 2 || u.ModelCalls != 2 || u.Tokens.Input != 22 || u.Tokens.Output != 8 || u.Tools["manager.continue"] != 2 || u.Partial {
+			t.Fatal(u)
+		}
+		contains(t, s.run("trace", "chain"), "model_runs=2")
+		// A session turn streams no new event type and ends on one result. Text
+		// before continue stays a preview; the dropped reply is never streamed.
+		events := strings.Split(s.input(`{"version":1,"request_id":"talk","input":{"prompt":"continue fixture"}}`, "session", "builder", "--json"), "\n")
+		var preview strings.Builder
+		for i, line := range events[1:] {
+			var e struct{ Type, Result, Text string }
+			if json.Unmarshal([]byte(line), &e) != nil || !strings.Contains(" started tool delta message result ", " "+e.Type+" ") ||
+				(e.Type == "result") != (i == len(events)-2) || e.Type == "result" && e.Result != "final reply" {
+				t.Fatal(events)
+			}
+			if e.Type == "delta" {
+				preview.WriteString(e.Text)
+			}
+		}
+		if preview.String() != "Saving notes. Saving notes. final reply" {
+			t.Fatal("preview", events)
+		}
+		filepath.WalkDir(s.home, func(path string, d os.DirEntry, err error) error {
+			if data, _ := os.ReadFile(path); err == nil && d.Type().IsRegular() && strings.Contains(string(data), "discarded-reply") {
+				t.Error("an earlier run's reply was stored", path)
+			}
+			return err
+		})
+		res = s.task("builder", `{"version":1,"request_id":"cap","input":{"prompt":"continue fixture forever"}}`, true)
+		if !strings.Contains(string(res.Result), "has had its 8 runs") || process(s, "cap")[0].Usage.ModelRuns != 8 {
+			t.Fatal("no cap", res)
+		}
+		return s
+	}
+	// A claude account runs each run as a fresh Claude CLI process.
+	t.Run("claude", func(t *testing.T) { chain(t, "claude", "anthropic/claude-sonnet-4-5") })
+	s := chain(t, "docker-agent", "openai/gpt-5")
+	// An Agent kept online runs each run as a fresh engine session.
+	t.Run("online", func(t *testing.T) {
+		s := newSandbox(t)
+		path := s.register("chat", "docker-agent")
+		test, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+		engine := script(t, dir, "online", fmt.Sprintf("if test \"$*\" = version; then exit 0; fi\nexec %q -test.run=^TestResidentEndpoint$ -- \"$@\"", test))
+		write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [shell]}, shell: %s}
+`, engine, t.TempDir(), shell))
+		write(t, filepath.Join(s.dir, "compose.yaml"), lifetimeTeam(""))
+		s.run("compose", "apply")
+		s.run("up")
+		res := s.task("chat", `{"version":1,"request_id":"online","input":{"prompt":"continue fixture"}}`, true)
+		worker, runs := s.registry().Live("chat"), 0
+		for _, p := range s.registry().Processes {
+			if p.ID == res.ProcessID {
+				runs = p.Usage.ModelRuns
+			}
+		}
+		if string(res.Result) != `"final reply"` || worker == nil || !worker.Resident() || runs != 2 {
+			t.Fatal(res, runs)
+		}
+	})
+	// A limit reached by the first run fails the task and keeps its usage.
+	var used int64
+	for _, p := range s.registry().Processes {
+		used += p.Usage.Tokens.Input + p.Usage.Tokens.Output
+	}
+	write(t, filepath.Join(s.dir, "compose.yaml"), fmt.Sprintf("limits: {tokens: %d}\n", used+10)+compose)
+	s.run("compose", "apply")
+	res := s.task("builder", `{"version":1,"request_id":"over","input":{"prompt":"continue fixture"}}`, false)
+	if over := process(s, "over"); res.Error != "token_limit" || len(over) != 1 || over[0].Usage.Tokens.Input != 11 || over[0].Usage.ModelRuns > 1 {
+		t.Fatal("limit between runs", res)
+	}
+	// A stop in the middle of a chain ends the whole task, and its tool
+	// server lets go of the workspace.
+	write(t, filepath.Join(s.dir, "compose.yaml"), fmt.Sprintf("limits: {tokens: %d}\n", used+1000)+compose)
+	s.run("compose", "apply")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	run := s.command(ctx, "run", "builder", "--json")
+	run.Stdin = strings.NewReader(`{"version":1,"request_id":"halt","input":{"prompt":"continue fixture, stopped in run 2"}}`)
+	var out strings.Builder
+	run.Stdout = &out
+	if err := run.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for p := s.registry().Live("builder"); p == nil || p.Usage == nil || p.Usage.ModelRuns != 2; p = s.registry().Live("builder") {
+		if ctx.Err() != nil {
+			t.Fatal("no second run", out.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	contains(t, s.run("stop", s.registry().Live("builder").ID, "--request-id", "halt", "--json"), "stopped")
+	_ = run.Wait()
+	if halt := process(s, "halt"); len(halt) != 1 || halt[0].Status != "stopped" || halt[0].Failure != "interrupted" || halt[0].Usage.ModelRuns != 2 {
+		t.Fatal("stop in a chain", halt)
+	}
+	locks, _ := filepath.Glob(filepath.Join(filepath.Dir(s.run("connection", "path")), "workspaces", "*.lock"))
+	for _, path := range locks {
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		for err == nil && syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+			if ctx.Err() != nil {
+				t.Fatal("the workspace stayed held", path)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	if len(locks) != 1 {
+		t.Fatal("workspace locks", locks)
+	}
+}
+
+// residentContinue stands in for an online Docker Agent: its first run ends
+// on its notes through the session's own Manager tools, its next replies.
+func residentContinue(ctx context.Context, teams, team, wd, content string) string {
+	var doc struct {
+		Agents map[string]struct {
+			Toolsets []struct {
+				Command string
+				Args    []string
+			}
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(teams, team+".yaml"))
+	if err != nil || json.Unmarshal(data, &doc) != nil || team != "codex-tools-continue" || !strings.Contains(string(data), `"session_compaction":false`) {
+		return "wrong team"
+	} else if strings.Contains(content, "This is run 2 of the same task") && strings.Contains(content, "private-notes-5150") {
+		return "final reply"
+	}
+	set := doc.Agents["root"].Toolsets[0]
+	cmd := exec.Command(set.Command, set.Args...)
+	cmd.Dir = wd
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "engine", Version: "1"}, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		return "no connection"
+	}
+	defer cs.Close()
+	cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "printf private-notes-5150 >MEMORY.md"}})
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "continue", Arguments: map[string]string{}})
+	if err != nil || res.IsError || !strings.HasPrefix(res.Content[0].(*mcp.TextContent).Text, "Saved /work") {
+		return "not continued"
+	}
+	return "discarded-reply-8812"
+}

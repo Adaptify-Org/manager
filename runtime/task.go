@@ -357,6 +357,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			// The model starts on the notes in the workspace its shell restores.
 			if config, ok := p.shellBinding(h.home); ok && slices.Contains(tools, "shell") {
 				task.Workspace = config
+				// The same workspace lets the model carry on in a fresh run.
+				if config.Notebook() {
+					task.MCP.Tools, task.Chain = append(slices.Clone(tools), "continue"), h.chain(name, p.ID, task)
+				}
 			}
 		}
 		p.Connection, p.Usage = task.Connection, task.Usage

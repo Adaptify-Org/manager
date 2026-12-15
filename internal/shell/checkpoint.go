@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"manager/internal/project"
 )
@@ -136,6 +137,47 @@ func (s *Session) save(ctx context.Context) error {
 		return saveFailed
 	}
 	return os.Rename(f.Name(), base+".snapshot")
+}
+
+// Save checkpoints /work now, even after a failed command, and starts the
+// container from the last save when no command has run yet. A failed save
+// keeps the previous one and leaves the session open.
+func (s *Session) Save(ctx context.Context, config Config) error {
+	if !s.mu.TryLock() {
+		return errors.New("isolated shell busy")
+	}
+	defer s.mu.Unlock()
+	if s.closed || ctx.Err() != nil || !config.Valid() || !config.Notebook() || (s.owner != nil || s.lock != nil) && config != s.config {
+		return unavailable
+	}
+	ctx, cancel := s.commandContext(ctx, 20*time.Second)
+	defer cancel()
+	if s.owner == nil {
+		if err := s.start(ctx, config); err != nil {
+			s.close()
+			return err
+		}
+	}
+	return s.save(ctx)
+}
+
+// Released waits until no session holds this workspace, so the next run
+// restores the newest save and never races another session for the lock.
+func (c Config) Released(ctx context.Context) error {
+	for c.Notebook() {
+		s := Session{config: c}
+		err := s.acquire()
+		s.Close()
+		if !errors.Is(err, busyWorkspace) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return nil
 }
 
 type archiveWriter struct {

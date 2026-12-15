@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -14,6 +15,12 @@ import (
 	"manager/agent"
 	"manager/internal/shell"
 )
+
+// continuedRun opens each fresh run of a task that called continue.
+// Satisfies: F1.24.
+const continuedRun = "This is run %d of the same task, started fresh after continue. Only memory carries over from the earlier runs."
+
+var errContinued = errors.New("continued")
 
 // Task is a validated, single-use driver invocation.
 type Task struct {
@@ -36,7 +43,27 @@ type Task struct {
 	profile      connection
 	timeout      time.Duration
 	run          func(context.Context, *os.File) (json.RawMessage, error)
+
+	// Chain links the runs of a task that may call continue.
+	Chain *Chain
 }
+
+// Chain reads and records a task's continue in the registry. Recorded
+// tells whether the current run recorded continue, so its later text is
+// never streamed. Next runs after a run that called continue ended
+// normally, before its reply is read: it tells whether a fresh run of the
+// same task starts, or fails the task with a safe error. Started records
+// that run n starts, once the workspace is free.
+type Chain struct {
+	Recorded func() bool
+	Next     func() (bool, error)
+	Started  func(run int) error
+}
+
+// handOver bounds the wait for the last run's tool server to let go of the
+// workspace. Closing takes it a few seconds; past this bound another
+// session holds it, and the next run's first command would fail.
+var handOver = 30 * time.Second
 
 // Meter receives a running task's deadline when its timer starts, and a
 // copy of its usage after each reported model call or broken usage event.
@@ -121,29 +148,57 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	switch a.Agent.Driver {
 	case "docker-agent":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
+			prompt := q.Prompt
 			// Inject the inbox after capturing the original turn for history.
 			q.Prompt += t.Inbox
 			envelope := struct {
-				Role    string  `json:"role"`
-				Request any     `json:"request"`
-				Memory  *string `json:"memory,omitempty"`
+				Role      string  `json:"role"`
+				Request   any     `json:"request"`
+				Memory    *string `json:"memory,omitempty"`
+				Continued string  `json:"continued,omitempty"`
 			}{Role: brief, Request: q}
-			// Read the Actor's notes under the lease, from the save its shell
-			// restores. Only the model receives them.
-			if notes, ok := t.Workspace.Notes(); ok {
-				envelope.Memory, t.Usage.MemoryBytes = &notes, len(notes)
+			for {
+				// Read the Actor's notes under the lease, from the save its shell
+				// restores. Only the model receives them.
+				envelope.Memory = nil
+				if notes, ok := t.Workspace.Notes(); ok {
+					envelope.Memory = &notes
+					t.Usage.notes(len(notes))
+				}
+				body, err := json.Marshal(envelope)
+				if err != nil {
+					return nil, errors.New("invalid_input")
+				}
+				var out json.RawMessage
+				switch {
+				case t.login().Driver == "claude":
+					out, err = t.runClaude(ctx, lease, body, schema)
+				case t.ResidentDir != "":
+					out, err = t.runResident(ctx, body, schema)
+				default:
+					out, err = t.runAgent(ctx, lease, body, schema)
+				}
+				if !errors.Is(err, errContinued) {
+					return out, err
+				}
+				// The same request goes on in a fresh engine run once the last
+				// one has let go of the workspace. The inbox came only once.
+				q.Prompt, t.BackendID = prompt, ""
+				envelope.Request = q
+				wait, cancel := context.WithTimeout(ctx, handOver)
+				err = t.Workspace.Released(wait)
+				cancel()
+				if err != nil {
+					return nil, errors.New("workspace_failed")
+				}
+				run := max(t.Usage.ModelRuns, 1) + 1
+				if t.Chain.Started(run) != nil {
+					return nil, errors.New("registry_unavailable")
+				}
+				t.Usage.rerun()
+				t.Usage.ModelRuns = run
+				envelope.Continued = fmt.Sprintf(continuedRun, run)
 			}
-			body, err := json.Marshal(envelope)
-			if err != nil {
-				return nil, errors.New("invalid_input")
-			}
-			if t.login().Driver == "claude" {
-				return t.runClaude(ctx, lease, body, schema)
-			}
-			if t.ResidentDir != "" {
-				return t.runResident(ctx, body, schema)
-			}
-			return t.runAgent(ctx, lease, body, schema)
 		}
 	case "cortexos":
 		t.BackendID = "mgr-" + strings.ToLower(rand.Text()[:18])

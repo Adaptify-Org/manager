@@ -2,6 +2,7 @@ package driver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -182,9 +183,15 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	if err != nil {
 		return nil, err
 	}
+	// An Actor offered continue manages its own context, so the CLI's
+	// automatic compaction is off for it alone.
+	if slices.Contains(t.MCP.Tools, "continue") {
+		cmd.Env = append(cmd.Env, "DISABLE_AUTO_COMPACT=1")
+	}
 	body = claudeInput(body)
 	t.Usage.frame(len(instruction) + len(body))
-	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]bool), calls: make(map[string]bool)}
+	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]string), calls: make(map[string]bool),
+		earlier: t.Usage.Tokens.clone(), invalid: t.Usage.InvalidCounters}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
 	err = cmd.Run()
 	// What the CLI left running, its tool server included, gets the grace
@@ -216,12 +223,18 @@ type claudeEvents struct {
 	task    *Task
 	stop    func()
 	buffer  bytes.Buffer
-	pending map[string]bool
+	pending map[string]string
 	calls   map[string]bool
 	answer  string
 	started bool
 	done    bool
 	failure error
+	// earlier and invalid hold what a continued task's earlier runs counted.
+	// ended marks a run whose continue call Manager recorded: its later text
+	// is never streamed.
+	earlier *Tokens
+	invalid bool
+	ended   bool
 }
 
 func (w *claudeEvents) Write(p []byte) (int, error) {
@@ -376,11 +389,11 @@ func (w *claudeEvents) consume(line []byte) {
 		}
 	case "rate_limit_event":
 	case "tool_progress":
-		if !w.pending[e.CallID] {
+		if w.pending[e.CallID] == "" {
 			w.failure = invalid
 		}
 	case "stream_event":
-		if text := e.Event.Delta.Text; e.Event.Delta.Type == "text_delta" && text != "" && t.stream != nil && t.stream.preview {
+		if text := e.Event.Delta.Text; e.Event.Delta.Type == "text_delta" && text != "" && !w.ended && t.stream != nil && t.stream.preview {
 			t.stream.Emit("delta", text)
 		}
 	case "assistant", "user":
@@ -403,17 +416,18 @@ func (w *claudeEvents) consume(line []byte) {
 					w.failure = errors.New("unexpected_tool")
 					return
 				}
-				if block.ID == "" || w.pending[block.ID] {
+				if block.ID == "" || w.pending[block.ID] != "" {
 					w.failure = invalid
 					return
 				}
-				w.pending[block.ID] = true
+				w.pending[block.ID] = tool
 				t.Usage.call(tool)
 				if t.stream != nil {
 					t.stream.Emit("tool", "manager."+tool)
 				}
 			case "tool_result":
-				if e.Type != "user" || !w.pending[block.CallID] {
+				tool := w.pending[block.CallID]
+				if e.Type != "user" || tool == "" {
 					w.failure = invalid
 					return
 				}
@@ -421,6 +435,9 @@ func (w *claudeEvents) consume(line []byte) {
 				if block.Failed {
 					w.failure = errors.New("tool_failed")
 					return
+				}
+				if tool == "continue" && t.Chain != nil {
+					w.ended = w.ended || t.Chain.Recorded()
 				}
 			case "text", "thinking", "redacted_thinking":
 			default:
@@ -434,13 +451,18 @@ func (w *claudeEvents) consume(line []byte) {
 			return
 		}
 		w.done = true
-		// The cumulative total replaces the running sum of model calls.
+		// The run's total replaces the running sum of its model calls,
+		// added to what a continued task's earlier runs counted.
 		if len(e.Usage) != 0 {
 			var total Usage
 			total.report(claudeReading(e.Usage, e.Cost, false))
-			t.Usage.Tokens, t.Usage.InvalidCounters = total.Tokens, total.InvalidCounters
+			t.Usage.Tokens, t.Usage.InvalidCounters = w.earlier.plus(total.Tokens), w.invalid || total.InvalidCounters
+			if t.Usage.InvalidCounters {
+				t.Usage.Tokens = nil
+			}
 			if total.CostUSD != nil {
-				t.Usage.CostUSD = total.CostUSD
+				cost := t.Usage.spent + *total.CostUSD
+				t.Usage.CostUSD = &cost
 			}
 		}
 		if e.Failed || e.Subtype != "success" {
@@ -466,6 +488,12 @@ func (w *claudeEvents) result(schema *jsonschema.Resolved) (json.RawMessage, err
 	}
 	if !w.started {
 		return nil, errors.New("init_missing")
+	}
+	// A run that recorded continue ends here. Its reply is never read.
+	if c := w.task.Chain; w.done && c != nil {
+		if more, err := c.Next(); err != nil || more {
+			return nil, cmp.Or(err, errContinued)
+		}
 	}
 	if !w.done || strings.TrimSpace(w.answer) == "" {
 		return nil, errors.New("invalid_response")

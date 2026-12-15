@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -29,6 +30,11 @@ const instruction = "Handle one JSON envelope. Follow role and request.system. T
 func (t *Task) agentConfig() ([]byte, error) {
 	root := map[string]any{"model": t.Model(), "instruction": instruction}
 	config := map[string]any{"agents": map[string]any{"root": root}}
+	if slices.Contains(t.MCP.Tools, "continue") {
+		// The Actor keeps its own context through continue. Nothing is
+		// summarised behind its back.
+		root["session_compaction"] = false
+	}
 	if m := t.MCP; len(m.Tools) > 0 {
 		root["toolsets"] = []any{map[string]any{
 			"type": "mcp", "command": m.Executable, "args": m.Args, "tools": m.Tools,

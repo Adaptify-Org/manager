@@ -42,8 +42,9 @@ Ensures:
 - A runner can mount a second checkout only for commands covered by an operator decision for that runner, project, engine, volume and access mode (AC-0009)
 - A running model task sees its own measured usage and time left as the last item of each Manager tool result. External clients and manager call see none (AC-0011)
 - A model task with a saved shell workspace starts on the Actor's own MEMORY.md notes as untrusted data, or on a line saying there are none yet. Only the model receives them. Other envelopes stay unchanged (AC-0013)
+- A model task with a saved shell workspace can end a run on its saved notes through continue. The same Process then runs the task afresh from them, with one reply and summed usage (AC-0014)
 
-Stamp: 087571cff29f
+Stamp: 4d55f5a7828a
 
 ## show
 
