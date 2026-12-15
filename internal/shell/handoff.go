@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 	"time"
 
@@ -44,10 +46,11 @@ func (c Config) Review(id string) Config {
 }
 
 // gitWait bounds Manager's own Git work in a copy: export, staging, the
-// bundle and a move. Git on a large repository on a busy machine can take
-// seconds, so the bound is long and only ends a Git that hangs, which
-// fails that step as it would without the bound. The fixed checks of a
-// review run a project's tests, so they get the task's own time instead.
+// bundle, a move and reading an older copy's start. Git on a large
+// repository on a busy machine can take seconds, so the bound is long and
+// only ends a Git that hangs, which fails that step as it would without
+// the bound. The fixed checks of a review run a project's tests, so they
+// get the task's own time instead.
 var gitWait = 30 * time.Second
 
 // Git in either copy always runs under the development sandbox. Bound the
@@ -138,24 +141,85 @@ func (c Config) Capture(ctx context.Context) (Change, error) {
 	return Change{fmt.Sprintf("%x", sum.Sum(nil)), string(base), string(tree), patch}, nil
 }
 
-// baseEnv names, in each command's environment, the commit a capture of
-// the copy counts from: the commit a regular copy was made from or last
-// moved to, or in a review copy the base of the change it holds.
+// baseEnv names, in each command's environment, the commit Manager
+// recorded when it made or last moved a regular copy, or in a review copy
+// the base of the change it holds.
 const baseEnv = "MANAGER_BASE"
 
-// base reads the copy's starting commit as a move does, and Git in the
-// grant's root repository confirms that the branch holds it, as staging a
-// change made on it requires. Commands can write the file it comes from,
-// so a commit Manager cannot confirm this way gives none, never a wrong one.
+// baseFile names the file beside a copy where Manager records that commit.
+// Like the folders of output and record it lies outside the copy, and the
+// sandbox gives commands no access to it at all.
+func baseFile(root string) string {
+	return strings.TrimSuffix(root, ".dev") + ".base"
+}
+
+// keepBase replaces the record in one step with the commit, or with
+// nothing, which reads as no commit.
+func keepBase(root, commit string) error {
+	f, err := os.CreateTemp(filepath.Dir(root), ".base-")
+	if err != nil {
+		return err
+	}
+	if commit != "" {
+		_, err = f.WriteString(commit + "\n")
+	}
+	if problem := f.Close(); err == nil {
+		err = problem
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), baseFile(root))
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
+}
+
+// readBase reads the record: its commit, or none for an empty or
+// malformed file, and os.ErrNotExist without a record.
+func readBase(root string) (string, error) {
+	f, err := os.OpenFile(baseFile(root), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return "", nil
+	}
+	// A commit's 40 hex digits and the line break, then one byte more to
+	// see anything after them.
+	data, err := io.ReadAll(io.LimitReader(f, 42))
+	commit, rest, found := strings.Cut(string(data), "\n")
+	if err != nil || !found || rest != "" || !gitObject.MatchString(commit) {
+		return "", nil
+	}
+	return commit, nil
+}
+
+// base answers the commit Manager recorded for the copy. A regular copy
+// made by an earlier build has no record, so its first command takes the
+// commit once from the copy's own Git file, as a move reads it, with Git
+// in the grant's root repository confirming that the branch holds it.
+// Manager records that commit, or none, and reads only its record after.
 func (c Config) base(ctx context.Context) (string, bool) {
-	start, ok := c.startCommit()
-	if !ok {
-		return "", false
+	root := c.store + ".dev"
+	commit, err := readBase(root)
+	if errors.Is(err, os.ErrNotExist) && !c.review {
+		ctx, cancel := context.WithTimeout(ctx, gitWait)
+		defer cancel()
+		commit = ""
+		if start, ok := c.startCommit(); ok {
+			if _, err := c.Checkout.git(ctx, "merge-base", "--is-ancestor", start, "refs/heads/"+c.Checkout.Branch); err == nil {
+				commit = start
+			}
+		}
+		// A stop or a Git that hangs decides nothing, so a later command
+		// asks again.
+		if ctx.Err() != nil || keepBase(root, commit) != nil {
+			return "", false
+		}
 	}
-	if _, err := c.Checkout.git(ctx, "merge-base", "--is-ancestor", start, "refs/heads/"+c.Checkout.Branch); err != nil {
-		return "", false
-	}
-	return start, true
+	return commit, commit != ""
 }
 
 // Stage installs a verified patch in a fresh disposable copy and returns
@@ -177,6 +241,7 @@ func (c Config) Stage(ctx context.Context, change Change) (func(), error) {
 		dropTemp(root)
 		_ = os.RemoveAll(root)
 		_ = os.RemoveAll(outputs(root))
+		_ = os.Remove(baseFile(root))
 		_ = os.Remove(c.store + ".lock")
 	}
 	file := filepath.Join(root, "handoff.patch")

@@ -7,6 +7,7 @@ package shell
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -128,23 +129,36 @@ func (d Checkout) move(ctx context.Context, store, head string) {
 	// Fetch the branch by name, as when the copy was made, so the next
 	// check reads FETCH_HEAD the same way. A branch that moved on since the
 	// check waits for the next task.
-	fetched, err := os.ReadFile(filepath.Join(dir, "repo", ".git", "FETCH_HEAD"))
-	if err != nil || !bytes.HasPrefix(fetched, []byte(head+"\t")) {
+	if got, ok := fetched(dir); !ok || got != head {
 		return
 	}
 	repo := filepath.Join(root, "repo")
 	if info, err := os.Lstat(repo); err != nil || !info.IsDir() || ctx.Err() != nil {
 		return
 	}
-	_ = swap(filepath.Join(dir, "repo"), repo)
+	// Manager's record of the copy's commit holds none until the swap is
+	// done, so a failure between them never leaves the old commit beside
+	// the new repository. A failed swap puts back what was there.
+	old, err := readBase(root)
+	if keepBase(root, "") != nil {
+		return
+	}
+	if swap(filepath.Join(dir, "repo"), repo) != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			_ = os.Remove(baseFile(root))
+		} else {
+			_ = keepBase(root, old)
+		}
+		return
+	}
+	_ = keepBase(root, head)
 }
 
 // startCommit reads the copy's starting commit from its FETCH_HEAD on the
 // host, without Git and without following a link, as copyNotes reads the
 // notes. Commands can write the file, so only its form counts here: the one
-// line Git writes when Manager fetches the branch from the grant's root,
-// or, in a review copy, the change's base by its ID. Git checks the ID
-// itself.
+// line Git writes when Manager fetches the branch from the grant's root.
+// Git checks the ID itself.
 func (c Config) startCommit() (string, bool) {
 	dir, err := openDir(unix.AT_FDCWD, filepath.Dir(c.store), true)
 	if err != nil {
@@ -180,19 +194,12 @@ func (c Config) startCommit() (string, bool) {
 	if len(source) > 5 {
 		source = strings.TrimSuffix(source, ".git")
 	}
-	// Git names what it fetched: the branch, or the commit by its ID.
-	want := func(id []byte) string {
-		if c.review {
-			return "\t\t'" + string(id) + "' of " + source
-		}
-		return "\t\tbranch '" + c.Checkout.Branch + "' of " + source
-	}
+	want := "\t\tbranch '" + c.Checkout.Branch + "' of " + source
 	// The commit's 40 hex digits and the rest of the line, then the line
 	// break and one byte more to see anything after it.
-	size := 40 + len(want(make([]byte, 40)))
-	data, err := io.ReadAll(io.LimitReader(f, int64(size+2)))
+	data, err := io.ReadAll(io.LimitReader(f, int64(40+len(want)+2)))
 	line, rest, found := bytes.Cut(data, []byte("\n"))
-	if err != nil || !found || len(rest) != 0 || len(line) != size || !gitObject.Match(line[:40]) || string(line[40:]) != want(line[:40]) {
+	if err != nil || !found || len(rest) != 0 || len(line) != 40+len(want) || !gitObject.Match(line[:40]) || string(line[40:]) != want {
 		return "", false
 	}
 	return string(line[:40]), true

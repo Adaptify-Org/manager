@@ -285,7 +285,7 @@ func TestPull(t *testing.T) {
 		if after, err := os.ReadFile(fetched); err != nil || string(after) != string(before) {
 			t.Fatal("the review copy moved", string(after), err)
 		}
-		stays(review, change.base, repo)
+		stays(review, "", repo)
 	})
 
 	t.Run("candidate shapes", func(t *testing.T) {
@@ -454,19 +454,31 @@ git status --porcelain 2>/dev/null`, quote(outside))
 		}
 	})
 
-	// Each command sees the commit a capture counts from in $MANAGER_BASE:
-	// the copy's start, its new start after a move, and in a review copy
-	// the change's base. Git in the copy reads it. A start Manager cannot
-	// confirm gives no variable, never a wrong one, and the command runs.
+	// Each command sees in $MANAGER_BASE the commit Manager recorded beside
+	// the copy: its start, its new start after a move, and in a review copy
+	// the change's base. Git in the copy reads it. No command can read or
+	// write the record, and rewriting the copy's FETCH_HEAD changes nothing.
+	// A copy made by an earlier build takes it once from that file and
+	// keeps it, or keeps none.
 	// Verifies: S1.21.1.
 	t.Run("base", func(t *testing.T) {
-		start := git("rev-parse", "HEAD")
+		start, older := git("rev-parse", "HEAD"), git("rev-parse", "HEAD^")
+		fetch := func(commit string) string {
+			return `printf '%s\t\tbranch \047main\047 of %s\n' ` + commit + " " + quote(source) + " >.git/FETCH_HEAD"
+		}
 		c := newCopy()
+		record := quote(c.store + ".base")
 		p := begin(c)
-		if got := run(p, c, `echo "$MANAGER_BASE"`); got != "exit=0\n"+start+"\n" {
+		if got := run(p, c, `echo "$MANAGER_BASE"; ! cat `+record+` 2>/dev/null && ! (echo `+older+` >`+record+`) 2>/dev/null && `+fetch(older)); got != "exit=0\n"+start+"\n" {
 			t.Fatal("start", got)
 		}
+		if got := run(p, c, `echo "$MANAGER_BASE"; `+fetch(start)); got != "exit=0\n"+start+"\n" {
+			t.Fatal("after a rewrite", got)
+		}
 		p.s.Close()
+		if info, err := os.Lstat(c.store + ".base"); err != nil || info.Mode() != 0600 {
+			t.Fatal("the record is not private", err)
+		}
 		head = advance("nine")
 		p = begin(c)
 		if got := run(p, c, `echo "$MANAGER_BASE"; cat nine`); got != "exit=0\n"+head+"\nnine\n" {
@@ -485,30 +497,43 @@ git status --porcelain 2>/dev/null`, quote(outside))
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer cleanup()
 		r := begin(review)
+		run(r, review, `printf '%s\t\t\047%s\047 of %s\n' `+start+" "+start+" "+quote(source)+" >.git/FETCH_HEAD")
 		if got := run(r, review, `echo "$MANAGER_BASE"; git diff --cached --name-only "$MANAGER_BASE"`); got != "exit=0\n"+head+"\nhello\nnew\n" {
 			t.Fatal("review", got)
 		}
 		r.s.Close()
-		// The source holds this commit, but its branch does not.
-		other := git("commit-tree", start+"^{tree}", "-m", "other")
-		line := `printf '%s\t\tbranch '"'main'"' of %s\n' `
-		for name, tamper := range map[string]string{
-			"malformed":  "printf 'nonsense\\n' >.git/FETCH_HEAD",
-			"own commit": "git commit -q --allow-empty -m mine && " + line + `"$(git rev-parse HEAD)" ` + quote(source) + " >.git/FETCH_HEAD",
-			"off branch": line + other + " " + quote(source) + " >.git/FETCH_HEAD",
-			"linked":     "mv .git/FETCH_HEAD .git/real && ln -s real .git/FETCH_HEAD",
-		} {
+		cleanup()
+		if _, err := os.Lstat(review.store + ".base"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("kept a review copy's record", err)
+		}
+		// Copies as an earlier build left them: one whose FETCH_HEAD is as
+		// Manager fetched it, and one whose FETCH_HEAD a command rewrote.
+		earlier := func(setup string) (Config, task) {
 			c := newCopy()
 			p := begin(c)
-			if got := run(p, c, `test "$MANAGER_BASE" = `+head+" && "+tamper); got != "exit=0\n" {
-				t.Fatal(name, got)
-			}
-			if got := run(p, c, `test "${MANAGER_BASE-absent}" = absent && echo ran`); got != "exit=0\nran\n" {
-				t.Fatal(name, "gave a base", got)
-			}
+			run(p, c, setup)
 			p.s.Close()
+			if err := os.Remove(c.store + ".base"); err != nil {
+				t.Fatal(err)
+			}
+			return c, begin(c)
 		}
+		c, p = earlier("true")
+		if got := run(p, c, `echo "$MANAGER_BASE"; `+fetch(start)); got != "exit=0\n"+head+"\n" {
+			t.Fatal("earlier copy", got)
+		}
+		if got := run(p, c, `echo "$MANAGER_BASE"`); got != "exit=0\n"+head+"\n" {
+			t.Fatal("earlier copy after a rewrite", got)
+		}
+		p.s.Close()
+		c, p = earlier("git commit -q --allow-empty -m mine && " + fetch(`"$(git rev-parse HEAD)"`))
+		if got := run(p, c, `test "${MANAGER_BASE-absent}" = absent && `+fetch(head)); got != "exit=0\n" {
+			t.Fatal("earlier copy that a command rewrote", got)
+		}
+		if got := run(p, c, `test "${MANAGER_BASE-absent}" = absent && echo ran`); got != "exit=0\nran\n" {
+			t.Fatal("took a later rewrite", got)
+		}
+		p.s.Close()
 	})
 }

@@ -941,10 +941,12 @@ permission, it stays in a private folder beside the copy. Each task's
 first command tries to remove it again, and no move happens while it
 stays. A review copy never moves, a later command of the same
 task never moves its copy, and there is no command to move one.
-Each command finds the copy's starting commit in `$MANAGER_BASE`, and in
-a review copy the base of the change under review, confirmed the same way;
-when Manager cannot confirm it, for example after a command rewrote
-`.git/FETCH_HEAD`, the variable is absent and the command still runs.
+Each command finds in `$MANAGER_BASE` the commit Manager recorded, in a
+private file beside the copy, when it made or last moved the copy, or in a
+review copy the base of the change under review, and nothing a command
+writes changes it; a copy made before this build takes its first value
+once from its own `.git/FETCH_HEAD`, read as above, and has no variable
+if that file fails those checks.
 
 The macOS sandbox restricts writes to the copy and its private files,
 with no external networking. Each command has 90 seconds unless the
