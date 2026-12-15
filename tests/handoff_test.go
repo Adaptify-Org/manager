@@ -20,7 +20,7 @@ import (
 	"manager/runtime"
 )
 
-// Verifies: S1.21.1, S1.21.2, S1.21.3, S1.7.1, F1.21, F2.15, S1.9.2, S1.19.2.
+// Verifies: S1.21.1, S1.21.2, S1.21.3, S1.21.4, S1.7.1, F1.21, F2.15, S1.9.2, S1.19.2.
 // Two distinct runners exercise the real CLI, provider adapter, MCP server
 // and private shells. No real Docker or provider account is used. The
 // application names its project and reaches the handoff through run and api,
@@ -352,10 +352,29 @@ connections:
 	// takes its change. A session turn that asks for a review or checks,
 	// with or without capture, is refused before admission, so it is no
 	// turn of either runner.
+	// The application merges the checked candidate as a merge commit. Red's
+	// copy holds exactly that candidate, so its next task starts on the
+	// merge, keeps its notes and record, and its change holds only new work.
+	git("fetch", "-q", bundle, "refs/heads/candidate")
+	git("-c", "user.name=Tester", "-c", "user.email=t@localhost", "merge", "-q", "--no-ff", "-m", "merge", got.Candidate)
+	merge := strings.TrimSpace(gitIn(root, "rev-parse", "HEAD"))
+	store := strings.TrimSuffix(locks[0], ".lock")
 	chat := strings.Replace(capture, `"build"`, `"chat-build"`, 1)
 	turn := s.converse("builder", strings.Replace(chat, "handoff fixture", "second handoff fixture", 1))[0]
 	if turn.Status != "succeeded" || len(turn.ChangeID) != 64 || turn.ChangeID == first.ChangeID {
 		t.Fatal(turn)
+	}
+	if fetched, err := os.ReadFile(filepath.Join(store+".dev", "repo", ".git", "FETCH_HEAD")); err != nil || !strings.HasPrefix(string(fetched), merge+"\t") {
+		t.Fatal("the copy did not move", string(fetched), err)
+	}
+	if notes, err := os.ReadFile(filepath.Join(store+".dev", "home", "MEMORY.md")); err != nil || string(notes) != "private\n" {
+		t.Fatal("lost the notes", string(notes), err)
+	}
+	if records, err := filepath.Glob(filepath.Join(store+".record", "*-"+first.ProcessID+".txt")); err != nil || len(records) != 1 {
+		t.Fatal("lost the record", records, err)
+	}
+	if status := gitIn(filepath.Join(store+".dev", "repo"), "status", "--porcelain", "--untracked-files=all"); status != "?? second\n" {
+		t.Fatal("the change holds more than new work", status)
 	}
 	chatReview := strings.NewReplacer(first.ProcessID, turn.ProcessID, first.ChangeID, turn.ChangeID, `"review","project"`, `"chat-review","project"`).Replace(check)
 	verifyOnly := fmt.Sprintf(`{"version":1,"request_id":"chat-verify","verify_changes":true,"project":"app","workspace_id":%q,"input":{"prompt":"git diff --cached handoff fixture"}}`, blue)

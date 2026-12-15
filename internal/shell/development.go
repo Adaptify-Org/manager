@@ -140,22 +140,29 @@ func (d Checkout) prepareAt(ctx context.Context, root, base string) error {
 			return err
 		}
 	}
-	repo := filepath.Join(tmp, "repo")
-	branch := "runner/" + filepath.Base(root)[:16]
 	ref := "refs/heads/" + d.Branch
 	if base != "" {
 		// The application cannot select an arbitrary commit or branch.
 		if !gitObject.MatchString(base) {
 			return unavailable
 		}
-		check := exec.CommandContext(ctx, "/usr/bin/git", "merge-base", "--is-ancestor", base, ref)
-		check.Dir = d.Root
-		check.Env = []string{"PATH=/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_NO_REPLACE_OBJECTS=1"}
-		if check.Run() != nil {
+		if _, err := d.git(ctx, "merge-base", "--is-ancestor", base, ref); err != nil {
 			return unavailable
 		}
 		ref = base
 	}
+	if err := d.build(ctx, tmp, "runner/"+filepath.Base(root)[:16], ref); err != nil {
+		return err
+	}
+	return os.Rename(tmp, root)
+}
+
+// build makes a copy's repository in dir/repo, with dir/home as Git's
+// home: a shallow fetch of ref from the grant's root on a new branch, and
+// a fresh clone of the dependency tree. Host Git runs only in this new
+// folder.
+func (d Checkout) build(ctx context.Context, dir, branch, ref string) error {
+	repo := filepath.Join(dir, "repo")
 	for _, args := range [][]string{
 		{"init", "--template=", "-b", branch},
 		{"fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", d.Root, ref},
@@ -163,7 +170,7 @@ func (d Checkout) prepareAt(ctx context.Context, root, base string) error {
 	} {
 		cmd := exec.CommandContext(ctx, "/usr/bin/git", args...)
 		cmd.Dir = repo
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + filepath.Join(tmp, "home"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=file", "GIT_TERMINAL_PROMPT=0"}
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + filepath.Join(dir, "home"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=file", "GIT_TERMINAL_PROMPT=0"}
 		if err := cmd.Run(); err != nil {
 			return err
 		}
@@ -191,7 +198,17 @@ func (d Checkout) prepareAt(ctx context.Context, root, base string) error {
 			return err
 		}
 	}
-	return os.Rename(tmp, root)
+	return nil
+}
+
+// git runs host Git in the grant's root repository, the operator's own,
+// never in a copy, and answers what it prints.
+func (d Checkout) git(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "/usr/bin/git", args...)
+	cmd.Dir = d.Root
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_NO_REPLACE_OBJECTS=1"}
+	out, err := cmd.Output()
+	return string(out), err
 }
 
 func (d Checkout) command(ctx context.Context, root, script string) (*exec.Cmd, error) {
@@ -326,8 +343,6 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		return "", unavailable
 	}
 	parent := ctx
-	ctx, cancel := s.commandContext(ctx, developDeadline)
-	defer cancel()
 	root := config.store + ".dev"
 	if s.lock == nil {
 		s.config = config
@@ -338,7 +353,11 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		// apart from those of the Process this session serves.
 		s.clean(outputs(root))
 		prune(records(root), s.record.name)
+		// Before the deadline starts, so the command keeps all of it.
+		s.pull(parent, config)
 	}
+	ctx, cancel := s.commandContext(parent, developDeadline)
+	defer cancel()
 	s.commands++
 	if config.review {
 		if project.CheckHome(root) != nil {

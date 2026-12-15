@@ -910,8 +910,30 @@ tasks. `inspect ACTOR --json` reports `supports_read_folders` with
 creates a shallow Git copy on a separate runner branch under the registry's
 `workspaces` directory. Each command starts in that copy, with a private home.
 Uncommitted edits survive even on command failure. Later turns reuse the
-same copy, so compare its base with upstream before integrating changes.
-The host runs no Git command in a runner-modified tree.
+same copy. The host runs no Git command in a runner-modified tree.
+
+At the first shell command of each task or session turn, Manager moves a
+regular copy to the latest commit of its configured branch, but only when
+it can prove the copy holds nothing the branch lacks. Either the copy's
+content is exactly the commit it was made or last moved at, or it is
+exactly a candidate that a succeeded review recorded for a change of the
+same runner, project and Actor, made on that commit, and the branch now
+holds that candidate, for example through a merge commit. The branch must
+still descend from the copy's commit, which Manager reads from the copy's
+`.git/FETCH_HEAD` and accepts only in the one-line form Git writes there.
+Manager reads the copy's content in the sandbox and checks every commit in
+the grant's own repository. It builds a new repository at the branch's
+commit beside the copy and swaps it with the copy's repository folder in
+one step. The private home and its notes, the temp folder, the run record
+and the output files stay. Files the copy's Git ignores and everything
+else in its `.git` folder, such as settings, hooks and reflog, are gone,
+and the dependency folder is a new copy; nothing a capture would carry is
+lost. Any other edit, new file or local commit, a stash, another branch,
+a candidate the branch does not hold or a change no review recorded keeps
+the copy where it is, as do an error and a stop, and the command runs as
+before. A move has a limit of its own, one command's deadline, even when
+commands have none. A review copy never moves, a later command of the same
+task never moves its copy, and there is no command to move one.
 
 The macOS sandbox restricts writes to the copy and its private files,
 with no external networking. Commands have a 90-second deadline unless
@@ -1004,8 +1026,9 @@ Every later turn of the same instance, even a failed one, makes its earlier
 change stale for review and fails a review already running. Hold all turns
 to that instance, session turns included, until the review returns.
 
-Manager reconstructs the cumulative changes since the original fetch,
-including local commits, edits and nonignored new files. It checks the ID,
+Manager reconstructs the cumulative changes since the commit the copy was
+made or last moved at, including local commits, edits and nonignored new
+files. It checks the ID,
 applies the patch in a disposable copy and verifies the staged Git tree.
 Keep private notes in `$HOME` and secrets out of the repository. The patch
 has a 72 MiB transfer limit. Ask the reviewer to inspect `git diff --cached`

@@ -377,7 +377,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		}
 		// A development copy starts on its notes; a review copy does not.
 		review := strings.Contains(string(data), "git diff --cached")
-		if handoff && review == notes {
+		if handoff && (review == notes || review == strings.Contains(list.Tools[0].Description, "moves it to the branch's latest commit once the branch holds all its work")) {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
