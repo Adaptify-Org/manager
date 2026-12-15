@@ -2733,14 +2733,38 @@ On macOS, set `MANAGER_TEST_SOURCE` to a trusted local repository,
 to run in a disposable development copy.
 
 The [Edda specification](spec/system.md) links [CLI operations](spec/modules/cli/Manager.md)
-and [requirements](spec/sections/R3/) to the Go tests. Contributors with
-the optional Edda checkout and Node.js 22.22 can run
-`make verify EDDA_DIR=/path/to/edda` at the revision pinned in the
-[Makefile](Makefile). It writes `bin/requirements.json`. The
-[acceptance examples](spec/ac/) link the operation contracts and
-observable CLI behavior to Go tests. Edda's separate model
-runner and benchmark have no adapter yet. Building, running and testing
-Manager with Go alone requires no Edda installation.
+and [requirements](spec/sections/R3/) to the Go tests. Building, running
+and testing Manager with Go alone requires no Edda installation.
+
+With an Edda checkout beside this repository and Node.js 22.22, read
+what is agreed before you change it. These reads write nothing. Run
+them in the checkout whose spec you mean:
+
+```sh
+node ../edda/bin/edda.mjs find "which checks does a review run"
+node ../edda/bin/edda.mjs context internal/shell/candidate.go
+node ../edda/bin/edda.mjs spec read S1.21.2
+node ../edda/bin/edda.mjs spec read reviews --text
+node ../edda/bin/edda.mjs spec diff <from> <to> --text
+```
+
+`find` locates the agreed line by its wording. `context` takes a file,
+an ID or a task and shows the intent, the goal, the requirement, what
+awaits the operator and the tests. `spec read reviews` lists every line
+that awaits the operator, and `spec diff` lists the agreements that
+changed between two commits, which is the change list for an application.
+
+Work from the intent to a measurable goal, the smallest action and its
+evidence. Correct a misleading line where it lives, and add no record
+only to satisfy Edda. A line that awaits the operator is not approval,
+and a brief is not the operator's word.
+
+The gate is `make verify EDDA_DIR=/path/to/edda`. It runs the files in
+`EDDA_DIR`, so point it at a clean checkout of the revision pinned in
+the [Makefile](Makefile), never at a checkout under development. It
+writes `bin/requirements.json`. The [acceptance examples](spec/ac/) link
+the operation contracts and observable CLI behavior to Go tests. Edda's
+separate model runner and benchmark have no adapter yet.
 
 The registry, runtime, CLI, Compose format, documentation and examples
 are open source under [Apache 2.0](LICENSE). See the
