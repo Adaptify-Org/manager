@@ -142,8 +142,9 @@ func (d Checkout) move(ctx context.Context, store, head string) {
 // startCommit reads the copy's starting commit from its FETCH_HEAD on the
 // host, without Git and without following a link, as copyNotes reads the
 // notes. Commands can write the file, so only its form counts here: the one
-// line Git writes when Manager fetches the branch from the grant's root.
-// Git checks the ID itself.
+// line Git writes when Manager fetches the branch from the grant's root,
+// or, in a review copy, the change's base by its ID. Git checks the ID
+// itself.
 func (c Config) startCommit() (string, bool) {
 	dir, err := openDir(unix.AT_FDCWD, filepath.Dir(c.store), true)
 	if err != nil {
@@ -179,12 +180,19 @@ func (c Config) startCommit() (string, bool) {
 	if len(source) > 5 {
 		source = strings.TrimSuffix(source, ".git")
 	}
-	want := "\t\tbranch '" + c.Checkout.Branch + "' of " + source
+	// Git names what it fetched: the branch, or the commit by its ID.
+	want := func(id []byte) string {
+		if c.review {
+			return "\t\t'" + string(id) + "' of " + source
+		}
+		return "\t\tbranch '" + c.Checkout.Branch + "' of " + source
+	}
 	// The commit's 40 hex digits and the rest of the line, then the line
 	// break and one byte more to see anything after it.
-	data, err := io.ReadAll(io.LimitReader(f, int64(40+len(want)+2)))
+	size := 40 + len(want(make([]byte, 40)))
+	data, err := io.ReadAll(io.LimitReader(f, int64(size+2)))
 	line, rest, found := bytes.Cut(data, []byte("\n"))
-	if err != nil || !found || len(rest) != 0 || len(line) != 40+len(want) || !gitObject.Match(line[:40]) || string(line[40:]) != want {
+	if err != nil || !found || len(rest) != 0 || len(line) != size || !gitObject.Match(line[:40]) || string(line[40:]) != want(line[:40]) {
 		return "", false
 	}
 	return string(line[:40]), true

@@ -285,7 +285,7 @@ func TestPull(t *testing.T) {
 		if after, err := os.ReadFile(fetched); err != nil || string(after) != string(before) {
 			t.Fatal("the review copy moved", string(after), err)
 		}
-		stays(review, "", repo)
+		stays(review, change.base, repo)
 	})
 
 	t.Run("candidate shapes", func(t *testing.T) {
@@ -451,6 +451,64 @@ git status --porcelain 2>/dev/null`, quote(outside))
 		moved(c, head, repo)
 		if files, err := os.ReadDir(outside); err != nil || len(files) != 0 {
 			t.Fatal("Git ran outside the sandbox", files, err)
+		}
+	})
+
+	// Each command sees the commit a capture counts from in $MANAGER_BASE:
+	// the copy's start, its new start after a move, and in a review copy
+	// the change's base. Git in the copy reads it. A start Manager cannot
+	// confirm gives no variable, never a wrong one, and the command runs.
+	// Verifies: S1.21.1.
+	t.Run("base", func(t *testing.T) {
+		start := git("rev-parse", "HEAD")
+		c := newCopy()
+		p := begin(c)
+		if got := run(p, c, `echo "$MANAGER_BASE"`); got != "exit=0\n"+start+"\n" {
+			t.Fatal("start", got)
+		}
+		p.s.Close()
+		head = advance("nine")
+		p = begin(c)
+		if got := run(p, c, `echo "$MANAGER_BASE"; cat nine`); got != "exit=0\n"+head+"\nnine\n" {
+			t.Fatal("after the move", got)
+		}
+		if got := run(p, c, `echo more >>hello && git commit -qam more && echo new >new && git add new && git diff --name-only "$MANAGER_BASE"`); got != "exit=0\nhello\nnew\n" {
+			t.Fatal("diff", got)
+		}
+		p.s.Close()
+		change, err := c.Capture(t.Context())
+		if err != nil || change.base != head {
+			t.Fatal("capture", err)
+		}
+		review := c.Bind(tmp, [32]byte{201}).Review("base")
+		cleanup, err := review.Stage(t.Context(), change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		r := begin(review)
+		if got := run(r, review, `echo "$MANAGER_BASE"; git diff --cached --name-only "$MANAGER_BASE"`); got != "exit=0\n"+head+"\nhello\nnew\n" {
+			t.Fatal("review", got)
+		}
+		r.s.Close()
+		// The source holds this commit, but its branch does not.
+		other := git("commit-tree", start+"^{tree}", "-m", "other")
+		line := `printf '%s\t\tbranch '"'main'"' of %s\n' `
+		for name, tamper := range map[string]string{
+			"malformed":  "printf 'nonsense\\n' >.git/FETCH_HEAD",
+			"own commit": "git commit -q --allow-empty -m mine && " + line + `"$(git rev-parse HEAD)" ` + quote(source) + " >.git/FETCH_HEAD",
+			"off branch": line + other + " " + quote(source) + " >.git/FETCH_HEAD",
+			"linked":     "mv .git/FETCH_HEAD .git/real && ln -s real .git/FETCH_HEAD",
+		} {
+			c := newCopy()
+			p := begin(c)
+			if got := run(p, c, `test "$MANAGER_BASE" = `+head+" && "+tamper); got != "exit=0\n" {
+				t.Fatal(name, got)
+			}
+			if got := run(p, c, `test "${MANAGER_BASE-absent}" = absent && echo ran`); got != "exit=0\nran\n" {
+				t.Fatal(name, "gave a base", got)
+			}
+			p.s.Close()
 		}
 	})
 }

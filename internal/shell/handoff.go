@@ -138,6 +138,26 @@ func (c Config) Capture(ctx context.Context) (Change, error) {
 	return Change{fmt.Sprintf("%x", sum.Sum(nil)), string(base), string(tree), patch}, nil
 }
 
+// baseEnv names, in each command's environment, the commit a capture of
+// the copy counts from: the commit a regular copy was made from or last
+// moved to, or in a review copy the base of the change it holds.
+const baseEnv = "MANAGER_BASE"
+
+// base reads the copy's starting commit as a move does, and Git in the
+// grant's root repository confirms that the branch holds it, as staging a
+// change made on it requires. Commands can write the file it comes from,
+// so a commit Manager cannot confirm this way gives none, never a wrong one.
+func (c Config) base(ctx context.Context) (string, bool) {
+	start, ok := c.startCommit()
+	if !ok {
+		return "", false
+	}
+	if _, err := c.Checkout.git(ctx, "merge-base", "--is-ancestor", start, "refs/heads/"+c.Checkout.Branch); err != nil {
+		return "", false
+	}
+	return start, true
+}
+
 // Stage installs a verified patch in a fresh disposable copy and returns
 // its cleanup. No host Git process opens the copy after staging.
 // Satisfies: S1.21.1.

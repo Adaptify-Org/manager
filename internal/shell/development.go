@@ -374,6 +374,9 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	if !config.review {
 		cmd.Env = append(cmd.Env, recordEnv+"="+records(root))
 	}
+	if base, ok := config.base(ctx); ok {
+		cmd.Env = append(cmd.Env, baseEnv+"="+base)
+	}
 	out := &output{cancel: cancel, marker: true, keep: true, shown: s.call.Shown, path: filepath.Join(outputs(root), s.outputName())}
 	cmd.Stdout = out
 	if cmd.Start() != nil {
