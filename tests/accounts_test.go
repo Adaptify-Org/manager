@@ -111,6 +111,31 @@ connections:
 		t.Fatal(r)
 	}
 
+	// So does a Docker Agent account whose doctor finds no credential for
+	// its provider's model, and a connection check names the refusal.
+	if err := os.Remove(filepath.Join(claudeDir, "signed-out")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(agentDir, "signed-out"), "")
+	if got := inspect(); got.Readiness["codex"].Reason != "login_required" || got.Readiness["claude"].State != "ready" ||
+		actorCheck() != "blocked login_required" {
+		t.Fatal(got)
+	}
+	if out, err := s.command(t.Context(), "connection", "check", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "login_required") {
+		t.Fatalf("a signed-out Docker Agent account passed the check: %s", out)
+	}
+	before = len(s.registry().Processes)
+	if r := s.task("chat", engineTurn("away", "one", "codex", "hi"), false); r.Error != "login_required" || r.ProcessID != "" ||
+		len(s.registry().Processes) != before {
+		t.Fatal(r)
+	}
+	if r := s.task("chat", engineTurn("back", "one", "claude", "plain"), true); r.Engine != "claude" || r.RunnerID != turns[0].RunnerID {
+		t.Fatal(r)
+	}
+	if err := os.Remove(filepath.Join(agentDir, "signed-out")); err != nil {
+		t.Fatal(err)
+	}
+
 	// The Actor is never kept online, and no process starts for it.
 	before = len(s.registry().Processes)
 	if out, err := s.command(t.Context(), "up", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "providers on several accounts run one process per task") {
@@ -175,7 +200,7 @@ connections:
 		t.Fatal("a remembered permission crossed accounts or was lost")
 	}
 	// Every start used its own account's stand-in, engine and login folder.
-	for _, own := range [][3]string{{dir, agentExe, "run version"}, {login, claudeExe, "-p auth"}} {
+	for _, own := range [][3]string{{dir, agentExe, "run doctor"}, {login, claudeExe, "-p auth"}} {
 		starts := strings.Fields(read(t, filepath.Join(own[0], "exe")))
 		modes := strings.Fields(read(t, filepath.Join(own[0], "started")))
 		if len(starts) < 2 || slices.ContainsFunc(starts, func(s string) bool { return s != own[1] }) ||

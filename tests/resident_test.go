@@ -154,8 +154,7 @@ func TestActorLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exe := script(t, dir, "docker-agent", fmt.Sprintf(`if test "$*" = version; then exit 0; fi
-exec "%s" -test.run=^TestResidentEndpoint$ -- "$@"`, test))
+	exe := script(t, dir, "docker-agent", agentDoctor+fmt.Sprintf(`exec "%s" -test.run=^TestResidentEndpoint$ -- "$@"`, test))
 	write(t, path, fmt.Sprintf(`version: 2
 accounts:
   main: {driver: docker-agent, executable: %q, config_dir: %q}

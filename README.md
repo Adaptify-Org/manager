@@ -169,7 +169,7 @@ cd ../..
 | `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Docker Agent Actor. |
 | `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
 | `manager connection path` | Print the private path for this project's host configuration. |
-| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Model Actors check the Docker Agent executable. |
+| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Model Actors ask each account's engine, without a model call, whether its provider's login or key is there. |
 | `manager ps` | Group agents by project and show recent activity, including idle agents. |
 | `manager ps --check` | Check available slots, task limits and local engine availability for the selected agents. |
 | `manager ps -a` | Include archived projects. |
@@ -574,7 +574,8 @@ Model Actors show `online` while attached, `ready` when their local
 configuration and limits allow a start, or `blocked` when they do not.
 Activity is separate. An online Agent can be `idle` or `working`.
 Use `manager ps --check` to check the engine and binding. A successful
-local check says nothing about provider credentials or quota.
+local check means each account's engine found a login or key for its
+provider, not that the provider accepts it or has quota left.
 
 | What you want to see | Command |
 | --- | --- |
@@ -1325,9 +1326,10 @@ Manager never imports a host CLI login or switches between accounts on failure.
 Check `manager -p support inspect chat --check --json`. The `engines` list
 gives the provider names, default first, and `providers` adds each one's
 account and model, never a path. Each `engine_readiness` entry reports the
-local check of that provider's account: a signed-out `claude` account reads
-`login_required` while the others stay ready, and a request that selects
-it is refused before a Process starts. `manager ps --check` and
+local check of that provider's account: a signed-out `claude` account, or
+a Docker Agent account without the credential its provider's model needs,
+reads `login_required` while the others stay ready, and a request that
+selects it is refused before a Process starts. `manager ps --check` and
 `connection check` read the Actor ready only when every account is ready,
 and otherwise give the first refusal. Provider access and quota still
 require a real request.
@@ -1784,8 +1786,19 @@ for each restricted session. The caller's API keys and CLI logins stay
 out of the environment. The private profile can optionally allow
 [model selection per turn](#choose-a-model-per-turn).
 `manager -p support connection check chat` checks the private binding and
-runs `docker-agent version` locally. A model call is needed to verify the
-provider account and can incur charges.
+runs `docker-agent doctor --json` in the environment a task gets, with
+`--env-from-file` when `agent.env` exists, on a team file that names only
+the provider's model. The doctor sends no prompt and also looks for a
+local Docker Model Runner, which Manager ignores. Manager reads only
+whether each credential that model needs was found: a missing one reads
+`login_required`, and an answer Manager cannot read, or no answer within
+10 seconds, never reads ready. The doctor sees whether a key is there, not
+whether the provider accepts it, so a revoked key still reads ready and
+the task fails. A model whose provider needs no credential the doctor
+knows reads ready after the doctor runs. Docker Agent looks for a ChatGPT
+sign-in in its own config folder, which is the temporary home and not
+`config_dir`, so a `chatgpt/…` provider reads `login_required`, as its
+task would fail.
 
 ### Claude subscription through the Claude CLI
 

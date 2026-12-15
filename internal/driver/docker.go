@@ -62,7 +62,55 @@ func (c connection) probeEngine(ctx context.Context) error {
 	if c.Driver == "claude" {
 		return c.claudeLogin(ctx, dir)
 	}
-	return c.engine(ctx, dir, "version").Run()
+	return c.agentLogin(ctx, dir)
+}
+
+// agentLogin asks Docker Agent's doctor, in the environment a run gets,
+// whether this account holds the credential the provider's model needs. The
+// doctor sends no prompt. Only each requirement's found flag is read; the
+// rest names the account's files and never leaves this function. A model
+// whose provider lists no credential stays ready, as the doctor cannot say.
+func (c connection) agentLogin(ctx context.Context, dir string) error {
+	team, err := json.Marshal(map[string]any{"agents": map[string]any{"root": map[string]any{"model": c.Model}}})
+	path := filepath.Join(dir, "check.yaml")
+	if err != nil || os.WriteFile(path, team, 0600) != nil {
+		return errEngine
+	}
+	args := []string{"doctor", "--json"}
+	env, err := c.envFile()
+	if err != nil {
+		return err
+	}
+	if env != "" {
+		args = append(args, "--env-from-file", env)
+	}
+	cmd := c.engine(ctx, dir, append(args, path)...)
+	var out limitedOutput
+	cmd.Stdout = &out
+	ran := cmd.Run()
+	var report struct {
+		AgentFile *struct {
+			Requirements []struct {
+				Found *bool `json:"found"`
+			} `json:"requirements"`
+		} `json:"agent_file"`
+	}
+	// The doctor exits 1 for any issue it lists, also one of no concern to
+	// this provider, such as no model for its own automatic choice.
+	var exit *exec.ExitError
+	if ran != nil && (!errors.As(ran, &exit) || exit.ExitCode() != 1) || out.overflow ||
+		json.Unmarshal(out.buf.Bytes(), &report) != nil || report.AgentFile == nil {
+		return errEngine
+	}
+	for _, need := range report.AgentFile.Requirements {
+		if need.Found == nil {
+			return errEngine
+		}
+		if !*need.Found {
+			return errLogin
+		}
+	}
+	return nil
 }
 
 // Docker Agent reads its own private env file. Never parse provider secrets

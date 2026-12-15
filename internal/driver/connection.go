@@ -300,7 +300,7 @@ func (c connection) firstForm() firstForm {
 	return f
 }
 
-// Check verifies the local engine without passing a prompt or probing an account.
+// Check verifies the local engine and each account's login without passing a prompt.
 func Check(ctx context.Context, home, name string, a agent.Actor) error {
 	_, err := Probe(ctx, home, name, a, "")
 	return err
@@ -308,8 +308,8 @@ func Check(ctx context.Context, home, name string, a agent.Actor) error {
 
 // Probe exposes only the approved alias. It checks the engine of the named
 // provider's account, or for none every account the providers name, the
-// default's first. A successful version check says nothing about the remote
-// provider's credentials or remaining quota.
+// default's first. A successful check says nothing about whether the remote
+// provider accepts the credential or has quota left.
 // Satisfies: F2.14.
 func Probe(ctx context.Context, home, name string, a agent.Actor, engine string) (string, error) {
 	switch a.Agent.Driver {

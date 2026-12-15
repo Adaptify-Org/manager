@@ -66,8 +66,7 @@ func TestResidentMeter(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [list]}\n")
-	exe := script(t, dir, "docker-agent", fmt.Sprintf(`if test "$*" = version; then exit 0; fi
-exec "%s" -test.run=^TestResidentEndpoint$ -- "$@"`, test))
+	exe := script(t, dir, "docker-agent", agentDoctor+fmt.Sprintf(`exec "%s" -test.run=^TestResidentEndpoint$ -- "$@"`, test))
 	write(t, path, fmt.Sprintf(`version: 2
 accounts:
   main: {driver: docker-agent, executable: %q, config_dir: %q}

@@ -65,10 +65,10 @@ func TestReadinessIsOptIn(t *testing.T) {
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
-	exe := script(t, dir, "private-cli", `echo "$*" >> "$DOCKER_AGENT_DATA_DIR/calls"
-echo secret-provider-output
+	exe := script(t, dir, "private-cli", `echo "$1" >> "$DOCKER_AGENT_DATA_DIR/calls"
 echo secret-message >&2
-test "$*" = "version"`)
+test "$1" = doctor
+echo '{"user_config":{"path":"secret-provider-output"},"agent_file":{"requirements":[{"env_var":"SECRET_KEY","found":true,"source":"secret-source"}]}}'`)
 	write(t, path, fmt.Sprintf(`version: 2
 accounts:
   main: {driver: docker-agent, executable: %q, config_dir: %q}
@@ -94,7 +94,7 @@ connections:
 		}
 	}
 	data, err := os.ReadFile(calls)
-	if err != nil || string(data) != "version\nversion\n" || len(s.registry().Processes) != 0 {
+	if err != nil || string(data) != "doctor\ndoctor\n" || len(s.registry().Processes) != 0 {
 		t.Fatal("unexpected provider calls", string(data), err)
 	}
 	if s.command(t.Context(), "ps", "--check", "-q").Run() == nil {

@@ -120,7 +120,8 @@ func main() {
 		fmt.Fprintln(count, args[0])
 		count.Close()
 	}
-	if args[0] == "version" {
+	if args[0] == "doctor" {
+		fmt.Println(`{"agent_file":{"requirements":[{"env_var":"PROVIDER_KEY","required_by":"models","found":true}]}}`)
 		return
 	}
 	if args[0] == "auth" {
