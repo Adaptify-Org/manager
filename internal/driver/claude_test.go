@@ -257,9 +257,12 @@ func TestClaudeStructured(t *testing.T) {
 		return `{"type":"assistant","session_id":"abc","message":{"id":"s` + id + `","content":[{"type":"tool_use","id":"` + id + `","name":"StructuredOutput","input":` + object + `}]}}` + "\n" +
 			`{"type":"user","session_id":"abc","message":{"content":[{"type":"tool_result","tool_use_id":"` + id + `","is_error":` + map[bool]string{true: "true", false: "false"}[refused] + `,"content":"checked"}]}}` + "\n"
 	}
+	// The result's text is valid JSON that matches the schema, so only an
+	// answer read from structured_output passes these cases.
 	end := func(subtype, extra string) string {
-		return `{"type":"result","subtype":"` + subtype + `","session_id":"abc","result":"It passes."` + extra + "}\n"
+		return `{"type":"result","subtype":"` + subtype + `","session_id":"abc","result":"{\"verdict\":\"fail\"}"` + extra + "}\n"
 	}
+	const delta = `{"type":"stream_event","session_id":"abc","event":{"delta":{"type":"text_delta","text":"It passes."}}}` + "\n"
 	pass, maybe := `{"verdict":"pass"}`, `{"verdict":"maybe"}`
 	run := func(stream string, chain *Chain) (*claudeEvents, []string, json.RawMessage, error) {
 		w, stopped := claudeRun("list")
@@ -274,9 +277,9 @@ func TestClaudeStructured(t *testing.T) {
 		return w, streamed, result, err
 	}
 	// The answer is the checked object, never the text; a refused shape is
-	// tried again; the tool is neither counted nor streamed.
+	// tried again; the tool is neither counted nor streamed, nor is text.
 	for _, stream := range []string{
-		start + use + prose + shape("x", pass, false) + end("success", `,"structured_output":`+pass),
+		start + use + delta + prose + shape("x", pass, false) + end("success", `,"structured_output":`+pass),
 		start + shape("x", maybe, true) + shape("y", pass, false) + use + end("success", `,"structured_output":`+pass),
 	} {
 		w, streamed, result, err := run(stream, nil)

@@ -54,17 +54,18 @@ case "$input" in
     # back a text answer, and the result carries the tool's object.
     tools='[]'; grep -qx -- --json-schema "$CLAUDE_CONFIG_DIR/args" && tools='["StructuredOutput"]'
     case "$input" in *unlisted*) tools='[]';; *listed*) tools='["StructuredOutput"]';; esac
-    object='{"verdict":"pass"}'
-    case "$input" in *mismatch*) object='{"verdict":"maybe"}';; esac
+    object='{"verdict":"pass"}' text='It passes.'
+    case "$input" in *mismatch*) object='{"verdict":"maybe"}';; *absent*|*json*) text='{\"verdict\":\"fail\"}';; esac
     emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":'"$tools"',"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"stream_event","session_id":"SESSION","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"It passes"}}}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"text","text":"It passes, as the check shows."}]}}' "$2"
     emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"text","text":"You MUST call the StructuredOutput tool."}]}}' "$2"
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m2","content":[{"type":"tool_use","id":"s1","name":"StructuredOutput","input":'"$object"'}]}}' "$2"
     emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"Structured output provided successfully"}]}}' "$2"
     case "$input" in
-      *absent*) emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"It passes."}' "$2";;
+      *absent*) emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"'"$text"'"}' "$2";;
       *retries*) emit '{"type":"result","subtype":"error_max_structured_output_retries","is_error":true,"session_id":"SESSION"}' "$2";;
-      *) emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"It passes.","structured_output":'"$object"'}' "$2";;
+      *) emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"'"$text"'","structured_output":'"$object"'}' "$2";;
     esac;;
   *'"prompt":"notools"'*)
     emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
@@ -328,8 +329,18 @@ connections:
 	request := func(id, prompt string) string {
 		return fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":%q,"schema":%s}}`, id, prompt, schema)
 	}
-	if r := s.task("chat", request("r1", "shaped"), true); string(r.Result) != `{"verdict":"pass"}` {
-		t.Fatal(r)
+	// The model's prose, or text that is itself a valid answer, never
+	// replaces the structured output.
+	for i, prompt := range []string{"shaped", "shaped json"} {
+		if r := s.task("chat", request(fmt.Sprint("a", i), prompt), true); string(r.Result) != `{"verdict":"pass"}` {
+			t.Fatal(prompt, r)
+		}
+	}
+	// A session with a schema streams no text, as on Docker Agent.
+	session := s.input(request("s1", "shaped json"), "session", "chat", "--json")
+	contains(t, session, `"result":{"verdict":"pass"}`)
+	if strings.Contains(session, `"type":"delta"`) || strings.Contains(session, "It passes") || slices.Contains(claudeArgs(t, dir), "--include-partial-messages") {
+		t.Fatal(session)
 	}
 	args := claudeArgs(t, dir)
 	if after(args, "--json-schema") != schema || after(args, "--max-turns") != "3" || !strings.Contains(after(args, "--system-prompt"), "calling StructuredOutput") {
