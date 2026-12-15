@@ -261,7 +261,7 @@ func (m messenger) Shell(ctx context.Context, command string) (answer string, er
 		return "", unavailable
 	}
 	config, ok := p.shellBinding(m.host.home)
-	if !ok || config != m.binding || m.unlimited != (r.Timeout(m.name) == 0) {
+	if !ok || !config.Equal(m.binding) || m.unlimited != (r.Timeout(m.name) == 0) {
 		return "", unavailable
 	}
 	answer, err = m.scratch.Run(ctx, config, command)

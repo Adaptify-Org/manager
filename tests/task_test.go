@@ -113,11 +113,20 @@ actors:
 	return s.run("connection", "path")
 }
 
+// agentDoctor answers the readiness check as Docker Agent's doctor does.
+// A login folder holding signed-out lacks the provider's credential.
+const agentDoctor = `if test "$1" = doctor; then
+  found=true; test ! -f "$DOCKER_AGENT_DATA_DIR/signed-out" || found=false
+  for team; do :; done
+  printf '{"agent_file":{"ref":"%s","requirements":[{"env_var":"PROVIDER_KEY","required_by":"models","found":%s}]}}\n' "$team" "$found"
+  test "$found" = true; exit
+fi
+`
+
 // A protocol fixture for the standalone Docker Agent binary. Its input
 // checks exercise the actual host binding, flags and private team document.
 const engineStart = `
-if test "$*" = version; then exit 0; fi
-case "$*" in "run --exec --json --session-db :memory: --safety restricted "*"agent.yaml -") ;; *) exit 5;; esac
+` + agentDoctor + `case "$*" in "run --exec --json --session-db :memory: --safety restricted "*"agent.yaml -") ;; *) exit 5;; esac
 case "$*" in *secret*) exit 6;; esac
 test ! -f compose.yaml
 test -n "$DOCKER_AGENT_DATA_DIR"
@@ -133,7 +142,7 @@ echo '{"type":"stream_stopped","reason":"normal","finish_reason":"stop","session
 
 const schemaEngine = `
 if env | grep -E '^(ANTHROPIC_API_KEY|UNRELATED_API_KEY|CORTEXOS_SOCKET)='; then exit 5; fi
-if test "$*" = version; then test -f "$DOCKER_AGENT_DATA_DIR/ready"; exit; fi
+if test "$1" = doctor; then test -f "$DOCKER_AGENT_DATA_DIR/ready"; fi
 ` + engineStart + `
 case "$input" in *"Registered instructions."*"secret-policy"*"schema"*) ;; *) exit 4;; esac
 echo hit >> "$DOCKER_AGENT_DATA_DIR/hits"

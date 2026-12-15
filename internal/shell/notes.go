@@ -51,7 +51,7 @@ func (c Config) Notes() (string, bool) {
 		return "", false
 	}
 	read := c.savedNotes
-	if c.Checkout != (Checkout{}) {
+	if !c.Checkout.Equal(Checkout{}) {
 		read = c.copyNotes
 	}
 	data, err := read()

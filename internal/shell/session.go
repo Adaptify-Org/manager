@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -42,9 +43,17 @@ type Config struct {
 var imageID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var unavailable = errors.New("isolated shell unavailable")
 
+// Equal reports whether two configs are the same grant, compared field by
+// field as Checkout holds a list.
+func (c Config) Equal(o Config) bool {
+	same := c.Checkout.Equal(o.Checkout)
+	c.Checkout, o.Checkout = Checkout{}, Checkout{}
+	return same && reflect.DeepEqual(c, o)
+}
+
 // Valid requires a local Unix socket and an immutable image ID.
 func (c Config) Valid() bool {
-	if c.Terminal != (Terminal{}) && (!c.Terminal.Valid() || c.Checkout != (Checkout{}) || c.review) {
+	if c.Terminal != (Terminal{}) && (!c.Terminal.Valid() || !c.Checkout.Equal(Checkout{}) || c.review) {
 		return false
 	}
 	if !filepath.IsAbs(c.Executable) || !filepath.IsAbs(c.Socket) || !imageID.MatchString(c.Image) {
@@ -279,10 +288,10 @@ func (s *Session) Run(ctx context.Context, config Config, script string) (string
 		return "", errors.New("isolated shell busy")
 	}
 	defer s.mu.Unlock()
-	if s.closed || ctx.Err() != nil || !config.Valid() || (s.owner != nil || s.lock != nil) && config != s.config {
+	if s.closed || ctx.Err() != nil || !config.Valid() || (s.owner != nil || s.lock != nil) && !config.Equal(s.config) {
 		return "", unavailable
 	}
-	if config.Checkout != (Checkout{}) {
+	if !config.Checkout.Equal(Checkout{}) {
 		return s.develop(ctx, config, script)
 	}
 	ctx, cancel := s.commandContext(ctx, 20*time.Second)

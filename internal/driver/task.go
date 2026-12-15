@@ -59,7 +59,7 @@ type Meter interface {
 	Usage(Usage)
 }
 
-// Ready checks the engine's version, or the Claude CLI's login, in an
+// Ready checks the login with Docker Agent's doctor or the Claude CLI, in an
 // engine process. The caller runs it after each refusal that needs none.
 func (t *Task) Ready(ctx context.Context) error {
 	return t.login().ready(ctx)

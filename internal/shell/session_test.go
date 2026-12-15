@@ -399,7 +399,7 @@ func TestOutputFile(t *testing.T) {
 // Verifies: F1.19, S1.19.1.
 func TestLocalContainer(t *testing.T) {
 	c := Config{Executable: os.Getenv("MANAGER_TEST_DOCKER"), Socket: os.Getenv("MANAGER_TEST_SOCKET"), Image: os.Getenv("MANAGER_TEST_IMAGE")}
-	if c == (Config{}) {
+	if c.Equal(Config{}) {
 		t.Skip("set MANAGER_TEST_DOCKER, MANAGER_TEST_SOCKET and MANAGER_TEST_IMAGE for a local Linux image")
 	}
 	if !c.Valid() {

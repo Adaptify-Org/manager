@@ -94,7 +94,8 @@ its own credential sources. Each Docker Agent instance gets a temporary
 home. Each request gets a restricted session and a separate working directory.
 
 `manager -p support connection check chat` verifies the binding and runs
-`docker-agent version` locally. When ready to
+`docker-agent doctor` locally to see that the model's credential is
+present, without sending a prompt. When ready to
 send a real request and incur provider usage, run
 `manager -p support run chat --json < request.json`. Use a fresh
 request ID for a new task.

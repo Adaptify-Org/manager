@@ -29,7 +29,17 @@ func newSandbox(t *testing.T) sandbox {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(root) })
+	t.Cleanup(func() {
+		// Each development copy keeps its short temp link in /private/tmp.
+		real, err := filepath.EvalSymlinks(root)
+		links, _ := filepath.Glob("/private/tmp/m-*")
+		for _, link := range links {
+			if dest, problem := os.Readlink(link); err == nil && problem == nil && strings.HasPrefix(dest, real+"/") {
+				os.Remove(link)
+			}
+		}
+		os.RemoveAll(root)
+	})
 	s := sandbox{t, filepath.Join(root, "manager"), filepath.Join(root, "state"), filepath.Join(root, "one", "team"), ""}
 	if out, err := exec.Command("go", "build", "-o", s.exe, "../cmd/manager").CombinedOutput(); err != nil {
 		t.Fatalf("build: %s %v", out, err)

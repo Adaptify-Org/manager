@@ -169,7 +169,7 @@ cd ../..
 | `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Docker Agent Actor. |
 | `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
 | `manager connection path` | Print the private path for this project's host configuration. |
-| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Model Actors check the Docker Agent executable. |
+| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Model Actors ask each account's engine, without a model call, whether its provider's login or key is there. |
 | `manager ps` | Group agents by project and show recent activity, including idle agents. |
 | `manager ps --check` | Check available slots, task limits and local engine availability for the selected agents. |
 | `manager ps -a` | Include archived projects. |
@@ -581,7 +581,8 @@ Model Actors show `online` while attached, `ready` when their local
 configuration and limits allow a start, or `blocked` when they do not.
 Activity is separate. An online Agent can be `idle` or `working`.
 Use `manager ps --check` to check the engine and binding. A successful
-local check says nothing about provider credentials or quota.
+local check means each account's engine found a login or key for its
+provider, not that the provider accepts it or has quota left.
 
 | What you want to see | Command |
 | --- | --- |
@@ -636,7 +637,7 @@ reserves a slot or verifies remaining provider quota.
 | `ready` | The local checks passed. Another request can still take the slot. |
 | `busy` | The Actor has no free slots. |
 | `concurrency limit`, `token limit` or `cost limit` | A configured limit is blocking new work. |
-| `engine unavailable` | The configured Docker Agent binary failed its version check. |
+| `engine unavailable` | The configured Docker Agent binary failed its doctor check, or the doctor cannot show the credential the model needs. |
 | `agent starting` | The supervisor has reserved the Actor and is waiting for Docker Agent. |
 | `agent restart required` | The private binding changed. Finish active work and restart the Actor. |
 | `agent unavailable` | Manager cannot use the resident Agent. Check its history and restart after active work ends. |
@@ -866,6 +867,44 @@ development:
     root: /absolute/path/to/repo
     branch: main
 ```
+
+A grant may also list up to 8 folders under `read`. Commands in its
+development and review copies may read each one at its own path and never
+change anything in it, for example instruction files that the application
+keeps from its merged branch:
+
+```yaml
+development:
+  app:
+    root: /absolute/path/to/repo
+    branch: main
+    read: [/absolute/path/to/instructions]
+```
+
+Manager knows nothing of what these folders hold, and the shell tool does
+not name them, so the application tells its agents the paths. Write each
+folder as an absolute, canonical path with no link in it. A link inside a
+folder may lead to another place inside it, so the application can switch
+what the agents read by replacing that link in one step. A link that leads
+outside stays unreadable, as does any folder the grant does not list. A
+folder the grant names under `/usr/local`, which commands otherwise cannot
+read, is readable as named.
+Manager refuses the connection with `connection_invalid` for a relative or
+unclean path, `/`, a colon or line break, more than 8 folders, or a folder
+that is, holds or lies inside the grant's own `go`, `node`, `modules` or
+`dependencies` folder, which keep their own rules, and with
+`connection_unsafe` for a folder that is, holds or lies inside an account's
+`config_dir`, the Manager home or a repository root. Before each command
+Manager checks that every folder is there as a real folder. If one is
+missing, a link or a file, the command does not run and the shell tool
+answers the error `read folder unavailable`, a Manager tool error on which
+both engines end the run. Loading the connection, admission, capture and review
+go on without the folder. Capture, staging and the checks of a review read
+no read folder. Adding or removing a folder keeps the copy, its notes and
+its files, so files an agent copied from a removed folder stay in the copy.
+Like any change of the connection, it ends the tool access of running
+tasks. `inspect ACTOR --json` reports `supports_read_folders` with
+`development_projects`.
 
 `inspect ACTOR --json` lists `development_projects`. The first shell command
 creates a shallow Git copy on a separate runner branch under the registry's
@@ -1372,9 +1411,10 @@ Manager never imports a host CLI login or switches between accounts on failure.
 Check `manager -p support inspect chat --check --json`. The `engines` list
 gives the provider names, default first, and `providers` adds each one's
 account and model, never a path. Each `engine_readiness` entry reports the
-local check of that provider's account: a signed-out `claude` account reads
-`login_required` while the others stay ready, and a request that selects
-it is refused before a Process starts. `manager ps --check` and
+local check of that provider's account: a signed-out `claude` account, or
+a Docker Agent account without the credential its provider's model needs,
+reads `login_required` while the others stay ready, and a request that
+selects it is refused before a Process starts. `manager ps --check` and
 `connection check` read the Actor ready only when every account is ready,
 and otherwise give the first refusal. Provider access and quota still
 require a real request.
@@ -1797,9 +1837,9 @@ this entry to its `connections` map. An account holds the `driver`,
 the account it runs on, and the providers of one connection may name
 different accounts. Several connections may share an account. Use a dedicated private
 directory for each account. Before anything starts, Manager refuses with
-`connection_unsafe` a connection whose volume, development copy, toolchain
-or terminal checkout is, holds or lies inside any account's `config_dir`
-or the Manager home.
+`connection_unsafe` a connection whose volume, development copy, toolchain,
+read folder or terminal checkout is, holds or lies inside any account's
+`config_dir` or the Manager home.
 
 ```yaml
 version: 2
@@ -1831,8 +1871,24 @@ for each restricted session. The caller's API keys and CLI logins stay
 out of the environment. The private profile can optionally allow
 [model selection per turn](#choose-a-model-per-turn).
 `manager -p support connection check chat` checks the private binding and
-runs `docker-agent version` locally. A model call is needed to verify the
-provider account and can incur charges.
+runs `docker-agent doctor --json` in the environment a task gets, with
+`--env-from-file` when `agent.env` exists, on a team file that names only
+the provider's model. Readiness for Docker Agent runs this doctor at
+admission too, before each task starts. The doctor sends no prompt and
+also looks for a local Docker Model Runner, which Manager ignores. Manager
+reads only the doctor's answer about that team file and whether each
+credential that model needs was found: a missing one reads
+`login_required`. An answer Manager cannot read or that does not show the
+team file was loaded, or no answer within 10 seconds, never reads ready.
+The doctor sees whether a key is there, not whether the provider accepts
+it, so a revoked key still reads ready and the task fails. When the
+doctor lists no credential for the model, only `dmr` and `ollama`, which
+need none, read ready. Any other provider, such as `amazon-bedrock`,
+whose AWS keys the doctor does not list, or one it does not know, reads
+`engine_unavailable`. Docker Agent looks for a ChatGPT
+sign-in in its own config folder, which is the temporary home and not
+`config_dir`, so a `chatgpt/…` provider reads `login_required`, as its
+task would fail.
 
 ### Claude subscription through the Claude CLI
 
