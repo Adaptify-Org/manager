@@ -76,7 +76,8 @@ const meterPattern = `^Manager meter: 1 model call, 15 tokens, .*\d+s elapsed$`
 
 // An Actor with a host shell works in the folder of the operator's own
 // session, through the operator's login shell. Text mode shows each command
-// as it starts and its exit, and a meter line after every turn. The run
+// as it starts, with control characters as escapes, and its exit, and a
+// meter line after every turn that ran. The run
 // keeps its record and long output under Manager's home, keyed by the
 // Actor, and notes written where MANAGER_NOTES says come back at the next
 // start. Ctrl-C ends a turn and its command, and the next turn runs.
@@ -90,7 +91,11 @@ func TestHostShell(t *testing.T) {
 		t.Fatal(err, out.String())
 	}
 	inOrder(t, out.String(), `^\$ pwd \(\+1 more line\)$`, `^exit 0$`, `^\$ head -c 17000 /dev/zero \| tr '\\0' x$`, `^exit 0$`,
-		`^\$ printf 'host-note-marker\\n' >"\$MANAGER_NOTES"$`, `^exit 0$`, `^exit=0$`, `^`+regexp.QuoteMeta(folder)+`$`, `^from-login-profile$`, meterPattern)
+		`^\$ printf 'host-note-marker\\n' >"\$MANAGER_NOTES"$`, `^exit 0$`, `^\$ echo erased\\x1b\[2K\\x0d\$ true$`, `^exit 0$`,
+		`^exit=0$`, `^`+regexp.QuoteMeta(folder)+`$`, `^from-login-profile$`, meterPattern)
+	if strings.ContainsAny(out.String(), "\x1b\r") {
+		t.Fatalf("a command reached the terminal raw: %q", out.String())
+	}
 	home := filepath.Dir(path)
 	key := sha256.Sum256([]byte(`["host-v1","terminal"]`))
 	store := filepath.Join(home, "workspaces", hex.EncodeToString(key[:]))
@@ -112,7 +117,7 @@ func TestHostShell(t *testing.T) {
 	for _, e := range got {
 		kinds = append(kinds, e.kind)
 	}
-	if !slices.Equal(kinds, []string{"start", "request", "command", "result", "command", "result", "command", "result", "answer", "end"}) ||
+	if !slices.Equal(kinds, []string{"start", "request", "command", "result", "command", "result", "command", "result", "command", "result", "answer", "end"}) ||
 		got[2].body != "pwd\necho \"$PROFILE_MARK\"" || got[3].body != "exit=0\n"+folder+"\nfrom-login-profile\n" || filepath.Dir(file) != store+".record" {
 		t.Fatalf("%q", got)
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -107,14 +108,180 @@ func (s sandbox) converse(actor string, requests ...string) []sessionTurn {
 	return turns
 }
 
+// Text mode keeps standard output byte for byte as it was before it showed
+// commands and a meter, because scripts read answers there: a tool call in
+// the middle of an answer line, and an answer that ends in a line break,
+// print what they always printed. The tool and the meter go to standard
+// error.
+// Verifies: F1.13, S1.13.1.
+func TestSessionAnswerBytes(t *testing.T) {
+	s := newSandbox(t)
+	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
+identities: {app: {}}
+roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}
+assignments: {app: [chat]}
+networks: {team: {services: [manager]}}
+actors:
+  chat: {identity: app, role: chat, agentfile: Agentfile, connection: approved, networks: [team]}
+`)
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [list]}\n")
+	s.run("compose", "apply")
+	dir := t.TempDir()
+	exe := script(t, dir, "docker-agent", engineStart+`
+case "$input" in
+  *mid-answer*)
+    echo '{"type":"agent_choice","content":"Let me look"}'
+    echo '{"type":"tool_call","tool_call":{"id":"a","function":{"name":"list"}}}'
+    echo '{"type":"tool_call_response","tool_call_id":"a","result":{"output":"[]"}}'
+    echo '{"type":"agent_choice","content":"No one else."}';;
+  *) printf '%s\n' '{"type":"agent_choice","content":"Ends in a line break.\n"}';;
+esac
+echo '{"type":"token_usage","usage":{"last_message":{"input_tokens":11,"output_tokens":4}}}'
+`+engineStop)
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: chat, identity: app, role: chat, accounts: [main], networks: [team], mcp: {manager: [list]}}
+`, exe, dir))
+	cmd := s.command(t.Context(), "session", "chat")
+	cmd.Stdin = strings.NewReader("line break\nmid-answer\n")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err, stdout.String(), stderr.String())
+	}
+	// What master 3da98de printed for these two turns.
+	if got := stdout.String(); got != "Ends in a line break.\n\nLet me lookNo one else.\nNo one else.\n" {
+		t.Fatalf("%q", got)
+	}
+	if got := stderr.String(); !regexp.MustCompile(`^Manager meter: .*\n\nmanager\.list\nManager meter: .*\n$`).MatchString(got) {
+		t.Fatalf("%q", got)
+	}
+}
+
+// Ctrl-C with no turn running ends a text session at once and cleanly,
+// even while its input stays open. This is new for text mode: before, the
+// session ended only at its next line.
+// Verifies: F1.13, S1.13.1.
+func TestSessionIdleInterrupt(t *testing.T) {
+	s := newSandbox(t)
+	chatHost(t, s)
+	// Long enough for a busy machine to start the session and run a turn;
+	// a session that waits for its next line instead runs until then.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := s.command(ctx, "session", "chat")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	var notes bytes.Buffer
+	cmd.Stderr = &notes
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(stdin, "is this new?\n")
+	// The answer prints once its result has ended the turn.
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "fresh\n" {
+		t.Fatal(line, err)
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil || ctx.Err() != nil {
+		t.Fatal("Ctrl-C did not end an idle session cleanly", err, notes.String())
+	}
+}
+
+// A JSON client's stream keeps its bytes and its ending as master 3da98de
+// wrote them: the events of two turns, with their IDs left out, and at the
+// end of input a clean exit. Ctrl-C between turns still waits for the next
+// line, which is refused before the session ends.
+// Verifies: F1.13, S1.13.1.
+func TestSessionJSONUnchanged(t *testing.T) {
+	s := newSandbox(t)
+	chatHost(t, s)
+	ids := regexp.MustCompile(`"(session_id|process_id)":"[A-Z2-7]{26}"`)
+	cmd := s.command(t.Context(), "session", "chat", "--json")
+	cmd.Stdin = strings.NewReader(`{"version":1,"request_id":"one","input":{"prompt":"secret-original"}}
+{"version":1,"request_id":"two","input":{"prompt":"follow-up"}}
+`)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil || stderr.Len() != 0 {
+		t.Fatal(err, stderr.String())
+	}
+	if got := ids.ReplaceAllString(stdout.String(), `"$1":"ID"`); got != `{"type":"session","session_id":"ID","status":""}
+{"type":"started","process_id":"ID","status":""}
+{"type":"delta","text":"secret-response","status":""}
+{"type":"result","account":"main","model":"openai/gpt-5","request_id":"one","process_id":"ID","backend_id":"01234567-abcd-1234-dead-0123456789ab","status":"succeeded","result":"secret-response"}
+{"type":"started","process_id":"ID","status":""}
+{"type":"delta","text":"remembered","status":""}
+{"type":"result","account":"main","model":"openai/gpt-5","request_id":"two","process_id":"ID","backend_id":"01234567-abcd-1234-dead-0123456789ab","status":"succeeded","result":"remembered"}
+` {
+		t.Fatal(got)
+	}
+
+	// Long enough for a busy machine to start the session.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd = s.command(ctx, "session", "chat", "--json")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	stderr.Reset()
+	cmd.Stderr = &stderr
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || !strings.Contains(line, `"type":"session"`) {
+		t.Fatal(line, err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		rest, _ := io.ReadAll(out)
+		stdout.Reset()
+		stdout.Write(rest)
+		done <- cmd.Wait()
+	}()
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	// Half a second lets the signal arrive; the stream must still be open
+	// after it.
+	select {
+	case err := <-done:
+		t.Fatal("Ctrl-C ended an idle JSON session at once", err)
+	case <-time.After(500 * time.Millisecond):
+	}
+	io.WriteString(stdin, `{"version":1,"request_id":"three","input":{"prompt":"is this new?"}}`+"\n")
+	if err := <-done; err == nil || ctx.Err() != nil ||
+		stdout.String() != `{"type":"result","request_id":"three","status":"refused","error":"check_interrupted","cause":{"reason":"interrupted","account":"main"}}`+"\n" ||
+		stderr.String() != "read /dev/stdin: file already closed\n" {
+		t.Fatal(err, stdout.String(), stderr.String())
+	}
+}
+
 // Each conversation keeps its own messages in memory and checks the team
 // revision and host binding again on every turn, even after reattachment.
 // Verifies: F1.13, F2.7, F2.10, S1.20.3.
 func TestSessions(t *testing.T) {
 	s := newSandbox(t)
 	path := chatHost(t, s)
-	// Text mode prints each answer, and after every turn, a refused one
-	// too, one meter line.
+	// Text mode prints each answer, and after every turn that ran, a failed
+	// one too, one meter line.
 	answers, notes := s.chat("secret-original\ninvalid request\nfollow-up\n", "session", "chat")
 	if answers != "secret-response\nremembered" || !regexp.MustCompile(`^Manager meter: 1 model call, 65 tokens \(30 cached\), .*\d+s elapsed\nunexpected_tool\nManager meter: .*\d+s elapsed\nManager meter: 1 model call, 65 tokens \(30 cached\), .*\d+s elapsed$`).MatchString(notes) {
 		t.Fatal(answers, notes)

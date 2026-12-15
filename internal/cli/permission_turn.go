@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -14,7 +13,7 @@ import (
 // Only Manager's registry can originate a permission event. A model
 // preview, answer, piped chat line or tool argument cannot decide it.
 // Satisfies: F2.18.
-func permissionTurn(parent context.Context, project project.Project, scanner *bufio.Scanner, interactive bool,
+func permissionTurn(parent context.Context, project project.Project, read func(context.Context) ([]byte, bool), interactive bool,
 	invoke func(context.Context, eventSink) error, write eventSink) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -60,7 +59,7 @@ func permissionTurn(parent context.Context, project project.Project, scanner *bu
 				}
 				seen = q.ID
 				if interactive {
-					if err := promptPermission(project, scanner, q); err != nil {
+					if err := promptPermission(ctx, project, read, q); err != nil {
 						fmt.Fprintln(os.Stderr, err)
 					}
 				} else if err := write(sessionEvent{Type: "permission", Permission: &q}); err != nil {
@@ -73,7 +72,9 @@ func permissionTurn(parent context.Context, project project.Project, scanner *bu
 	}
 }
 
-func promptPermission(p project.Project, scanner *bufio.Scanner, q runtime.Permission) error {
+// promptPermission asks the operator at the terminal. Ctrl-C ends the
+// turn, and with it the wait for an answer, which then denies.
+func promptPermission(ctx context.Context, p project.Project, read func(context.Context) ([]byte, bool), q runtime.Permission) error {
 	fmt.Fprintf(os.Stderr, "\nManager permission %s\n%s  %s → %s  %s (%s)\n", q.ID, p.Name, q.Actor, targetLabel(q), q.Tool, q.Reason)
 	if q.Tool == "manager.read" {
 		fmt.Fprintln(os.Stderr, "The file contents will be sent to the model.")
@@ -90,8 +91,8 @@ func promptPermission(p project.Project, scanner *bufio.Scanner, q runtime.Permi
 	code := q.ID[:6]
 	fmt.Fprintf(os.Stderr, "Type once %s, run %s, always %s, or Enter to deny > ", code, code, code)
 	decision, confirm := "deny", ""
-	if scanner.Scan() {
-		switch scanner.Text() {
+	if answer, ok := read(ctx); ok {
+		switch string(answer) {
 		case "once " + code:
 			decision = "once"
 		case "run " + code:
@@ -99,7 +100,7 @@ func promptPermission(p project.Project, scanner *bufio.Scanner, q runtime.Permi
 		case "always " + code:
 			v := q.Preview()
 			fmt.Fprintf(os.Stderr, "New private file %s for all future runs\n%sType confirm %s to save > ", v.File, v.Content, code)
-			if scanner.Scan() && scanner.Text() == "confirm "+code {
+			if again, ok := read(ctx); ok && string(again) == "confirm "+code {
 				decision, confirm = "always", v.Confirm
 			}
 		}

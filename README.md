@@ -485,15 +485,17 @@ new session. Turns within a session run one at a time. Independent
 sessions can run in parallel when the Actor has enough slots.
 
 In text mode a conversation also shows, on standard error, what each turn
-does. A turn whose run keeps a [record](#read-the-record-of-earlier-runs)
-shows each shell command as it starts, as `$` and its first line with a
-count of any more lines, then its end: `exit` and the status, or
-`failed:` and the error. After every turn, a refused one too, one line
-says what the turn used and how long it took, in the form of the Actor's
-[own meter](#the-actors-own-meter), such as
+does; standard output holds the answers byte for byte as before. A turn
+whose run keeps a [record](#read-the-record-of-earlier-runs) shows each
+shell command as it starts, as `$` and its first line with a count of
+any more lines, then its end: `exit` and the status, or `failed:` and
+the error. Control characters in them show as escapes such as `\x1b`,
+so a command cannot erase or hide its own line. After every turn that
+ran, one line says what the turn used and how long it took, in the form
+of the Actor's [own meter](#the-actors-own-meter), such as
 `Manager meter: 1 model call, 15 tokens, 3s elapsed`. Ctrl-C ends the
-running turn and keeps the conversation; the end of input (Ctrl-D) ends
-it. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
+running turn and keeps the conversation; with no turn running it ends the
+conversation at once, as the end of input (Ctrl-D) does. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
 account of every turn, as a request's `model` and `account` do. A
 `--json` client gets only the events below.
 
@@ -562,8 +564,12 @@ record. Capture, review, candidates, `$MANAGER_BASE` and moving a copy do
 not apply.
 
 Only a foreground `manager session` in text mode runs such an Actor, one
-turn at a time. Manager refuses every other way in before anything
-starts, with `host_shell_refused` and a reason:
+turn at a time. Manager refuses a host-shell Actor on every application
+route (run, the API, the JSON stream, detached sessions, an Agent kept
+online, other Actors' messages); it does not check that a person is
+typing, and a program already running as the operator has the operator's
+rights anyway. Each refusal comes before anything starts, with
+`host_shell_refused` and a reason:
 
 | Reason | Refused | Do instead |
 | --- | --- | --- |

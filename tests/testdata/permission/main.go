@@ -370,6 +370,8 @@ func main() {
 				os.Exit(38)
 			}
 			run("printf 'host-note-marker\\n' >\"$MANAGER_NOTES\"")
+			// A command that would erase its own line on a terminal.
+			run("echo erased\x1b[2K\r$ true")
 		}
 		cs.Close()
 		fmt.Println(answered)

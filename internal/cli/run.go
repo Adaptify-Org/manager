@@ -94,9 +94,11 @@ One project
   done ACTOR releases an on-demand Agent after the assignment ends.
   api ACTOR serves a trusted application over MCP stdio for one Actor.
   session ACTOR in text mode shows each shell command a recorded run starts,
-  its exit and a meter line after every turn. Ctrl-C ends the running turn;
-  the end of input ends the session. --model and --account choose for it.
-  It is the only way to talk to an Actor with a host shell.
+  its exit and a meter line after every turn that ran, on standard error.
+  Ctrl-C ends the running turn, or the session when none runs, as the end
+  of input does.
+  --model and --account choose for it. It is the only way to talk to an
+  Actor with a host shell.
   compose ps shows the current team, including idle Actors.
   Use -f FILE for its directory, -p NAME for a shared named project or
   --legacy for the original registry. These also limit ps, stats, trace, events and stop.

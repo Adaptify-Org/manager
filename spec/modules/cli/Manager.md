@@ -91,13 +91,13 @@ Stamp: 44c64720f705
 Requires: none
 
 Ensures:
-- Holds one conversation with a model Actor, each turn a task with its own Process. In text mode Ctrl-C ends the running turn and keeps the conversation, and the end of input ends it
-- In text mode shows each shell command a recorded run starts and its exit, and one meter line of what the turn used and how long it took after every turn. A JSON client gets its events as before
+- Holds one conversation with a model Actor, each turn a task with its own Process. In text mode Ctrl-C ends the running turn and keeps the conversation; with no turn running it ends the conversation at once, as the end of input does
+- In text mode shows on standard error each shell command a recorded run starts, every control character as an escape, its exit, and one meter line after every turn that ran. Standard output and a JSON client's events stay as before
 - In text mode --model and --account choose the model and the account of every turn
 - Runs an Actor whose private connection grants host_shell only in the operator's foreground text session: each shell command runs as the operator through the operator's login shell, in the folder the session started in, with its run record and notes under the Manager home
-- Refuses every other way in to such an Actor with host_shell_refused and a reason before anything starts, and a text session says what to do instead
+- Refuses such an Actor on every application route with host_shell_refused and a reason before anything starts, and a text session says what to do instead. It does not check that a person is typing
 
-Stamp: b2a6694cce79
+Stamp: 5ff79faabc19
 
 ## login
 

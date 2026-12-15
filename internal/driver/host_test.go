@@ -14,12 +14,14 @@ import (
 )
 
 // Master gave pinnedConnection this encoded form, workspace key and inbox
-// queue name. The approval keys and the tool binding hash the same
-// encoded form with the account's files.
+// queue name, and, with no executable to stamp, this tool binding and
+// approval key of its account main on its model.
 const (
 	encodedMaster = `{"Accounts":["main"],"Development":{"app":{"Root":"/srv/repo","Branch":"main","Go":"","Modules":"","Node":"","Dependencies":""}},"Shell":{"Executable":"/bin/sh","Socket":"/srv/docker.sock","Image":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Persist":true},"Volumes":null,"Name":"primary","Networks":["team"],"MCP":{"manager":["shell","inbox","read"]},"Driver":"docker-agent","Actor":"builder","Identity":"team","Role":"builder","Executable":"/bin/sh","ConfigDir":"/srv/login","Model":"openai/gpt-5","Socket":"","AnswerReader":""}`
 	workMaster    = "a7cab50f4c5e4764a2733b136b496fc2cbacfec5e90cc0b1a4d3e5d6e161779b"
 	inboxMaster   = "2d313f35ca0148c0e0f644c537952efdca1a2d77eaa86abf048b645c56d22c38"
+	bindMaster    = "ef78725928cc25d407d4aae12d1a177ca9de176f1f4f03ba78fe2a769b759b2c"
+	approveMaster = "d7ada7a6533c78c8c66939e8cd27ee703dc0e5428c50d6b6a43eec2310084548"
 )
 
 // pinnedConnection is a fixed connection with every kind of grant and no
@@ -38,7 +40,7 @@ func pinnedConnection() (connection, agent.Actor) {
 }
 
 // A connection without the host shell key keeps the encoded form master
-// gave it, and so its workspace key, inbox queue and the material of its
+// gave it, and so its workspace key, inbox queue, tool binding and
 // approval keys. The grant itself changes the encoded form, so no key of
 // a connection with it meets one of the same connection without it.
 // Verifies: S1.21.5, F1.20, S1.7.2.
@@ -52,6 +54,18 @@ func TestHostShellKeysPinned(t *testing.T) {
 	}
 	if inboxBinding(a, c) != inboxMaster {
 		t.Fatal("inbox queue moved")
+	}
+	// The binding stamps the executable and the login folder's env file,
+	// which differ on every machine. Without them it hashes the encoded
+	// form alone.
+	bare := c
+	bare.Executable = ""
+	bare.logins = map[string]account{"main": {Provider: "openai", Driver: "docker-agent", ConfigDir: "/srv/login"}}
+	if bare.binding() != bindMaster {
+		t.Fatal("tool binding moved")
+	}
+	if key, err := bare.accountKey("main", "openai/gpt-5"); err != nil || key != approveMaster {
+		t.Fatal("approval key moved", err)
 	}
 	c.HostShell = true
 	if data, _ := json.Marshal(c); string(data) == encodedMaster {

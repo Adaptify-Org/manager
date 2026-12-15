@@ -14,6 +14,54 @@ import (
 	"time"
 )
 
+// A record opens a task only while its one command is its last entry: a
+// command that started and never ended followed by a new one, or a
+// command after the cut entry of a full record, reads as an earlier call,
+// so the copy stays.
+// Verifies: S1.21.4.
+func TestOpening(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires macOS")
+	}
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(tmp, "source")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{1})
+	begin := func() Record {
+		r := c.Record(rand.Text(), time.Now())
+		r.Start("main", "openai/gpt-5")
+		return r
+	}
+	r := begin()
+	r.Command("ls")
+	if !r.opening() {
+		t.Fatal("the first command did not open the task")
+	}
+	r.Command("pwd")
+	if r.opening() {
+		t.Fatal("a command after one that never ended opened the task")
+	}
+	// The record's own writer adds only the end after a cut, so write the
+	// cut entry and a command after it as they would read.
+	r = begin()
+	f, err := os.OpenFile(filepath.Join(r.dir, r.name), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []part{{"cut", []byte(recordCut)}, {"command", []byte("ls")}} {
+		fmt.Fprintf(f, "%s%s\n", e.header(time.Now(), len(e.body)), e.body)
+	}
+	f.Close()
+	if r.opening() {
+		t.Fatal("a command after a cut opened the task")
+	}
+}
+
 // A regular copy moves to the branch's latest commit at the first command
 // of a task only when Manager proves it holds nothing the branch lacks:
 // its content is its starting commit, or exactly a recorded candidate made

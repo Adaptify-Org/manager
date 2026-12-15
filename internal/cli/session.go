@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"unicode"
+	"unicode/utf8"
 
 	"manager/internal/driver"
 	"manager/internal/shell"
@@ -85,11 +87,12 @@ func refusal(code string, cause *driver.Cause) string {
 	return code + cause.Text() + ": " + hostShellNext[cause.Reason]
 }
 
-// commandLine shows a shell command on one line: its first line and how
-// many more it has. The run's record holds it whole.
+// commandLine shows a shell command on one line: its first line, in
+// visible form, and how many more it has. The run's record holds it whole.
 // Satisfies: S1.13.1.
 func commandLine(command string) string {
 	first, rest, more := strings.Cut(strings.TrimRight(command, "\n"), "\n")
+	first = visible(first)
 	if !more {
 		return "$ " + first
 	}
@@ -97,6 +100,31 @@ func commandLine(command string) string {
 		return fmt.Sprintf("$ %s (+%d more lines)", first, n)
 	}
 	return "$ " + first + " (+1 more line)"
+}
+
+// visible shows text from a run without letting the terminal act on it:
+// every control character, a byte that is not UTF-8 and a format
+// character such as a direction override appear as escapes like \x1b. A
+// command could otherwise erase, hide or reorder its own line, and that
+// line is how the operator follows an Actor that runs without a sandbox.
+// Satisfies: S1.13.1.
+func visible(text string) string {
+	var b strings.Builder
+	for len(text) > 0 {
+		r, size := utf8.DecodeRuneInString(text)
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, `\x%02x`, text[0])
+		case r < utf8.RuneSelf && unicode.IsControl(r):
+			fmt.Fprintf(&b, `\x%02x`, r)
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteString(text[:size])
+		}
+		text = text[size:]
+	}
+	return b.String()
 }
 
 func (o options) session() error {
@@ -111,8 +139,8 @@ func (o options) session() error {
 		return err
 	}
 	name := o.args[0]
-	// In text mode Ctrl-C ends the running turn alone, below. SIGTERM and
-	// the end of input end the session.
+	// In text mode Ctrl-C ends the running turn alone, below, and with no
+	// turn running it ends the session, as SIGTERM and the end of input do.
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	if o.json {
 		cancel()
@@ -121,12 +149,18 @@ func (o options) session() error {
 	defer cancel()
 	enc := json.NewEncoder(os.Stdout)
 	var preview strings.Builder
-	// pending is a line of the answer on stdout that has not ended yet.
-	// meter waits for the answer, so it closes the turn.
+	// stopTurn ends the running turn; it is nil when no turn runs.
+	var mu sync.Mutex
+	var stopTurn context.CancelFunc
+	// Standard output holds only the answers, byte for byte as before
+	// commands were shown: scripts read them. Commands, exits and the
+	// meter go to standard error. pending is a line of the answer that has
+	// not ended yet; a line break on standard error ends it on a terminal
+	// that shows both. meter waits for the answer, so it closes the turn.
 	pending, meter := false, ""
 	say := func(line string) {
 		if pending {
-			fmt.Println()
+			fmt.Fprintln(os.Stderr)
 			pending = false
 		}
 		fmt.Fprintln(os.Stderr, line)
@@ -150,7 +184,7 @@ func (o options) session() error {
 		case "command":
 			say(commandLine(event.Text))
 		case "exit":
-			say(event.Text)
+			say(visible(event.Text))
 		case "meter":
 			meter = event.Text
 		case "delta":
@@ -160,10 +194,15 @@ func (o options) session() error {
 				pending = !strings.HasSuffix(event.Text, "\n")
 			}
 		case "result":
-			if pending {
+			// The result ends the turn, so Ctrl-C from here on ends the
+			// session.
+			mu.Lock()
+			stopTurn = nil
+			mu.Unlock()
+			if preview.Len() > 0 {
 				fmt.Println()
-				pending = false
 			}
+			pending = false
 			var answer string
 			if event.Error != "" {
 				fmt.Fprintln(os.Stderr, refusal(event.Error, event.Cause))
@@ -228,8 +267,36 @@ func (o options) session() error {
 	}
 	stop := context.AfterFunc(ctx, func() { os.Stdin.Close() })
 	defer stop()
+	// One goroutine reads standard input a line at a time, for the
+	// conversation and its permission prompts alike, so that in text mode
+	// a wait for a line never holds up Ctrl-C. Closing standard input does
+	// not end a read already waiting on it.
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 4096), (1<<20)+1)
+	lines := make(chan []byte)
+	var readErr error
+	go func() {
+		defer close(lines)
+		for scanner.Scan() {
+			lines <- bytes.Clone(scanner.Bytes())
+		}
+		readErr = scanner.Err()
+	}()
+	// read waits for the next line. In text mode the end of ctx ends the
+	// wait too. A JSON client's session waits for its next line as it
+	// always has.
+	read := func(ctx context.Context) ([]byte, bool) {
+		if o.json {
+			line, ok := <-lines
+			return line, ok
+		}
+		select {
+		case line, ok := <-lines:
+			return line, ok
+		case <-ctx.Done():
+			return nil, false
+		}
+	}
 	info, err := os.Stdin.Stat()
 	interactive := !o.json && err == nil && info.Mode()&os.ModeCharDevice != 0
 	watch := false
@@ -238,10 +305,9 @@ func (o options) session() error {
 			watch = watch || tool == "request" || tool == "read"
 		}
 	}
-	// Ctrl-C ends the running turn and keeps the session. Between turns it
-	// says how to end the session.
-	var mu sync.Mutex
-	var stopTurn context.CancelFunc
+	// Ctrl-C ends the running turn and keeps the session. With no turn
+	// running it ends the session at once, and a second Ctrl-C stops
+	// Manager however far its cleanup has got.
 	if !o.json {
 		ints := make(chan os.Signal, 1)
 		signal.Notify(ints, os.Interrupt)
@@ -254,14 +320,12 @@ func (o options) session() error {
 				mu.Lock()
 				stop := stopTurn
 				mu.Unlock()
-				if stop != nil {
-					stop()
-					continue
+				if stop == nil {
+					signal.Stop(ints)
+					cancel()
+					return
 				}
-				fmt.Fprintln(os.Stderr, "\nCtrl-C ends a running turn; the end of input (Ctrl-D) ends the session.")
-				if interactive {
-					fmt.Fprint(os.Stderr, name, "> ")
-				}
+				stop()
 			}
 		}()
 	}
@@ -269,10 +333,17 @@ func (o options) session() error {
 		if interactive {
 			fmt.Fprint(os.Stderr, name, "> ")
 		}
-		if !scanner.Scan() {
+		line, ok := read(ctx)
+		if !ok && !o.json && ctx.Err() != nil {
+			// Ctrl-C or SIGTERM between turns ends the session cleanly.
+			if interactive {
+				fmt.Fprintln(os.Stderr)
+			}
+			return nil
+		}
+		if !ok {
 			break
 		}
-		line := scanner.Bytes()
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
@@ -300,7 +371,7 @@ func (o options) session() error {
 		stopTurn = stop
 		mu.Unlock()
 		if watch && (interactive || o.json) {
-			err = permissionTurn(turnCtx, p, scanner, interactive, invoke, write)
+			err = permissionTurn(turnCtx, p, read, interactive, invoke, write)
 		} else {
 			err = invoke(turnCtx, write)
 		}
@@ -319,5 +390,5 @@ func (o options) session() error {
 			return err
 		}
 	}
-	return scanner.Err()
+	return readErr
 }
