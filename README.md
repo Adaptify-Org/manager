@@ -1097,10 +1097,12 @@ stages the change and makes the bundle as above, runs none of its fixed
 checks and records the candidate. The result's `checks` reads `not_run`,
 and `manager history` and `manager trace` show the same, so nobody reads
 it as a pass. The candidate is exactly the change the reviewer was given.
-Git's whitespace check still runs when Manager makes the bundle: trailing
-whitespace, a space before a tab in an indent, blank lines at the end of a
-file or a leftover conflict marker answer `diff_or_bundle_failed` with no
-candidate, so fix them in the source instance and capture again. `checks`
+Git's whitespace check, `git diff --cached --check`, runs only with the
+fixed checks. There, trailing whitespace, a space before a tab in an
+indent, blank lines at the end of a file or a leftover conflict marker
+answer `diff_or_bundle_failed` with no candidate. With `checks: "none"`
+such a change gets its candidate with `checks` `not_run`, so check it
+yourself. `checks`
 with any other value, or without `verify_changes`, is refused with
 `invalid_request`.
 

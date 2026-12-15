@@ -24,7 +24,8 @@ const NotRun = "not_run"
 // Check the exact submission in a fresh sandbox. Make a Git bundle before
 // any proposed code runs and move it outside the sandbox. Never use an
 // agent's repository, config or index to produce a release artifact.
-// Without fixed, the bundle is made the same way and no check runs.
+// Without fixed, no check runs, Git's own check included, and the bundle
+// is made from the same staged tree.
 // Satisfies: S1.21.2.
 func (c Config) Check(ctx context.Context, change Change, fixed bool) (string, string) {
 	dst := c.Review("check")
@@ -34,7 +35,7 @@ func (c Config) Check(ctx context.Context, change Change, fixed bool) (string, s
 	}
 	defer clean()
 	if !fixed {
-		return dst.bundle(ctx, nil, NotRun)
+		return dst.bundle(ctx, false, nil, NotRun)
 	}
 	files, err := dst.transfer(ctx, "/usr/bin/git diff --cached --name-only -z")
 	if err != nil {
@@ -44,12 +45,16 @@ func (c Config) Check(ctx context.Context, change Change, fixed bool) (string, s
 	if !ok {
 		return "", "unsupported_path"
 	}
-	return dst.bundle(ctx, checks, "passed")
+	return dst.bundle(ctx, true, checks, "passed")
 }
 
-const makeBundle = `set -eu
-/usr/bin/git diff --cached --check
-tree=$(/usr/bin/git write-tree)
+// gitCheck is the first of the fixed checks. Git refuses trailing
+// whitespace, a space before a tab in an indent, blank lines at the end of
+// a file and leftover conflict markers, so a candidate asked for without
+// the fixed checks is made without it too.
+const gitCheck = "/usr/bin/git diff --cached --check\n"
+
+const makeBundle = `tree=$(/usr/bin/git write-tree)
 commit=$(/usr/bin/git commit-tree "$tree" -p HEAD -m 'Private plan candidate')
 /usr/bin/git update-ref refs/heads/candidate "$commit"
 /usr/bin/git bundle create ../candidate.bundle refs/heads/candidate ^HEAD
@@ -57,9 +62,13 @@ printf '%s' "$commit"
 `
 
 // bundle answers the candidate and status once checks pass and the bundle
-// is stored.
-func (c Config) bundle(ctx context.Context, checks []string, status string) (string, string) {
-	out, err := c.transfer(ctx, makeBundle)
+// is stored. With fixed, Git's own check runs before the bundle is made.
+func (c Config) bundle(ctx context.Context, fixed bool, checks []string, status string) (string, string) {
+	script := "set -eu\n"
+	if fixed {
+		script += gitCheck
+	}
+	out, err := c.transfer(ctx, script+makeBundle)
 	if err != nil || !gitObject.Match(out) {
 		return "", "diff_or_bundle_failed"
 	}

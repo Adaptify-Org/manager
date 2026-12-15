@@ -59,7 +59,7 @@ git add bad.sh
 	}
 	gitWait = bound
 	cmds, _ = candidateChecks([]byte("bad.sh\x00"))
-	if id, status := c.bundle(t.Context(), cmds, "passed"); id != "" || status != "checks_failed" {
+	if id, status := c.bundle(t.Context(), true, cmds, "passed"); id != "" || status != "checks_failed" {
 		t.Fatal(id, status, strings.Join(cmds, ","))
 	}
 	if files, err := filepath.Glob(filepath.Join(dir, "*.bundle")); err != nil || len(files) != 0 {
@@ -67,7 +67,7 @@ git add bad.sh
 	}
 	// Asked for no checks, the same change is stored as a candidate whose
 	// checks read not_run.
-	id, status := c.bundle(t.Context(), nil, NotRun)
+	id, status := c.bundle(t.Context(), false, nil, NotRun)
 	if files, err := filepath.Glob(filepath.Join(dir, "*.bundle")); !gitObject.MatchString(id) || status != "not_run" ||
 		err != nil || len(files) != 1 || files[0] != filepath.Join(dir, id+".bundle") {
 		t.Fatal(id, status, files, err)

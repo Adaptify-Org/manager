@@ -465,6 +465,10 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			command = `printf 'printf private-shell-result' >check.sh && git add check.sh && git commit -qm saved && printf new >untracked && echo private >$HOME/MEMORY.md && sh check.sh >note`
 			if strings.Contains(string(data), "git diff --cached") {
 				command = `test ! -e "$HOME/MEMORY.md" && test "$(git show :untracked)" = new && git diff --cached --check && sh check.sh >note`
+				if strings.Contains(string(data), "spaced handoff fixture") {
+					// The reviewer reads a change Git's check refuses.
+					command = strings.Replace(command, " && git diff --cached --check", "", 1)
+				}
 			} else if strings.Contains(string(data), "second handoff fixture") {
 				command = `test -f untracked && sh check.sh >note && echo second >second`
 			} else if strings.Contains(string(data), "broken handoff fixture") {
@@ -473,6 +477,9 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			} else if strings.Contains(string(data), "unsupported handoff fixture") {
 				// A TypeScript file outside apps, a path the fixed checks cannot check.
 				command += ` && printf 'export {}\n' >app.ts`
+			} else if strings.Contains(string(data), "spaced handoff fixture") {
+				// Trailing whitespace, which Git's check refuses.
+				command += ` && printf 'spaced \n' >spaced.txt`
 			}
 			// Development and review commands start where the description says.
 			command = `test "$(git rev-parse --show-toplevel)" = "$(pwd -P)" && ` + command

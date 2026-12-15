@@ -333,6 +333,31 @@ connections:
 	if got := s.task("builder", oddNone, true); len(got.Candidate) != 40 || got.Checks != "not_run" || got.ChangeID != odd.ChangeID {
 		t.Fatal(got)
 	}
+	// Git's whitespace check is one of the fixed checks. Trailing whitespace
+	// answers diff_or_bundle_failed and no candidate by default. Asked for no
+	// checks, the change gets its candidate with not_run, whitespace and all.
+	loose := strings.Repeat("8", 64)
+	spaced := s.task("builder", strings.NewReplacer(`"build"`, `"spaced"`, red, loose, "handoff fixture", "spaced handoff fixture").Replace(capture), true)
+	if len(spaced.ChangeID) != 64 {
+		t.Fatal(spaced)
+	}
+	spacedCheck := strings.NewReplacer(`"checked"`, `"spaced-checked"`, first.ProcessID, spaced.ProcessID, red, loose,
+		first.ChangeID, spaced.ChangeID, "handoff fixture", "spaced handoff fixture").Replace(verify)
+	if got := s.task("builder", spacedCheck, true); got.Candidate != "" || got.Checks != "diff_or_bundle_failed" || got.ChangeID != spaced.ChangeID {
+		t.Fatal(got)
+	}
+	spacedNone := s.task("builder", strings.Replace(spacedCheck, `"spaced-checked"`, `"spaced-unchecked","checks":"none"`, 1), true)
+	if len(spacedNone.Candidate) != 40 || spacedNone.Checks != "not_run" || spacedNone.ChangeID != spaced.ChangeID {
+		t.Fatal(spacedNone)
+	}
+	taken := filepath.Join(realDir(t), "spaced.bundle")
+	if raw := s.run("candidate", spacedNone.Candidate, taken); !strings.Contains(raw, `"status":"succeeded"`) {
+		t.Fatal(raw)
+	}
+	gitIn(scratch, "fetch", "-q", taken, "refs/heads/candidate")
+	if kept := gitIn(scratch, "show", spacedNone.Candidate+":spaced.txt"); kept != "spaced \n" {
+		t.Fatalf("candidate lost the whitespace: %q", kept)
+	}
 	type entry struct {
 		RequestID string `json:"request_id"`
 		Handoff   struct{ Candidate, Checks string }
@@ -348,6 +373,7 @@ connections:
 	// candidate answered, with Manager's fixed checks or without.
 	for request, word := range map[string]string{
 		"checked": "passed", "broken-checked": "checks_failed", "unchecked": "not_run", "odd-checked": "unsupported_path", "odd-unchecked": "not_run",
+		"spaced-checked": "diff_or_bundle_failed", "spaced-unchecked": "not_run",
 	} {
 		if i := slices.IndexFunc(history, func(p entry) bool { return p.RequestID == request }); i < 0 || history[i].Handoff.Checks != word {
 			t.Fatal("history", request, history)
