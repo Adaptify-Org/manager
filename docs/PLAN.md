@@ -74,12 +74,13 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 | F2.17 | Watch active tasks, tool calls, partial and completed usage with bounded JSON snapshots and existing filters. | [Live usage](../tests/live_test.go), [tool counts](../runtime/observations_test.go) |
 | F2.18 | Show pending requests, decide their scope and preview a private Actor-specific override. | [Decisions](../tests/permissions_test.go), [interactive protocol](../tests/approval_test.go) |
 
-Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
-also checks the spec and builds a report from this run's Go test results.
+Run `make test` with Go. With a clean checkout of the pinned Edda revision,
+`make verify` also checks the spec and builds a report from this run's Go
+test results. The [README](../README.md) lists the Edda reads to use first.
 The [acceptance examples](../spec/ac/) cover selection, preview, shutdown,
 project status, [host-wide status](../spec/ac/AC-0006.yaml),
 [online and idle Agents](../spec/ac/AC-0007.yaml),
-[model selection on one instance](../spec/ac/AC-0008.yaml) and
+[model and account selection on one instance](../spec/ac/AC-0017.yaml) and
 [approval of a second checkout](../spec/ac/AC-0009.yaml).
 The Go tests exercise these cases. Edda's independent model runner
 still needs an adapter.
