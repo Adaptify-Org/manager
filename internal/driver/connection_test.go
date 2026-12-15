@@ -304,8 +304,8 @@ connections:
 	}
 
 	// The Actor never stays online, and no engine started.
-	if !OneProcessPerTask(home, "builder", a) {
-		t.Fatal("several accounts allowed an online Agent")
+	if err := StayOnline(home, "builder", a); err == nil || !strings.Contains(err.Error(), "several accounts") {
+		t.Fatal("several accounts allowed an online Agent", err)
 	}
 	if _, err := Launch(t.Context(), home, "builder", a, MCP{}); fmt.Sprint(err) != "resident_unsupported" {
 		t.Fatal(err)
@@ -316,7 +316,7 @@ connections:
 		}
 	}
 	set("[{name: codex, account: main, model: openai/gpt-5}]")
-	if OneProcessPerTask(home, "builder", a) {
+	if StayOnline(home, "builder", a) != nil {
 		t.Fatal("one Docker Agent account cannot stay online")
 	}
 

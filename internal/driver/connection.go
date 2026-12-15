@@ -307,8 +307,9 @@ func Check(ctx context.Context, home, name string, a agent.Actor) error {
 }
 
 // Probe exposes only the approved alias. It checks the engine of the named
-// provider's account, or the default's for none. A successful version check
-// says nothing about the remote provider's credentials or remaining quota.
+// provider's account, or for none every account the providers name, the
+// default's first. A successful version check says nothing about the remote
+// provider's credentials or remaining quota.
 // Satisfies: F2.14.
 func Probe(ctx context.Context, home, name string, a agent.Actor, engine string) (string, error) {
 	switch a.Agent.Driver {
@@ -324,8 +325,21 @@ func Probe(ctx context.Context, home, name string, a agent.Actor, engine string)
 	if _, ok := c.provider(engine); engine != "" && !ok {
 		return "", errEngine
 	}
-	if err := c.serving(engine).ready(ctx); err != nil {
-		return "", err
+	names := []string{engine}
+	if engine == "" && len(c.Providers) > 0 {
+		names = nil
+		seen := map[string]bool{}
+		for _, p := range c.Providers {
+			if !seen[p.Account] {
+				seen[p.Account] = true
+				names = append(names, p.Name)
+			}
+		}
+	}
+	for _, name := range names {
+		if err := c.serving(name).ready(ctx); err != nil {
+			return "", err
+		}
 	}
 	return c.Name, nil
 }

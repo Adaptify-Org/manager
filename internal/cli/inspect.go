@@ -123,11 +123,12 @@ func (o options) inspect() error {
 		ctx, cancel := interrupt()
 		defer cancel()
 		check := r.CheckTask(ctx, p.Dir, name)
-		// The default's check answers for each provider on its account. A
-		// provider on another account is checked on that account's engine.
+		// With one account the Actor's check answers for each provider. With
+		// several, each provider is checked on its own account's engine.
+		mixed := slices.ContainsFunc(providers, func(q driver.Provider) bool { return q.Account != providers[0].Account })
 		for _, provider := range providers {
 			engineChecks[provider.Name] = check
-			if provider.Account != providers[0].Account {
+			if mixed {
 				engineChecks[provider.Name] = r.CheckProvider(ctx, p.Dir, name, provider.Name)
 			}
 		}
@@ -240,6 +241,8 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 	field("Driver", driverLabel)
 	if driver.ClaudeCLI(p.Dir, row.Actor, a) {
 		field("Engine", "Claude CLI, one process per task")
+	} else if a.Agent.ModelTask() && driver.StayOnline(p.Dir, row.Actor, a) != nil {
+		field("Engine", "each provider's own account, one process per task")
 	}
 	terminals := driver.Terminals(p.Dir, row.Actor, a, access)
 	for _, name := range slices.Sorted(maps.Keys(terminals)) {

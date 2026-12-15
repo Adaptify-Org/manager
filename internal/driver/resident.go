@@ -190,9 +190,7 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 	if err != nil {
 		return nil, err
 	}
-	// An online Agent holds one Docker Agent login for every turn, so a
-	// Claude CLI account or providers on several accounts never stay online.
-	if c.Driver == "claude" || len(c.logins) > 1 {
+	if c.online() != nil {
 		return nil, errors.New("resident_unsupported")
 	}
 	dir, err := os.MkdirTemp("", "manager-agent-")

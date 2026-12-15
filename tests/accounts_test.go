@@ -23,14 +23,8 @@ import (
 func TestAccountTurns(t *testing.T) {
 	s := newSandbox(t)
 	engineHost(t, s)
-	agentDir, claudeDir := realDir(t), realDir(t)
-	// Each engine records its input and environment in its own login folder.
-	agentExe := script(t, agentDir, "docker-agent", strings.Replace(chatCLI, "input=$(cat)", `input=$(cat)
-printf '%s' "$input" > "$DOCKER_AGENT_DATA_DIR/input"
-env > "$DOCKER_AGENT_DATA_DIR/environment"`, 1))
-	claudeExe := script(t, claudeDir, "claude", strings.NewReplacer("input=$(cat)", `input=$(cat)
-printf '%s' "$input" > "$CLAUDE_CONFIG_DIR/input"
-env > "$CLAUDE_CONFIG_DIR/environment"`, `*'"prompt":"plain"'*)`, `*'"prompt":"plain"'*|*'Current request:\nplain"'*)`).Replace(claudeCLI))
+	agentDir, agentExe := agentLogin(t)
+	claudeDir, claudeExe := claudeLogin(t)
 	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
 accounts:
   main: {driver: docker-agent, executable: %q, config_dir: %q}
@@ -51,10 +45,33 @@ connections:
 		}
 		return r
 	}
+	// manager ps --check reads the Actor ready only when every account is.
+	actorCheck := func() string {
+		t.Helper()
+		var ps struct {
+			Actors []struct {
+				Actor     string
+				Readiness struct{ State, Reason string }
+			}
+		}
+		if err := json.Unmarshal([]byte(s.run("ps", "--check", "--json")), &ps); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range ps.Actors {
+			if row.Actor == "chat" {
+				return row.Readiness.State + " " + row.Readiness.Reason
+			}
+		}
+		return "missing"
+	}
 	got := inspect()
 	if len(got.Providers) != 2 || got.Providers[0].Account != "main" || got.Providers[1].Account != "cli" ||
-		got.Readiness["codex"].State != "ready" || got.Readiness["claude"].State != "ready" {
+		got.Readiness["codex"].State != "ready" || got.Readiness["claude"].State != "ready" || actorCheck() != "ready " {
 		t.Fatal(got)
+	}
+	// The engine shown covers every provider, not the default alone.
+	if strings.Contains(s.run("inspect", "chat", "--json"), "model_engine") {
+		t.Fatal("a mixed Actor reads as Claude CLI only")
 	}
 
 	// One session: the Docker Agent turn, then the Claude CLI turn.
@@ -72,28 +89,17 @@ connections:
 	if turns[1].Text != "hello" || after(claudeArgs(t, claudeDir), "--model") != "claude-sonnet-4-5" {
 		t.Fatal(turns[1])
 	}
-	read := func(path string) string {
-		t.Helper()
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
 	// The Claude CLI got the Docker Agent turn as earlier conversation.
-	contains(t, read(filepath.Join(claudeDir, "input")), "Earlier turns", "secret-original", "secret-response", `Current request:\nplain`)
+	contains(t, read(t, filepath.Join(claudeDir, "input")), "Earlier turns", "secret-original", "secret-response", `Current request:\nplain`)
 	// Each engine ran with its own account alone.
-	agentEnv, claudeEnv := read(filepath.Join(agentDir, "environment")), read(filepath.Join(claudeDir, "environment"))
-	contains(t, agentEnv, "DOCKER_AGENT_DATA_DIR="+agentDir)
-	contains(t, claudeEnv, "CLAUDE_CONFIG_DIR="+claudeDir, "PATH="+claudeDir+":")
-	if strings.Contains(agentEnv, claudeDir) || strings.Contains(agentEnv, "CLAUDE_CONFIG_DIR") ||
-		strings.Contains(claudeEnv, agentDir) || strings.Contains(claudeEnv, "DOCKER_AGENT_DATA_DIR") {
-		t.Fatal("an engine saw the other account")
-	}
+	ranAlone(t, agentDir, agentExe, claudeDir)
+	ranAlone(t, claudeDir, claudeExe, agentDir)
+	contains(t, read(t, filepath.Join(claudeDir, "environment")), "PATH="+claudeDir+":")
 
 	// A signed-out Claude login stops only its own provider.
 	write(t, filepath.Join(claudeDir, "signed-out"), "")
-	if got := inspect(); got.Readiness["claude"].Reason != "login_required" || got.Readiness["codex"].State != "ready" {
+	if got := inspect(); got.Readiness["claude"].Reason != "login_required" || got.Readiness["codex"].State != "ready" ||
+		actorCheck() != "blocked login_required" {
 		t.Fatal(got)
 	}
 	before := len(s.registry().Processes)
@@ -107,7 +113,7 @@ connections:
 
 	// The Actor is never kept online, and no process starts for it.
 	before = len(s.registry().Processes)
-	if out, err := s.command(t.Context(), "up", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "one process per task") {
+	if out, err := s.command(t.Context(), "up", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "providers on several accounts run one process per task") {
 		t.Fatalf("kept a mixed Actor online: %s", out)
 	}
 	if processes := s.registry().Processes; len(processes) != before || slices.ContainsFunc(processes, func(p runtime.Process) bool { return p.Resident() }) {
@@ -120,10 +126,16 @@ connections:
 // Verifies: S1.20.3.
 func TestAccountApproval(t *testing.T) {
 	dir, login := t.TempDir(), realDir(t)
-	exe := filepath.Join(dir, "provider")
+	exe := filepath.Join(t.TempDir(), "provider")
 	if out, err := exec.Command("go", "build", "-o", exe, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
+	// Each account has a stand-in of its own that notes each start in its
+	// own login folder.
+	wrap := func(folder, name string) string {
+		return script(t, folder, name, fmt.Sprintf("echo \"$0\" >>\"${DOCKER_AGENT_DATA_DIR:-}${CLAUDE_CONFIG_DIR:-}/exe\"\nexec %q \"$@\"\n", exe))
+	}
+	agentExe, claudeExe := wrap(dir, "docker-agent"), wrap(login, "claude")
 	s := newSandbox(t)
 	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, runner_instances: true, agentfile: Runner, connection: work, networks: [team]}\n", 1)
 	write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
@@ -134,7 +146,7 @@ accounts:
   cli: {driver: claude, executable: %q, config_dir: %q}
 connections:
   work: {actor: runner, identity: app, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: cli, model: anthropic/claude-test}], networks: [team], mcp: {manager: [request]}}
-`, exe, dir, exe, login))
+`, agentExe, dir, claudeExe, login))
 	ask := func(id, engine string, remember bool) {
 		t.Helper()
 		cmd := s.command(t.Context(), "run", "runner", "--json")
@@ -162,4 +174,144 @@ connections:
 	if len(s.registry().Permissions(false)) != 2 {
 		t.Fatal("a remembered permission crossed accounts or was lost")
 	}
+	// Every start used its own account's stand-in, engine and login folder.
+	for _, own := range [][3]string{{dir, agentExe, "run version"}, {login, claudeExe, "-p auth"}} {
+		starts := strings.Fields(read(t, filepath.Join(own[0], "exe")))
+		modes := strings.Fields(read(t, filepath.Join(own[0], "started")))
+		if len(starts) < 2 || slices.ContainsFunc(starts, func(s string) bool { return s != own[1] }) ||
+			slices.ContainsFunc(modes, func(m string) bool { return !slices.Contains(strings.Fields(own[2]), m) }) {
+			t.Fatal(own[0], starts, modes)
+		}
+	}
+}
+
+// A turn on a provider whose Docker Agent account is not the default's
+// starts that account's executable with its own env file and login folder,
+// after a Docker Agent or a Claude CLI default, and nothing of the
+// default's. Such an Actor is never kept online, and the refusal says why.
+// Verifies: F1.10, S1.20.3.
+func TestAccountAgentTurns(t *testing.T) {
+	for _, first := range []string{"docker-agent", "claude"} {
+		t.Run(first, func(t *testing.T) {
+			s := newSandbox(t)
+			defaultDir, defaultExe := agentLogin(t)
+			model := "openai/gpt-5"
+			if first == "claude" {
+				defaultDir, defaultExe = claudeLogin(t)
+				model = "anthropic/claude-sonnet-4-5"
+			}
+			dir, exe := agentLogin(t)
+			write(t, s.register("chat", "docker-agent\nmodel: "+model), fmt.Sprintf(`version: 2
+accounts:
+  first: {driver: %s, executable: %q, config_dir: %q}
+  second: {driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: main, account: first, model: %s}, {name: other, account: second, model: openai/gpt-5-mini}]}
+`, first, defaultExe, defaultDir, exe, dir, model))
+			r := s.task("chat", `{"version":1,"request_id":"r1","engine":"other","input":{"prompt":"hi"}}`, true)
+			if r.Engine != "other" || r.Model != "openai/gpt-5-mini" || string(r.Result) != `"fresh"` {
+				t.Fatal(r)
+			}
+			ranAlone(t, dir, exe, defaultDir)
+			for _, name := range []string{"run", "args"} {
+				if _, err := os.Stat(filepath.Join(defaultDir, name)); err == nil {
+					t.Fatal("the default account's engine ran")
+				}
+			}
+			if strings.Contains(s.run("inspect", "chat", "--json"), "model_engine") {
+				t.Fatal("a mixed Actor reads as Claude CLI only")
+			}
+			out, err := s.command(t.Context(), "up", "chat").CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "providers on several accounts run one process per task") {
+				t.Fatalf("kept a mixed Actor online: %s", out)
+			}
+		})
+	}
+}
+
+// A wake flag left from an Agent kept online on one account never wakes one
+// once the providers name several accounts: each turn, on either engine,
+// runs as its own process.
+// Verifies: F1.10.
+func TestAccountWake(t *testing.T) {
+	s := newSandbox(t)
+	agentDir, agentExe := agentLogin(t)
+	claudeDir, claudeExe := claudeLogin(t)
+	path := s.register("chat", "docker-agent")
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  cli: {driver: claude, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: cli, model: anthropic/claude-sonnet-4-5}]}
+`, agentExe, agentDir, claudeExe, claudeDir))
+	registry := filepath.Join(filepath.Dir(path), "registry.json")
+	var saved map[string]any
+	if err := json.Unmarshal([]byte(read(t, registry)), &saved); err != nil {
+		t.Fatal(err)
+	}
+	saved["wake"] = map[string]bool{"chat": true}
+	data, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, registry, string(data))
+	for id, turn := range map[string]string{"cli": `"claude","input":{"prompt":"plain"}`, "main": `"codex","input":{"prompt":"hi"}`} {
+		if r := s.task("chat", `{"version":1,"request_id":"`+id+`","engine":`+turn+`}`, true); r.Status != "succeeded" || r.ProcessID == "" {
+			t.Fatal(r)
+		}
+	}
+	if slices.ContainsFunc(s.registry().Processes, func(p runtime.Process) bool { return p.Resident() }) {
+		t.Fatal("a turn woke an Agent")
+	}
+}
+
+// recordRun makes an engine stand-in note, in its own login folder, the
+// executable and arguments it was started with, its environment and input.
+const recordRun = `input=$(cat)
+printf '%s\n' "$0" "$*" >"$FOLDER/run"
+printf '%s' "$input" >"$FOLDER/input"
+env >"$FOLDER/environment"`
+
+// agentLogin is a Docker Agent account whose folder holds a private env file.
+func agentLogin(t *testing.T) (dir, exe string) {
+	t.Helper()
+	dir = realDir(t)
+	write(t, filepath.Join(dir, "agent.env"), "PROVIDER_KEY=fixture\n")
+	return dir, script(t, dir, "docker-agent", strings.Replace(chatCLI, "input=$(cat)", strings.ReplaceAll(recordRun, "FOLDER", "DOCKER_AGENT_DATA_DIR"), 1))
+}
+
+// claudeLogin is a Claude CLI account. A plain request after earlier turns
+// gets the plain answer.
+func claudeLogin(t *testing.T) (dir, exe string) {
+	t.Helper()
+	dir = realDir(t)
+	return dir, script(t, dir, "claude", strings.NewReplacer("input=$(cat)", strings.ReplaceAll(recordRun, "FOLDER", "CLAUDE_CONFIG_DIR"),
+		`*'"prompt":"plain"'*)`, `*'"prompt":"plain"'*|*'Current request:\nplain"'*)`).Replace(claudeCLI))
+}
+
+// ranAlone checks that the last engine run in a login folder started with
+// that account's executable and folder, and a Docker Agent run with its env
+// file, with no path of the other accounts.
+func ranAlone(t *testing.T, dir, exe string, others ...string) {
+	t.Helper()
+	run, env := read(t, filepath.Join(dir, "run")), read(t, filepath.Join(dir, "environment"))
+	if !strings.HasPrefix(run, exe+"\n") || !strings.Contains(env, "="+dir+"\n") ||
+		filepath.Base(exe) == "docker-agent" && !strings.Contains(run, " --env-from-file "+filepath.Join(dir, "agent.env")+" ") {
+		t.Fatal("the engine started without its own account", run)
+	}
+	for _, other := range others {
+		if strings.Contains(run+env, other) {
+			t.Fatal("the engine saw another account", run)
+		}
+	}
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

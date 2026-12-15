@@ -1259,7 +1259,8 @@ once in the connection. The providers may name several accounts, such as a
 Docker Agent account and a `claude` account. The runner, its saved
 workspace and its session history stay the same across them, so the
 earlier turns reach the next provider's account. Such an Actor cannot stay
-online with `manager up`: each turn starts its own engine process.
+online with `manager up`: each turn starts its own engine process, even
+after the Actor was online on one account.
 Manager never imports a host CLI login or switches between accounts on failure.
 
 Check `manager -p support inspect chat --check --json`. The `engines` list
@@ -1267,7 +1268,9 @@ gives the provider names, default first, and `providers` adds each one's
 account and model, never a path. Each `engine_readiness` entry reports the
 local check of that provider's account: a signed-out `claude` account reads
 `login_required` while the others stay ready, and a request that selects
-it is refused before a Process starts. Provider access and quota still
+it is refused before a Process starts. `manager ps --check` and
+`connection check` read the Actor ready only when every account is ready,
+and otherwise give the first refusal. Provider access and quota still
 require a real request.
 
 Pass a provider name as `"engine"` at the top level of a v1

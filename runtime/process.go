@@ -237,8 +237,8 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 	if a.Agent.ModelTask() && !driver.Permits(h.home, name, a) {
 		return Process{}, errors.New("model connection unavailable, check manager ps --check")
 	}
-	if a.Agent.ModelTask() && driver.OneProcessPerTask(h.home, name, a) {
-		return Process{}, errors.New("the Claude CLI profile runs one process per task and cannot keep an Agent online")
+	if err := driver.StayOnline(h.home, name, a); a.Agent.ModelTask() && err != nil {
+		return Process{}, err
 	}
 	p := r.newProcess(name)
 	lease, err := h.lease(p.leaseName())
