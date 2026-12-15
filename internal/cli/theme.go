@@ -593,8 +593,12 @@ func (t *theme) result(e sessionEvent) {
 		t.answerText(answer)
 	}
 	t.working = false
-	if t.footer != "" {
-		t.put(t.err, styleDim+visible(t.footer)+styleReset+"\n")
+	// Manager writes the footer: the lead's line, then the teammates' one
+	// when the turn has replies.
+	for line := range strings.SplitSeq(t.footer, "\n") {
+		if line != "" {
+			t.put(t.err, styleDim+visible(line)+styleReset+"\n")
+		}
 	}
 	t.put(t.err, "\n")
 	t.restart()

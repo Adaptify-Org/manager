@@ -162,10 +162,8 @@ func (p Process) meterLine(now time.Time) string {
 			}
 			parts = append(parts, used)
 		}
-		if c := u.CostUSD; c != nil && *c >= 1 {
-			parts = append(parts, fmt.Sprintf("est $%.2f", *c))
-		} else if c != nil {
-			parts = append(parts, fmt.Sprintf("est $%.4f", *c))
+		if c := u.CostUSD; c != nil {
+			parts = append(parts, "est "+dollars(*c))
 		}
 	}
 	parts = append(parts, clock(now.Sub(p.Started))+" elapsed")
@@ -201,14 +199,107 @@ func (p Process) footer(now time.Time) string {
 			}
 			parts = append(parts, used)
 		}
-		if c := u.CostUSD; c != nil && *c >= 1 {
-			parts = append(parts, fmt.Sprintf("est $%.2f", *c))
-		} else if c != nil {
-			parts = append(parts, fmt.Sprintf("est $%.4f", *c))
+		if c := u.CostUSD; c != nil {
+			parts = append(parts, "est "+dollars(*c))
 		}
 	}
 	parts = append(parts, clock(now.Sub(p.Started)))
 	return strings.Join(parts, " · ")
+}
+
+// team is what the replies under one Process used: the Processes whose
+// parent it is, at any depth, as trace walks them. Their tokens and cost
+// count as Manager's daily limits count them: a final reading, or the
+// measured one of a reply its sender's end cut short (ended_by_sender).
+// A reply without either, or a cut one, makes the sums a lower bound.
+type team struct {
+	replies, tokenRuns, costRuns int
+	tokens                       int64
+	cost                         float64
+	// short says the token sum misses a reply's tokens; costShort says
+	// a reply's reading is missing, partial or still being written, so the
+	// cost sum may miss part of it. A completed reply whose account
+	// reports no cost only lowers costRuns.
+	short, costShort bool
+}
+
+// teammates sums the replies under the Process id. A Process is counted
+// once, so a parent ID that loops ends the walk.
+func (r Registry) teammates(id string) team {
+	children := make(map[string][]Process)
+	for _, p := range r.Processes {
+		if p.ParentID != "" {
+			children[p.ParentID] = append(children[p.ParentID], p)
+		}
+	}
+	var t team
+	seen := map[string]bool{id: true}
+	next := children[id]
+	for len(next) > 0 {
+		p := next[0]
+		next = next[1:]
+		if seen[p.ID] {
+			continue
+		}
+		seen[p.ID] = true
+		next = append(next, children[p.ID]...)
+		t.replies++
+		u := p.Usage
+		partial := u == nil || u.Partial || p.active()
+		t.costShort = t.costShort || partial
+		if u == nil || partial && !p.cut() {
+			continue
+		}
+		if total := u.Total(); total != nil {
+			t.tokenRuns++
+			t.tokens += *total
+			t.short = t.short || partial
+		}
+		if u.CostUSD != nil {
+			t.costRuns++
+			t.cost += *u.CostUSD
+		}
+	}
+	t.short = t.short || t.tokenRuns < t.replies
+	return t
+}
+
+// parts words the replies' sums as the meter does: at least where a
+// sum is a lower bound, and for how many replies the cost is known when
+// it is not all of them, since an account such as ChatGPT reports none.
+func (t team) parts() []string {
+	parts := []string{fmt.Sprintf("%d replies", t.replies)}
+	if t.replies == 1 {
+		parts[0] = "1 reply"
+	}
+	switch {
+	case t.tokenRuns == 0:
+		parts = append(parts, "tokens unknown")
+	case t.short:
+		parts = append(parts, "at least "+compact(t.tokens)+" tokens")
+	default:
+		parts = append(parts, compact(t.tokens)+" tokens")
+	}
+	if t.costRuns == 0 {
+		return append(parts, "cost unknown")
+	}
+	cost := "est " + dollars(t.cost)
+	if t.costShort {
+		cost = "est at least " + dollars(t.cost)
+	}
+	if t.costRuns < t.replies {
+		cost += fmt.Sprintf(" for %d of %d", t.costRuns, t.replies)
+	}
+	return append(parts, cost)
+}
+
+// dollars writes a cost to the cent from a dollar up, and to a hundredth
+// of a cent below, where a turn's cost usually lies.
+func dollars(c float64) string {
+	if c >= 1 {
+		return fmt.Sprintf("$%.2f", c)
+	}
+	return fmt.Sprintf("$%.4f", c)
 }
 
 // compact writes 18234 as 18.2K and 200000 as 200K.

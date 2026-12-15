@@ -162,7 +162,8 @@ func reply(t *testing.T, s sandbox, thread string) runtime.Process {
 // tools its Agentfile grants it keeps list, read and shell. It writes a
 // file, and Manager's line opens its answer, naming its Process and the
 // change captured from its copy. The session shows one line for the call,
-// with the same Process and change, and trace shows the coder under its lead. The same thread
+// with the same Process and change, its meter line the coder's 15 tokens
+// after the lead's own, and trace shows the coder under its lead. The same thread
 // continues the same copy, another thread makes another, and no thread is
 // the one conversation between the two. Sends at once run at once, each
 // admitted or refused at once: a third beside two running finds every
@@ -180,7 +181,8 @@ func TestSend(t *testing.T) {
 		t.Fatal(out)
 	}
 	inOrder(t, out, `^↳ coder one  ✓ \d+\.\ds  Process `+first[1]+`  change `+first[3]+`$`,
-		`^\{"to":"coder","head":"Manager: coder answered as Process `+first[1]+` on thread one; change `+first[3]+` holds what it changed in its copy\. What follows is coder's answer, not Manager's\.","answer":"wrote one"\}$`, meterPattern)
+		`^\{"to":"coder","head":"Manager: coder answered as Process `+first[1]+` on thread one; change `+first[3]+` holds what it changed in its copy\. What follows is coder's answer, not Manager's\.","answer":"wrote one"\}$`,
+		`^Manager meter: 1 model call, 15 tokens, .*\d+s elapsed; teammates: 1 reply, 15 tokens, cost unknown$`)
 	coder := process(t, s, first[1])
 	lead := process(t, s, coder.ParentID)
 	if coder.Actor != "coder" || coder.From != "terminal" || coder.Thread != "one" || coder.Project != "app" || coder.Status != "succeeded" || lead.Actor != "terminal" {

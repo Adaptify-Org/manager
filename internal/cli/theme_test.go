@@ -81,6 +81,26 @@ func TestThemeCommand(t *testing.T) {
 	}
 }
 
+// A turn with replies ends with the lead's dim footer, then the
+// teammates' on a dim line of its own.
+// Verifies: S1.13.1.
+func TestThemeTeammates(t *testing.T) {
+	th, out, err, _ := testTheme()
+	for _, e := range []sessionEvent{{Type: "started"}, {Type: "delta", Text: "Sent."},
+		{Type: "meter", Text: "Manager meter: 2 model calls, 20s elapsed; teammates: 1 reply, 15 tokens, cost unknown"},
+		{Type: "footer", Text: "2 calls · context 4K · 7.9K tokens, 39% cached · est $0.0476 · 20s\nteammates: 3 replies · at least 46.2K tokens · est at least $0.1555 for 3 of 6"},
+		answered("Sent.")} {
+		th.event(e)
+	}
+	if got, want := err.String(), "\x1b[2m2 calls · context 4K · 7.9K tokens, 39% cached · est $0.0476 · 20s\x1b[0m\n"+
+		"\x1b[2mteammates: 3 replies · at least 46.2K tokens · est at least $0.1555 for 3 of 6\x1b[0m\n\n"; got != want {
+		t.Errorf("stderr:\n got %q\nwant %q", got, want)
+	}
+	if got, want := out.String(), "\x1b[35m●\x1b[0m Sent.\n"; got != want {
+		t.Errorf("stdout:\n got %q\nwant %q", got, want)
+	}
+}
+
 // A command that fails shows a red cross with its exit status, a failed
 // call with its failure, and a command the turn's end stopped with
 // stopped. A command's line is cut to the width, its outcome never.

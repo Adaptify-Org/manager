@@ -136,9 +136,24 @@ func (h *Host) meterAfter(id string) (line, footer string) {
 	if id == "" || err != nil {
 		return "", ""
 	}
+	return r.meters(id)
+}
+
+// meters is meterAfter on a registry already read: the Process's own
+// meter, then what its replies used, apart from it, since the context
+// and the cache share are the Process's alone. The themed footer gives
+// the replies a line of their own: beside the lead's numbers they would
+// pass 100 columns.
+// Satisfies: S1.13.1.
+func (r Registry) meters(id string) (line, footer string) {
 	for _, p := range r.Processes {
 		if p.ID == id && p.Ended != nil {
-			return p.meterLine(*p.Ended), p.footer(*p.Ended)
+			line, footer = p.meterLine(*p.Ended), p.footer(*p.Ended)
+			if t := r.teammates(id); t.replies > 0 {
+				line += "; teammates: " + strings.Join(t.parts(), ", ")
+				footer += "\nteammates: " + strings.Join(t.parts(), " · ")
+			}
+			return line, footer
 		}
 	}
 	return "", ""

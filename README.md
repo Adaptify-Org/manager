@@ -535,7 +535,14 @@ so neither a command nor a path the model chose can erase or hide a
 line. After every turn that ran, one line says what the turn used and
 how long it took, in the form of the Actor's
 [own meter](#the-actors-own-meter), such as
-`Manager meter: 1 model call, 15 tokens, 3s elapsed`. Ctrl-C ends the
+`Manager meter: 1 model call, 15 tokens, 3s elapsed`. A turn whose
+messages teammates answered adds, after the lead's own numbers, what the
+replies under it used, at any depth, such as `; teammates: 3 replies, at
+least 46.2K tokens, est at least $0.1555 for 3 of 6`: `at least` where a
+reply has no usage reading or one its sender's end cut short, and for
+how many replies the cost is known when an account, such as a ChatGPT
+one, reports none. The context and the cache share stay the lead's.
+Ctrl-C ends the
 running turn and keeps the conversation. A second Ctrl-C before that turn
 has ended kills, with SIGKILL, the engine's process group, Manager's tool
 server and the process group of each command still running, even one
@@ -566,7 +573,9 @@ place while a turn works, each tool call as one dim line with a green
 check and its time or a red cross and why, a notice that the
 conversation was lost or ended in amber, the answer after a bullet
 with its Markdown rendered a line at a time, and a footer such as
-`1 call · 3.7K tokens, 46% cached · est $0.0086 · 3s`. The theme shows a
+`1 call · 3.7K tokens, 46% cached · est $0.0086 · 3s`, and below it a
+dim line such as `teammates: 1 reply · 15 tokens · cost unknown` after a
+turn with replies. The theme shows a
 command and the answer as they were written, tabs and backslashes
 kept, and any other control character in reverse video in caret
 notation such as `^[` for the escape character, so it can neither reach
@@ -1196,8 +1205,8 @@ spared, because Linux counts a start time in ticks since boot, so after a
 reboot a new process can have a stale entry's id and start time. So is an
 entry that names no boot, as a Manager before this one wrote them, and
 every entry while Manager cannot read the boot. After a reboot, power
-loss included, recovery kills nothing. The meter line after a turn counts the
-sender's own task only, never its teammates' usage. `manager trace`
+loss included, recovery kills nothing. The meter line after a turn shows the
+sender's own task and, apart, what its teammates' replies used. `manager trace`
 shows each teammate under its sender, with its `thread`. A teammate whose
 first command keeps its copy behind its branch is told so after that
 command's answer, and its own Process holds `copy`, which `manager history`
