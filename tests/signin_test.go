@@ -13,16 +13,17 @@ import (
 	"testing"
 )
 
-// The operator signs a Docker Agent account in to ChatGPT with one command:
-// the engine's own setup runs on the terminal with the account's reserved
-// folder as its config folder, Manager leaves only the sign-in there, and
-// the chatgpt/ provider then reads ready from the file alone, apart from a
-// provider that shares the account on a key. Of the operator's environment
-// the setup gets only the terminal's settings.
-// Verifies: S1.10.1.
+// The operator signs a chatgpt account on Docker Agent in to ChatGPT with
+// one command: the engine's own setup runs on the terminal with the
+// account's reserved folder as its config folder, Manager leaves only the
+// sign-in there, and the account then reads ready from the file alone,
+// apart from an openai account that shares its login folder on a key. Of
+// the operator's environment the setup gets only the terminal's settings.
+// An account of another provider has no sign-in.
+// Verifies: S1.10.1, F2.14.
 func TestChatGPTSignIn(t *testing.T) {
 	s := newSandbox(t)
-	engineHost(t, s)
+	accountHost(t, s)
 	dir := realDir(t)
 	// The stand-in's doctor finds the key provider's credential unless told
 	// there is none. Its setup reads the operator's answer, signs in and
@@ -47,31 +48,36 @@ setup)
 esac
 exit 1
 `)
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
+  plus: {provider: chatgpt, driver: docker-agent, executable: %[1]q, config_dir: %[2]q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}, {name: gpt, account: main, model: chatgpt/gpt-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main, plus]}
 `, exe, dir))
 	readiness := func() string {
 		t.Helper()
 		var r struct {
-			Readiness map[string]struct{ State, Reason string } `json:"engine_readiness"`
+			Accounts []struct {
+				Name      string
+				Readiness struct{ State, Reason string }
+			}
 		}
 		raw := s.run("inspect", "chat", "--check", "--json")
-		if json.Unmarshal([]byte(raw), &r) != nil {
+		if json.Unmarshal([]byte(raw), &r) != nil || len(r.Accounts) != 2 || r.Accounts[0].Name != "main" || r.Accounts[1].Name != "plus" {
 			t.Fatal(raw)
 		}
-		return fmt.Sprint(r.Readiness["codex"], r.Readiness["gpt"])
+		return fmt.Sprint(r.Accounts[0].Readiness, r.Accounts[1].Readiness)
 	}
 	if got := readiness(); got != "{ready } {blocked login_required}" {
 		t.Fatal("signed out", got)
 	}
-	if out, err := s.command(t.Context(), "connection", "check", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "login_required") {
+	if out, err := s.command(t.Context(), "connection", "check", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "login_required") ||
+		!strings.Contains(string(out), "account=plus") {
 		t.Fatalf("a signed-out sign-in passed the check: %s", out)
 	}
 
-	login := s.command(t.Context(), "connection", "login", "main")
+	login := s.command(t.Context(), "connection", "login", "plus")
 	login.Stdin = strings.NewReader("operator\n")
 	login.Env = append(login.Env, "TERM=xterm-test", "LC_ALL=C", "OPENAI_API_KEY=not-a-key")
 	out, err := login.CombinedOutput()
@@ -105,7 +111,7 @@ connections:
 		t.Fatal(err)
 	}
 
-	for want, args := range map[string][]string{"account_unknown": {"login", "nosuch"}, "manager connection login ACCOUNT": {"login"}} {
+	for want, args := range map[string][]string{"account_unknown": {"login", "nosuch"}, "connection_invalid": {"login", "main"}, "manager connection login ACCOUNT": {"login"}} {
 		if out, err := s.command(t.Context(), append([]string{"connection"}, args...)...).CombinedOutput(); err == nil || !strings.Contains(string(out), want) {
 			t.Fatalf("%v: %s", args, out)
 		}
@@ -158,11 +164,11 @@ actors:
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(folder, "chatgpt-auth.json"), "{}")
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: chatgpt, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: builder, identity: app, role: builder, providers: [{name: gpt, account: main, model: chatgpt/gpt-5}], networks: [local], mcp: {manager: [shell]}, shell: {executable: %q, socket: %q, image: %q}}
+  approved: {actor: builder, identity: app, role: builder, accounts: [main], networks: [local], mcp: {manager: [shell]}, shell: {executable: %q, socket: %q, image: %q}}
 `, provider, login, docker, socket, "sha256:"+strings.Repeat("a", 64)))
 	if res := s.task("builder", `{"version":1,"request_id":"first","input":{"prompt":"run scratch check descriptor check"}}`, true); string(res.Result) != `"isolated"` {
 		t.Fatal(res)

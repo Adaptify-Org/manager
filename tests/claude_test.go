@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"manager/internal/driver"
 )
 
 // A stand-in for the Claude CLI. It records its arguments and environment
@@ -130,11 +132,11 @@ func TestClaudeEngine(t *testing.T) {
 	path := s.register("chat", "docker-agent\nmodel: anthropic/claude-sonnet-4-5")
 	dir := realDir(t)
 	exe := script(t, dir, "claude", claudeCLI)
-	host := fmt.Sprintf(`version: 2
+	host := fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: claude, executable: %q, config_dir: %q}
+  main: {provider: anthropic, driver: claude, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: claude, account: main, model: anthropic/claude-sonnet-4-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, exe, dir)
 	// A login folder others can write, or one reached through a symlink.
 	loose, safe, link := filepath.Join(dir, "loose"), filepath.Join(dir, "safe"), filepath.Join(dir, "link")
@@ -147,7 +149,7 @@ connections:
 	plain := `{"version":1,"request_id":"r1","input":{"prompt":"plain"}}`
 	for _, test := range []struct{ profile, code string }{
 		{strings.Replace(host, fmt.Sprintf(", config_dir: %q", dir), "", 1), "connection_invalid"},
-		{strings.ReplaceAll(host, "anthropic/", "openai/"), "connection_denied"},
+		{strings.Replace(host, "provider: anthropic", "provider: openai", 1), "connection_invalid"},
 		{at(loose), "connection_unsafe"},
 		{at(link), "connection_unsafe"},
 		{at(filepath.Join(link, "safe")), "connection_unsafe"},
@@ -167,7 +169,8 @@ connections:
 			t.Fatalf("%v: %s", args, out)
 		}
 	}
-	if r := s.task("chat", plain, false); r.Error != "login_required" || r.ProcessID != "" {
+	if r := s.task("chat", plain, false); r.Error != "model_unavailable" || r.ProcessID != "" || r.Cause == nil ||
+		*r.Cause != (driver.Cause{Reason: "signed_out", Account: "main"}) {
 		t.Fatal(r)
 	}
 	if err := os.Remove(filepath.Join(dir, "signed-out")); err != nil {
@@ -207,7 +210,7 @@ connections:
 	}
 	contains(t, s.run("stats", "chat"), "19 tokens")
 	out := s.run("inspect", "chat", "--json")
-	contains(t, out, `"model_engine": "claude-cli"`, `"providers"`, `"account": "main"`)
+	contains(t, out, `"model_engine": "claude-cli"`, `"accounts"`, `"name": "main"`, `"provider": "anthropic"`)
 	if strings.Contains(out, dir) {
 		t.Fatal("inspect printed a private path")
 	}
@@ -300,17 +303,25 @@ connections:
 	if err := syscall.Kill(child, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Fatal(err)
 	}
-	// Several providers share one Claude login, each with its own model.
-	write(t, path, strings.Replace(host, "model: anthropic/claude-sonnet-4-5}]", "model: anthropic/claude-sonnet-4-5}, {name: opus, account: main, model: anthropic/claude-opus-4-1}]", 1))
-	if r := s.task("chat", `{"version":1,"request_id":"opus","engine":"opus","input":{"prompt":"plain"}}`, true); r.Engine != "opus" || r.Model != "anthropic/claude-opus-4-1" ||
+	// One Claude login serves every anthropic/ model a request names, and
+	// no other provider's.
+	write(t, path, host)
+	if r := s.task("chat", `{"version":1,"request_id":"opus","model":"anthropic/claude-opus-4-1","input":{"prompt":"plain"}}`, true); r.Account != "main" || r.Model != "anthropic/claude-opus-4-1" ||
 		after(claudeArgs(t, dir), "--model") != "claude-opus-4-1" {
 		t.Fatal(r)
 	}
-	contains(t, s.run("stats", "--by", "provider"), "main/anthropic/claude-opus-4-1", "main/anthropic/claude-sonnet-4-5")
+	if r := s.task("chat", `{"version":1,"request_id":"gpt","model":"openai/gpt-5","input":{"prompt":"plain"}}`, false); r.Error != "model_unavailable" || r.ProcessID != "" {
+		t.Fatal(r)
+	}
+	contains(t, s.run("stats", "--by", "account"), "main/anthropic/claude-opus-4-1", "main/anthropic/claude-sonnet-4-5")
+	write(t, path, strings.Replace(host, "provider: anthropic", "provider: openai", 1))
+	if r := s.task("chat", strings.Replace(plain, "r1", "r2", 1), false); r.Error != "connection_invalid" || r.ProcessID != "" {
+		t.Fatal(r)
+	}
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\n")
 	s.run("compose", "apply")
-	write(t, path, strings.ReplaceAll(host, "anthropic/claude-sonnet-4-5", "openai/gpt-5"))
-	if r := s.task("chat", strings.Replace(plain, "r1", "r2", 1), false); r.Error != "connection_invalid" || r.ProcessID != "" {
+	write(t, path, host)
+	if r := s.task("chat", strings.Replace(plain, "r1", "r3", 1), false); r.Error != "connection_denied" || r.ProcessID != "" {
 		t.Fatal(r)
 	}
 	s.checkPrivate()
@@ -324,11 +335,11 @@ func TestClaudeSchema(t *testing.T) {
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent\nmodel: anthropic/claude-sonnet-4-5")
 	dir := realDir(t)
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: claude, executable: %q, config_dir: %q}
+  main: {provider: anthropic, driver: claude, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: claude, account: main, model: anthropic/claude-sonnet-4-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, script(t, dir, "claude", claudeCLI), dir))
 	const schema = `{"type":"object","properties":{"verdict":{"enum":["pass","fail"]}},"required":["verdict"]}`
 	request := func(id, prompt string) string {
@@ -390,11 +401,11 @@ actors:
   chat: {identity: app, role: chat, connection: work, agentfile: Agentfile, networks: [team]}
 `)
 	s.run("compose", "apply")
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: claude, executable: %q, config_dir: %q}
+  main: {provider: anthropic, driver: claude, executable: %q, config_dir: %q}
 connections:
-  work: {actor: chat, identity: app, role: chat, providers: [{name: claude, account: main, model: anthropic/claude-sonnet-4-5}], networks: [team], mcp: {manager: [list]}}
+  work: {actor: chat, identity: app, role: chat, accounts: [main], networks: [team], mcp: {manager: [list]}}
 `, exe, dir))
 	if r := s.task("chat", `{"version":1,"request_id":"t1","input":{"prompt":"list"}}`, true); string(r.Result) != `"done"` {
 		t.Fatal(r)

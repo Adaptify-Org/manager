@@ -20,11 +20,11 @@ func controlHost(t *testing.T, s sandbox) {
 	body := strings.Replace(chatCLI, "input=$(cat)", `input=$(cat)
 case "$input" in *hold-secret*) exec sleep 15;; esac`, 1)
 	exe := script(t, dir, "docker-agent", body)
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, exe, dir))
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
 identities: {app: {}}
@@ -129,10 +129,17 @@ func TestProcessAPI(t *testing.T) {
 	in["workspace_id"] = "invalid"
 	contains(t, call(cs, "run", in, ""), "invalid_request")
 	delete(in, "workspace_id")
-	in["engine"] = "claude"
-	contains(t, call(cs, "run", in, ""), "engine_unavailable")
+	// The tool's own schema refuses the old engine field, as any unknown
+	// field, before Manager reads the request.
 	in["engine"] = "codex"
-	contains(t, call(cs, "run", in, "two"), "secret-response", "succeeded", "codex")
+	if got := call(cs, "run", in, ""); got != "refused" {
+		t.Fatal("the old engine field was accepted", got)
+	}
+	delete(in, "engine")
+	in["model"] = "anthropic/claude-test"
+	contains(t, call(cs, "run", in, ""), "model_unavailable", "no_account")
+	in["model"], in["account"] = "openai/gpt-5", "main"
+	contains(t, call(cs, "run", in, "two"), "secret-response", "succeeded", "main", "openai/gpt-5")
 	next("two", "start", 1)
 	contains(t, next("two", "succeeded", 2), `"tokens":65`)
 	info = call(cs, "inspect", map[string]string{"request_id": "quick"}, "")

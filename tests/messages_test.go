@@ -126,11 +126,11 @@ actors:
 case "$config" in *toolsets*) exit 7;; esac
 echo '{"type":"agent_choice","content":"reviewed"}'
 `+engineStop)
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: reviewer, identity: app, role: review, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [send]}}
+  approved: {actor: reviewer, identity: app, role: review, accounts: [main], networks: [team], mcp: {manager: [send]}}
 `, exe, dir))
 	r := s.task("reviewer", `{"version":1,"request_id":"solo","input":{"prompt":"check draft"}}`, true)
 	if string(r.Result) != `"reviewed"` {
@@ -150,11 +150,11 @@ func TestModelMessages(t *testing.T) {
 	dir := t.TempDir()
 	exe := script(t, dir, "docker-agent", messageCLI)
 	path := s.run("connection", "path")
-	host := fmt.Sprintf(`version: 2
+	host := fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: reviewer, identity: app, role: review, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [list, send]}}
+  approved: {actor: reviewer, identity: app, role: review, accounts: [main], networks: [team], mcp: {manager: [list, send]}}
 `, exe, dir)
 	write(t, path, strings.Replace(host, "networks: [team]", "networks: [other]", 1))
 	if got := s.run("call", "builder", "manager.list", "{}"); got != "[]" {

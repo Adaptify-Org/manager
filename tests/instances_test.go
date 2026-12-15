@@ -27,11 +27,11 @@ case "$input" in *hold*)
   done;;
 esac`, 1)
 	exe := script(t, dir, "docker-agent", body)
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, exe, dir))
 	file := filepath.Join(s.dir, "compose.yaml")
 	base, err := os.ReadFile(file)
@@ -110,11 +110,11 @@ func TestRunnerApproval(t *testing.T) {
 	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, runner_instances: true, agentfile: Runner, connection: work, networks: [team]}\n", 1)
 	write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
 	messageSetup(s, doc)
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  work: {actor: runner, identity: app, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [request]}}
+  work: {actor: runner, identity: app, role: builder, accounts: [main], networks: [team], mcp: {manager: [request]}}
 `, exe, dir))
 	ask := func(id, workspace string, remember bool) {
 		t.Helper()

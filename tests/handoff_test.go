@@ -93,9 +93,10 @@ func reviewHandoff(t *testing.T, account string) {
 	}
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
   main:
+    provider: %s
     driver: %s
     executable: %q
     config_dir: %q
@@ -104,7 +105,7 @@ connections:
     actor: builder
     identity: team
     role: builder
-    providers: [{name: codex, account: main, model: %s}]
+    accounts: [main]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}
@@ -112,7 +113,7 @@ connections:
     development:
       app: {root: %q, branch: feature/example}
       other: {root: %q, branch: feature/example}
-`, account, provider, login, model, sock, strings.Repeat("a", 64), strings.Repeat("c", 64), root, root))
+`, providerOf(model), account, provider, login, sock, strings.Repeat("a", 64), strings.Repeat("c", 64), root, root))
 	// The Claude CLI's session is new on each run.
 	backend := func(id string) bool { return id == backendID || account == "claude" && len(id) == 36 }
 	for _, check := range [][]string{{"--json"}, {"--check", "--json"}} {
@@ -120,7 +121,7 @@ connections:
 			Project     string
 			Actor       struct{ Role string }
 			Activity    struct{ Role string }
-			Engines     []string
+			Accounts    []struct{ Name, Provider string }
 			Terminals   map[string]struct{ Live, Network bool }
 			Workspace   string   `json:"shell_workspace"`
 			Development []string `json:"development_projects"`
@@ -131,7 +132,7 @@ connections:
 		}
 		raw := s.run(append([]string{"inspect", "builder"}, check...)...)
 		if json.Unmarshal([]byte(raw), &report) != nil || report.Project != "cortexos" || report.Actor.Role != "builder" || report.Activity.Role != "builder" ||
-			strings.Join(report.Engines, ",") != "codex" || len(report.Terminals) != 1 || report.Terminals["scratch"].Live ||
+			len(report.Accounts) != 1 || report.Accounts[0].Name != "main" || report.Accounts[0].Provider != providerOf(model) || len(report.Terminals) != 1 || report.Terminals["scratch"].Live ||
 			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff || !report.Handover || !report.Capture || !report.Read ||
 			strings.Contains(raw, root) {
 			t.Fatal(raw)
@@ -151,7 +152,7 @@ connections:
 	red, blue := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	capture := fmt.Sprintf(`{"version":1,"request_id":"build","project":"app","workspace_id":%q,"capture_changes":true,"input":{"prompt":"handoff fixture"}}`, red)
 	first := s.task("builder", capture, true)
-	if len(first.ChangeID) != 64 || !backend(first.BackendID) || first.Engine != "codex" {
+	if len(first.ChangeID) != 64 || !backend(first.BackendID) || first.Account != "main" || first.Model != model {
 		t.Fatalf("capture: %+v", first)
 	}
 	// Only red's development copy exists yet.
@@ -283,7 +284,7 @@ connections:
 	if start.Actor != "builder" ||
 		start.Process != reply.ProcessID || start.RequestID != "api-checked" || start.RunnerID == "" || start.RunnerID != reply.RunnerID ||
 		reply.Status != "succeeded" || string(reply.Result) != `"isolated"` || reply.Error != "" || reply.ChangeID != first.ChangeID ||
-		len(reply.Candidate) != 40 || reply.Checks != "passed" || !backend(reply.BackendID) || reply.Engine != "codex" {
+		len(reply.Candidate) != 40 || reply.Checks != "passed" || !backend(reply.BackendID) || reply.Account != "main" || reply.Model != model {
 		t.Fatal(start, reply)
 	}
 	bad := strings.Replace(capture, `"build"`, `"invalid","verify_changes":true`, 1)

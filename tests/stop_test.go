@@ -68,9 +68,10 @@ func TestStopDevelopment(t *testing.T) {
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
 	agentLogin := realDir(t)
-	host := fmt.Sprintf(`version: 2
+	host := fmt.Sprintf(`version: 3
 accounts:
   main:
+    provider: openai
     driver: docker-agent
     executable: %q
     config_dir: %q
@@ -79,7 +80,7 @@ connections:
     actor: builder
     identity: team
     role: builder
-    providers: [{name: codex, account: main, model: openai/gpt-5}]
+    accounts: [main]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}
@@ -170,7 +171,7 @@ connections:
 	serverFile = filepath.Join(login, "server")
 	claude("90")
 	write(t, path, strings.NewReplacer("driver: docker-agent", "driver: claude", fmt.Sprintf("config_dir: %q", agentLogin), fmt.Sprintf("config_dir: %q", login),
-		"openai/gpt-5", "anthropic/claude-sonnet-4-5").Replace(host))
+		"provider: openai", "provider: anthropic").Replace(host))
 	stop("claude-stop")
 	claude("5")
 	stop("timeout")

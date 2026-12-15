@@ -14,38 +14,46 @@ import (
 	"manager/runtime"
 )
 
-// One Actor lists a provider on a Docker Agent account and one on a Claude
-// CLI account. A session moves between them on one runner and carries its
-// earlier turns, each turn starts only its own account's engine and login
-// folder, a signed-out account stops only its own provider, and the Actor
-// is never kept online.
-// Verifies: F1.10, S1.20.3.
+// One Actor lists an openai account on Docker Agent and an anthropic account
+// on the Claude CLI. A session moves between their models on one runner and
+// carries its earlier turns, each turn starts only its own account's engine
+// and login folder, and the Actor is never kept online. A signed-out account
+// refuses its own models before a Process exists and names itself, the
+// other still runs, and manager ps --check reads the Actor by the account
+// of its own model alone.
+// Verifies: F1.10, S1.20.3, F1.20, F2.14.
 func TestAccountTurns(t *testing.T) {
 	s := newSandbox(t)
-	engineHost(t, s)
+	accountHost(t, s)
 	agentDir, agentExe := agentLogin(t)
 	claudeDir, claudeExe := claudeLogin(t)
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
-  cli: {driver: claude, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
+  cli: {provider: anthropic, driver: claude, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: cli, model: anthropic/claude-sonnet-4-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main, cli]}
 `, agentExe, agentDir, claudeExe, claudeDir))
-	type report struct {
-		Providers []struct{ Name, Account, Model string }
-		Readiness map[string]struct{ State, Reason string } `json:"engine_readiness"`
+	type account struct {
+		Name, Provider string
+		Default        bool
+		Readiness      struct {
+			State, Reason string
+			Cause         struct{ Reason, Account string }
+		}
 	}
-	inspect := func() report {
+	inspect := func() map[string]account {
 		t.Helper()
-		var r report
+		var r struct{ Accounts []account }
 		raw := s.run("inspect", "chat", "--check", "--json")
-		if json.Unmarshal([]byte(raw), &r) != nil || strings.Contains(raw, agentDir) || strings.Contains(raw, claudeDir) || strings.Contains(raw, "secret") {
+		if json.Unmarshal([]byte(raw), &r) != nil || len(r.Accounts) != 2 || r.Accounts[0].Name != "main" || !r.Accounts[0].Default ||
+			r.Accounts[1].Name != "cli" || r.Accounts[1].Provider != "anthropic" ||
+			strings.Contains(raw, agentDir) || strings.Contains(raw, claudeDir) || strings.Contains(raw, "secret") {
 			t.Fatal(raw)
 		}
-		return r
+		return map[string]account{"main": r.Accounts[0], "cli": r.Accounts[1]}
 	}
-	// manager ps --check reads the Actor ready only when every account is.
+	// manager ps --check reads the Actor by the account of its own model.
 	actorCheck := func() string {
 		t.Helper()
 		var ps struct {
@@ -65,23 +73,20 @@ connections:
 		return "missing"
 	}
 	got := inspect()
-	if len(got.Providers) != 2 || got.Providers[0].Account != "main" || got.Providers[1].Account != "cli" ||
-		got.Readiness["codex"].State != "ready" || got.Readiness["claude"].State != "ready" || actorCheck() != "ready " {
+	if got["main"].Readiness.State != "ready" || got["cli"].Readiness.State != "ready" || actorCheck() != "ready " {
 		t.Fatal(got)
 	}
-	// The engine shown covers every provider, not the default alone.
+	// The engine shown covers every account, not the default alone.
+	contains(t, s.run("inspect", "chat", "--json=false"), "main (openai, default)", "cli (anthropic)")
 	if strings.Contains(s.run("inspect", "chat", "--json"), "model_engine") {
 		t.Fatal("a mixed Actor reads as Claude CLI only")
 	}
 
 	// One session: the Docker Agent turn, then the Claude CLI turn.
-	turns := s.converse("chat", engineTurn("ask", "one", "codex", "secret-original"), engineTurn("next", "one", "claude", "plain"))
-	accounts := map[string]string{}
-	for _, p := range s.registry().Processes {
-		accounts[p.ID] = p.Account
-	}
-	for i, want := range [][3]string{{"codex", "openai/gpt-5", "main"}, {"claude", "anthropic/claude-sonnet-4-5", "cli"}} {
-		if r := turns[i]; r.Status != "succeeded" || r.Engine != want[0] || r.Model != want[1] || accounts[r.ProcessID] != want[2] ||
+	const gpt, sonnet = "openai/gpt-5", "anthropic/claude-sonnet-4-5"
+	turns := s.converse("chat", modelTurn("ask", "one", gpt, "secret-original"), modelTurn("next", "one", sonnet, "plain"))
+	for i, want := range [][2]string{{"main", gpt}, {"cli", sonnet}} {
+		if r := turns[i]; r.Status != "succeeded" || r.Account != want[0] || r.Model != want[1] ||
 			r.RunnerID == "" || r.RunnerID != turns[0].RunnerID {
 			t.Fatal(i, r)
 		}
@@ -96,40 +101,46 @@ connections:
 	ranAlone(t, claudeDir, claudeExe, agentDir)
 	contains(t, read(t, filepath.Join(claudeDir, "environment")), "PATH="+claudeDir+":")
 
-	// A signed-out Claude login stops only its own provider.
+	// signedOut is a refusal before any Process that names the account.
+	signedOut := func(id, model, account string) {
+		t.Helper()
+		before := len(s.registry().Processes)
+		r := s.task("chat", modelTurn(id, "one", model, "plain"), false)
+		if r.Error != "model_unavailable" || r.ProcessID != "" || r.Cause == nil || r.Cause.Reason != "signed_out" || r.Cause.Account != account ||
+			len(s.registry().Processes) != before {
+			t.Fatal(r, r.Cause)
+		}
+	}
+
+	// A signed-out Claude login stops only its own models, and the Actor
+	// still reads ready.
 	write(t, filepath.Join(claudeDir, "signed-out"), "")
-	if got := inspect(); got.Readiness["claude"].Reason != "login_required" || got.Readiness["codex"].State != "ready" ||
-		actorCheck() != "blocked login_required" {
+	if got := inspect(); got["cli"].Readiness.Reason != "login_required" || got["cli"].Readiness.Cause.Account != "cli" ||
+		got["main"].Readiness.State != "ready" || actorCheck() != "ready " {
 		t.Fatal(got)
 	}
-	before := len(s.registry().Processes)
-	if r := s.task("chat", engineTurn("out", "one", "claude", "plain"), false); r.Error != "login_required" || r.ProcessID != "" ||
-		len(s.registry().Processes) != before {
-		t.Fatal(r)
-	}
-	if r := s.task("chat", engineTurn("on", "one", "codex", "hi"), true); r.Engine != "codex" || r.RunnerID != turns[0].RunnerID {
+	signedOut("out", sonnet, "cli")
+	if r := s.task("chat", modelTurn("on", "one", gpt, "hi"), true); r.Account != "main" || r.RunnerID != turns[0].RunnerID {
 		t.Fatal(r)
 	}
 
 	// So does a Docker Agent account whose doctor finds no credential for
-	// its provider's model, and a connection check names the refusal.
+	// its provider, and then the Actor reads blocked. A connection check
+	// names the refusal and the account.
 	if err := os.Remove(filepath.Join(claudeDir, "signed-out")); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(agentDir, "signed-out"), "")
-	if got := inspect(); got.Readiness["codex"].Reason != "login_required" || got.Readiness["claude"].State != "ready" ||
+	if got := inspect(); got["main"].Readiness.Reason != "login_required" || got["cli"].Readiness.State != "ready" ||
 		actorCheck() != "blocked login_required" {
 		t.Fatal(got)
 	}
-	if out, err := s.command(t.Context(), "connection", "check", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "login_required") {
+	if out, err := s.command(t.Context(), "connection", "check", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "login_required") ||
+		!strings.Contains(string(out), "account=main") {
 		t.Fatalf("a signed-out Docker Agent account passed the check: %s", out)
 	}
-	before = len(s.registry().Processes)
-	if r := s.task("chat", engineTurn("away", "one", "codex", "hi"), false); r.Error != "login_required" || r.ProcessID != "" ||
-		len(s.registry().Processes) != before {
-		t.Fatal(r)
-	}
-	if r := s.task("chat", engineTurn("back", "one", "claude", "plain"), true); r.Engine != "claude" || r.RunnerID != turns[0].RunnerID {
+	signedOut("away", gpt, "main")
+	if r := s.task("chat", modelTurn("back", "one", sonnet, "plain"), true); r.Account != "cli" || r.RunnerID != turns[0].RunnerID {
 		t.Fatal(r)
 	}
 	if err := os.Remove(filepath.Join(agentDir, "signed-out")); err != nil {
@@ -137,8 +148,8 @@ connections:
 	}
 
 	// The Actor is never kept online, and no process starts for it.
-	before = len(s.registry().Processes)
-	if out, err := s.command(t.Context(), "up", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "providers on several accounts run one process per task") {
+	before := len(s.registry().Processes)
+	if out, err := s.command(t.Context(), "up", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "several accounts runs one process per task") {
 		t.Fatalf("kept a mixed Actor online: %s", out)
 	}
 	if processes := s.registry().Processes; len(processes) != before || slices.ContainsFunc(processes, func(p runtime.Process) bool { return p.Resident() }) {
@@ -146,8 +157,8 @@ connections:
 	}
 }
 
-// An approval remembered on a turn of one account's provider does not apply
-// to a turn on the other account's provider of the same runner.
+// An approval remembered on a turn of one account and model does not apply
+// to a turn on the other account of the same runner.
 // Verifies: S1.20.3.
 func TestAccountApproval(t *testing.T) {
 	dir, login := t.TempDir(), realDir(t)
@@ -165,17 +176,17 @@ func TestAccountApproval(t *testing.T) {
 	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, runner_instances: true, agentfile: Runner, connection: work, networks: [team]}\n", 1)
 	write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
 	messageSetup(s, doc)
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
-  cli: {driver: claude, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
+  cli: {provider: anthropic, driver: claude, executable: %q, config_dir: %q}
 connections:
-  work: {actor: runner, identity: app, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: cli, model: anthropic/claude-test}], networks: [team], mcp: {manager: [request]}}
+  work: {actor: runner, identity: app, role: builder, accounts: [main, cli], networks: [team], mcp: {manager: [request]}}
 `, agentExe, dir, claudeExe, login))
-	ask := func(id, engine string, remember bool) {
+	ask := func(id, model, account string, remember bool) {
 		t.Helper()
 		cmd := s.command(t.Context(), "run", "runner", "--json")
-		cmd.Stdin = strings.NewReader(fmt.Sprintf(`{"version":1,"request_id":%q,"project":"one","workspace_id":%q,"engine":%q,"input":{"prompt":"check"}}`, id, strings.Repeat("a", 64), engine))
+		cmd.Stdin = strings.NewReader(fmt.Sprintf(`{"version":1,"request_id":%q,"project":"one","workspace_id":%q,"model":%q,"input":{"prompt":"check"}}`, id, strings.Repeat("a", 64), model))
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		if err := cmd.Start(); err != nil {
@@ -188,14 +199,14 @@ connections:
 			}
 			s.run("approve", q.ID, "--always", "--confirm", q.Preview.Confirm)
 		}
-		if err := cmd.Wait(); err != nil || !strings.Contains(out.String(), `"engine":"`+engine+`"`) {
+		if err := cmd.Wait(); err != nil || !strings.Contains(out.String(), `"account":"`+account+`"`) {
 			t.Fatal(err, out.String())
 		}
 	}
-	ask("first", "codex", true)
-	ask("other", "claude", true)
-	ask("again", "codex", false)
-	ask("last", "claude", false)
+	ask("first", "openai/gpt-5", "main", true)
+	ask("other", "anthropic/claude-test", "cli", true)
+	ask("again", "openai/gpt-5", "main", false)
+	ask("last", "anthropic/claude-test", "cli", false)
 	if len(s.registry().Permissions(false)) != 2 {
 		t.Fatal("a remembered permission crossed accounts or was lost")
 	}
@@ -210,10 +221,10 @@ connections:
 	}
 }
 
-// A turn on a provider whose Docker Agent account is not the default's
-// starts that account's executable with its own env file and login folder,
-// after a Docker Agent or a Claude CLI default, and nothing of the
-// default's. Such an Actor is never kept online, and the refusal says why.
+// A task that names a second Docker Agent account starts that account's
+// executable with its own env file and login folder, after a Docker Agent
+// or a Claude CLI default, and nothing of the default's. Such an Actor is
+// never kept online, and the refusal says why.
 // Verifies: F1.10, S1.20.3.
 func TestAccountAgentTurns(t *testing.T) {
 	for _, first := range []string{"docker-agent", "claude"} {
@@ -226,15 +237,15 @@ func TestAccountAgentTurns(t *testing.T) {
 				model = "anthropic/claude-sonnet-4-5"
 			}
 			dir, exe := agentLogin(t)
-			write(t, s.register("chat", "docker-agent\nmodel: "+model), fmt.Sprintf(`version: 2
+			write(t, s.register("chat", "docker-agent\nmodel: "+model), fmt.Sprintf(`version: 3
 accounts:
-  first: {driver: %s, executable: %q, config_dir: %q}
-  second: {driver: docker-agent, executable: %q, config_dir: %q}
+  first: {provider: %s, driver: %s, executable: %q, config_dir: %q}
+  second: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: main, account: first, model: %s}, {name: other, account: second, model: openai/gpt-5-mini}]}
-`, first, defaultExe, defaultDir, exe, dir, model))
-			r := s.task("chat", `{"version":1,"request_id":"r1","engine":"other","input":{"prompt":"hi"}}`, true)
-			if r.Engine != "other" || r.Model != "openai/gpt-5-mini" || string(r.Result) != `"fresh"` {
+  approved: {actor: chat, identity: app, role: chat, accounts: [first, second]}
+`, providerOf(model), first, defaultExe, defaultDir, exe, dir))
+			r := s.task("chat", `{"version":1,"request_id":"r1","model":"openai/gpt-5-mini","account":"second","input":{"prompt":"hi"}}`, true)
+			if r.Account != "second" || r.Model != "openai/gpt-5-mini" || string(r.Result) != `"fresh"` {
 				t.Fatal(r)
 			}
 			ranAlone(t, dir, exe, defaultDir)
@@ -247,7 +258,7 @@ connections:
 				t.Fatal("a mixed Actor reads as Claude CLI only")
 			}
 			out, err := s.command(t.Context(), "up", "chat").CombinedOutput()
-			if err == nil || !strings.Contains(string(out), "providers on several accounts run one process per task") {
+			if err == nil || !strings.Contains(string(out), "several accounts runs one process per task") {
 				t.Fatalf("kept a mixed Actor online: %s", out)
 			}
 		})
@@ -255,7 +266,7 @@ connections:
 }
 
 // A wake flag left from an Agent kept online on one account never wakes one
-// once the providers name several accounts: each turn, on either engine,
+// once the connection lists several accounts: each turn, on either engine,
 // runs as its own process.
 // Verifies: F1.10.
 func TestAccountWake(t *testing.T) {
@@ -263,12 +274,12 @@ func TestAccountWake(t *testing.T) {
 	agentDir, agentExe := agentLogin(t)
 	claudeDir, claudeExe := claudeLogin(t)
 	path := s.register("chat", "docker-agent")
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
-  cli: {driver: claude, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
+  cli: {provider: anthropic, driver: claude, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: cli, model: anthropic/claude-sonnet-4-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main, cli]}
 `, agentExe, agentDir, claudeExe, claudeDir))
 	registry := filepath.Join(filepath.Dir(path), "registry.json")
 	var saved map[string]any
@@ -281,8 +292,8 @@ connections:
 		t.Fatal(err)
 	}
 	write(t, registry, string(data))
-	for id, turn := range map[string]string{"cli": `"claude","input":{"prompt":"plain"}`, "main": `"codex","input":{"prompt":"hi"}`} {
-		if r := s.task("chat", `{"version":1,"request_id":"`+id+`","engine":`+turn+`}`, true); r.Status != "succeeded" || r.ProcessID == "" {
+	for id, turn := range map[string]string{"cli": `"anthropic/claude-sonnet-4-5","input":{"prompt":"plain"}`, "main": `"openai/gpt-5","input":{"prompt":"hi"}`} {
+		if r := s.task("chat", `{"version":1,"request_id":"`+id+`","model":`+turn+`}`, true); r.Status != "succeeded" || r.Account != id {
 			t.Fatal(r)
 		}
 	}

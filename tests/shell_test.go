@@ -42,9 +42,10 @@ func TestShellProvider(t *testing.T) {
 			}
 			write(t, file, strings.Replace(string(data), "model: openai/gpt-5", "model: "+model, 1))
 			s.run("compose", "apply")
-			binding := fmt.Sprintf(`version: 2
+			binding := fmt.Sprintf(`version: 3
 accounts:
   main:
+    provider: %s
     driver: %s
     executable: %q
     config_dir: %q
@@ -53,11 +54,11 @@ connections:
     actor: builder
     identity: team
     role: builder
-    providers: [{name: default, account: main, model: %s}]
+    accounts: [main]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {executable: %q, socket: %q, image: %q}
-`, engine, provider, realDir(t), model, docker, socket, image)
+`, providerOf(model), engine, provider, realDir(t), docker, socket, image)
 			path := s.run("connection", "path")
 			for _, bad := range []string{
 				strings.Replace(binding, "[shell]", "[]", 1),
@@ -186,11 +187,11 @@ actors:
 `)
 		write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 		s.run("compose", "apply")
-		write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+		write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: builder, identity: app, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [local], mcp: {manager: [shell]}, shell: %s}
+  approved: {actor: builder, identity: app, role: builder, accounts: [main], networks: [local], mcp: {manager: [shell]}, shell: %s}
 `, provider, realDir(t), shell))
 		res := s.task("builder", request, true)
 		calls := 0

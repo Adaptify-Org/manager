@@ -78,12 +78,12 @@ actors:
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 	s.run("compose", "apply")
 	path, dir := s.run("connection", "path"), realDir(t)
-	persistent := fmt.Sprintf(`version: 2
+	persistent := fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: %s, executable: %q, config_dir: %q}
+  main: {provider: %s, driver: %s, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: builder, identity: app, role: builder, providers: [{name: codex, account: main, model: %s}], networks: [local], mcp: {manager: [shell]}, shell: {persist: true, executable: /bin/sh, socket: %q, image: "sha256:%s"}}
-`, account, script(t, dir, account, engine), dir, model, socket, strings.Repeat("a", 64))
+  approved: {actor: builder, identity: app, role: builder, accounts: [main], networks: [local], mcp: {manager: [shell]}, shell: {persist: true, executable: /bin/sh, socket: %q, image: "sha256:%s"}}
+`, providerOf(model), account, script(t, dir, account, engine), dir, socket, strings.Repeat("a", 64))
 	write(t, path, persistent)
 	seen := func() []string {
 		data, _ := os.ReadFile(filepath.Join(dir, "seen"))

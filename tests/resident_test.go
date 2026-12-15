@@ -155,11 +155,11 @@ func TestActorLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	exe := script(t, dir, "docker-agent", agentDoctor+fmt.Sprintf(`exec "%s" -test.run=^TestResidentEndpoint$ -- "$@"`, test))
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [read]}, volumes: {blue: {root: %q, files: [README.md]}}}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main], networks: [team], mcp: {manager: [read]}, volumes: {blue: {root: %q, files: [README.md]}}}
 `, exe, dir, docs))
 	team := filepath.Join(s.dir, "compose.yaml")
 	for _, bad := range []string{"strategy: never", "strategy: idle", "strategy: idle\n    timeout: 0s", "strategy: idle\n    timeout: 10", "strategy: always\n    timeout: 1s", "timeout: 30m"} {
@@ -292,4 +292,53 @@ connections:
 	}
 	s.run("down")
 	s.checkPrivate()
+}
+
+// An Agent kept online serves only the Actor's own model on its account. A
+// task on another model of that account runs beside it as a process of its
+// own, on the engine's one-shot run, and the Agent stays online for the
+// Actor's own model.
+// Verifies: F1.10, S1.3.2.
+func TestOnlineOtherModel(t *testing.T) {
+	s := newSandbox(t)
+	path := s.register("chat", "docker-agent")
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	test, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The stand-in answers a one-shot run as chatCLI does and serves the
+	// Agent with the resident fixture.
+	serve := fmt.Sprintf("test \"$1\" != serve || exec %q -test.run=^TestResidentEndpoint$ -- \"$@\"\n", test)
+	note := "config=$(cat agent.yaml)\nprintf '%s' \"$config\" >\"$DOCKER_AGENT_DATA_DIR/config\"\n"
+	exe := script(t, dir, "docker-agent", strings.NewReplacer(agentDoctor, agentDoctor+serve, "config=$(cat agent.yaml)\n", note).Replace(chatCLI))
+	write(t, path, fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
+`, exe, dir))
+	s.run("up", "chat")
+	defer s.run("down")
+	agent := s.registry().Live("chat")
+	if agent == nil || !agent.Resident() {
+		t.Fatal("expected a live Agent")
+	}
+	own := s.task("chat", residentRequest("own"), true)
+	if string(own.Result) != `"answer"` || own.Account != "main" || own.Model != "openai/gpt-5" {
+		t.Fatal("the Agent did not serve the Actor's own model", own)
+	}
+	other := s.task("chat", `{"version":1,"request_id":"other","model":"openai/gpt-5-mini","input":{"prompt":"hi"}}`, true)
+	if string(other.Result) != `"fresh"` || other.Account != "main" || other.Model != "openai/gpt-5-mini" || other.ProcessID == agent.ID {
+		t.Fatal("another model ran on the Agent", other)
+	}
+	if config := read(t, filepath.Join(dir, "config")); !strings.Contains(config, `"model":"openai/gpt-5-mini"`) {
+		t.Fatal("the one-shot run named another model", config)
+	}
+	if live := s.registry().Live("chat"); live == nil || live.ID != agent.ID {
+		t.Fatal("the Agent did not stay online")
+	}
 }

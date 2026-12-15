@@ -95,11 +95,11 @@ done
 exit 9
 `
 	for _, engine := range []struct {
-		driver, provider, model, script string
-		replies                         map[string]string
-		want                            map[string]failure
+		driver, model, script string
+		replies               map[string]string
+		want                  map[string]failure
 	}{
-		{"docker-agent", "codex", "openai/gpt-5", agentDoctor + `input=$(cat); folder=$DOCKER_AGENT_DATA_DIR; session=none
+		{"docker-agent", "openai/gpt-5", agentDoctor + `input=$(cat); folder=$DOCKER_AGENT_DATA_DIR; session=none
 ` + pick, docker, with(map[string]failure{
 			"text":  {"invalid_result", driver.Cause{Reason: "not_json"}},
 			"large": {"driver_failed", driver.Cause{Reason: "too_large"}},
@@ -107,7 +107,7 @@ exit 9
 		})},
 		// The CLI hands over only its tool's object, so an answer in text
 		// alone is absent; a line past the limit has its own code.
-		{"claude", "claude", "anthropic/claude-sonnet-4-5", `if test "$*" = "auth status --json"; then echo '{"loggedIn": true}'; exit 0; fi
+		{"claude", "anthropic/claude-sonnet-4-5", `if test "$*" = "auth status --json"; then echo '{"loggedIn": true}'; exit 0; fi
 input=$(cat); folder=$CLAUDE_CONFIG_DIR
 while test "$1" != --session-id; do shift; done
 session=$2
@@ -123,12 +123,12 @@ session=$2
 		for name, reply := range engine.replies {
 			write(t, filepath.Join(dir, name), reply)
 		}
-		write(t, path, fmt.Sprintf(`version: 2
+		write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: %s, executable: %q, config_dir: %q}
+  main: {provider: %s, driver: %s, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: %s, account: main, model: %s}]}
-`, engine.driver, script(t, dir, engine.driver, engine.script), dir, engine.provider, engine.model))
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
+`, providerOf(engine.model), engine.driver, script(t, dir, engine.driver, engine.script), dir))
 		var outputs []string
 		for name, want := range engine.want {
 			r := s.task("chat", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":%q,"schema":%s}}`, name, name, schema), false)
@@ -215,20 +215,20 @@ func TestToolFailureCause(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", exe, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
-	for _, engine := range []struct{ driver, provider, model string }{
-		{"docker-agent", "codex", "openai/gpt-5"},
-		{"claude", "claude", "anthropic/claude-sonnet-4-5"},
+	for _, engine := range []struct{ driver, model string }{
+		{"docker-agent", "openai/gpt-5"},
+		{"claude", "anthropic/claude-sonnet-4-5"},
 	} {
 		s := newSandbox(t)
 		doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n", 1)
 		write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: "+engine.model+"\npermissions: [mcp.call]\nmcp: {manager: [list, send]}\n")
 		messageSetup(s, doc)
-		write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+		write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: %s, executable: %q, config_dir: %q}
+  main: {provider: %s, driver: %s, executable: %q, config_dir: %q}
 connections:
-  work: {actor: runner, identity: app, role: builder, providers: [{name: %s, account: main, model: %s}], networks: [team], mcp: {manager: [list, send]}}
-`, engine.driver, exe, realDir(t), engine.provider, engine.model))
+  work: {actor: runner, identity: app, role: builder, accounts: [main], networks: [team], mcp: {manager: [list, send]}}
+`, providerOf(engine.model), engine.driver, exe, realDir(t)))
 		// A later call of a tool that only the engine failed does not read
 		// as an earlier call the server failed.
 		for _, tc := range []struct{ prompt, tool, reason string }{

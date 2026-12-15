@@ -31,11 +31,11 @@ func chatHost(t *testing.T, s sandbox) string {
 	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
 	exe := script(t, dir, "docker-agent", chatCLI)
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, exe, dir))
 	return path
 }
@@ -228,11 +228,11 @@ while ! test -f "$DOCKER_AGENT_DATA_DIR/continue"; do
 done
 echo '{"type":"token_usage"`, 1)
 	exe := script(t, dir, "docker-agent", body)
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, exe, dir))
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	defer cancel()

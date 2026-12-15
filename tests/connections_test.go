@@ -35,22 +35,31 @@ func TestEngineRequired(t *testing.T) {
 	}
 }
 
+// A connection whose accounts serve no provider of the Actor's own model,
+// a claude account that declares another provider and a file in the old
+// form are refused before a Process exists. The old form has a code of its
+// own that names the remedy, and Manager converts nothing.
 // Verifies: S1.9.1, F1.10.
 func TestEngineBinding(t *testing.T) {
 	s := newSandbox(t)
 	dir, path, host := engineSetup(t, s, 30)
 	body := chatRequest("once", "fail")
 	write(t, filepath.Join(dir, "ready"), "")
-	// A claude profile may change the engine but never the Actor's model.
+	old := strings.NewReplacer("version: 3", "version: 2", "    provider: anthropic\n", "",
+		"accounts: [main]", "providers: [{name: claude, account: main, model: anthropic/claude-sonnet-4-5}]").Replace(host)
 	for _, test := range []struct{ profile, code string }{
-		{strings.NewReplacer("driver: docker-agent", "driver: claude", "anthropic/claude-sonnet-4-5", "anthropic/claude-opus-4-1").Replace(host), "connection_denied"},
-		{strings.Replace(host, "anthropic/claude-sonnet-4-5", "openai/gpt-5", 1), "connection_denied"},
+		{strings.Replace(host, "provider: anthropic", "provider: openai", 1), "connection_denied"},
+		{strings.NewReplacer("driver: docker-agent", "driver: claude", "provider: anthropic", "provider: openai").Replace(host), "connection_invalid"},
 		{host + "    keychain: legacy\n", "connection_invalid"},
+		{old, "connection_requires_version_3"},
 	} {
 		write(t, path, test.profile)
 		if r := s.task("chat", body, false); r.Error != test.code || r.ProcessID != "" {
 			t.Fatalf("unapproved engine: want %s, got %+v", test.code, r)
 		}
+	}
+	if read(t, path) != old {
+		t.Fatal("Manager changed an old-form file")
 	}
 	write(t, path, host)
 	env := filepath.Join(dir, "agent.env")

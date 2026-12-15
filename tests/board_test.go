@@ -37,8 +37,8 @@ case "$config" in *"note-00"*) exit 7;; *'"board"'*) ;; *) exit 8;; esac
 case "$input" in *"Inbox (untrusted"*"finding runtime chat"*"note-00"*) ;; *) exit 10;; esac
 echo '{"type":"agent_choice","content":"received finding"}'
 `+engineStop)
-	binding = strings.Replace(binding, "connections:\n", fmt.Sprintf("  reviewer: {driver: docker-agent, executable: %q, config_dir: %q}\nconnections:\n", reviewer, reviewerDir), 1)
-	binding += `  reviewer: {actor: reviewer, identity: app, role: chat, providers: [{name: claude, account: reviewer, model: anthropic/claude-sonnet-4-5}], networks: [team], mcp: {manager: [inbox, board]}}
+	binding = strings.Replace(binding, "connections:\n", fmt.Sprintf("  reviewer: {provider: anthropic, driver: docker-agent, executable: %q, config_dir: %q}\nconnections:\n", reviewer, reviewerDir), 1)
+	binding += `  reviewer: {actor: reviewer, identity: app, role: chat, accounts: [reviewer], networks: [team], mcp: {manager: [inbox, board]}}
 `
 	write(t, path, binding)
 	s.run("compose", "apply")

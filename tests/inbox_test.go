@@ -44,12 +44,12 @@ actors:
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [list, inbox]}\n")
 	s.run("compose", "apply")
 	path = s.run("connection", "path")
-	binding = fmt.Sprintf(`version: 2
+	binding = fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: %s, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: default, account: main, model: %s}], networks: [team], mcp: {manager: [list, inbox]}}
-`, exe, dir, model)
+  approved: {actor: chat, identity: app, role: chat, accounts: [main], networks: [team], mcp: {manager: [list, inbox]}}
+`, providerOf(model), exe, dir)
 	write(t, path, binding)
 	return
 }
@@ -168,10 +168,11 @@ func TestInboxAPI(t *testing.T) {
 	}
 	s.checkPrivate()
 	contains(t, call("notify", `"id":"third","mode":"now","message":"private"`), `"urgent":1`)
+	// The queue's name holds no account or model, so a new login for the
+	// account keeps it, for a client open before and one started after.
 	write(t, path, strings.Replace(binding, fmt.Sprintf("config_dir: %q", dir), fmt.Sprintf("config_dir: %q", t.TempDir()), 1))
-	contains(t, call("inbox", ""), "inbox_unavailable")
-	contains(t, run("stale", "check"), "inbox_unavailable")
-	contains(t, inboxCall(t.Context(), inboxClient(t, s, "api", "chat"), "inbox", inboxAddress), `"pending":0`)
+	contains(t, call("inbox", ""), `"urgent":1`)
+	contains(t, inboxCall(t.Context(), inboxClient(t, s, "api", "chat"), "inbox", inboxAddress), `"urgent":1`)
 	write(t, path, binding)
 	contains(t, call("ack", `"id":"third"`), `"acknowledged":true`)
 	write(t, path, strings.Replace(binding, "[list, inbox]", "[list]", 1))

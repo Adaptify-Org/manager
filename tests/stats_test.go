@@ -29,11 +29,11 @@ func TestAgentUsage(t *testing.T) {
 	exe := script(t, dir, "docker-agent", strings.Replace(schemaEngine, engineStop, `
 echo '{"type":"token_usage","usage":{"last_message":{"input_tokens":100,"cached_input_tokens":900,"output_tokens":40,"reasoning_tokens":30,"extra":"secret"}}}'
 `+engineStop, 1))
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}]}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, exe, dir))
 	big := b.task("chat", chatRequest("review-1", "valid"), true)
 	b.task("chat", chatRequest("review-1", "valid"), false)
@@ -82,7 +82,7 @@ connections:
 		t.Fatal(raw)
 	}
 	contains(t, observer.run("stats"), "team@p-", "3/4", "2180", "0.012", "1/4 runs")
-	contains(t, observer.run("stats", "--by", "provider"), "main/anthropic/claude-sonnet-4-5", "main/openai/gpt-5")
+	contains(t, observer.run("stats", "--by", "account"), "main/anthropic/claude-sonnet-4-5", "main/openai/gpt-5")
 	contains(t, observer.run("stats", "chat"), "model=anthropic/claude-sonnet-4-5", "prompt=13", "cache_read=900", "driver=docker-agent", "reasoning=30")
 	only := b.run("-f", "compose.yaml", "stats", "chat")
 	if !strings.Contains(only, "2080") || strings.Contains(only, "sonnet") {

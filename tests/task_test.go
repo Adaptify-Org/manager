@@ -95,6 +95,13 @@ func TestOneTask(t *testing.T) {
 	s.checkPrivate()
 }
 
+// providerOf is the provider part of a provider/model name, which an
+// account that serves the model declares.
+func providerOf(model string) string {
+	provider, _, _ := strings.Cut(model, "/")
+	return provider
+}
+
 func script(t *testing.T, dir, name, body string) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
@@ -168,15 +175,16 @@ func engineSetup(t *testing.T, s sandbox, timeout int) (string, string, string) 
 	dir := t.TempDir()
 	path := s.register("chat", fmt.Sprintf("docker-agent\nmodel: anthropic/claude-sonnet-4-5\ntimeout_seconds: %d", timeout))
 	exe := script(t, dir, "docker-agent", schemaEngine)
-	host := fmt.Sprintf(`version: 2
+	host := fmt.Sprintf(`version: 3
 accounts:
   main:
+    provider: anthropic
     driver: docker-agent
     executable: %q
     config_dir: %q
 connections:
   approved:
-    providers: [{name: claude, account: main, model: anthropic/claude-sonnet-4-5}]
+    accounts: [main]
     actor: chat
     identity: app
     role: chat
@@ -197,22 +205,23 @@ func TestEngineConnection(t *testing.T) {
 	body := chatRequest("first", "secret-prompt")
 	// A refusal names the rule it broke with a fixed word. A missing
 	// connection and one for another Actor, identity or role answer alike.
-	for _, test := range []struct{ profile, code, reason string }{
-		{"", "connection_unavailable", ""},
-		{strings.Replace(host, "  approved:", "  renamed:", 1), "connection_denied", "unmatched"},
-		{strings.Replace(host, "identity: app", "identity: other", 1), "connection_denied", "unmatched"},
-		{strings.Replace(host, "actor: chat", "actor: other", 1), "connection_denied", "unmatched"},
-		{strings.Replace(host, "role: chat", "role: other", 1), "connection_denied", "unmatched"},
-		{strings.Replace(host, "driver: docker-agent", "driver: cortexos", 1), "connection_denied", "engine"},
-		{host + "    token: secret-value\n", "connection_invalid", "format"},
-		{host, "engine_unavailable", "check_failed"},
+	for _, test := range []struct{ profile, code, reason, account string }{
+		{"", "connection_unavailable", "", ""},
+		{strings.Replace(host, "  approved:", "  renamed:", 1), "connection_denied", "unmatched", ""},
+		{strings.Replace(host, "identity: app", "identity: other", 1), "connection_denied", "unmatched", ""},
+		{strings.Replace(host, "actor: chat", "actor: other", 1), "connection_denied", "unmatched", ""},
+		{strings.Replace(host, "role: chat", "role: other", 1), "connection_denied", "unmatched", ""},
+		{strings.Replace(host, "driver: docker-agent", "driver: cortexos", 1), "connection_denied", "engine", ""},
+		{host + "    token: secret-value\n", "connection_invalid", "format", ""},
+		// A check that cannot answer names the account it was for.
+		{host, "engine_unavailable", "check_failed", "main"},
 	} {
 		if test.profile != "" {
 			write(t, path, test.profile)
 		}
 		contains(t, s.run("ps", "--check", "--json"), test.code)
 		r := s.task("chat", body, false)
-		if r.Error != test.code || r.ProcessID != "" || (r.Cause == nil) != (test.reason == "") || r.Cause != nil && *r.Cause != (driver.Cause{Reason: test.reason}) {
+		if r.Error != test.code || r.ProcessID != "" || (r.Cause == nil) != (test.reason == "") || r.Cause != nil && *r.Cause != (driver.Cause{Reason: test.reason, Account: test.account}) {
 			t.Fatalf("want %s %s, got %+v", test.code, test.reason, r)
 		}
 		if test.reason != "" {
@@ -365,7 +374,7 @@ func TestCortexReview(t *testing.T) {
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
 	reader := script(t, dir, "reader", `printf '{"path":"%s","kind":"answer","content_encoding":"utf-8","content":"secret-review"}' "$1"`)
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 connections:
   approved:
     actor: goldfish

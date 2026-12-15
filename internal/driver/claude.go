@@ -48,7 +48,7 @@ const claudeShape = "StructuredOutput"
 var errLogin = errors.New("login_required")
 
 // ClaudeCLI reports whether the approved private profile runs this Actor
-// through the Claude CLI, on every provider. It reveals no path or account
+// through the Claude CLI, on every account. It reveals no path or account
 // detail.
 func ClaudeCLI(home, name string, a agent.Actor) bool {
 	c, err := load(home, name, a)

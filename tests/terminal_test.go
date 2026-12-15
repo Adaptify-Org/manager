@@ -53,9 +53,10 @@ actors:
 `)
 	s.run("compose", "apply")
 	id := strings.Repeat("a", 64)
-	profile := fmt.Sprintf(`version: 2
+	profile := fmt.Sprintf(`version: 3
 accounts:
   main:
+    provider: %s
     driver: %s
     executable: %q
     config_dir: %q
@@ -64,13 +65,13 @@ connections:
     actor: builder
     identity: team
     role: builder
-    providers: [{name: codex, account: main, model: %s}]
+    accounts: [main]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {persist: true, executable: %q, socket: %q, image: %q}
     terminals:
       red: {workspace_id: %q, root: %q, branch: feature/test}
-`, account, provider, login, model, os.Getenv("MANAGER_TEST_DOCKER"), os.Getenv("MANAGER_TEST_SOCKET"), os.Getenv("MANAGER_TEST_IMAGE"), id, root)
+`, providerOf(model), account, provider, login, os.Getenv("MANAGER_TEST_DOCKER"), os.Getenv("MANAGER_TEST_SOCKET"), os.Getenv("MANAGER_TEST_IMAGE"), id, root)
 	path := s.run("connection", "path")
 	write(t, path, profile)
 	report := s.run("inspect", "builder", "--json")

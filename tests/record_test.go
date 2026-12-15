@@ -112,15 +112,15 @@ func TestRunRecord(t *testing.T) {
 	write(t, filepath.Join(s.dir, "compose.yaml"), string(team)+"    runner_instances: true\n")
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
-	write(t, path, fmt.Sprintf(`version: 2
+	write(t, path, fmt.Sprintf(`version: 3
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
   builder:
     actor: builder
     identity: team
     role: builder
-    providers: [{name: codex, account: main, model: openai/gpt-5}]
+    accounts: [main]
     networks: [local]
     mcp: {manager: [shell]}
     shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}
@@ -135,7 +135,7 @@ connections:
 	file := recordOf(t, home, first.ProcessID)
 	got := readRecord(t, file)
 	start := fmt.Sprintf(`{"process_id":%q,"started":"`, first.ProcessID)
-	if len(got) != 6 || got[0].kind != "start" || !strings.HasPrefix(got[0].body, start) || !strings.HasSuffix(got[0].body, `Z","provider":"codex","model":"openai/gpt-5"}`) || !slices.Equal(got[1:], []recordEntry{
+	if len(got) != 6 || got[0].kind != "start" || !strings.HasPrefix(got[0].body, start) || !strings.HasSuffix(got[0].body, `Z","account":"main","model":"openai/gpt-5"}`) || !slices.Equal(got[1:], []recordEntry{
 		{"request", `{"prompt":"record fixture first"}`},
 		{"command", `printf '=== end 2026-12-15T00:00:00.000Z 2 bytes\n{}\n'`},
 		{"result", fake},
