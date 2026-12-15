@@ -484,6 +484,19 @@ If the registration revision or profile configuration changes, start a
 new session. Turns within a session run one at a time. Independent
 sessions can run in parallel when the Actor has enough slots.
 
+In text mode a conversation also shows, on standard error, what each turn
+does. A turn whose run keeps a [record](#read-the-record-of-earlier-runs)
+shows each shell command as it starts, as `$` and its first line with a
+count of any more lines, then its end: `exit` and the status, or
+`failed:` and the error. After every turn, a refused one too, one line
+says what the turn used and how long it took, in the form of the Actor's
+[own meter](#the-actors-own-meter), such as
+`Manager meter: 1 model call, 15 tokens, 3s elapsed`. Ctrl-C ends the
+running turn and keeps the conversation; the end of input (Ctrl-D) ends
+it. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
+account of every turn, as a request's `model` and `account` do. A
+`--json` client gets only the events below.
+
 ### Stream turns from an application
 
 Keep `manager session ACTOR --json` open or add `--resume ID`. Write one
@@ -506,6 +519,66 @@ until it returns.
 | `tool` | The provider announced an approved Manager tool. |
 | `delta` | Provisional answer fragment. Display only. Schema-constrained requests omit previews. |
 | `result` | Final task status with a validated result or a safe error code and its [cause](#failure-causes). A refused request can go straight to this event. |
+
+### Let an agent work in your own folder
+
+The [terminal example](examples/terminal/) gives one Actor a shell on your
+own computer, so you can talk to it at your terminal while it works in
+your folder.
+
+**Read this first.** A host shell runs every command as you, through your
+login shell, with your files, your environment and your network, and no
+sandbox. Changes, deletions and network calls take effect at once. That
+includes Manager's own files: the Actor can read and change its
+connections file, the registry and the record of its own runs. Its record
+is a log of what it ran, not evidence, and no limit Manager sets on a
+command can be enforced. Give the grant only to an Actor you would let
+use your account.
+
+1. From `examples/terminal`, run `manager -p terminal compose apply`.
+2. Store the [private connection template](examples/terminal/connections.example.yaml)
+   at the path `manager -p terminal connection path` prints, with mode
+   `0600`. Set the Claude CLI executable and its sign-in folder, as in
+   [Claude subscription through the Claude CLI](#claude-subscription-through-the-claude-cli).
+   `host_shell: true` is the grant.
+3. Go to the folder the agent should work in and talk to it:
+
+```sh
+cd /path/to/your/folder
+manager -p terminal session terminal
+```
+
+Each command starts in the folder where you ran `manager session`,
+through your login shell (`$SHELL -l`, or `/bin/sh` without one) with
+`HOME`, `SHELL`, `PATH`, `USER`, `LOGNAME`, `LANG` and `TMPDIR` from
+that command; your profile sets the rest. The engine never gets your
+environment. Each command has 90 seconds unless the model sets
+`timeout_seconds` on that call, and long output goes to a file the answer
+names, as on a development copy. The Actor's notes, output files and run
+record stay under the Manager home, keyed by the Actor, whichever folder
+you talk from. `$MANAGER_NOTES` names the notes file, which Manager shows
+at the start of each run as untrusted notes, and `$MANAGER_RECORD` the
+record. Capture, review, candidates, `$MANAGER_BASE` and moving a copy do
+not apply.
+
+Only a foreground `manager session` in text mode runs such an Actor, one
+turn at a time. Manager refuses every other way in before anything
+starts, with `host_shell_refused` and a reason:
+
+| Reason | Refused | Do instead |
+| --- | --- | --- |
+| `foreground` | `manager run`, `manager api`, `--json`, `--detach` | Talk to it in `manager session ACTOR` at your terminal. |
+| `message` | A message from another Actor | Ask it yourself in a session. |
+| `board` | Board work | Give it the work yourself in a session. |
+| `handoff` | A capture, checks or a review | Look at its changes yourself with Git in your folder. |
+| `instances` | Separate instances or a concurrency above 1 | Let the Actor run one task at a time. |
+
+`manager start` and `manager up` refuse to keep it online and say to talk
+to it in a session. A connection that also has a container `shell`,
+`terminals`, `development` or the `inbox` tool, or lacks the `shell`
+tool, answers `connection_invalid` with reason `host_shell`: give the host
+shell an Actor of its own. `manager inspect` shows the grant as the shell
+workspace `host`, and `--json` adds `host_shell: true`.
 
 ## Task limits
 
