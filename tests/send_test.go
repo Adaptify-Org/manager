@@ -232,6 +232,38 @@ func TestSend(t *testing.T) {
 	}
 }
 
+// Two messages at once on the same thread name one copy, so only one runs:
+// the other is refused at once with instance_busy and what to do, never
+// queued, while the first works on and answers. Each has its line in the
+// session, and only the reply that ran has a Process.
+// Verifies: F1.11, S1.13.1.
+func TestSendSameThread(t *testing.T) {
+	s, _, _, folder, env := sendSandbox(t, "[shell, send]")
+	out, results := leadTurn(t, s, folder, env, "send fixture coder:~:one:linger coder:~:one:linger")
+	answered, refused := 0, 0
+	for _, res := range results {
+		switch {
+		case res.Answer == "lingered" && res.Error == "":
+			answered++
+		case res.Error == "coder did not answer: instance_busy. a reply on this thread runs already; wait for it, or send on another thread" && res.Answer == "":
+			refused++
+		}
+	}
+	if len(results) != 2 || answered != 1 || refused != 1 || !regexp.MustCompile(`\n↳ coder one  ✓ \d+\.\ds\n`).MatchString(out) {
+		t.Fatal(out)
+	}
+	contains(t, out, "\n↳ coder one  ✗ instance_busy\n")
+	var ran []runtime.Process
+	for _, p := range s.registry().Processes {
+		if p.Actor == "coder" {
+			ran = append(ran, p)
+		}
+	}
+	if len(ran) != 1 || ran[0].Thread != "one" || ran[0].Status != "succeeded" {
+		t.Fatalf("%+v", ran)
+	}
+}
+
 // Each refusal answers the teammate's code and cause, and what to do, and
 // runs nothing: an Actor with a host shell of its own, a project the
 // coder has no copy of, no project for a coder with two, and a thread that

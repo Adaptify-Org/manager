@@ -906,6 +906,11 @@ func lead(ctx context.Context, cs *mcp.ClientSession, specs []string, answered s
 					got.Closing = texts[1]
 				}
 			}
+			// A reply that lingers ends once the lead has seen a send
+			// refused because that reply's thread runs.
+			if strings.Contains(got.Error, "instance_busy") {
+				os.WriteFile(filepath.Join(login, "busy-seen"), nil, 0600)
+			}
 			line, _ := json.Marshal(got)
 			answers[i] = string(line)
 		}()
@@ -925,7 +930,8 @@ func lead(ctx context.Context, cs *mcp.ClientSession, specs []string, answered s
 // tools. It notes the tools it was given in the login folder, then works
 // by its mode: write writes LABEL.txt in its copy, again finds it there,
 // fresh finds no one.txt, look changes nothing, overlap waits until a
-// second teammate runs beside it, read reads a volume's file, hold runs a
+// second teammate runs beside it, linger waits until the lead has seen a
+// send refused with instance_busy, read reads a volume's file, hold runs a
 // command that only a stop ends, and kill does what host fixture kill
 // does, so only a kill ends it before its grace period is over.
 func started(ctx context.Context, cs *mcp.ClientSession, server *exec.Cmd, mode, label, answered string, finish func(string)) {
@@ -980,6 +986,14 @@ func started(ctx context.Context, cs *mcp.ClientSession, server *exec.Cmd, mode,
 			time.Sleep(20 * time.Millisecond)
 		}
 		answer = "overlapped"
+	case "linger":
+		for _, err := os.Stat(filepath.Join(login, "busy-seen")); err != nil; _, err = os.Stat(filepath.Join(login, "busy-seen")) {
+			if ctx.Err() != nil {
+				os.Exit(49)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		answer = "lingered"
 	case "read":
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "read", Arguments: map[string]string{"path": "/workspace/README.md"}})
 		got, ok := served(res)
