@@ -1203,7 +1203,8 @@ while the existing Actor concurrency limit applies.
 
 ### Choose a model per turn
 
-Docker Agent runs every turn. A **provider** is one account with one model.
+The Actor's engine runs every turn: Docker Agent, or the Claude CLI for a
+`claude` account. A **provider** is one account with one model.
 Each connection in `connections.yaml` lists its providers by name, and the
 first is the default. To let a trusted application choose a model, add
 providers to the Actor's **private** connection. For example, the
