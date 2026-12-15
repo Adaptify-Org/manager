@@ -920,7 +920,8 @@ exactly a candidate that a succeeded review recorded for a change of the
 same runner, project and Actor, made on that commit, and the branch now
 holds that candidate, for example through a merge commit. The branch must
 still descend from the copy's commit, which Manager reads from the copy's
-`.git/FETCH_HEAD` and accepts only in the one-line form Git writes there.
+`.git/FETCH_HEAD` and accepts only as the one line Git writes when Manager
+fetches that commit from the grant's repository.
 Manager reads the copy's content in the sandbox and checks every commit in
 the grant's own repository. It builds a new repository at the branch's
 commit beside the copy and swaps it with the copy's repository folder in
@@ -928,11 +929,15 @@ one step. The private home and its notes, the temp folder, the run record
 and the output files stay. Files the copy's Git ignores and everything
 else in its `.git` folder, such as settings, hooks and reflog, are gone,
 and the dependency folder is a new copy; nothing a capture would carry is
-lost. Any other edit, new file or local commit, a stash, another branch,
-a candidate the branch does not hold or a change no review recorded keeps
-the copy where it is, as do an error and a stop, and the command runs as
-before. A move has a limit of its own, one command's deadline, even when
-commands have none. A review copy never moves, a later command of the same
+lost. Any other edit, new file or local commit, a stash, a detached HEAD,
+another branch, tag or ref, a candidate the branch does not hold or a
+change no review recorded keeps the copy where it is, as do an error and a
+stop, and the command runs as before. A move has a limit of its own, one
+command's deadline, even when commands have none. If Manager cannot remove
+the old repository, for example because a command took a folder's write
+permission, it stays in a private folder beside the copy. Each task's
+first command tries to remove it again, and no move happens while it
+stays. A review copy never moves, a later command of the same
 task never moves its copy, and there is no command to move one.
 
 The macOS sandbox restricts writes to the copy and its private files,

@@ -46,6 +46,13 @@ func (s *Session) pull(ctx context.Context, c Config) {
 	if !s.pulls || c.review || !s.record.opening() || project.CheckHome(root) != nil {
 		return
 	}
+	// A move leaves the old repository behind when it cannot remove it, as
+	// when a command took a folder's write permission. Each task's first
+	// command tries again, and no move starts while it stays, so there is
+	// never more than one. RemoveAll follows no link and changes no mode.
+	if os.RemoveAll(c.store+".moving") != nil {
+		return
+	}
 	// A move makes the repository a first command makes within one
 	// command's deadline, so it gets that much time of its own.
 	ctx, cancel := context.WithTimeout(ctx, developDeadline)
@@ -76,7 +83,7 @@ func (s *Session) pull(ctx context.Context, c Config) {
 	if same, _, ok := d.commit(ctx, start); (!ok || same != tree) && !slices.ContainsFunc(s.merged, merged) {
 		return
 	}
-	d.move(ctx, root, head)
+	d.move(ctx, c.store, head)
 }
 
 // commit reads a commit's tree and parents in the grant's root repository.
@@ -103,10 +110,10 @@ func (d Checkout) commit(ctx context.Context, id string) (string, []string, bool
 // with the code that makes a copy, then swaps it with the copy's repo
 // folder in one step and removes the old one. The copy's home and tmp and
 // every folder beside it stay. A stop or failure before the swap changes
-// nothing.
-func (d Checkout) move(ctx context.Context, root, head string) {
-	dir, err := os.MkdirTemp(filepath.Dir(root), ".moving-")
-	if err != nil {
+// nothing, and an old repository it cannot remove stays in that folder.
+func (d Checkout) move(ctx context.Context, store, head string) {
+	root, dir := store+".dev", store+".moving"
+	if os.Mkdir(dir, 0700) != nil {
 		return
 	}
 	defer os.RemoveAll(dir)
@@ -134,9 +141,9 @@ func (d Checkout) move(ctx context.Context, root, head string) {
 
 // startCommit reads the copy's starting commit from its FETCH_HEAD on the
 // host, without Git and without following a link, as copyNotes reads the
-// notes. Commands can write the file, so only its form counts here: one
-// line, as the fetch that made the copy writes it, never longer than that
-// line with the grant's root. Git checks the ID itself.
+// notes. Commands can write the file, so only its form counts here: the one
+// line Git writes when Manager fetches the branch from the grant's root.
+// Git checks the ID itself.
 func (c Config) startCommit() (string, bool) {
 	dir, err := openDir(unix.AT_FDCWD, filepath.Dir(c.store), true)
 	if err != nil {
@@ -166,13 +173,18 @@ func (c Config) startCommit() (string, bool) {
 	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return "", false
 	}
-	prefix := "\t\tbranch '" + c.Checkout.Branch + "' of "
-	// The commit's 40 hex digits, the prefix and the root, which Git may
-	// only shorten, then the line break and one byte more to see anything
-	// after it.
-	data, err := io.ReadAll(io.LimitReader(f, int64(40+len(prefix)+len(c.Checkout.Root)+2)))
+	// Git names the source without trailing slashes and then, past five
+	// characters, without a trailing .git.
+	source := strings.TrimRight(c.Checkout.Root, "/")
+	if len(source) > 5 {
+		source = strings.TrimSuffix(source, ".git")
+	}
+	want := "\t\tbranch '" + c.Checkout.Branch + "' of " + source
+	// The commit's 40 hex digits and the rest of the line, then the line
+	// break and one byte more to see anything after it.
+	data, err := io.ReadAll(io.LimitReader(f, int64(40+len(want)+2)))
 	line, rest, found := bytes.Cut(data, []byte("\n"))
-	if err != nil || !found || len(rest) != 0 || len(line) < 40 || !gitObject.Match(line[:40]) || !bytes.HasPrefix(line[40:], []byte(prefix)) {
+	if err != nil || !found || len(rest) != 0 || len(line) != 40+len(want) || !gitObject.Match(line[:40]) || string(line[40:]) != want {
 		return "", false
 	}
 	return string(line[:40]), true

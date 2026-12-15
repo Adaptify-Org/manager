@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -151,8 +152,8 @@ func TestPull(t *testing.T) {
 		if !ownLink(tempLink(root), root+"/tmp") {
 			t.Fatal("lost the temp link")
 		}
-		if names, _ := filepath.Glob(filepath.Join(filepath.Dir(c.store), ".moving-*")); len(names) != 0 {
-			t.Fatal("left", names)
+		if _, err := os.Lstat(c.store + ".moving"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("left the old repository", err)
 		}
 		// A later command of the same task never moves the copy, nor does
 		// a new session of a Process that has made a shell call.
@@ -186,6 +187,13 @@ func TestPull(t *testing.T) {
 			"malformed start": "printf 'nonsense\\n' >.git/FETCH_HEAD",
 			"own start":       local,
 			"linked start":    "mv .git/FETCH_HEAD .git/real && ln -s real .git/FETCH_HEAD",
+			// The same commit and branch name, fetched from another repository.
+			"other source": `other="$TMPDIR/other" && git init -q --bare "$other" && git -C "$other" fetch -q --update-shallow "$PWD" HEAD:refs/heads/main && git fetch -q --update-shallow "$other" main && test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"`,
+			"detached":     "git checkout -q --detach",
+			"tag":          "git tag v1",
+			"other ref":    "git update-ref refs/keep/one HEAD",
+			// A file the capture refuses fails the read, so the copy stays.
+			"refused file": "echo KEY=1 >.env",
 		}
 		copies := map[string]Config{}
 		for name, setup := range cases {
@@ -280,6 +288,81 @@ func TestPull(t *testing.T) {
 		stays(review, "", repo)
 	})
 
+	t.Run("candidate shapes", func(t *testing.T) {
+		start := git("rev-parse", "HEAD")
+		c := newCopy()
+		p := begin(c)
+		run(p, c, "echo shaped >shaped")
+		p.s.Close()
+		_, repo := at(c)
+		// The copy's content as a commit made on its starting commit, and
+		// three that the branch holds but that do not prove the copy: one
+		// on another parent, one with two parents and one with other files.
+		git("checkout", "-q", "-b", "shaped", start)
+		good := advance("shaped")
+		git("checkout", "-q", "main")
+		tree, other := git("rev-parse", good+"^{tree}"), git("rev-parse", start+"^")
+		parent := git("commit-tree", tree, "-p", other, "-m", "other parent")
+		two := git("commit-tree", tree, "-p", start, "-p", other, "-m", "two parents")
+		files := git("commit-tree", start+"^{tree}", "-p", start, "-m", "other files")
+		git("merge", "-q", "-s", "ours", "--no-ff", "-m", "hold", parent, two, files)
+		p = begin(c, parent, two, files)
+		run(p, c, "true")
+		p.s.Close()
+		stays(c, start, repo)
+		git("merge", "-q", "--no-ff", "-m", "merge", good)
+		head = git("rev-parse", "HEAD")
+		p = begin(c, parent, two, files, good)
+		if got := run(p, c, "cat shaped"); got != "exit=0\nshaped\n" {
+			t.Fatal(got)
+		}
+		p.s.Close()
+		moved(c, head, repo)
+	})
+
+	t.Run("leftover", func(t *testing.T) {
+		head = git("rev-parse", "HEAD")
+		c := newCopy()
+		left := c.store + ".moving"
+		t.Cleanup(func() {
+			_ = os.Chmod(c.store+".dev/repo/locked", 0700)
+			_ = os.Chmod(left+"/repo/locked", 0700)
+		})
+		// A command takes a folder's write permission, so Manager cannot
+		// remove the old repository once the copy has moved.
+		p := begin(c)
+		run(p, c, "mkdir -p locked/inner && chmod 500 locked")
+		p.s.Close()
+		_, repo := at(c)
+		head = advance("seven")
+		p = begin(c)
+		run(p, c, "cat seven")
+		p.s.Close()
+		moved(c, head, repo)
+		if _, err := os.Lstat(left + "/repo/locked/inner"); err != nil {
+			t.Fatal("no old repository left", err)
+		}
+		// While it stays, no copy moves; each task's first command tries to
+		// remove it again, and the copy moves once it is gone.
+		_, repo = at(c)
+		next := advance("eight")
+		p = begin(c)
+		run(p, c, "test ! -e eight")
+		p.s.Close()
+		stays(c, head, repo)
+		if err := os.Chmod(left+"/repo/locked", 0700); err != nil {
+			t.Fatal(err)
+		}
+		p = begin(c)
+		run(p, c, "cat eight")
+		p.s.Close()
+		moved(c, next, repo)
+		if _, err := os.Lstat(left); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("left the old repository", err)
+		}
+		head = next
+	})
+
 	t.Run("branch", func(t *testing.T) {
 		head = git("rev-parse", "HEAD")
 		c := newCopy()
@@ -296,15 +379,38 @@ func TestPull(t *testing.T) {
 		p.s.Close()
 		stays(c, start, repo)
 		git("update-ref", "refs/heads/main", head)
-		// A stop or a failure before the swap changes nothing.
+		// A stop before the swap changes nothing, nor does a branch that
+		// moves on between the check and the fetch, which brings another
+		// commit than the one checked.
 		head = advance("five")
 		stopped, stop := context.WithCancel(t.Context())
 		stop()
-		c.Checkout.move(stopped, c.store+".dev", head)
-		c.Checkout.move(t.Context(), c.store+".dev", start)
+		c.Checkout.move(stopped, c.store, head)
+		c.Checkout.move(t.Context(), c.store, start)
 		stays(c, start, repo)
-		if names, _ := filepath.Glob(filepath.Join(filepath.Dir(c.store), ".moving-*")); len(names) != 0 {
-			t.Fatal("left", names)
+		// A repo that is not a folder, such as a link a command planted, is
+		// left as it is.
+		root := c.store + ".dev"
+		if err := os.Rename(root+"/repo", root+"/real"); err != nil || os.Symlink("real", root+"/repo") != nil {
+			t.Fatal(err)
+		}
+		c.Checkout.move(t.Context(), c.store, head)
+		if dest, err := os.Readlink(root + "/repo"); err != nil || dest != "real" {
+			t.Fatal("replaced a planted link", dest, err)
+		}
+		if err := os.Remove(root + "/repo"); err != nil || os.WriteFile(root+"/repo", nil, 0600) != nil {
+			t.Fatal(err)
+		}
+		c.Checkout.move(t.Context(), c.store, head)
+		if info, err := os.Lstat(root + "/repo"); err != nil || !info.Mode().IsRegular() {
+			t.Fatal("replaced a file", err)
+		}
+		if err := os.Remove(root + "/repo"); err != nil || os.Rename(root+"/real", root+"/repo") != nil {
+			t.Fatal(err)
+		}
+		stays(c, start, repo)
+		if _, err := os.Lstat(c.store + ".moving"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("left a folder", err)
 		}
 		p = begin(c)
 		if _, err := p.s.develop(stopped, c, "true"); err == nil {
