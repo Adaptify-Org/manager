@@ -3,13 +3,13 @@
 - F2.17 Validation, Tuan, 2026-12-14: met: confirmed the new wording (op:11661).
   - Characteristic: S3.95.8
   - Judge: person
-- F1.10 Validation, Tuan, 2026-12-15: met: confirmed that each turn runs on its provider's own account and that an Actor with several accounts never stays online (op:11703).
+- F1.10 Validation, Tuan, 2026-12-15: met: confirmed that an Actor with several accounts never stays online (op:11703), and that an account is a provider with its signed-in identity while a connection lists accounts and names no model (op:11811, op:11813).
   - Characteristic: S3.95.8
   - Judge: person
 - F1.20 Validation, Tuan, 2026-12-15: met: confirmed that the model and account no longer choose the saved workspace (op:11710), and that a read folder is not part of what identifies a workspace (op:11778).
   - Characteristic: S3.95.8
   - Judge: person
-- S1.20.3 Validation, Tuan, 2026-12-15: met: confirmed several accounts on one Actor, each turn on its own account's engine, ready only when every account is ready (op:11703).
+- S1.20.3 Validation, Tuan, 2026-12-15: met: confirmed several accounts on one Actor (op:11703), a model chosen freely per task (op:11811), and with two accounts of one provider the task naming one or else the first listed (op:11813).
   - Characteristic: S3.95.8
   - Judge: person
 - F1.9 Validation, Tuan, 2026-12-15: met: confirmed the Claude CLI as an engine for an anthropic/ Actor (op:11712).
