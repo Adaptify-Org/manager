@@ -154,7 +154,14 @@ func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest, 
 		return nil, handoffUnavailable
 	}
 	if q.VerifyChanges {
-		res.Candidate, res.Checks = dst.Check(ctx, change)
+		// The fixed checks run the project's tests, which take as long as
+		// they take, so they get the task's own time, none without one.
+		checks, cancel := ctx, context.CancelFunc(func() {})
+		if limit := r.Timeout(name); limit > 0 {
+			checks, cancel = context.WithTimeout(ctx, limit)
+		}
+		res.Candidate, res.Checks = dst.Check(checks, change)
+		cancel()
 	}
 	return dst.Stage(ctx, change)
 }

@@ -52,7 +52,10 @@ var readUnavailable = errors.New("read folder unavailable")
 //go:embed development.sb
 var wall string
 
-var branchName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,180}$`)
+// branchName lets an operator's branch start only with a letter or digit
+// and hold only characters no shell or Git option reads specially. Its
+// length is Git's to bound: a name Git cannot store fails as Git fails.
+var branchName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./-]*$`)
 
 // Valid accepts only canonical, operator-selected directories. Never
 // derive a path or a branch name from task input or the source checkout.

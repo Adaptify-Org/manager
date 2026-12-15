@@ -44,6 +44,10 @@ func TestConnectionForm(t *testing.T) {
 		{"connection_denied", one("two", ", providers: [{name: codex, account: missing, model: openai/gpt-5}]")},
 		{"connection_denied", one("two", ", providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: other, model: anthropic/claude-test}]")},
 		{"connection_denied", one("two", "")},
+		// The file may take connectionsLimit, padded here by a comment,
+		// and no more.
+		{"", padded(one("one", ", providers: [{name: codex, account: main, model: openai/gpt-5}]"), connectionsLimit)},
+		{"connection_too_large", padded(one("one", ", providers: [{name: codex, account: main, model: openai/gpt-5}]"), connectionsLimit+1)},
 	} {
 		code, body := test.code, test.body
 		if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
@@ -54,6 +58,11 @@ func TestConnectionForm(t *testing.T) {
 			t.Errorf("want %q, got %v", code, err)
 		}
 	}
+}
+
+// padded ends a connections file with a comment so it takes size bytes.
+func padded(body string, size int) string {
+	return body + "#" + strings.Repeat("x", size-len(body)-2) + "\n"
 }
 
 // Editing an account's executable, login folder or env file ends the

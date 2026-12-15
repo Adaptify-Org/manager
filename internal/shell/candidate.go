@@ -63,7 +63,7 @@ func (c Config) bundle(ctx context.Context, checks []string) (string, string) {
 		return "", "storage_failed"
 	}
 	for _, cmd := range checks {
-		if _, err := c.transfer(ctx, cmd); err != nil {
+		if _, err := c.sandboxed(ctx, cmd); err != nil {
 			return "", "checks_failed"
 		}
 	}

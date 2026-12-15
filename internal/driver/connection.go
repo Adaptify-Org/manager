@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -100,9 +99,15 @@ type connectionsFile struct {
 	Connections map[string]connection `yaml:"connections"`
 }
 
+// connectionsLimit bounds connections.yaml, which Manager reads whole and
+// parses for every task, so a file filled by mistake, say by output sent
+// to it, cannot take the daemon's memory. 1 MiB holds thousands of
+// connections. A larger file is refused as connection_too_large.
+const connectionsLimit = 1 << 20
+
 // readConnections reads the private connections file of a project: a
 // regular file of this user, reached without a final link, that no one else
-// can read, in the version 2 form.
+// can read, in the version 2 form, within connectionsLimit.
 func readConnections(home string) (connectionsFile, error) {
 	var file connectionsFile
 	f, err := os.OpenFile(filepath.Join(home, "connections.yaml"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -111,13 +116,19 @@ func readConnections(home string) (connectionsFile, error) {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 ||
+	if err != nil || !info.Mode().IsRegular() ||
 		info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return file, errors.New("connection_unsafe")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, 65537))
+	if info.Size() > connectionsLimit {
+		return file, errors.New("connection_too_large")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, connectionsLimit+1))
 	if err != nil {
 		return file, errors.New("connection_unavailable")
+	}
+	if len(data) > connectionsLimit {
+		return file, errors.New("connection_too_large")
 	}
 	// The first form had no accounts. It is never read, only named.
 	var form struct {
@@ -383,9 +394,13 @@ func Probe(ctx context.Context, home, name string, a agent.Actor, engine string)
 	return c.Name, nil
 }
 
+// ready checks the engine's login as a task would find it. The check is
+// local work, like a resident engine's start, so it takes LocalWait: a
+// busy machine can delay a healthy engine by seconds, and the bound only
+// ends one that hangs.
 func (c connection) ready(ctx context.Context) error {
 	if c.Driver == "docker-agent" || c.Driver == "claude" {
-		check, cancel := context.WithTimeout(ctx, 10*time.Second)
+		check, cancel := context.WithTimeout(ctx, LocalWait)
 		defer cancel()
 		err := c.probeEngine(check)
 		if check.Err() != nil {

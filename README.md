@@ -1066,7 +1066,10 @@ on the staged changes, Go vet for changed packages, tests in changed and
 companion Go test files, TypeScript checks for changed apps and syntax
 checks for shell and JavaScript files. If there are no companion tests,
 Manager runs the full Go package. Module changes run all Go tests. Other files
-get the Git check alone. These checks run in a separate offline copy.
+get the Git check alone. These checks run in a separate offline copy,
+with the task's own time limit, none for a task without one, before the
+reviewer starts; Manager's own Git steps each end after 30 seconds only
+if Git hangs.
 On success, `checks` is `passed` and `candidate` names a private commit.
 Take its Git bundle with `manager -p PROJECT candidate CANDIDATE FILE`.
 Its `refs/heads/candidate` is based on the original project commit,
@@ -1941,7 +1944,7 @@ also looks for a local Docker Model Runner, which Manager ignores. Manager
 reads only the doctor's answer about that team file and whether each
 credential that model needs was found: a missing one reads
 `login_required`. An answer Manager cannot read or that does not show the
-team file was loaded, or no answer within 10 seconds, never reads ready.
+team file was loaded, or no answer within 30 seconds, never reads ready.
 The doctor sees whether a key is there, not whether the provider accepts
 it, so a revoked key still reads ready and the task fails. When the
 doctor lists no credential for the model, only `dmr` and `ollama`, which
@@ -2133,7 +2136,9 @@ harness.
 ### Upgrade a version 1 connections.yaml
 
 Manager reads only `version: 2`. It refuses a version 1 file with
-`connection_requires_version_2` and converts nothing. Rewrite each
+`connection_requires_version_2` and converts nothing. It reads the whole
+file for every task, so a file over 1 MiB, room for thousands of
+connections, is refused with `connection_too_large`. Rewrite each
 connection by hand.
 
 | Version 1, on the connection | Version 2 |

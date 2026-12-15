@@ -80,12 +80,19 @@ func TestTerminalBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := Terminal{Root: dir, Workspace: strings.Repeat("a", 64)}
-	for _, branch := range []string{"main", "master", "MaIn", "../outside", "feature/test"} {
+	// A HEAD longer than the granted branch's line is not read.
+	profile.Branch = "feature/test"
+	if os.WriteFile(filepath.Join(git, "HEAD"), []byte("ref: refs/heads/feature/test\n\n"), 0600) != nil || profile.Valid() {
+		t.Fatal("read a HEAD past the branch's line")
+	}
+	// A branch name has no length of Manager's own.
+	long := "feature/" + strings.Repeat("x", 240)
+	for _, branch := range []string{"main", "master", "MaIn", "../outside", "-x", long, "feature/test"} {
 		profile.Branch = branch
 		if err := os.WriteFile(filepath.Join(git, "HEAD"), []byte("ref: refs/heads/"+branch+"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if profile.Valid() != (branch == "feature/test" && os.Geteuid() != 0) {
+		if profile.Valid() != ((branch == "feature/test" || branch == long) && os.Geteuid() != 0) {
 			t.Fatal("unexpected branch result", branch)
 		}
 	}

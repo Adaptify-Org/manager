@@ -64,12 +64,14 @@ func (t Terminal) Valid() bool {
 	}
 	head := filepath.Join(git, "HEAD")
 	info, err := os.Lstat(head)
-	// HEAD holds one ref line, which a granted branch name fits in 256 bytes.
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 256 {
+	// HEAD must hold the granted branch's ref line, so a longer file is
+	// not read.
+	want := "ref: refs/heads/" + t.Branch
+	if err != nil || !info.Mode().IsRegular() || info.Size() > int64(len(want)+1) {
 		return false
 	}
 	data, err := os.ReadFile(head)
-	return err == nil && strings.TrimSuffix(string(data), "\n") == "ref: refs/heads/"+t.Branch
+	return err == nil && strings.TrimSuffix(string(data), "\n") == want
 }
 
 // Keep build caches out of saved notes. Temporary storage counts against
