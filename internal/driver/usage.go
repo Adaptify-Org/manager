@@ -34,49 +34,7 @@ type Usage struct {
 	ContextTokens *int64 `json:"context_tokens,omitempty"`
 	ContextLimit  *int64 `json:"context_limit,omitempty"`
 	Partial       bool   `json:"partial,omitempty"`
-
-	// ModelRuns counts the engine runs of a task that called continue,
-	// from 2, each once it starts. Tokens, cost, calls, tools and the bytes
-	// sent add up across them, and the context is the current run's. The
-	// engine counts cost per run.
-	ModelRuns int `json:"model_runs,omitempty"`
-	spent     float64
-	earlier   sent
 }
-
-// sent counts the bytes of the requests before the current run.
-type sent struct{ prompt, system, schema, role, history, inbox, memory, framing int }
-
-func (b sent) parts() int {
-	return b.prompt + b.system + b.schema + b.role + b.history + b.inbox + b.memory
-}
-
-func (u *Usage) sent() sent {
-	b := sent{u.PromptBytes, u.SystemBytes, u.SchemaBytes, u.RoleBytes, u.HistoryBytes, u.InboxBytes, u.MemoryBytes, 0}
-	if u.FramingBytes != nil {
-		b.framing = *u.FramingBytes
-	}
-	return b
-}
-
-// rerun starts a fresh engine run of the same task. It carries the same
-// request again without the inbox, so the bytes count every run.
-func (u *Usage) rerun() {
-	if u.CostUSD != nil {
-		u.spent = *u.CostUSD
-	}
-	u.ContextTokens = nil
-	total, before := u.sent(), u.earlier
-	u.earlier = total
-	u.PromptBytes += total.prompt - before.prompt
-	u.SystemBytes += total.system - before.system
-	u.SchemaBytes += total.schema - before.schema
-	u.RoleBytes += total.role - before.role
-	u.HistoryBytes += total.history - before.history
-}
-
-// notes counts the notes the current run starts on.
-func (u *Usage) notes(size int) { u.MemoryBytes = u.earlier.memory + size }
 
 // MCPUsage measures what Manager served. A client decides which of those
 // bytes to put in the model context. Discovery and results are separate.
@@ -87,12 +45,10 @@ type MCPUsage struct {
 	Results           int  `json:"results"`
 }
 
-// Count the policy, separators and serialization overhead once per request,
-// from the current run's parts, on top of the runs before it.
+// Count the policy, separators and serialization overhead once per request.
 func (u *Usage) frame(size int) {
-	n := size - (u.sent().parts() - u.earlier.parts())
+	n := size - u.PromptBytes - u.InboxBytes - u.MemoryBytes - u.SystemBytes - u.SchemaBytes - u.RoleBytes - u.HistoryBytes
 	if n >= 0 {
-		n += u.earlier.framing
 		u.FramingBytes = &n
 	}
 }
@@ -105,37 +61,6 @@ type Tokens struct {
 	CacheRead  *int64 `json:"cache_read,omitempty"`
 	CacheWrite *int64 `json:"cache_write,omitempty"`
 	Reasoning  *int64 `json:"reasoning,omitempty"`
-}
-
-// clone copies tokens that a run's model calls go on adding to.
-func (t *Tokens) clone() *Tokens {
-	if t == nil {
-		return nil
-	}
-	c := *t
-	for _, n := range []**int64{&c.CacheRead, &c.CacheWrite, &c.Reasoning} {
-		if *n != nil {
-			v := **n
-			*n = &v
-		}
-	}
-	return &c
-}
-
-// plus adds a run's own tokens to those of the earlier runs, as a new
-// value. A part either leaves unknown stays unknown.
-func (t *Tokens) plus(run *Tokens) *Tokens {
-	if t == nil || run == nil {
-		return run
-	}
-	add := func(a, b *int64) *int64 {
-		if a == nil || b == nil {
-			return nil
-		}
-		n := *a + *b
-		return &n
-	}
-	return &Tokens{t.Input + run.Input, t.Output + run.Output, add(t.CacheRead, run.CacheRead), add(t.CacheWrite, run.CacheWrite), add(t.Reasoning, run.Reasoning)}
 }
 
 // Total returns only measured tokens. Input includes cache activity and
@@ -180,8 +105,7 @@ func (u *Usage) report(raw json.RawMessage) bool {
 		return true
 	}
 	if event.Cost > 0 && event.Cost < 1e9 {
-		cost := u.spent + event.Cost
-		u.CostUSD = &cost
+		u.CostUSD = &event.Cost
 	}
 	u.ContextTokens, u.ContextLimit = reading(event.Length), reading(event.Limit)
 	m := event.Last

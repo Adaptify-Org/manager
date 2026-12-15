@@ -73,7 +73,7 @@ func TestResidentEndpoint(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "data: {\"type\":\"stream_started\",\"session_id\":%q}\n\n", id)
-		if strings.Contains(data.Messages[0].Content, "hold") && !strings.Contains(data.Messages[0].Content, "continue fixture") {
+		if strings.Contains(data.Messages[0].Content, "hold") {
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
 			return
@@ -81,8 +81,6 @@ func TestResidentEndpoint(t *testing.T) {
 		answer := "answer"
 		if strings.Contains(data.Messages[0].Content, "meter") {
 			answer = residentMeter(r.Context(), w, teams, workdir.Load().(string))
-		} else if strings.Contains(data.Messages[0].Content, "continue fixture") {
-			answer = residentContinue(r.Context(), teams, r.PathValue("team"), workdir.Load().(string), data.Messages[0].Content)
 		}
 		content, _ := json.Marshal(answer)
 		fmt.Fprintf(w, "data: {\"type\":\"agent_choice\",\"content\":%s}\n\n", content)

@@ -130,6 +130,22 @@ connections:
 	}
 }
 
+// workDocker keeps one container's /work in a host directory and runs
+// its commands there with HOME set to it, as Docker would inside the
+// container.
+const workDocker = `W=%q
+shift 4
+case "$*" in
+image*) for last; do :; done; echo "$last ok linux";;
+"run "*) rm -rf "$W"; mkdir -p "$W"; echo ready; read -r done || exit 0;;
+*"test -x /bin/tar") ;;
+*"/bin/tar -xf -") tar -xf - -C "$W";;
+*"/bin/tar -cf - .") cd "$W"; COPYFILE_DISABLE=1 tar -cf - .;;
+*"/bin/sh -s 2>&1") cd "$W"; HOME="$W"; export HOME; printf .; exec /bin/sh -s 2>&1;;
+*) exit 9;;
+esac
+`
+
 // Two shell calls that a model sends at once both answer in full through
 // Manager's tool server, one after the other, in a container and in a
 // development copy. Neither ends the run on a busy shell.
@@ -188,7 +204,7 @@ connections:
 		}
 	}
 	t.Run("container", func(t *testing.T) {
-		docker := script(t, t.TempDir(), "docker", fmt.Sprintf(continueDocker, filepath.Join(t.TempDir(), "work")))
+		docker := script(t, t.TempDir(), "docker", fmt.Sprintf(workDocker, filepath.Join(t.TempDir(), "work")))
 		parallel(t, "", fmt.Sprintf(`{executable: %q, socket: %q, image: %q}`, docker, socket, image),
 			`{"version":1,"request_id":"parallel","input":{"prompt":"parallel shell fixture"}}`)
 	})

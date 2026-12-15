@@ -94,8 +94,8 @@ func NewSession(unlimited bool) *Session {
 // has ended, and keeps the session for the caller until release. A model
 // may send several shell calls at once. Taking turns lets each check its
 // grants and then run whole, with its own deadline. A call whose context
-// ends while it waits gets no turn. Run, RunMounted and Save still refuse
-// a call that finds the session in use.
+// ends while it waits gets no turn. Run and RunMounted still refuse a call
+// that finds the session in use.
 func (s *Session) Turn(ctx context.Context) (release func(), err error) {
 	if err := s.line.wait(ctx); err != nil {
 		return nil, err

@@ -88,20 +88,20 @@ func (t *Task) Binding() string { return t.profile.binding() }
 
 // An online Agent keeps the instruction its teams were written with at start,
 // so a changed instruction needs a restart, as a changed profile does. So
-// does compaction, which is off for a task that continues from its notes.
+// does compaction, which is off for a task that starts on its notes.
 // Tools are the Agent's granted Manager tools, as it starts with them.
 func (c connection) agentBinding(tools []string) string {
 	policy := instruction
-	if c.continues(tools) {
+	if c.keepsNotes(tools) {
 		policy += "\nsession_compaction: false"
 	}
 	return teamsBinding(c.binding(), policy)
 }
 
-// continues reports whether this Actor's tasks may carry on through
-// continue: its grant includes a saved shell. Every other Actor keeps its
-// teams and binding.
-func (c connection) continues(tools []string) bool {
+// keepsNotes reports whether this Actor's tasks may start on its notes:
+// its grant includes a saved shell. Every other Actor keeps its teams and
+// binding.
+func (c connection) keepsNotes(tools []string) bool {
 	return c.Shell != nil && c.Shell.Persist && slices.Contains(tools, "shell")
 }
 
@@ -135,8 +135,8 @@ func (t *Task) teamName() string {
 	if t.Engine != "" {
 		prefix = t.Engine + "-"
 	}
-	if slices.Contains(tools, "continue") {
-		suffix = "-continue"
+	if t.onNotes() {
+		suffix = "-notes"
 	}
 	switch {
 	case len(tools) == 0:
@@ -155,22 +155,26 @@ func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
 		return nil, err
 	}
 	var names []string
-	variants := [][]string{nil, m.Tools}
-	if slices.Contains(m.Tools, "board") {
-		variants = append(variants, slices.DeleteFunc(slices.Clone(m.Tools), func(name string) bool { return name == "board" }))
+	type variant struct {
+		tools []string
+		notes bool
 	}
-	if c.continues(m.Tools) {
-		for _, tools := range variants[1:] {
-			variants = append(variants, append(slices.Clone(tools), "continue"))
+	variants := []variant{{}, {tools: m.Tools}}
+	if slices.Contains(m.Tools, "board") {
+		variants = append(variants, variant{tools: slices.DeleteFunc(slices.Clone(m.Tools), func(name string) bool { return name == "board" })})
+	}
+	if c.keepsNotes(m.Tools) {
+		for _, v := range variants[1:] {
+			variants = append(variants, variant{tools: v.tools, notes: true})
 		}
 	}
 	if slices.Contains(m.Tools, "shell") {
-		variants = append(variants, []string{"shell"})
+		variants = append(variants, variant{tools: []string{"shell"}})
 	}
 	for _, alias := range c.aliases() {
-		for _, tools := range variants {
-			m.Tools = tools
-			task := Task{profile: c, Engine: alias, MCP: m}
+		for _, v := range variants {
+			m.Tools = v.tools
+			task := Task{profile: c, Engine: alias, MCP: m, notesTeam: v.notes}
 			name := task.teamName()
 			if slices.Contains(names, name) {
 				continue

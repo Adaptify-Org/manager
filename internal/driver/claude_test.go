@@ -2,7 +2,6 @@ package driver
 
 import (
 	"encoding/json"
-	"errors"
 	"maps"
 	"os/user"
 	"reflect"
@@ -259,7 +258,7 @@ func TestClaudeUsage(t *testing.T) {
 // A run with a schema answers through the CLI's StructuredOutput tool. Its
 // start event lists that tool beside the granted ones, its calls are not
 // Manager calls, and only the result's structured output, checked against
-// the schema, is the answer. A run that ends on continue is never read.
+// the schema, is the answer.
 // Verifies: S1.9.2.
 func TestClaudeStructured(t *testing.T) {
 	var s jsonschema.Schema
@@ -287,10 +286,10 @@ func TestClaudeStructured(t *testing.T) {
 	}
 	const delta = `{"type":"stream_event","session_id":"abc","event":{"delta":{"type":"text_delta","text":"It passes."}}}` + "\n"
 	pass, maybe := `{"verdict":"pass"}`, `{"verdict":"maybe"}`
-	run := func(stream string, chain *Chain) (*claudeEvents, []string, json.RawMessage, error) {
+	run := func(stream string) (*claudeEvents, []string, json.RawMessage, error) {
 		w, stopped := claudeRun("list")
 		var streamed []string
-		w.shaped, w.task.Chain = true, chain
+		w.shaped = true
 		w.task.stream = &Stream{Emit: func(kind, value string) { streamed = append(streamed, kind+" "+value) }}
 		w.Write([]byte(stream))
 		if w.failure != nil && !*stopped {
@@ -305,7 +304,7 @@ func TestClaudeStructured(t *testing.T) {
 		start + use + delta + prose + shape("x", pass, false) + end("success", `,"structured_output":`+pass),
 		start + shape("x", maybe, true) + shape("y", pass, false) + use + end("success", `,"structured_output":`+pass),
 	} {
-		w, streamed, result, err := run(stream, nil)
+		w, streamed, result, err := run(stream)
 		if err != nil || string(result) != pass || !maps.Equal(w.task.Usage.Tools, map[string]int{"manager.list": 1}) ||
 			!slices.Equal(streamed, []string{"tool manager.list"}) {
 			t.Fatal(string(result), err, w.task.Usage.Tools, streamed)
@@ -326,15 +325,8 @@ func TestClaudeStructured(t *testing.T) {
 		{start + strings.Replace(use, `"content":"private"`, `"is_error":true`, 1) + end("success", `,"structured_output":`+pass), "tool_failed"},
 		{start + shape("x", pass, false)[:strings.Index(shape("x", pass, false), "\n")+1] + end("success", `,"structured_output":`+pass), "invalid_response"},
 	} {
-		if _, _, result, err := run(tc.stream, nil); err == nil || err.Error() != tc.code || result != nil {
+		if _, _, result, err := run(tc.stream); err == nil || err.Error() != tc.code || result != nil {
 			t.Fatalf("want %s, got %v for %s", tc.code, err, tc.stream)
-		}
-	}
-	// A run that ended on continue goes on, whatever object it gave.
-	for _, last := range []string{end("success", `,"structured_output":`+pass), end("error_max_structured_output_retries", `,"is_error":true`)} {
-		chain := &Chain{Recorded: func() bool { return true }, Next: func() (bool, error) { return true, nil }}
-		if _, _, result, err := run(start+use+last, chain); !errors.Is(err, errContinued) || result != nil {
-			t.Fatal("read the object of a run that continued", err)
 		}
 	}
 }

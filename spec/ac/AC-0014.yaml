@@ -1,6 +1,8 @@
 id: AC-0014
 story: teams
 born: 47
+retired: 63
+retired_reason: continue moved out of Manager into the application's workflow; any new task on the same instance already starts on its notes
 title: Carry a task on in a fresh run from the Actor's notes
 touches:
   - Manager.run
