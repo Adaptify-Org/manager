@@ -39,8 +39,9 @@ func TestDailyLimits(t *testing.T) {
 	}
 }
 
-// A reply whose Process records that its sender's end stopped it counts
-// the usage measured until then, so a missing final count never refuses
+// A reply whose Process records ended_by_sender, that its sender's end
+// stopped it or kept Manager from writing its end, counts the usage
+// measured until then, so a missing final count never refuses
 // its Actor for the rest of the day. The same gap on a reply without that
 // record, one a manager stop ended or recovery found exited after a
 // crash, and on any task of the Actor's own still does.

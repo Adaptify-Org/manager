@@ -542,7 +542,7 @@ func TestSendInterrupt(t *testing.T) {
 
 // A closed terminal's SIGHUP, or a SIGTERM, during a turn ends Manager as
 // a second Ctrl-C does, the coder answering the turn's message included:
-// it records on the coder's Process that its sender's end stopped it, then
+// it marks ended_by_sender on the coder's Process, then
 // kills the coder's engine group, which ignores SIGTERM, its tool server
 // and its command, says what it killed and exits with 128 and the
 // signal's number.

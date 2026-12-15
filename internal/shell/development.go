@@ -366,10 +366,10 @@ func (s *Session) Groups(dir string) {
 	s.groups = dir
 }
 
-// list names a command's process group, with its leader's start time, in
-// the session's folder of groups until the returned function is called, so
-// that the Manager that runs the Process can end the group when the tool
-// server cannot. A session outside a Process has no folder and lists
+// list names a command's process group, with the boot and its leader's
+// start time, in the session's folder of groups until the returned
+// function is called, so that the Manager that runs the Process can end
+// the group when the tool server cannot. A session outside a Process has no folder and lists
 // nothing.
 func (s *Session) list(pgid int) (func(), error) {
 	if s.groups == "" {
@@ -378,9 +378,9 @@ func (s *Session) list(pgid int) (func(), error) {
 	return ListGroup(s.groups, pgid)
 }
 
-// ListGroup names a process group, with its leader's start time, in dir,
-// the folder of groups of a run whose tool server lists itself there,
-// until the returned function is called. A second Ctrl-C in the Manager
+// ListGroup names a process group, with the boot and its leader's start
+// time, in dir, the folder of groups of a run whose tool server lists
+// itself there, until the returned function is called. A second Ctrl-C in the Manager
 // that holds that run ends the group, as it ends the run's commands.
 // Satisfies: S1.13.1.
 func ListGroup(dir string, pgid int) (func(), error) {
@@ -394,8 +394,8 @@ func ListGroup(dir string, pgid int) (func(), error) {
 }
 
 // ListServer lists the calling tool server in dir, the folder of the
-// Process it serves, for as long as it runs. Its entry holds its start
-// time and a lock, which ends with the process, so that KillListed can
+// Process it serves, for as long as it runs. Its entry holds the boot,
+// its start time and a lock, which ends with the process, so that KillListed can
 // tell a server that runs from one that has ended, whose pid may since be
 // another's. The returned function takes the entry off and removes the
 // folder once it is empty.
@@ -425,7 +425,8 @@ const serverEnd = time.Second
 // in dir, then tidies dir as EndListed does. The servers go first, and the
 // groups are read only once each server has ended, so no server can start
 // or list a command after the read. A server gets the signal only while
-// its entry is locked and its start time is still its pid's, and never an
+// its entry is locked and still names its pid's process by boot and start
+// time, and never an
 // id that KillGroup spares. It counts the servers and the groups that got
 // the signal, and the servers still running serverEnd after it. A dir
 // that is a link, or that others may enter, is left as it is.
@@ -435,13 +436,13 @@ func KillListed(dir string) (servers, groups, running int) {
 		return 0, 0, 0
 	}
 	for _, pid := range listed(dir, "server-") {
-		f, start, ok := openEntry(filepath.Join(dir, "server-"+strconv.Itoa(pid)))
+		f, entry, ok := openEntry(filepath.Join(dir, "server-"+strconv.Itoa(pid)))
 		if !ok {
 			continue
 		}
 		free := func() bool { return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil }
 		if !free() {
-			if current(pid, start) && !spared(pid) && syscall.Kill(pid, syscall.SIGKILL) == nil {
+			if current(pid, entry) && !spared(pid) && syscall.Kill(pid, syscall.SIGKILL) == nil {
 				servers++
 			}
 			end := time.Now().Add(serverEnd)
@@ -462,8 +463,11 @@ func KillListed(dir string) (servers, groups, running int) {
 // entries of servers that have ended, and removes the folder once it is
 // empty. A server still running takes off its own entry. A group gets the
 // signal only while its leader is still the process its entry names by
-// start time, and never one that KillGroup spares. Any other group entry,
-// stale or not a private regular file, is taken off and kills nothing. So
+// boot and start time, and never one that KillGroup spares. Any other
+// group entry, stale, from another boot, naming no boot or not a private
+// regular file, is taken off and kills nothing, as is every entry while
+// Manager cannot read the boot it runs in. So recovery after a reboot,
+// which reads entries an earlier boot wrote, ends nothing. So
 // a process that outlives its command's leader after the tool server died
 // gets no signal: once the leader has ended and been reaped, nothing
 // proves the group is still that command's. A dir that is a link, or that
@@ -477,9 +481,9 @@ func EndListed(dir string) int {
 	groups := 0
 	for _, pgid := range listed(dir, "group-") {
 		path := filepath.Join(dir, "group-"+strconv.Itoa(pgid))
-		if f, start, ok := openEntry(path); ok {
+		if f, entry, ok := openEntry(path); ok {
 			f.Close()
-			if current(pgid, start) && KillGroup(pgid, syscall.SIGKILL) == nil {
+			if current(pgid, entry) && KillGroup(pgid, syscall.SIGKILL) == nil {
 				groups++
 			}
 		}

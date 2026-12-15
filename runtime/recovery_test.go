@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -104,8 +105,9 @@ func TestRefuseDamagedState(t *testing.T) {
 // ended without its cleanup, as on a crash, ends exited without the
 // record of its sender's end, so its partial usage stays a gap in the
 // daily budget. Recovery also ends what the run left listed: a group
-// whose leader is still the process its entry names gets SIGKILL, and the
-// folder goes.
+// whose leader is still the process its entry names by boot and start
+// time gets SIGKILL, a group listed in another boot or with no boot is
+// spared, and the folder goes.
 // Verifies: F1.11, F1.14, S1.13.1.
 func TestRecoverAbandonedReply(t *testing.T) {
 	home, err := os.MkdirTemp("/tmp", "ar-")
@@ -147,6 +149,32 @@ func TestRecoverAbandonedReply(t *testing.T) {
 	if _, err := shell.ListGroup(dir, left.Process.Pid); err != nil {
 		t.Fatal(err)
 	}
+	// Two more groups, listed as by another boot and as by a Manager that
+	// recorded no boot, which recovery must spare.
+	var spared []chan struct{}
+	for _, other := range []string{"another-boot ", ""} {
+		kept := exec.Command("/bin/sleep", "600")
+		kept.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := kept.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer kept.Process.Kill()
+		done := make(chan struct{})
+		go func() {
+			kept.Wait()
+			close(done)
+		}()
+		spared = append(spared, done)
+		if _, err := shell.ListGroup(dir, kept.Process.Pid); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "group-"+strconv.Itoa(kept.Process.Pid))
+		data, err := os.ReadFile(path)
+		_, start, ok := strings.Cut(string(data), " ")
+		if err != nil || !ok || os.WriteFile(path, []byte(other+start), 0600) != nil {
+			t.Fatal("entry", string(data), err)
+		}
+	}
 	r, err := h.Snapshot()
 	if err != nil || r.Processes[0].Status != "exited" || r.Processes[0].EndedBySender {
 		t.Fatalf("%+v %v", r.Processes, err)
@@ -155,6 +183,14 @@ func TestRecoverAbandonedReply(t *testing.T) {
 	case <-ended:
 	case <-time.After(5 * time.Second):
 		t.Fatal("recovery left the listed group running")
+	}
+	time.Sleep(100 * time.Millisecond)
+	for _, done := range spared {
+		select {
+		case <-done:
+			t.Fatal("recovery killed a group listed in another boot or in none")
+		default:
+		}
 	}
 	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("recovery left the folder of groups:", err)

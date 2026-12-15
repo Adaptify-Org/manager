@@ -84,10 +84,13 @@ type Process struct {
 	// a teammate with a shell works in: the same thread continues it.
 	Thread string `json:"thread,omitempty"`
 
-	// EndedBySender records that the end of its sender's call stopped this
-	// reply: the stop path when the call ends, or a forced stop just before
-	// it kills the run. Only such a reply counts its measured usage alone
-	// against its daily limits.
+	// EndedBySender records that its sender's end stopped this reply or
+	// kept Manager from writing its end. The stop path marks it when the
+	// sender's call ends. A forced stop marks every reply still active just
+	// before it kills the run, so also one whose engine had finished and
+	// waited to write its end. Only such a reply counts its measured usage
+	// alone against its daily limits, and at most one model call's usage
+	// per marked reply goes uncounted.
 	EndedBySender bool `json:"ended_by_sender,omitempty"`
 }
 

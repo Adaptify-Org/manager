@@ -19,9 +19,9 @@ import (
 // notices.
 const exitPoll = 10 * time.Millisecond
 
-// entryLimit is the most Manager reads of a listed entry. The start time
-// it holds takes about 20 bytes.
-const entryLimit = 64
+// entryLimit is the most Manager reads of a listed entry. The boot and
+// the start time it holds take about 60 bytes.
+const entryLimit = 128
 
 // errSpared refuses a signal that would reach a process group Manager must
 // never end.
@@ -79,12 +79,26 @@ func procStat(line []byte) (start string, ended, ok bool) {
 	return fields[19], fields[0] == "Z" || fields[0] == "X", true
 }
 
-// current reports whether process pid is still the one whose start time
-// an entry holds. An id alone is no identity: once its process is reaped,
-// the system may give it to another.
-func current(pid int, start string) bool {
-	now, _, ok := process(pid)
-	return ok && now == start
+// current reports whether process pid is still the one an entry names.
+// The entry holds the boot it was written in and the process's start time
+// then. An id alone is no identity: once its process is reaped, the system
+// may give it to another. Nor is a start time from another boot: Linux
+// counts it in ticks since boot, so a process of a later boot can have the
+// same id and start time. So an entry from another boot names no process,
+// nor does one that names no boot, as entries an earlier Manager wrote do,
+// nor any entry while Manager cannot read the boot it runs in.
+func current(pid int, entry string) bool {
+	id, start, ok := strings.Cut(entry, " ")
+	this, known := boot()
+	now, _, live := process(pid)
+	return ok && known && id == this && live && now == start
+}
+
+// bootID reports whether id can name a boot in an entry: not empty, at
+// most 64 bytes, and without the space that ends it or a control
+// character.
+func bootID(id string) bool {
+	return id != "" && len(id) <= 64 && !strings.ContainsFunc(id, func(r rune) bool { return r <= ' ' || r == 0x7f })
 }
 
 // awaitEnd waits until process pid, a child its caller has yet to reap,
@@ -110,7 +124,7 @@ func ownFolder(dir string) bool {
 	return err == nil && info.IsDir() && info.Mode().Perm()&0077 == 0 && owned(info)
 }
 
-// openEntry opens a listed entry and reads the start time it holds. Only a
+// openEntry opens a listed entry and reads what it holds. Only a
 // regular file of mode 0600 that Manager's user owns counts. It follows no
 // link and waits on no pipe.
 func openEntry(path string) (*os.File, string, bool) {
@@ -130,14 +144,17 @@ func openEntry(path string) (*os.File, string, bool) {
 }
 
 // placeEntry lists process pid at path, in a folder only Manager's user
-// may enter. It writes the process's start time into a new file of mode
-// 0600 beside path, locks that file when lock is set, and only then moves
-// it to path, so no entry is ever seen without its start time, or a
-// server's without its lock. It replaces an entry that an ended process
-// with the same id left at path.
+// may enter. It writes the boot Manager runs in and the process's start
+// time, apart by a space, into a new file of mode 0600 beside path, locks
+// that file when lock is set, and only then moves it to path, so no entry
+// is ever seen without them, or a server's without its lock. It replaces
+// an entry that an ended process with the same id left at path. It lists
+// nothing when it cannot read the boot, since no reader could then end
+// what it lists.
 func placeEntry(path string, pid int, lock bool) (*os.File, error) {
 	start, _, ok := process(pid)
-	if !ok || !ownFolder(filepath.Dir(path)) {
+	id, known := boot()
+	if !ok || !known || !ownFolder(filepath.Dir(path)) {
 		return nil, errUnlisted
 	}
 	temp := filepath.Join(filepath.Dir(path), "new-"+filepath.Base(path))
@@ -148,7 +165,7 @@ func placeEntry(path string, pid int, lock bool) (*os.File, error) {
 	}
 	if f.Chmod(0600) != nil {
 		err = errUnlisted
-	} else if _, err = io.WriteString(f, start); err == nil && lock {
+	} else if _, err = io.WriteString(f, id+" "+start); err == nil && lock {
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	}
 	if err == nil {

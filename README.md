@@ -1107,14 +1107,17 @@ Process ends `stopped`, and a second Ctrl-C kills its engine, tool server
 and commands with the turn. So does a closed terminal's SIGHUP, or a
 SIGTERM, during a turn; Manager then exits 129 or 143.
 
-When the end of the sender's call stops a teammate, or one of those
-signals kills it, Manager first records `ended_by_sender` on the
-teammate's Process. Only such a Process counts the usage measured until
-then against its daily limits, so its missing final count does not refuse
-the Actor's later tasks. At most the one model call that was running when
-the sender ended goes uncounted, and the teammate cannot end its sender's
-call: the operator, the application, or the sender's own deadline or
-engine does. A teammate that ends any other way, by `manager stop` or in
+When the end of the sender's call stops a teammate, Manager records
+`ended_by_sender` on the teammate's Process. A second Ctrl-C or one of
+those signals first records it on every teammate the registry still shows
+running, so also on one whose engine had just finished and waited to
+write its end. The mark means that the sender's end stopped the teammate
+or kept Manager from writing its end. Only a Process with the mark counts
+the usage measured until then against its daily limits, so its missing
+final count does not refuse the Actor's later tasks, and at most one model
+call's usage per marked teammate goes uncounted. The teammate cannot end
+its sender's call: the operator, the application, or the sender's own
+deadline or engine does, and only the operator forces a stop. A teammate that ends any other way, by `manager stop` or in
 a crash that recovery finds, keeps the rule of every task: a missing final
 count refuses the Actor's tasks under a daily limit for the rest of the
 day.
@@ -1126,9 +1129,16 @@ What holds is each task's lease, which ends only with the last of its
 processes, so no other task takes its copy meanwhile, and recovery. The
 next Manager command in that home that finds such a Process with its
 lease free records it `exited`, without `ended_by_sender`, and kills with
-SIGKILL each command group and teammate's engine its run listed, while
-the group's leader is still the process its entry names by start time.
-After a power loss that check spares every group. The meter line after a turn counts the
+SIGKILL each command group and teammate's engine its run listed in the
+same boot of the machine, while the group's leader is still the process
+its entry names by start time. Each entry records the boot it was written
+in: on Linux the `/proc/sys/kernel/random/boot_id` the kernel draws at
+each boot, on macOS `kern.bootsessionuuid`. An entry from another boot is
+spared, because Linux counts a start time in ticks since boot, so after a
+reboot a new process can have a stale entry's id and start time. So is an
+entry that names no boot, as a Manager before this one wrote them, and
+every entry while Manager cannot read the boot. After a reboot, power
+loss included, recovery kills nothing. The meter line after a turn counts the
 sender's own task only, never its teammates' usage. `manager trace`
 shows each teammate under its sender, with its `thread`. A teammate whose
 first command keeps its copy behind its branch is told so after that

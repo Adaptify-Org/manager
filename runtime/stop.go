@@ -77,10 +77,10 @@ type Killed struct {
 // and every command group the tool server lists. It is for an operator who
 // ends Manager before a turn has ended. A command inside a container and a
 // process that left its command's group are out of its reach. Before the
-// signal it records, as the stop path does, that its sender's end stopped
-// each running reply to a message of those runs. It waits at most
-// markWait for the registry. A reply it could not mark keeps the
-// fail-closed rule of every task.
+// signal it marks each reply to a message of those runs that is still
+// active: its sender's end stopped it or kept Manager from writing its
+// end. It waits at most markWait for the registry. A reply it could not
+// mark keeps the fail-closed rule of every task.
 // Satisfies: S1.13.1, F1.14.
 func KillRunning() Killed {
 	runs.Lock()
@@ -101,9 +101,12 @@ func KillRunning() Killed {
 // operator who asked to end Manager at once.
 const markWait = time.Second
 
-// markReplies records, on each running reply to a message of the Process
-// parent, that its sender's end stopped it. It takes the registry only if
-// it is free within markWait.
+// markReplies marks ended_by_sender on each reply to a message of the
+// Process parent that the registry still shows active. That includes a
+// reply whose engine had just finished and waited to write its end: the
+// forced stop that follows keeps Manager from writing it. At most one
+// model call's usage per marked reply goes uncounted. It takes the
+// registry only if it is free within markWait.
 func (h *Host) markReplies(parent string) error {
 	end := time.Now().Add(markWait)
 	for {

@@ -40,6 +40,26 @@ func started(t *testing.T, pid int) string {
 	return start
 }
 
+// listing is what Manager lists for process pid in this boot.
+func listing(t *testing.T, pid int) string {
+	t.Helper()
+	id, ok := boot()
+	if !ok {
+		t.Fatal("no boot identity")
+	}
+	return id + " " + started(t, pid)
+}
+
+// thisBoot is an entry of this boot with start time start.
+func thisBoot(t *testing.T, start string) string {
+	t.Helper()
+	id, ok := boot()
+	if !ok {
+		t.Fatal("no boot identity")
+	}
+	return id + " " + start
+}
+
 // running reports whether cmd's process has not ended.
 func running(cmd *exec.Cmd) bool {
 	_, ended, ok := process(cmd.Process.Pid)
@@ -70,13 +90,13 @@ func TestListedGroups(t *testing.T) {
 	}
 	stale, open, linked, listed := leader(t), leader(t), leader(t), leader(t)
 	// 1970's first second: a start time stale's process does not have.
-	listEntry(t, dir, "group-", stale.Process.Pid, "1.000000", 0600)
-	listEntry(t, dir, "group-", open.Process.Pid, started(t, open.Process.Pid), 0644)
-	target := listEntry(t, t.TempDir(), "group-", linked.Process.Pid, started(t, linked.Process.Pid), 0600)
+	listEntry(t, dir, "group-", stale.Process.Pid, thisBoot(t, "1.000000"), 0600)
+	listEntry(t, dir, "group-", open.Process.Pid, listing(t, open.Process.Pid), 0644)
+	target := listEntry(t, t.TempDir(), "group-", linked.Process.Pid, listing(t, linked.Process.Pid), 0600)
 	if err := os.Symlink(target, filepath.Join(dir, "group-"+strconv.Itoa(linked.Process.Pid))); err != nil {
 		t.Fatal(err)
 	}
-	listEntry(t, dir, "group-", listed.Process.Pid, started(t, listed.Process.Pid), 0600)
+	listEntry(t, dir, "group-", listed.Process.Pid, listing(t, listed.Process.Pid), 0600)
 	if n := EndListed(dir); n != 1 {
 		t.Fatal("groups killed", n)
 	}
@@ -99,7 +119,7 @@ func TestListedGroups(t *testing.T) {
 	if err := os.Mkdir(real, 0700); err != nil {
 		t.Fatal(err)
 	}
-	listEntry(t, real, "group-", kept.Process.Pid, started(t, kept.Process.Pid), 0600)
+	listEntry(t, real, "group-", kept.Process.Pid, listing(t, kept.Process.Pid), 0600)
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
@@ -123,7 +143,7 @@ func TestListedGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := leader(t)
-	path := listEntry(t, real, "server-", other.Process.Pid, "1.000000", 0600)
+	path := listEntry(t, real, "server-", other.Process.Pid, thisBoot(t, "1.000000"), 0600)
 	held, err := os.Open(path)
 	if err != nil || syscall.Flock(int(held.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		t.Fatal("lock", err)
@@ -137,9 +157,60 @@ func TestListedGroups(t *testing.T) {
 	}
 }
 
-// A command's group is listed with its leader's start time, and stays
-// listed after the leader ends, until the wait, which kills what is left of
-// the group and takes the entry off.
+// An entry written in another boot of the machine, or one that names no
+// boot, as an earlier Manager wrote them, names no process even with the
+// id and start time of one that runs now: Linux counts a start time from
+// each boot, so a process of a later boot can match a stale entry. Such an
+// entry is taken off and kills nothing, for recovery's EndListed as for
+// KillListed, and an entry of this boot still ends its group.
+// Verifies: S1.13.1.
+func TestListedOtherBoot(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "groups")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	other, none, same := leader(t), leader(t), leader(t)
+	listEntry(t, dir, "group-", other.Process.Pid, "another-boot "+started(t, other.Process.Pid), 0600)
+	listEntry(t, dir, "group-", none.Process.Pid, started(t, none.Process.Pid), 0600)
+	listEntry(t, dir, "group-", same.Process.Pid, listing(t, same.Process.Pid), 0600)
+	if n := EndListed(dir); n != 1 {
+		t.Fatal("groups killed", n)
+	}
+	var exit *exec.ExitError
+	if err := same.Wait(); !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+		t.Fatal("the group of this boot was not killed", err)
+	}
+	if !running(other) || !running(none) {
+		t.Fatal("killed a group listed in another boot or in none")
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the folder stayed", err)
+	}
+
+	// A locked server entry from another boot, or naming none, gets no
+	// signal either, nor does a group listed beside it.
+	for _, form := range []string{"another-boot " + started(t, other.Process.Pid), started(t, other.Process.Pid)} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		path := listEntry(t, dir, "server-", other.Process.Pid, form, 0600)
+		held, err := os.Open(path)
+		if err != nil || syscall.Flock(int(held.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+			t.Fatal("lock", err)
+		}
+		listEntry(t, dir, "group-", none.Process.Pid, "another-boot "+started(t, none.Process.Pid), 0600)
+		servers, groups, still := KillListed(dir)
+		held.Close()
+		if servers != 0 || groups != 0 || still != 1 || !running(other) || !running(none) {
+			t.Fatal("an entry from another boot", form, servers, groups, still)
+		}
+		EndListed(dir)
+	}
+}
+
+// A command's group is listed with the boot and its leader's start time,
+// and stays listed after the leader ends, until the wait, which kills what
+// is left of the group and takes the entry off.
 // Verifies: S1.13.1.
 func TestListedUntilReaped(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "groups")
@@ -154,9 +225,9 @@ func TestListedUntilReaped(t *testing.T) {
 	}
 	pgid := cmd.Process.Pid
 	path := filepath.Join(dir, "group-"+strconv.Itoa(pgid))
-	f, start, ok := openEntry(path)
-	if !ok || start != started(t, pgid) {
-		t.Fatal("not listed with its start time", start)
+	f, got, ok := openEntry(path)
+	if !ok || got != listing(t, pgid) {
+		t.Fatal("not listed with the boot and its start time", got)
 	}
 	f.Close()
 	// The leader has ended, but nothing has reaped it, so its entry still
@@ -217,7 +288,7 @@ func TestListedServerSpared(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	path := listEntry(t, dir, "server-", os.Getpid(), started(t, os.Getpid()), 0600)
+	path := listEntry(t, dir, "server-", os.Getpid(), listing(t, os.Getpid()), 0600)
 	held, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
