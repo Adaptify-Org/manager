@@ -78,10 +78,14 @@ var hostShellNext = map[string]string{
 	"board":      "it takes no board work; give it the work yourself in manager session ACTOR",
 }
 
+// versionThreeNext says what to do with a connections file in an old form,
+// which Manager refuses and never converts.
+const versionThreeNext = `rewrite the private connections file in the version 3 form (manager connection path shows where it is); the README shows the before and after under "Upgrade to a version 3 connections.yaml"`
+
 // refusal is the line text mode shows for a refused or failed turn: the
-// code, and for an Actor with a host shell its reason and what to do
-// instead.
-// Satisfies: S1.21.5.
+// code, for an Actor with a host shell its reason, and what to do instead
+// when Manager knows it.
+// Satisfies: S1.21.5, F1.10.
 func refusal(code string, cause *driver.Cause) string {
 	head, next := refusalParts(code, cause)
 	if next == "" {
@@ -93,6 +97,9 @@ func refusal(code string, cause *driver.Cause) string {
 // refusalParts is a refusal as what went wrong and, when known, what to
 // do instead, which a themed session shows on lines of their own.
 func refusalParts(code string, cause *driver.Cause) (head, next string) {
+	if code == "connection_requires_version_3" {
+		return code, versionThreeNext
+	}
 	if code != "host_shell_refused" || cause == nil {
 		return code, ""
 	}
