@@ -352,7 +352,7 @@ func (d Checkout) sandbox(ctx context.Context, root, profile string) *exec.Cmd {
 // releases the workspace.
 func inGroup(cmd *exec.Cmd) *exec.Cmd {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Cancel = func() error { return KillGroup(cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	return cmd
 }
@@ -365,44 +365,39 @@ func (s *Session) Groups(dir string) {
 	s.groups = dir
 }
 
-// list names a command's process group in the session's folder of groups
-// until the returned function is called, so that the Manager that runs the
-// Process can end the group when the tool server cannot. A session outside
-// a Process has no folder and lists nothing.
+// list names a command's process group, with its leader's start time, in
+// the session's folder of groups until the returned function is called, so
+// that the Manager that runs the Process can end the group when the tool
+// server cannot. A session outside a Process has no folder and lists
+// nothing.
 func (s *Session) list(pgid int) (func(), error) {
 	if s.groups == "" {
 		return func() {}, nil
 	}
 	path := filepath.Join(s.groups, "group-"+strconv.Itoa(pgid))
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, errUnlisted
+	f, err := placeEntry(path, pgid, false)
+	if err != nil {
+		return nil, err
 	}
-	if err == nil {
-		f.Close()
-	}
+	f.Close()
 	return func() { _ = os.Remove(path) }, nil
 }
 
 // ListServer lists the calling tool server in dir, the folder of the
-// Process it serves, for as long as it runs. It holds a lock on its entry,
-// which ends with the process, so that KillListed can tell a server that
-// runs from one that has ended, whose pid may since be another's. The
-// returned function takes the entry off and removes the folder once it is
-// empty.
+// Process it serves, for as long as it runs. Its entry holds its start
+// time and a lock, which ends with the process, so that KillListed can
+// tell a server that runs from one that has ended, whose pid may since be
+// another's. The returned function takes the entry off and removes the
+// folder once it is empty.
 // Satisfies: S1.13.1.
 func ListServer(dir string) (func(), error) {
 	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, errUnlisted
 	}
 	path := filepath.Join(dir, "server-"+strconv.Itoa(os.Getpid()))
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
+	f, err := placeEntry(path, os.Getpid(), true)
 	if err != nil {
-		return nil, errUnlisted
-	}
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-		f.Close()
-		return nil, errUnlisted
+		return nil, err
 	}
 	return func() {
 		_ = os.Remove(path)
@@ -419,18 +414,24 @@ const serverEnd = time.Second
 // KillListed ends with SIGKILL every tool server and command group listed
 // in dir, then tidies dir as EndListed does. The servers go first, and the
 // groups are read only once each server has ended, so no server can start
-// or list a command after the read. It counts the servers and the groups
-// that got the signal, and the servers still running serverEnd after it.
+// or list a command after the read. A server gets the signal only while
+// its entry is locked and its start time is still its pid's, and never an
+// id that KillGroup spares. It counts the servers and the groups that got
+// the signal, and the servers still running serverEnd after it. A dir
+// that is a link, or that others may enter, is left as it is.
 // Satisfies: S1.13.1.
 func KillListed(dir string) (servers, groups, running int) {
+	if !ownFolder(dir) {
+		return 0, 0, 0
+	}
 	for _, pid := range listed(dir, "server-") {
-		f, err := os.OpenFile(filepath.Join(dir, "server-"+strconv.Itoa(pid)), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-		if err != nil {
+		f, start, ok := openEntry(filepath.Join(dir, "server-"+strconv.Itoa(pid)))
+		if !ok {
 			continue
 		}
 		free := func() bool { return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil }
 		if !free() {
-			if syscall.Kill(pid, syscall.SIGKILL) == nil {
+			if current(pid, start) && !spared(pid) && syscall.Kill(pid, syscall.SIGKILL) == nil {
 				servers++
 			}
 			end := time.Now().Add(serverEnd)
@@ -449,20 +450,31 @@ func KillListed(dir string) (servers, groups, running int) {
 // EndListed closes dir once its run has ended. It kills each command group
 // still listed, which a tool server that ended left running, takes off the
 // entries of servers that have ended, and removes the folder once it is
-// empty. A server still running takes off its own entry. It counts the
-// groups that got the signal.
+// empty. A server still running takes off its own entry. A group gets the
+// signal only while its leader is still the process its entry names by
+// start time, and never one that KillGroup spares. Any other group entry,
+// stale or not a private regular file, is taken off and kills nothing. A
+// dir that is a link, or that others may enter, is left as it is. It
+// counts the groups that got the signal.
 // Satisfies: S1.13.1.
 func EndListed(dir string) int {
+	if !ownFolder(dir) {
+		return 0
+	}
 	groups := 0
 	for _, pgid := range listed(dir, "group-") {
-		if syscall.Kill(-pgid, syscall.SIGKILL) == nil {
-			groups++
+		path := filepath.Join(dir, "group-"+strconv.Itoa(pgid))
+		if f, start, ok := openEntry(path); ok {
+			f.Close()
+			if current(pgid, start) && KillGroup(pgid, syscall.SIGKILL) == nil {
+				groups++
+			}
 		}
-		_ = os.Remove(filepath.Join(dir, "group-"+strconv.Itoa(pgid)))
+		_ = os.Remove(path)
 	}
 	for _, pid := range listed(dir, "server-") {
 		path := filepath.Join(dir, "server-"+strconv.Itoa(pid))
-		if f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0); err == nil {
+		if f, _, ok := openEntry(path); ok {
 			if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
 				_ = os.Remove(path)
 			}
@@ -496,10 +508,11 @@ var errUnlisted = errors.New("the command did not run: Manager could not list it
 // script on stdin. So a command that runs is always listed: a tool server
 // that dies between the start and the list closes the command's input,
 // and the command ends without running any of the script. The returned
-// function waits for the command, kills what is left of its group and
-// takes the group off the list. A command whose group could not be listed
-// is killed and refused with errUnlisted; any other error means it did
-// not start.
+// function waits for the command to end, kills what is left of its group
+// and takes the group off the list, all before it reaps the command, so
+// the id stays the command's for as long as it is listed. A command whose
+// group could not be listed is killed and refused with errUnlisted; any
+// other error means it did not start.
 // Satisfies: S1.13.1.
 func (s *Session) launch(cmd *exec.Cmd, script string) (func() error, error) {
 	r, w, err := os.Pipe()
@@ -517,7 +530,7 @@ func (s *Session) launch(cmd *exec.Cmd, script string) (func() error, error) {
 	unlist, err := s.list(pgid)
 	if err != nil {
 		w.Close()
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		_ = KillGroup(pgid, syscall.SIGKILL)
 		_ = cmd.Wait()
 		return nil, err
 	}
@@ -526,12 +539,12 @@ func (s *Session) launch(cmd *exec.Cmd, script string) (func() error, error) {
 		_ = w.Close()
 	}()
 	return func() error {
-		err := cmd.Wait()
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		awaitEnd(pgid)
+		_ = KillGroup(pgid, syscall.SIGKILL)
+		unlist()
 		// A process that left the group may still hold the script's pipe.
 		_ = w.Close()
-		unlist()
-		return err
+		return cmd.Wait()
 	}, nil
 }
 

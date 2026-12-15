@@ -86,8 +86,11 @@ func (c Config) sandboxed(ctx context.Context, script string) ([]byte, error) {
 	if cmd.Start() != nil {
 		return nil, unavailable
 	}
+	// What the script left in its group ends before the script is reaped,
+	// while its id is still the group's.
+	awaitEnd(cmd.Process.Pid)
+	_ = KillGroup(cmd.Process.Pid, syscall.SIGKILL)
 	err = cmd.Wait()
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	if err != nil || ctx.Err() != nil || buf.Len() < 1 || buf.Next(1)[0] != '.' {
 		return nil, unavailable
 	}

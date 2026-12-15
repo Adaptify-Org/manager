@@ -38,8 +38,12 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 printf '%s\n' "$@" >"$DOCKER_AGENT_DATA_DIR/args"
 pwd >"$DOCKER_AGENT_DATA_DIR/pwd"
 if [ -e "$DOCKER_AGENT_DATA_DIR/hold" ]; then
+	# Job control puts the holder in a group of its own, as a process that
+	# left the engine's group, which the end of the run does not reach.
+	set -m
 	sleep 30 </dev/null >/dev/null 2>&1 &
 	echo $! >"$DOCKER_AGENT_DATA_DIR/held"
+	set +m
 fi
 if [ "$1" = doctor ]; then
 	for team; do :; done

@@ -19,14 +19,15 @@ import (
 // A run stopped during a long command in its development copy leaves
 // nothing running and frees the workspace for the next turn. A second call
 // that waits its turn meanwhile ends with the stop, and its command never
-// runs. Docker Agent's stop kills only the provider, so Manager's tool
-// server sees its input end. The Claude engine's stop or timeout sends the server SIGTERM with the
-// CLI's group. Either way the server ends the command's own group, then
-// exits. A server killed before it can end its command leaves the group
-// listed, and the run's end kills it, the command's child too, though the
-// command ignores SIGTERM. Neither engine's login folder, HOME or host
-// file is readable there. Each run's record ends with its end entry,
-// however it ended.
+// runs. With either engine a stop or a timeout sends SIGTERM to the
+// engine's whole group, Manager's tool server included, and the run's end
+// ends what is left of it, a child the engine started too. The server ends
+// the command's own group, then exits. A server killed before it can end
+// its command leaves the group listed, and the run's end kills it, the
+// command's child too, though the command ignores SIGTERM. Neither engine's
+// login folder, HOME or host file is readable there, and the folder where
+// the server lists command groups cannot be written. Each run's record
+// ends with its end entry, however it ended.
 // Verifies: F1.21, S1.9.2, F1.19, F1.25, S1.13.1.
 func TestStopDevelopment(t *testing.T) {
 	if goruntime.GOOS != "darwin" {
@@ -113,13 +114,15 @@ connections:
 		if err := run.Start(); err != nil {
 			t.Fatal(err)
 		}
-		var server, command, child int
-		for server <= 0 || command <= 0 || child <= 0 {
+		engineFile := filepath.Join(filepath.Dir(serverFile), "engine-child")
+		timeout := strings.HasSuffix(how, "timeout")
+		var server, command, child, engine int
+		for server <= 0 || command <= 0 || child <= 0 || engine <= 0 {
 			if ctx.Err() != nil {
 				t.Fatal(how, "the long command did not start")
 			}
 			time.Sleep(20 * time.Millisecond)
-			server = pid(serverFile)
+			server, engine = pid(serverFile), pid(engineFile)
 			if files, _ := filepath.Glob(commandFiles); len(files) == 1 {
 				command = pid(files[0])
 			}
@@ -130,11 +133,12 @@ connections:
 		t.Cleanup(func() {
 			if t.Failed() {
 				_ = syscall.Kill(-command, syscall.SIGKILL)
+				_ = syscall.Kill(engine, syscall.SIGKILL)
 			}
 		})
 		// The probe, the long command and the call waiting its turn. A
 		// timeout comes on its own, so that run does not wait here.
-		for p := s.registry().Live("builder"); how != "timeout" && (p == nil || p.Usage == nil || p.Usage.Tools["manager.shell"] < 3); p = s.registry().Live("builder") {
+		for p := s.registry().Live("builder"); !timeout && (p == nil || p.Usage == nil || p.Usage.Tools["manager.shell"] < 3); p = s.registry().Live("builder") {
 			if ctx.Err() != nil {
 				t.Fatal(how, "the second call never reached Manager")
 			}
@@ -149,12 +153,12 @@ connections:
 			if err := syscall.Kill(server, syscall.SIGKILL); err != nil {
 				t.Fatal(err)
 			}
-		case "timeout":
+		case "timeout", "agent-timeout":
 		default:
 			contains(t, s.run("stop", s.registry().Live("builder").ID, "--request-id", how, "--json"), "stopped")
 		}
 		_ = run.Wait()
-		for _, p := range []int{command, child, server} {
+		for _, p := range []int{command, child, server, engine} {
 			for syscall.Kill(p, 0) == nil {
 				if ctx.Err() != nil {
 					t.Fatal(how, "left process", p, "running")
@@ -167,7 +171,7 @@ connections:
 		}
 		files, _ := filepath.Glob(commandFiles)
 		children, _ := filepath.Glob(childFiles)
-		for _, file := range append(append(files, children...), serverFile) {
+		for _, file := range append(append(files, children...), serverFile, engineFile) {
 			if err := os.Remove(file); err != nil {
 				t.Fatal(err)
 			}
@@ -177,11 +181,14 @@ connections:
 	stop("signal")
 	stop("again")
 	stop("kill")
-	// The same Actor on a claude account, stopped, then timed out.
-	claude := func(timeout string) {
-		write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: anthropic/claude-sonnet-4-5\ntimeout_seconds: "+timeout+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+	agentfile := func(model, timeout string) {
+		write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\ntimeout_seconds: "+timeout+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 		s.run("compose", "apply")
 	}
+	agentfile("openai/gpt-5", "5")
+	stop("agent-timeout")
+	// The same Actor on a claude account, stopped, then timed out.
+	claude := func(timeout string) { agentfile("anthropic/claude-sonnet-4-5", timeout) }
 	login := realDir(t)
 	serverFile = filepath.Join(login, "server")
 	claude("90")
@@ -192,7 +199,7 @@ connections:
 	stop("timeout")
 	stop("claude-again")
 	for _, p := range s.registry().Processes {
-		if p.RequestID == "claude-stop" && p.Status != "stopped" || p.RequestID == "timeout" && p.Failure != "timeout" {
+		if p.RequestID == "claude-stop" && p.Status != "stopped" || strings.HasSuffix(p.RequestID, "timeout") && p.Failure != "timeout" {
 			t.Fatal(p.RequestID, p.Status, p.Failure)
 		}
 		got := readRecord(t, recordOf(t, filepath.Dir(path), p.ID))

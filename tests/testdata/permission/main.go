@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -302,11 +303,15 @@ func main() {
 		return
 	}
 	if long {
-		// Name Manager's tool server for the test, then start a development
-		// command that only a stop ends. Its pid leads its process group.
+		// Name Manager's tool server and a child of the engine's own,
+		// which only the end of the engine's group ends, for the test. Then
+		// start a development command that only a stop ends. Its pid leads
+		// its process group.
 		pid := []byte(strconv.Itoa(manager.Process.Pid))
 		login := os.Getenv("DOCKER_AGENT_DATA_DIR") + os.Getenv("CLAUDE_CONFIG_DIR")
-		if os.WriteFile(filepath.Join(login, "server"), pid, 0600) != nil {
+		child := exec.Command("/bin/sleep", "600")
+		if os.WriteFile(filepath.Join(login, "server"), pid, 0600) != nil || child.Start() != nil ||
+			os.WriteFile(filepath.Join(login, "engine-child"), []byte(strconv.Itoa(child.Process.Pid)), 0600) != nil {
 			os.Exit(17)
 		}
 		// The sandbox reads neither the engine's login folder and HOME nor
@@ -314,9 +319,20 @@ func main() {
 		// beyond the standard three: the engine's lease stays outside.
 		probe := fmt.Sprintf("for n in 3 4 5 6 7 8 9; do test ! -e /dev/fd/$n || exit 9; done; { ! cat %q && ! ls %q && ! ls %q && ! cat %q; } 2>/dev/null", filepath.Join(login, "server"), login,
 			os.Getenv("HOME"), filepath.Join(s.Args[1], "connections.yaml"))
+		// Nor can it write the folder where its tool server lists each
+		// command group, there while the server runs: neither a new entry
+		// nor its own.
+		groups := filepath.Join(s.Args[1], s.Args[3]+".groups")
+		if info, err := os.Stat(groups); err != nil || !info.IsDir() {
+			os.Exit(20)
+		}
+		probe += fmt.Sprintf(` && { ! echo 1 >%q && ! echo 1 >"%s/group-$$"; } 2>/dev/null`, filepath.Join(groups, "group-424242"), groups)
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": probe}})
 		if answer, ok := served(res); err != nil || !ok || answer != "exit=0\n" {
 			os.Exit(19)
+		}
+		if _, err := os.Lstat(filepath.Join(groups, "group-424242")); !errors.Is(err, os.ErrNotExist) {
+			os.Exit(21)
 		}
 		// A second call sent while the long command runs waits its turn. The
 		// stop must end it before its command runs.
@@ -590,9 +606,11 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		}
 		if strings.Contains(string(data), "descriptor check") {
 			// The command holds no descriptor past the standard three, nor
-			// does the process it leaves running, whose pid it notes.
+			// does the process it leaves running, whose pid it notes. Job
+			// control puts that process in a group of its own, as a
+			// container's process is beyond the end of the engine's group.
 			command = "for n in 3 4 5 6 7 8 9; do test ! -e /dev/fd/$n || exit 9; done && " + command +
-				" && { sleep 30 </dev/null >/dev/null 2>&1 & echo $! >$HOME/leftover; }"
+				" && { set -m; sleep 30 </dev/null >/dev/null 2>&1 & echo $! >$HOME/leftover; }"
 		}
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{
 			"command": command,

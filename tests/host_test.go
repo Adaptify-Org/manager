@@ -225,8 +225,9 @@ func TestHostShellSecondInterrupt(t *testing.T) {
 			if err := cmd.Process.Signal(os.Interrupt); err != nil {
 				t.Fatal(err)
 			}
-			// The first Ctrl-C has reached the turn once the Claude CLI has
-			// its SIGTERM, or Docker Agent, which a stop kills, has ended.
+			// The first Ctrl-C has reached the turn once the engine has its
+			// SIGTERM, which a stop sends the engine's whole group, or has
+			// ended.
 			for _, err := os.Stat(filepath.Join(login, "terminated")); err != nil && syscall.Kill(pids["engine"], 0) == nil; _, err = os.Stat(filepath.Join(login, "terminated")) {
 				if ctx.Err() != nil {
 					t.Fatal("the first Ctrl-C did not stop the turn", out.String())
