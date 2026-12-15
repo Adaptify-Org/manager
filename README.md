@@ -1340,15 +1340,30 @@ once from its own `.git/FETCH_HEAD`, read as above, and has no variable
 if that file fails those checks.
 
 The macOS sandbox restricts writes to the copy and its private files,
-with no external networking. Each command has 90 seconds unless the
+with no external networking. A command may allocate pseudo terminals and use
+them fully, raw mode and taking one as its controlling terminal included, so
+`script`, a test that opens one or a TUI under test runs. It cannot push input
+into them (TIOCSTI), and `tty` and ttyname fail there because they read
+the list of devices in `/dev`, which stays refused. By path it can open
+only the pseudo terminals it allocated: another process's terminal,
+`/dev/console` and the caller's terminal stay refused. Manager
+never hands a command a terminal: its input is a pipe and its output goes to
+Manager. Were one handed to it already open, it could read, write and read the
+settings, but never change the settings, take it as its controlling terminal
+or push input into it. The system's directory service is not reachable either, so `id -un`
+prints the user's number. No other system service is reachable, nor any
+network, loopback included. Each command has 90 seconds unless the
 model sets `timeout_seconds` on that shell call, or the effective duration
 is unlimited. The default is there so a hung command still ends, as the
 agent cannot interrupt one; any longer time it asks for is bounded only by
 the time its task has left. A stopped or timed-out task ends a
-running command and everything it started before the copy is released,
+running command's process group before the copy is released,
 whether the provider exits or Manager's tool server gets SIGTERM, SIGINT
 or SIGHUP, and the engine's own process group, Docker Agent's or the
-Claude CLI's, ends whole too. A command may hold up to 1 MiB, the bound of any one request
+Claude CLI's, ends whole too. A process that started a session of its own, as `script`
+does for what it runs, is not in that group: only the hangup when its
+terminal closes ends it, and one that also ignores the hangup stays until
+it ends itself, confined by the same sandbox. A command may hold up to 1 MiB, the bound of any one request
 into Manager. An answer shows up to 16 KiB of output, or the
 `output_bytes` the Agentfile sets, up to 1 MiB. Longer output does not
 stop a command: the tool answers
@@ -1368,7 +1383,7 @@ that never stops writing. A copy's files of full output stay within
 1 GiB together, as its record does, so a long run cannot fill the host's
 disk. Past it a command still runs on, its output is not saved, and the
 answer says why. A command that passes its deadline
-is stopped with everything it started, and the tool still answers:
+is stopped with its process group, and the tool still answers:
 `exit=stopped`, its output in that form and a closing note, so the run
 goes on in the same copy. The note on a deadline says to run the command
 again with a larger `timeout_seconds`. Removing the private grant stops development access on the
