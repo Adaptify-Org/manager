@@ -9,6 +9,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"manager/internal/driver"
 	"manager/runtime"
 )
 
@@ -114,14 +115,15 @@ type event struct {
 	Target     string `json:"target,omitempty"`
 	Scope      string `json:"scope,omitempty"`
 
-	CostUSD   *float64 `json:"estimated_cost_usd,omitempty"`
-	Failure   string   `json:"error,omitempty"`
-	RequestID string   `json:"request_id,omitempty"`
-	From      string   `json:"from,omitempty"`
-	ParentID  string   `json:"parent_id,omitempty"`
-	Tool      string   `json:"tool,omitempty"`
-	Count     int      `json:"count,omitempty"`
-	Tokens    *int64   `json:"tokens,omitempty"`
+	CostUSD   *float64      `json:"estimated_cost_usd,omitempty"`
+	Failure   string        `json:"error,omitempty"`
+	Cause     *driver.Cause `json:"cause,omitempty"`
+	RequestID string        `json:"request_id,omitempty"`
+	From      string        `json:"from,omitempty"`
+	ParentID  string        `json:"parent_id,omitempty"`
+	Tool      string        `json:"tool,omitempty"`
+	Count     int           `json:"count,omitempty"`
+	Tokens    *int64        `json:"tokens,omitempty"`
 }
 
 func (o options) logs() error {
@@ -180,7 +182,7 @@ func (o options) logs() error {
 					line += " estimated_usd=" + cost(e.CostUSD)
 				}
 				if live && e.Failure != "" {
-					line += " error=" + e.Failure
+					line += " error=" + e.Failure + e.Cause.Text()
 				}
 				_, err = fmt.Println(line)
 			}

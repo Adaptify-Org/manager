@@ -77,7 +77,7 @@ func printNode(n *stats.Node, indent, branch string) {
 		fmt.Print(" duration=", *n.DurationMS, "ms")
 	}
 	if n.Failure != "" {
-		fmt.Print(" error=", n.Failure)
+		fmt.Print(" error=", n.Failure, n.Cause.Text())
 	}
 	fmt.Println()
 	printAccounting(os.Stdout, n.Run, indent+"    ", true)

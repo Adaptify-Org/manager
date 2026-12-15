@@ -181,7 +181,7 @@ func printRuns(w *tabwriter.Writer, runs []stats.Run, names projectNames) {
 			fmt.Fprint(w, " duration=", *run.DurationMS, "ms")
 		}
 		if run.Failure != "" {
-			fmt.Fprint(w, " error=", run.Failure)
+			fmt.Fprint(w, " error=", run.Failure, run.Cause.Text())
 		}
 		fmt.Fprintln(w)
 		printAccounting(w, run, "  ", false)

@@ -121,7 +121,7 @@ func (seen eventCursor) next(p *runtime.Process, permissionTargets bool) []event
 	}
 	if p.Ended != nil {
 		e.At, e.Action, e.From, e.ParentID = *p.Ended, p.Status, "", ""
-		e.Failure = p.Failure
+		e.Failure, e.Cause = p.Failure, p.Cause
 		// A running reading left by a task that never wrote its final
 		// counts is no measurement of the task.
 		if p.Usage != nil && !p.Usage.Partial {

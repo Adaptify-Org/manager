@@ -143,6 +143,15 @@ func main() {
 	} else if strings.Contains(string(data), "show meter") {
 		tool = "list"
 	}
+	// Manager's tool server fails the call: list's arguments do not fit, and
+	// send names no teammate.
+	failing := strings.Contains(string(data), "tool error fixture")
+	if failing {
+		tool = "list"
+		if strings.Contains(string(data), "tool error fixture send") {
+			tool = "send"
+		}
+	}
 	start, call, answered := `{"type":"stream_started","session_id":"01234567-abcd-1234-dead-0123456789ab"}`,
 		`{"type":"tool_call","tool_call":{"id":"a","function":{"name":"%s"}}}`,
 		`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`
@@ -192,7 +201,7 @@ func main() {
 		return
 	}
 	if len(sets) != 1 || !slices.Equal(allow, sets[0].Tools) ||
-		!slices.Contains(sets[0].Tools, tool) || slices.Contains(sets[0].Tools, "send") {
+		!slices.Contains(sets[0].Tools, tool) || slices.Contains(sets[0].Tools, "send") && !failing {
 		os.Exit(3)
 	}
 	s := sets[0]
@@ -204,6 +213,21 @@ func main() {
 	cs, err := client.Connect(ctx, &mcp.CommandTransport{Command: manager}, nil)
 	if err != nil {
 		os.Exit(4)
+	}
+	if failing {
+		input := map[string]any{"role": 7}
+		if tool == "send" {
+			input = map[string]any{"actor": "nobody", "message": "secret question"}
+		}
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: input})
+		cs.Close()
+		if err != nil || res == nil || !res.IsError {
+			os.Exit(33)
+		}
+		// The engine reports the call failed, as each engine does.
+		fmt.Println(strings.NewReplacer(`"output":"private"`, `"isError":true`, `"content":"private"`, `"is_error":true,"content":"private"`).Replace(answered))
+		finish("secret-marker")
+		return
 	}
 	if long {
 		// Name Manager's tool server for the test, then start a development
@@ -258,6 +282,10 @@ func main() {
 		}
 		if strings.Contains(string(data), "record fixture fails") {
 			os.Exit(31)
+		}
+		// An answer that misses the request's schema.
+		if strings.Contains(string(data), "record fixture marker") {
+			answer = `{"secret-marker":1}`
 		}
 		fmt.Println(answered)
 		finish(answer)

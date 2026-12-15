@@ -43,8 +43,9 @@ Ensures:
 - A running model task sees its own measured usage and time left as the last item of each Manager tool result. External clients and manager call see none (AC-0011)
 - A model task with a saved shell workspace starts on the Actor's own MEMORY.md notes as untrusted data, or on a line saying there are none yet. Only the model receives them. Other envelopes stay unchanged (AC-0013)
 - A model task on a development copy leaves a record of its request, shell calls, answer and end, which later runs of the same instance read but cannot change (AC-0016)
+- A failed task's result keeps its error code and adds a cause beside it: a fixed reason word, a place named only from the request's schema, or the failed Manager tool. Events, history, stats and the run record show the same cause
 
-Stamp: a5ee99b89f2d
+Stamp: c39491b9855d
 
 ## candidate
 

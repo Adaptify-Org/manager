@@ -180,7 +180,7 @@ connections:
 			t.Fatal(p.RequestID, p.Status, p.Failure)
 		}
 		got := readRecord(t, recordOf(t, filepath.Dir(path), p.ID))
-		if len(got) < 4 || got[len(got)-1] != endEntry(p.Status, p.Failure) || slices.ContainsFunc(got, func(e recordEntry) bool { return e.kind == "answer" }) {
+		if len(got) < 4 || got[len(got)-1] != endEntry(p.Status, p.Failure, p.Cause) || slices.ContainsFunc(got, func(e recordEntry) bool { return e.kind == "answer" }) {
 			t.Fatalf("%s %q", p.RequestID, got)
 		}
 	}

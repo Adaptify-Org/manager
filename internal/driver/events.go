@@ -3,7 +3,6 @@ package driver
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -25,11 +24,16 @@ type agentEvents struct {
 	answer   strings.Builder
 	stopped  bool
 	failure  error
+	// seen marks a reply with at least one event, and overflow one past
+	// the size limit.
+	seen     bool
+	overflow bool
 }
 
 func (w *agentEvents) Write(p []byte) (int, error) {
 	if len(p) > maxOutput-w.size {
-		return 0, errors.New("response_too_large")
+		w.overflow = true
+		return 0, fail("response_too_large", "too_large")
 	}
 	w.size += len(p)
 	w.buffer.Write(p)
@@ -67,46 +71,57 @@ func (w *agentEvents) consume(line []byte) {
 		}
 	}
 	t := w.task
-	invalid := errors.New("invalid_response")
-	if w.stopped || json.Unmarshal(line, &e) != nil || e.Type == "" || e.Agent != "" && e.Agent != "root" ||
-		w.expected != "" && e.Session != "" && e.Session != w.expected ||
-		t.BackendID != "" && e.Session != "" && t.BackendID != e.Session {
-		w.failure = invalid
+	w.seen = true
+	invalid := func(reason string) { w.failure = fail("invalid_response", reason) }
+	switch {
+	case w.stopped:
+		invalid("out_of_order")
+		return
+	case json.Unmarshal(line, &e) != nil || e.Type == "":
+		invalid("unreadable")
+		return
+	case e.Agent != "" && e.Agent != "root" || w.expected != "" && e.Session != "" && e.Session != w.expected ||
+		t.BackendID != "" && e.Session != "" && t.BackendID != e.Session:
+		invalid("other_session")
 		return
 	}
 	switch e.Type {
 	case "session_title":
-		if w.expected == "" || e.Session != w.expected {
-			w.failure = invalid
+		if w.expected == "" {
+			invalid("unknown_event")
+		} else if e.Session != w.expected {
+			invalid("other_session")
 		}
 		return
 	case "toolset_info":
 		if !e.Loading && e.Available != len(t.MCP.Tools) {
-			w.failure = errors.New("unexpected_tool")
+			w.failure = fail("unexpected_tool", "wrong_toolset")
 		}
 		return
 	case "hook_started", "hook_finished", "team_info", "mcp_init_started", "mcp_init_finished", "user_message", "agent_info", "message_added",
 		"agent_choice_reasoning", "agent_choice_reasoning_reset", "partial_tool_call", "tool_call_output", "warning":
 		return
 	case "stream_started":
-		if t.BackendID != "" || !sessionID.MatchString(e.Session) {
-			w.failure = invalid
-			return
+		if t.BackendID != "" {
+			invalid("out_of_order")
+		} else if !sessionID.MatchString(e.Session) {
+			invalid("unreadable")
+		} else {
+			t.BackendID = e.Session
 		}
-		t.BackendID = e.Session
 		return
 	case "error":
-		w.failure = errors.New("driver_failed")
+		w.failure = fail("driver_failed", "engine_error")
 		return
 	}
 	if t.BackendID == "" {
-		w.failure = invalid
+		invalid("out_of_order")
 		return
 	}
 	switch e.Type {
 	case "agent_choice":
 		if len(w.pending) != 0 {
-			w.failure = invalid
+			invalid("out_of_order")
 			return
 		}
 		w.answer.WriteString(e.Content)
@@ -116,11 +131,15 @@ func (w *agentEvents) consume(line []byte) {
 	case "tool_call":
 		name := e.Call.Function.Name
 		if !slices.Contains(t.MCP.Tools, name) {
-			w.failure = errors.New("unexpected_tool")
+			w.failure = fail("unexpected_tool", "not_granted")
 			return
 		}
-		if e.Call.ID == "" || w.pending[e.Call.ID] != "" {
-			w.failure = invalid
+		if e.Call.ID == "" {
+			invalid("unreadable")
+			return
+		}
+		if w.pending[e.Call.ID] != "" {
+			invalid("out_of_order")
 			return
 		}
 		w.pending[e.Call.ID] = name
@@ -130,10 +149,12 @@ func (w *agentEvents) consume(line []byte) {
 			t.stream.Emit("tool", "manager."+name)
 		}
 	case "tool_call_response":
-		if w.pending[e.CallID] == "" || e.Result == nil {
-			w.failure = invalid
+		if w.pending[e.CallID] == "" {
+			invalid("out_of_order")
+		} else if e.Result == nil {
+			invalid("unreadable")
 		} else if e.Result.Error {
-			w.failure = errors.New("tool_failed")
+			w.failure = toolFailed(w.pending[e.CallID])
 		}
 		delete(w.pending, e.CallID)
 	case "token_usage":
@@ -141,12 +162,14 @@ func (w *agentEvents) consume(line []byte) {
 			t.Meter.Usage(t.Usage.meter())
 		}
 	case "stream_stopped":
-		if e.Session != t.BackendID || e.Reason != "normal" || e.Finish != "stop" || len(w.pending) != 0 {
-			w.failure = invalid
+		if e.Session != t.BackendID {
+			invalid("other_session")
+		} else if e.Reason != "normal" || e.Finish != "stop" || len(w.pending) != 0 {
+			invalid("unfinished")
 		}
 		w.stopped = true
 	default:
-		w.failure = invalid
+		invalid("unknown_event")
 	}
 }
 
@@ -157,8 +180,13 @@ func (w *agentEvents) result(schema *jsonschema.Resolved) (json.RawMessage, erro
 	if w.failure != nil {
 		return nil, w.failure
 	}
-	if !w.stopped || strings.TrimSpace(w.answer.String()) == "" {
-		return nil, errors.New("invalid_response")
+	switch {
+	case !w.seen:
+		return nil, fail("invalid_response", "empty")
+	case !w.stopped:
+		return nil, fail("invalid_response", "cut_off")
+	case strings.TrimSpace(w.answer.String()) == "":
+		return nil, fail("invalid_response", "no_answer")
 	}
 	return checkedResult(w.answer.String(), schema)
 }

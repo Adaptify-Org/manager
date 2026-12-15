@@ -68,6 +68,7 @@ type TaskResponse struct {
 	Status    string          `json:"status"`
 	Result    json.RawMessage `json:"result,omitempty"`
 	Error     string          `json:"error,omitempty"`
+	Cause     *driver.Cause   `json:"cause,omitempty"`
 }
 
 func (res *TaskResponse) bind(p Process) {
@@ -445,7 +446,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			p.Failure = "interrupted"
 			p.finish("stopped")
 		} else if runErr != nil {
-			p.Failure = runErr.Error()
+			p.Failure, p.Cause = runErr.Error(), p.cause(runErr)
 			p.finish("failed")
 		} else {
 			if p.Handoff != nil {
@@ -466,17 +467,21 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			_ = h.withQueue(r, box, nil)
 		}
 		res.bind(*p)
-		res.Error, res.Result = p.Failure, result
+		res.Error, res.Cause, res.Result = p.Failure, p.Cause, result
 		return nil
 	})
 	if err != nil {
-		res.Status, res.Error = "unknown", "registry_unavailable"
+		res.Status, res.Error, res.Cause = "unknown", "registry_unavailable", nil
 	} else if runErr == nil {
 		task.Remember(result)
 	}
 	if res.Status == "succeeded" {
 		task.Record.Answer(result)
 	}
-	task.Record.End(res.Status, res.Error)
+	var cause json.RawMessage
+	if res.Cause != nil {
+		cause, _ = json.Marshal(res.Cause)
+	}
+	task.Record.End(res.Status, res.Error, cause)
 	return res
 }

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"manager/internal/driver"
 )
 
 const messageTeam = `version: 1
@@ -176,17 +178,22 @@ connections:
 	contains(t, s.run("logs", "reviewer"), "from=builder", "parent="+p.ParentID)
 	contains(t, s.run("trace", p.RequestID), "builder", "└── reviewer", "1 delegated", p.ParentID)
 	contains(t, s.run("stats", "--by", "workflow"), "builder", "WORKFLOW")
-	run := func(id, code string) {
+	run := func(id, code string) *driver.Cause {
 		r := s.task("reviewer", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":%q}}`, id, id), code == "")
 		if r.Error != code || code == "" && string(r.Result) != `"secret answer"` {
 			t.Fatal(r)
 		}
+		return r.Cause
 	}
 	run("allowed", "")
 	run("wrong-server", "unexpected_tool")
 	run("wrong-tool", "unexpected_tool")
 	run("unfinished", "invalid_response")
-	run("rejected", "tool_failed")
+	// A failure the engine reports for a call Manager's tool server never
+	// failed has no word of Manager's own.
+	if c := run("rejected", "tool_failed"); c == nil || *c != (driver.Cause{Reason: "unreported", Tool: "manager.list"}) {
+		t.Fatal(c)
+	}
 	contains(t, s.run("stats", "reviewer"), "from=builder", "parent="+p.ParentID, "manager.list=3")
 	if got := s.run("stats", "--json"); strings.Contains(got, "secret") || strings.Contains(got, "manager.other") {
 		t.Fatal("unexpected tool name or content in usage")

@@ -53,6 +53,7 @@ type Process struct {
 	Brief      string        `json:"brief"`
 	Access     agent.Access  `json:"access"`
 	Failure    string        `json:"failure,omitempty"`
+	Cause      *driver.Cause `json:"cause,omitempty"`
 	RequestID  string        `json:"request_id,omitempty"`
 	BackendID  string        `json:"backend_id,omitempty"`
 	Connection string        `json:"connection,omitempty"`
@@ -60,6 +61,10 @@ type Process struct {
 	ParentID   string        `json:"parent_id,omitempty"`
 	SessionID  string        `json:"session_id,omitempty"`
 	Usage      *driver.Usage `json:"usage,omitempty"`
+
+	// ToolFailures holds, while the Process runs, the word its tool server
+	// recorded for each tool's last failed call.
+	ToolFailures map[string]string `json:"tool_failures,omitempty"`
 }
 
 func (p Process) active() bool { return p.Status == "running" || p.Status == "starting" }
@@ -94,6 +99,7 @@ func (p *Process) finish(status string) {
 	}
 	p.InboxBinding = ""
 	p.Deadline = nil
+	p.ToolFailures = nil
 	now := time.Now().UTC()
 	p.Status, p.Ended = status, &now
 	p.expirePermissions(now)

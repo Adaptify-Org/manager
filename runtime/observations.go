@@ -25,6 +25,11 @@ func (m messenger) observe(o services.Observation) {
 			u.MCP = &driver.MCPUsage{}
 		}
 		switch {
+		case o.Failure != "":
+			if p.ToolFailures == nil {
+				p.ToolFailures = make(map[string]string)
+			}
+			p.ToolFailures[o.Tool] = o.Failure
 		case o.Tool != "":
 			if u.Tools == nil {
 				u.Tools = make(map[string]int)

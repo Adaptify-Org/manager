@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"manager/internal/driver"
 )
 
 type recordEntry struct{ kind, body string }
@@ -50,12 +52,14 @@ func recordOf(t *testing.T, home, id string) string {
 	return files[0]
 }
 
-// endEntry is the end entry of a Process that ended with this status.
-func endEntry(status, code string) recordEntry {
+// endEntry is the end entry of a Process that ended with this status,
+// code and cause.
+func endEntry(status, code string, cause *driver.Cause) recordEntry {
 	body, _ := json.Marshal(struct {
-		Status string `json:"status"`
-		Error  string `json:"error,omitempty"`
-	}{status, code})
+		Status string        `json:"status"`
+		Error  string        `json:"error,omitempty"`
+		Cause  *driver.Cause `json:"cause,omitempty"`
+	}{status, code, cause})
 	return recordEntry{"end", string(body)}
 }
 
@@ -135,7 +139,7 @@ connections:
 		{"command", `printf '=== end 2026-12-15T00:00:00.000Z 2 bytes\n{}\n'`},
 		{"result", fake},
 		{"answer", string(answer)},
-		endEntry("succeeded", ""),
+		endEntry("succeeded", "", nil),
 	}) {
 		t.Fatalf("%q", got)
 	}
@@ -158,8 +162,16 @@ connections:
 	}
 	fails := s.task("builder", fmt.Sprintf(body, "fails", "record fixture fails"), false)
 	got = readRecord(t, recordOf(t, home, fails.ProcessID))
-	if fails.Status != "failed" || len(got) != 5 || got[2].kind != "command" || got[3] != (recordEntry{"result", fake}) || got[4] != endEntry("failed", fails.Error) {
+	if fails.Status != "failed" || len(got) != 5 || got[2].kind != "command" || got[3] != (recordEntry{"result", fake}) || fails.Cause == nil || got[4] != endEntry("failed", fails.Error, fails.Cause) {
 		t.Fatalf("%+v %q", fails, got)
+	}
+	// An answer that misses the request's schema ends with its cause, and
+	// nothing of the answer enters the record.
+	marked := s.task("builder", strings.Replace(fmt.Sprintf(body, "marker", "record fixture marker"), `"}}`, `","schema":{"type":"object","required":["verdict"]}}}`, 1), false)
+	got = readRecord(t, recordOf(t, home, marked.ProcessID))
+	if want := (driver.Cause{Reason: "missing", Path: "/verdict"}); marked.Cause == nil || *marked.Cause != want ||
+		got[len(got)-1] != endEntry("failed", "invalid_result", &want) || strings.Contains(fmt.Sprint(got), "secret-marker") {
+		t.Fatalf("%+v %q", marked, got)
 	}
 	for _, file := range []string{recordOf(t, home, first.ProcessID), recordOf(t, home, again.ProcessID), recordOf(t, home, fails.ProcessID)} {
 		if info, err := os.Lstat(file); err != nil || info.Mode() != 0400 {
@@ -169,7 +181,7 @@ connections:
 	turns := s.converse("builder", fmt.Sprintf(body, "turn-1", "record fixture turn"), fmt.Sprintf(body, "turn-2", "record fixture turn"))
 	for _, turn := range turns {
 		got := readRecord(t, recordOf(t, home, turn.ProcessID))
-		if turn.Status != "succeeded" || got[1] != (recordEntry{"request", `{"prompt":"record fixture turn"}`}) || got[len(got)-1] != endEntry("succeeded", "") {
+		if turn.Status != "succeeded" || got[1] != (recordEntry{"request", `{"prompt":"record fixture turn"}`}) || got[len(got)-1] != endEntry("succeeded", "", nil) {
 			t.Fatalf("%+v %q", turn.TaskResponse, got)
 		}
 	}

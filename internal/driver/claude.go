@@ -95,7 +95,7 @@ func (t *Task) Online() bool { return t.profile.online() == nil }
 func (c connection) claude(ctx context.Context, dir string, args ...string) (*exec.Cmd, error) {
 	account, err := user.Current()
 	if err != nil || !filepath.IsAbs(account.HomeDir) || account.Username == "" {
-		return nil, errors.New("driver_failed")
+		return nil, fail("driver_failed", "setup")
 	}
 	cmd := exec.CommandContext(ctx, c.Executable, args...)
 	cmd.Dir = dir
@@ -260,7 +260,7 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 		t.Usage.Partial = true
 	}
 	if err != nil && events.failure == nil {
-		return nil, errors.New("driver_failed")
+		return nil, fail("driver_failed", "exit")
 	}
 	return events.result(schema)
 }
@@ -296,7 +296,7 @@ func (w *claudeEvents) Write(p []byte) (int, error) {
 	for w.failure == nil {
 		i := bytes.IndexByte(w.buffer.Bytes(), '\n')
 		if i > maxOutput || i < 0 && w.buffer.Len() > maxOutput {
-			w.failure = errors.New("response_too_large")
+			w.failure = fail("response_too_large", "too_large")
 		} else if i < 0 {
 			break
 		} else {
@@ -417,9 +417,13 @@ func (w *claudeEvents) consume(line []byte) {
 	}
 	var e claudeEvent
 	t := w.task
-	invalid := errors.New("invalid_response")
-	if w.done || json.Unmarshal(line, &e) != nil {
-		w.failure = invalid
+	invalid := func(reason string) { w.failure = fail("invalid_response", reason) }
+	if w.done {
+		invalid("out_of_order")
+		return
+	}
+	if json.Unmarshal(line, &e) != nil {
+		invalid("unreadable")
 		return
 	}
 	// Managed settings still load hooks, which would see the prompt.
@@ -430,14 +434,14 @@ func (w *claudeEvents) consume(line []byte) {
 	if !w.started {
 		w.started = true
 		if e.Type != "system" || e.Subtype != "init" {
-			w.failure = errors.New("init_missing")
+			w.failure = fail("init_missing", "out_of_order")
 		} else {
 			w.failure = w.checkInit(e)
 		}
 		return
 	}
 	if e.Session != "" && e.Session != t.BackendID {
-		w.failure = invalid
+		invalid("other_session")
 		return
 	}
 	switch e.Type {
@@ -451,9 +455,9 @@ func (w *claudeEvents) consume(line []byte) {
 		// seconds, under its own id, naming the call as parent and its tool.
 		tool, ok := w.tool(e.ToolName)
 		if e.ToolName != "" && !ok && (!w.shaped || e.ToolName != claudeShape) {
-			w.failure = errors.New("unexpected_tool")
+			w.failure = fail("unexpected_tool", "not_granted")
 		} else if call := cmp.Or(e.Parent, e.CallID); w.pending[call] == "" || e.ToolName != "" && w.pending[call] != tool {
-			w.failure = invalid
+			invalid("out_of_order")
 		}
 	case "stream_event":
 		if text := e.Event.Delta.Text; e.Event.Delta.Type == "text_delta" && text != "" && t.stream != nil && t.stream.preview {
@@ -477,11 +481,15 @@ func (w *claudeEvents) consume(line []byte) {
 				tool, ok := w.tool(block.Name)
 				shape := w.shaped && block.Name == claudeShape
 				if e.Type != "assistant" || !ok && !shape {
-					w.failure = errors.New("unexpected_tool")
+					w.failure = fail("unexpected_tool", "not_granted")
 					return
 				}
-				if block.ID == "" || w.pending[block.ID] != "" {
-					w.failure = invalid
+				if block.ID == "" {
+					invalid("unreadable")
+					return
+				}
+				if w.pending[block.ID] != "" {
+					invalid("out_of_order")
 					return
 				}
 				if w.pending[block.ID] = tool; shape {
@@ -494,24 +502,28 @@ func (w *claudeEvents) consume(line []byte) {
 			case "tool_result":
 				tool := w.pending[block.CallID]
 				if e.Type != "user" || tool == "" {
-					w.failure = invalid
+					invalid("out_of_order")
 					return
 				}
 				delete(w.pending, block.CallID)
 				// The CLI refuses a mismatching shape and the model tries again.
 				if block.Failed && tool != claudeShape {
-					w.failure = errors.New("tool_failed")
+					w.failure = toolFailed(tool)
 					return
 				}
 			case "text", "thinking", "redacted_thinking":
 			default:
-				w.failure = errors.New("unexpected_tool")
+				w.failure = fail("unexpected_tool", "not_granted")
 				return
 			}
 		}
 	case "result":
-		if e.Session != t.BackendID || len(w.pending) != 0 {
-			w.failure = invalid
+		if e.Session != t.BackendID {
+			invalid("other_session")
+			return
+		}
+		if len(w.pending) != 0 {
+			invalid("unfinished")
 			return
 		}
 		w.done = true
@@ -528,7 +540,7 @@ func (w *claudeEvents) consume(line []byte) {
 		// as a mismatch would.
 		retried := w.shaped && e.Subtype == "error_max_structured_output_retries"
 		if (e.Failed || e.Subtype != "success") && !retried {
-			w.failure = errors.New("driver_failed")
+			w.failure = fail("driver_failed", "engine_error")
 			// A signed-out CLI reports success with an error and only this
 			// fixed text. The text itself is never kept.
 			if e.Failed && strings.HasPrefix(e.Result, "Not logged in") {
@@ -543,7 +555,7 @@ func (w *claudeEvents) consume(line []byte) {
 			}
 		}
 	default:
-		w.failure = invalid
+		invalid("unknown_event")
 	}
 }
 
@@ -555,11 +567,16 @@ func (w *claudeEvents) result(schema *jsonschema.Resolved) (json.RawMessage, err
 		return nil, w.failure
 	}
 	if !w.started {
-		return nil, errors.New("init_missing")
+		return nil, fail("init_missing", "empty")
 	}
 	// Manager checks a shaped run's object itself; absent, it is no result.
-	if !w.done || !w.shaped && strings.TrimSpace(w.answer) == "" {
-		return nil, errors.New("invalid_response")
+	switch {
+	case !w.done:
+		return nil, fail("invalid_response", "cut_off")
+	case !w.shaped && strings.TrimSpace(w.answer) == "":
+		return nil, fail("invalid_response", "no_answer")
+	case w.shaped && len(w.answer) == 0:
+		return nil, fail("invalid_result", "absent")
 	}
 	return checkedResult(w.answer, schema)
 }

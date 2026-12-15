@@ -128,7 +128,7 @@ func (t *Task) runResident(ctx context.Context, body []byte, schema *jsonschema.
 	}
 	defer resp.Body.Close()
 	if typ, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || typ != "text/event-stream" {
-		return nil, errors.New("invalid_response")
+		return nil, fail("invalid_response", "unreadable")
 	}
 	return t.readStream(resp.Body, turn.ID, schema)
 }
@@ -147,7 +147,7 @@ func (t *Task) readStream(src io.Reader, id string, schema *jsonschema.Resolved)
 		}
 		data, ok := bytes.CutPrefix(line, []byte("data: "))
 		if !ok {
-			return nil, errors.New("invalid_response")
+			return nil, fail("invalid_response", "unreadable")
 		}
 		events.consume(data)
 		if events.failure != nil {
@@ -155,10 +155,10 @@ func (t *Task) readStream(src io.Reader, id string, schema *jsonschema.Resolved)
 		}
 	}
 	if reader.N == 0 {
-		return nil, errors.New("response_too_large")
+		return nil, fail("response_too_large", "too_large")
 	}
 	if scan.Err() != nil {
-		return nil, errors.New("driver_failed")
+		return nil, fail("driver_failed", "disconnected")
 	}
 	return events.result(schema)
 }

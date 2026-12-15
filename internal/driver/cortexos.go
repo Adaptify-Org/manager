@@ -28,7 +28,7 @@ func (c connection) review(ctx context.Context, lease *os.File, id, prompt strin
 	call := func(method, path, body string) (string, error) {
 		req, err := http.NewRequestWithContext(ctx, method, "http://cortexos/"+path, strings.NewReader(body))
 		if err != nil {
-			return "", errors.New("driver_failed")
+			return "", fail("driver_failed", "setup")
 		}
 		if method == http.MethodPost {
 			req.Header.Set("Content-Type", "text/plain")
@@ -39,8 +39,13 @@ func (c connection) review(ctx context.Context, lease *os.File, id, prompt strin
 		}
 		defer resp.Body.Close()
 		data, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
-		if err != nil || len(data) > 4096 || resp.StatusCode != http.StatusOK {
-			return "", errors.New("driver_failed")
+		switch {
+		case err != nil:
+			return "", fail("driver_failed", "disconnected")
+		case len(data) > 4096:
+			return "", fail("driver_failed", "too_large")
+		case resp.StatusCode != http.StatusOK:
+			return "", fail("driver_failed", "engine_error")
 		}
 		return strings.TrimSpace(string(data)), nil
 	}

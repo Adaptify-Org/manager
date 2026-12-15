@@ -95,6 +95,7 @@ type Run struct {
 	DurationMS *int64        `json:"duration_ms,omitempty"`
 	Status     string        `json:"status"`
 	Failure    string        `json:"failure,omitempty"`
+	Cause      *driver.Cause `json:"cause,omitempty"`
 	Driver     string        `json:"driver"`
 	Engine     string        `json:"engine,omitempty"`
 	Account    string        `json:"account,omitempty"`
@@ -190,7 +191,7 @@ func describe(project project.Project, p runtime.Process) Run {
 	run := Run{
 		Project: project.Name, ProjectID: project.ID, Actor: p.Actor, Identity: a.Identity, Role: a.Role,
 		Revision: p.Revision, Process: p.ID, ParentID: p.ParentID, From: p.From, RequestID: p.RequestID,
-		Started: p.Started, Status: p.Status, Failure: p.Failure, Driver: a.Agent.Driver, Model: p.ResolvedModel(), Engine: p.Engine, Account: p.Account,
+		Started: p.Started, Status: p.Status, Failure: p.Failure, Cause: p.Cause, Driver: a.Agent.Driver, Model: p.ResolvedModel(), Engine: p.Engine, Account: p.Account,
 		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage, Deadline: p.Deadline,
 	}
 	run.account()

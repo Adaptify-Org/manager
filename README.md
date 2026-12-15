@@ -504,7 +504,7 @@ until it returns.
 | `started` | Manager admitted a task and assigned `process_id`. |
 | `tool` | The provider announced an approved Manager tool. |
 | `delta` | Provisional answer fragment. Display only. Schema-constrained requests omit previews. |
-| `result` | Final task status with a validated result or a safe error code. A refused request can go straight to this event. |
+| `result` | Final task status with a validated result or a safe error code and its [cause](#failure-causes). A refused request can go straight to this event. |
 
 ## Task limits
 
@@ -954,7 +954,7 @@ later runs to read with the shell. Each task or session turn gets one file
 in a private folder beside the copy, named for its start time and Process
 ID. It holds, in order: the Process ID, start time, provider and model;
 the request as the model received it; each shell command with the answer
-the model saw; the validated answer; and the status and error code,
+the model saw; the validated answer; and the status, error code and cause,
 written for every ending after the start, failed, stopped and timed out
 included. Other tools, the model's own text between calls, inbox
 messages and meter lines are left out. Each entry starts with a line such
@@ -1977,7 +1977,8 @@ result is that call's object from the CLI's `structured_output`, never
 the model's text, once Manager has checked it against the schema itself.
 That call is not a Manager tool call: it is not counted or streamed. A
 missing or mismatching object, or the CLI's
-`error_max_structured_output_retries`, fails with `invalid_result`.
+`error_max_structured_output_retries`, fails with `invalid_result`. Its
+[cause](#failure-causes) is `absent` when the CLI gave no object.
 Sessions and live usage work as with Docker Agent; the context
 limit stays unknown. A run that ends before the CLI's final total, such
 as a stopped one, keeps its counts marked partial: reports and budgets
@@ -2158,7 +2159,8 @@ This can incur usage charges. Applications should pipe requests directly.
   [`workspace_id`](#separate-runners-of-the-same-actor) to isolate saved files
   and [`engine`](#choose-a-model-per-turn) to select a host-approved model.
 - **Output** contains `request_id`, `process_id`, `status` and either `result`
-  or a safe `error` code. Model runs also include `backend_id`. Accept
+  or a safe `error` code, with its [cause](#failure-causes) when the code has
+  several. Model runs also include `backend_id`. Accept
   a result only on exit zero with matching IDs and status `succeeded`.
   Use `manager process inspect ID` to look up a Process.
 - **Retries** with a used request ID in the same project exit nonzero
@@ -2175,6 +2177,40 @@ Manager approves only what a run may touch. Applications own masking,
 conversation memory, approval of what a result causes and any actions
 derived from the result. The [integration plan](docs/PLAN.md#application-integration)
 covers the review adapter and what remains to verify with real accounts.
+
+### Failure causes
+
+A failed run keeps its error code. When that code has more than one
+cause, the result also holds `cause`: a fixed `reason` word and, where it
+helps, the `path` in the request's schema or the Manager `tool`. For
+example:
+
+```json
+{"request_id":"review-7","process_id":"p-1","status":"failed","error":"invalid_result","cause":{"reason":"missing","path":"/verdict"}}
+{"request_id":"review-8","process_id":"p-2","status":"failed","error":"invalid_response","cause":{"reason":"cut_off"}}
+{"request_id":"review-9","process_id":"p-3","status":"failed","error":"tool_failed","cause":{"reason":"unavailable","tool":"manager.send"}}
+```
+
+Process inspect and history, the `result` event, `stats --details --json`
+and the [run record](#read-the-record-of-earlier-runs) carry the same
+object. Text output adds `cause=`, `path=` and `tool=` after the error. A
+cause never quotes or derives from the model's text, a tool's output, a
+prompt or a credential.
+
+| Error | `reason` |
+| --- | --- |
+| `invalid_result` | `not_json`: the answer is not JSON. `type`, `missing`, `unexpected` (a property the schema forbids) or `value`: the answer breaks the schema at `path`. `absent`: the Claude CLI gave no object. |
+| `invalid_response` | `empty`: no output. `unreadable`: a line that is not an event. `unknown_event`: an event type Manager does not know. `out_of_order`: an event where none can come. `other_session`: an event of another session. `cut_off`: the reply ended before its end. `unfinished`: the engine stopped early or with a call open. `no_answer`: a blank answer. |
+| `tool_failed` | `invalid_arguments`: the arguments did not fit the tool. `interrupted`: the call ended with its task. `unavailable`: the teammate, inbox, board or grant it needs is gone or changed. `failed`: any other error. `unreported`: the engine reported a failure Manager's tool server did not, such as a call the engine refused itself. `tool` names the tool. |
+| `unexpected_tool` | `not_granted`: a tool the run was not granted. `wrong_toolset`: the engine loaded another set of tools. |
+| `driver_failed` | `exit`: the engine exited with an error. `engine_error`: the engine reported an error. `too_large`: a Docker Agent one-shot reply past 2 MiB, which keeps this code where other replies answer `response_too_large`. `disconnected`: the stream broke. `setup`: Manager could not prepare the call. |
+| `response_too_large` | `too_large`. |
+| `init_missing` | `empty`: no output. `out_of_order`: the first event was not the start. |
+
+`path` is a JSON Pointer built only from names the schema declares. `*`
+stands for any array item or any property the schema does not name, and
+a forbidden property points at its object, so a name only the answer holds
+never appears. A path over 512 bytes is left out and the reason stays.
 
 ### Local application API
 

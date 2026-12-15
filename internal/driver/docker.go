@@ -179,7 +179,12 @@ func (t *Task) runAgent(ctx context.Context, lease *os.File, body []byte, schema
 	events := &agentEvents{task: t, pending: make(map[string]string)}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
 	if cmd.Run() != nil {
-		return nil, errors.New("driver_failed")
+		// The one-shot reply has always failed as driver_failed past the
+		// size limit; its cause says so.
+		if events.overflow {
+			return nil, fail("driver_failed", "too_large")
+		}
+		return nil, fail("driver_failed", "exit")
 	}
 	return events.result(schema)
 }

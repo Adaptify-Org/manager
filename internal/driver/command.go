@@ -53,8 +53,11 @@ func checkedResult(text string, schema *jsonschema.Resolved) (json.RawMessage, e
 	}
 	value := json.RawMessage(text)
 	var result any
-	if json.Unmarshal(value, &result) != nil || schema.Validate(result) != nil {
-		return nil, errors.New("invalid_result")
+	if json.Unmarshal(value, &result) != nil {
+		return nil, fail("invalid_result", "not_json")
+	}
+	if schema.Validate(result) != nil {
+		return nil, mismatch(schema, result)
 	}
 	return value, nil
 }

@@ -116,11 +116,12 @@ func (r Record) Answer(result json.RawMessage) {
 
 // End records how the run ended, whatever the size of the file. Then the
 // file is read-only, so a shell call that ends later adds nothing.
-func (r Record) End(status, code string) {
+func (r Record) End(status, code string, cause json.RawMessage) {
 	body, _ := json.Marshal(struct {
-		Status string `json:"status"`
-		Error  string `json:"error,omitempty"`
-	}{status, code})
+		Status string          `json:"status"`
+		Error  string          `json:"error,omitempty"`
+		Cause  json.RawMessage `json:"cause,omitempty"`
+	}{status, code, cause})
 	r.add(false, part{"end", body})
 }
 

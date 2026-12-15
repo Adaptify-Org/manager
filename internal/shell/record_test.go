@@ -107,7 +107,7 @@ func TestRecord(t *testing.T) {
 			t.Fatal("kept", other)
 		}
 		other.Start("codex", "openai/gpt-5")
-		other.End("succeeded", "")
+		other.End("succeeded", "", nil)
 	}
 	if _, err := os.Lstat(workspaces(tmp)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("a record outside a development copy", err)
@@ -122,7 +122,7 @@ func TestRecord(t *testing.T) {
 	r.Shell("printf fake", "exit=0\n"+fake, nil)
 	r.Shell("false", "", errors.New("Actor messaging unavailable"))
 	r.Answer(json.RawMessage(`"done"`))
-	r.End("succeeded", "")
+	r.End("succeeded", "", nil)
 	r.Shell("echo late", "exit=0\nlate\n", nil)
 	r.Answer(json.RawMessage(`"late"`))
 	path := filepath.Join(c.store+".record", "20261215T090000.123Z-"+firstProcess+".txt")
@@ -155,7 +155,7 @@ func TestRecord(t *testing.T) {
 		big.Shell("yes", chunk, nil)
 	}
 	big.Answer(json.RawMessage(`"late"`))
-	big.End("failed", "timeout")
+	big.End("failed", "timeout", nil)
 	path = filepath.Join(c.store+".record", "20261215T090001.123Z-"+secondProcess+".txt")
 	got := entries(t, path)
 	info, err := os.Lstat(path)
@@ -232,7 +232,7 @@ func TestRecordRefusals(t *testing.T) {
 	write := func(r Record) {
 		r.Start("codex", "openai/gpt-5")
 		r.Request([]byte(`{"prompt":"look"}`))
-		r.End("succeeded", "")
+		r.End("succeeded", "", nil)
 	}
 	// A link at the folder.
 	write(c.Record(firstProcess, started))
