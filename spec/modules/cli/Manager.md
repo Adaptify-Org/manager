@@ -79,3 +79,18 @@ Ensures:
 - Inspect reports supports_candidate_handover for an Actor with separate instances, a persistent shell and a development project, and supports_session_capture when that Actor is also a model Actor (AC-0015)
 
 Stamp: d7c4f227df3d
+
+## login
+
+    login(project, account) -> Ok(ready) | Err(reason)
+    reads   projects
+
+Requires: none
+
+Ensures:
+- Runs the account's own Docker Agent setup on the operator's terminal with the account's chatgpt subfolder as its config folder, and prints ready only when the sign-in file is there afterwards
+- Cleans the subfolder before and after the setup as before an engine start, and refuses with login_folder_unclean or connection_unsafe as such a start would
+- Answers account_unknown for an account the project's connections do not define, and connection_invalid for one that is not a Docker Agent account a chatgpt/ provider names, running nothing
+- Answers login_required when the setup ends without a sign-in, and engine_unavailable when the engine cannot start
+
+Stamp: 3e58bce04037
