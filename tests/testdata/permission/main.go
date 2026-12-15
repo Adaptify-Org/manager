@@ -167,7 +167,8 @@ func main() {
 	}
 	if tool == "continue" {
 		// Run 1 ends on its notes and run 2 replies from them. Forever
-		// continues until Manager refuses.
+		// continues until Manager refuses. Only the prompt asks for it,
+		// since the notes it leaves reach later tasks' input too.
 		call := func(name, command string) string {
 			args := map[string]string{}
 			if name == "shell" {
@@ -181,7 +182,7 @@ func main() {
 		}
 		answer := "final reply"
 		switch {
-		case strings.Contains(string(data), "forever"):
+		case strings.Contains(string(data), "continue fixture forever"):
 			call("shell", "echo forever >MEMORY.md")
 			answer = call("continue", "")
 		case !strings.Contains(string(data), "This is run 2 of the same task"):
