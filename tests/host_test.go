@@ -90,8 +90,8 @@ func TestHostShell(t *testing.T) {
 	if err := first.Run(); err != nil {
 		t.Fatal(err, out.String())
 	}
-	inOrder(t, out.String(), `^\$ pwd \(\+1 more line\)$`, `^exit 0$`, `^\$ head -c 17000 /dev/zero \| tr '\\0' x$`, `^exit 0$`,
-		`^\$ printf 'host-note-marker\\n' >"\$MANAGER_NOTES"$`, `^exit 0$`, `^\$ echo erased\\x1b\[2K\\x0d\$ true$`, `^exit 0$`,
+	inOrder(t, out.String(), `^\$ pwd \(\+1 more line\)$`, `^exit 0$`, `^\$ head -c 17000 /dev/zero \| tr '\\\\0' x$`, `^exit 0$`,
+		`^\$ printf 'host-note-marker\\\\n' >"\$MANAGER_NOTES"$`, `^exit 0$`, `^\$ echo erased\\x1b\[2K\\x0d\$ true$`, `^exit 0$`,
 		`^exit=0$`, `^`+regexp.QuoteMeta(folder)+`$`, `^from-login-profile$`, meterPattern)
 	if strings.ContainsAny(out.String(), "\x1b\r") {
 		t.Fatalf("a command reached the terminal raw: %q", out.String())
@@ -159,6 +159,72 @@ func TestHostShell(t *testing.T) {
 	for syscall.Kill(pid, 0) == nil {
 		if ctx.Err() != nil {
 			t.Fatal("Ctrl-C left the command running")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A second Ctrl-C before a turn has ended ends Manager at once with status
+// 130 and kills the turn's processes, here one in the engine's group that
+// ignores the SIGTERM of the first Ctrl-C and would otherwise outlive
+// Manager.
+// Verifies: S1.13.1.
+func TestHostShellSecondInterrupt(t *testing.T) {
+	s, _, login, folder, env := hostSandbox(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	var out bytes.Buffer
+	cmd := talk(ctx, s, folder, env, &out)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(stdin, "host fixture stuck\n")
+	// await waits for the fixture to write the file at path.
+	await := func(path string) string {
+		for data, _ := os.ReadFile(path); !bytes.HasSuffix(data, []byte("\n")); data, _ = os.ReadFile(path) {
+			if ctx.Err() != nil {
+				t.Fatal("no", path, out.String())
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		return read(t, path)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(await(filepath.Join(login, "stuck"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A failed run must not leave the process behind for ten minutes.
+	t.Cleanup(func() {
+		if t.Failed() {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	// The first Ctrl-C has reached the turn once the engine has its SIGTERM.
+	for _, err := os.Stat(filepath.Join(login, "terminated")); err != nil; _, err = os.Stat(filepath.Join(login, "terminated")) {
+		if ctx.Err() != nil {
+			t.Fatal("the first Ctrl-C did not stop the turn", out.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	err = cmd.Wait()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 130 || ctx.Err() != nil {
+		t.Fatal("a second Ctrl-C did not end Manager", err, out.String())
+	}
+	inOrder(t, out.String(), "^killed: a second Ctrl-C killed the turn's processes and ended Manager; run manager session terminal to talk again$")
+	for syscall.Kill(pid, 0) == nil {
+		if ctx.Err() != nil {
+			t.Fatal("the turn's process outlived Manager")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

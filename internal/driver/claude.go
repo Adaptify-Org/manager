@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -116,6 +117,38 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 		"CLAUDE_CONFIG_DIR=" + c.ConfigDir, "ENABLE_TOOL_SEARCH=false", "DISABLE_AUTOUPDATER=1", "USER=" + account.Username,
 	}, claudeTimeouts...)
 	return cmd, nil
+}
+
+// running holds the process group of each Claude CLI that a task of this
+// Manager process runs, until the group has ended.
+var running = struct {
+	sync.Mutex
+	groups map[int]bool
+}{groups: make(map[int]bool)}
+
+// tracked holds a CLI's group in running until the returned function is
+// called.
+func tracked(pgid int) func() {
+	running.Lock()
+	defer running.Unlock()
+	running.groups[pgid] = true
+	return func() {
+		running.Lock()
+		defer running.Unlock()
+		delete(running.groups, pgid)
+	}
+}
+
+// KillGroups ends at once, with SIGKILL, the group of every Claude CLI a
+// task of this process still runs, its tool server included, as a stop
+// does when the grace period is over. It is for a Manager that the
+// operator ends before its turn has ended, after a stop sent SIGTERM.
+func KillGroups() {
+	running.Lock()
+	defer running.Unlock()
+	for pgid := range running.groups {
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	}
 }
 
 // endGroup sends SIGTERM to a process group, then SIGKILL to whatever is
@@ -251,7 +284,10 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	stderr := captureStderr(cmd)
 	// Its words are read once the run's group has ended, below.
 	defer func() { t.words.stderr = stderr(err != nil) }()
-	err = cmd.Run()
+	if err = cmd.Start(); err == nil {
+		defer tracked(cmd.Process.Pid)()
+		err = cmd.Wait()
+	}
 	// What the CLI left running, its tool server included, gets the grace
 	// period to finish, so no command outlives the task.
 	if cmd.Process != nil {

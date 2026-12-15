@@ -75,9 +75,11 @@ func (o options) permissions() error {
 		if len(rows) == 0 {
 			fmt.Println("No matching permission requests or active grants.")
 		}
+		// The model chose the target and the reason; the operator decides
+		// on what this list shows, so each field shows in visible form.
 		for _, row := range rows {
-			fmt.Printf("%s  %s  %s  %s → %s  %s  %s %s  process=%s\n", row.ID, row.Project, row.Tool,
-				row.requester(), targetLabel(row.Permission), row.Reason, row.State, row.Scope, row.Process)
+			fmt.Printf("%s  %s  %s  %s → %s  %s  %s %s  process=%s\n", visible(row.ID), visible(row.Project), visible(row.Tool),
+				visible(row.requester()), visible(targetLabel(row.Permission)), visible(row.Reason), row.State, row.Scope, visible(row.Process))
 		}
 		return nil
 	}
@@ -99,8 +101,8 @@ func (o options) permissions() error {
 				if o.json {
 					return output(row)
 				}
-				fmt.Printf("Private configuration in %s, only %s → %s\n%s\n%s\n", owner.Name, row.requester(), targetLabel(row.Permission),
-					row.Preview.File, row.Preview.Content)
+				fmt.Printf("Private configuration in %s, only %s → %s\n%s\n%s\n", visible(owner.Name), visible(row.requester()), visible(targetLabel(row.Permission)),
+					visible(row.Preview.File), visibleLines(row.Preview.Content))
 				fmt.Printf("To approve, run manager approve %s --always --confirm %s\n", row.ID, row.Preview.Confirm)
 				return nil
 			}

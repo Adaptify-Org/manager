@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -356,6 +357,23 @@ func main() {
 			// A command that only Ctrl-C ends names its process first.
 			run("echo $$ >held; exec sleep 600")
 			os.Exit(37)
+		case strings.Contains(string(data), "host fixture stuck"):
+			// A process of the engine's group that a stop's SIGTERM does not
+			// end names itself. The engine notes that SIGTERM and waits on:
+			// only a kill ends this turn before its grace period is over.
+			terms := make(chan os.Signal, 1)
+			signal.Notify(terms, syscall.SIGTERM)
+			login := os.Getenv("CLAUDE_CONFIG_DIR")
+			stuck := exec.Command("/bin/sh", "-c", `trap '' TERM; echo $$ >"$1"; exec sleep 600`, "stuck", filepath.Join(login, "stuck"))
+			if stuck.Start() != nil {
+				os.Exit(39)
+			}
+			<-terms
+			if os.WriteFile(filepath.Join(login, "terminated"), nil, 0600) != nil {
+				os.Exit(40)
+			}
+			stuck.Wait()
+			os.Exit(41)
 		case strings.Contains(string(data), "host fixture notes"):
 			// The notes an earlier run wrote come back at this start.
 			if !strings.Contains(string(data), "host-note-marker") {

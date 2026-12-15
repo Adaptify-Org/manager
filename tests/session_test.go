@@ -199,6 +199,64 @@ func TestSessionIdleInterrupt(t *testing.T) {
 	}
 }
 
+// The end of input while a turn runs lets the turn finish and print its
+// answer first, as before, and then ends the session cleanly. A last line
+// with no line break is a turn too.
+// Verifies: F1.13, S1.13.1.
+func TestSessionEndOfInput(t *testing.T) {
+	s := newSandbox(t)
+	path := s.register("chat", "docker-agent")
+	dir := t.TempDir()
+	// The engine holds its turn open until the test lets it go on, for at
+	// most ten seconds: 500 waits of 20 ms.
+	body := strings.Replace(chatCLI, `echo '{"type":"token_usage"`, `count=0
+while ! test -f "$DOCKER_AGENT_DATA_DIR/continue"; do
+  count=$((count+1))
+  test "$count" -lt 500 || exit 9
+  sleep 0.02
+done
+echo '{"type":"token_usage"`, 1)
+	exe := script(t, dir, "docker-agent", body)
+	write(t, path, fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
+`, exe, dir))
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := s.command(ctx, "session", "chat")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes bytes.Buffer
+	cmd.Stderr = &notes
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(stdin, "is this new?\n")
+	// The answer's first word shows the turn running; the input ends then.
+	answer := bufio.NewReader(stdout)
+	if word, err := answer.Peek(len("fresh")); err != nil || string(word) != "fresh" {
+		t.Fatal(string(word), err)
+	}
+	stdin.Close()
+	write(t, filepath.Join(dir, "continue"), "")
+	rest, _ := io.ReadAll(answer)
+	if err := cmd.Wait(); err != nil || string(rest) != "fresh\n" || !regexp.MustCompile(`^Manager meter: .*\n$`).MatchString(notes.String()) {
+		t.Fatalf("%v %q %q", err, rest, notes.String())
+	}
+	answers, meters := s.chat("is this new?\nlast words, no line break", "session", "chat")
+	if answers != "fresh\nfresh" || strings.Count(meters, "Manager meter: ") != 2 {
+		t.Fatalf("%q %q", answers, meters)
+	}
+}
+
 // A JSON client's stream keeps its bytes and its ending as master 3da98de
 // wrote them: the events of two turns, with their IDs left out, and at the
 // end of input a clean exit. Ctrl-C between turns still waits for the next

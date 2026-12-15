@@ -489,13 +489,17 @@ does; standard output holds the answers byte for byte as before. A turn
 whose run keeps a [record](#read-the-record-of-earlier-runs) shows each
 shell command as it starts, as `$` and its first line with a count of
 any more lines, then its end: `exit` and the status, or `failed:` and
-the error. Control characters in them show as escapes such as `\x1b`,
-so a command cannot erase or hide its own line. After every turn that
-ran, one line says what the turn used and how long it took, in the form
-of the Actor's [own meter](#the-actors-own-meter), such as
+the error. Control characters in them, and in every field of a permission
+prompt, show as escapes such as `\x1b`, and a backslash shows doubled,
+so neither a command nor a path the model chose can erase or hide a
+line. After every turn that ran, one line says what the turn used and
+how long it took, in the form of the Actor's
+[own meter](#the-actors-own-meter), such as
 `Manager meter: 1 model call, 15 tokens, 3s elapsed`. Ctrl-C ends the
-running turn and keeps the conversation; with no turn running it ends the
-conversation at once, as the end of input (Ctrl-D) does. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
+running turn and keeps the conversation; a second Ctrl-C before that turn
+has ended kills its processes and ends Manager at once with status 130.
+With no turn running Ctrl-C ends the conversation at once, as the end of
+input (Ctrl-D) does. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
 account of every turn, as a request's `model` and `account` do. A
 `--json` client gets only the events below.
 

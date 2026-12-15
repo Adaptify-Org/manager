@@ -96,7 +96,7 @@ One project
   session ACTOR in text mode shows each shell command a recorded run starts,
   its exit and a meter line after every turn that ran, on standard error.
   Ctrl-C ends the running turn, or the session when none runs, as the end
-  of input does.
+  of input does. A second Ctrl-C during a turn kills it and ends Manager.
   --model and --account choose for it. It is the only way to talk to an
   Actor with a host shell.
   compose ps shows the current team, including idle Actors.
