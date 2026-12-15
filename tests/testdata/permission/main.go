@@ -242,6 +242,10 @@ func main() {
 		if strings.Contains(string(data), `"record":"$MANAGER_RECORD in your shell holds Manager's record of your earlier runs`) == strings.Contains(string(data), "record fixture first") {
 			os.Exit(29)
 		}
+		// A run that removed earlier runs' files says how many, and only then.
+		if strings.Contains(string(data), "Manager removed the files of 1 earlier run, oldest first, to keep this record within 1 GiB.\"") != strings.Contains(string(data), "record fixture pruned") {
+			os.Exit(33)
+		}
 		// A session turn reads its earlier turns from the record, not a replay.
 		if strings.Contains(string(data), "Earlier turns") {
 			os.Exit(32)

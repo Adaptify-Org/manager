@@ -213,6 +213,32 @@ func TestRecordPrune(t *testing.T) {
 	}
 }
 
+// The line names how many earlier runs Start removed, even when the folder
+// was made by another Process after this one's record was set up.
+// Verifies: F1.25.
+func TestRecordPrunedLine(t *testing.T) {
+	tmp, source := developmentSource(t)
+	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{13})
+	started := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	r := c.Record(firstProcess, started)
+	if _, ok := r.Line(); ok {
+		t.Fatal("a line before any record")
+	}
+	other := c.Record(strings.Repeat("B", 26), started.Add(-time.Hour))
+	other.Start("codex", "openai/gpt-5")
+	if other.removed != 0 {
+		t.Fatal("pruned a folder within its bound")
+	}
+	for _, name := range []string{"20000101T000000.000Z-A.txt", "20000101T000001.000Z-A.txt"} {
+		sized(t, filepath.Join(c.store+".record", name), recordLimit/2+1)
+	}
+	r.Start("codex", "openai/gpt-5")
+	line, ok := r.Line()
+	if !ok || line != recordLine+" Manager removed the files of 1 earlier run, oldest first, to keep this record within 1 GiB." {
+		t.Fatal(ok, line)
+	}
+}
+
 // Manager writes a record only into a private folder of its own, never
 // through a link or into a directory, and starts no file over one that is
 // already there.

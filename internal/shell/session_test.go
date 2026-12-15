@@ -301,8 +301,9 @@ func TestDevelopmentOutput(t *testing.T) {
 }
 
 // Output past the limit is saved whole to a new private file named in the
-// answer. A folder or file Manager cannot make its own, or a write that
-// fails, leaves the output unsaved and the answer whole otherwise.
+// answer. A folder or file Manager cannot make its own, a write that
+// fails, or a folder of full output at its bound leaves the output unsaved
+// and the answer whole otherwise.
 // Verifies: F1.21.
 func TestOutputFile(t *testing.T) {
 	dir := t.TempDir()
@@ -398,6 +399,33 @@ func TestOutputFile(t *testing.T) {
 	if info, err := os.Lstat(path); err != nil || info.Size() != outputCap || !ok || !strings.HasPrefix(got, "exit=0\na\nzzz") ||
 		!strings.Contains(got, held) || !strings.HasSuffix(got, " "+quote(path)+"]") || len(got) > limit {
 		t.Fatal(err, got[max(0, len(got)-400):])
+	}
+	// A copy's files of full output stay within outputFolder: a new file
+	// starts only while a whole one fits. Past that the output is not
+	// saved, the answer says why, and the command runs on.
+	full := filepath.Join(dir, "full")
+	if os.Mkdir(full, 0700) != nil {
+		t.Fatal("fixture")
+	}
+	earlier := filepath.Join(full, "earlier.txt")
+	for size, saved := range map[int64]bool{outputFolder - outputCap: true, outputFolder - outputCap + 1: false} {
+		if err := os.WriteFile(earlier, nil, 0600); err != nil || os.Truncate(earlier, size) != nil {
+			t.Fatal("fixture", err)
+		}
+		path := filepath.Join(full, fmt.Sprint(size, ".txt"))
+		b := write(path, whole)
+		_, _, notes := shortened(t, answer(b), "exit=0\n", whole)
+		_, err := os.Lstat(path)
+		if saved {
+			if err != nil || b.full {
+				t.Fatal("refused a file that fits", err)
+			}
+			os.Remove(path)
+			continue
+		}
+		if want := fmt.Sprintf("[Full output not saved: %d bytes, 3000 lines. This run's files of full output already hold the 1 GiB a copy keeps until your next task. Narrow the command, or send its output to a file and read parts of it.]", len(whole)); notes != want || !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("saved past the folder's bound", notes, err)
+		}
 	}
 }
 

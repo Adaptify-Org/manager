@@ -399,11 +399,12 @@ type output struct {
 	last   byte
 	// path names the file that receives all of a development command's
 	// output once it passes the limit. saved reports that the file holds
-	// it all; lost that it could not.
+	// it all; lost that it could not; full that its folder had no room.
 	path  string
 	file  *os.File
 	saved bool
 	lost  bool
+	full  bool
 }
 
 // room is the most of the output the answer shows.
@@ -413,6 +414,13 @@ func (w *output) room() int {
 	}
 	return limit
 }
+
+// outputFolder bounds the files of full output one copy keeps until its
+// next task, as recordLimit bounds its record, so a run of unlimited
+// duration cannot fill the host's disk with them. A new file starts only
+// while the folder has room for a whole one; otherwise the output is not
+// saved, the answer says why, and the command runs on.
+const outputFolder = 1 << 30
 
 // outputCap bounds the file that keeps one development command's output
 // until the next task, so a runaway command cannot fill the host's disk.
@@ -467,6 +475,9 @@ func (w *output) shorten(status, stop string) string {
 	// The example reads about half the room from the first line left out.
 	notes := func(first, end int) string {
 		note := fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
+		if w.full {
+			note = fmt.Sprintf("[Full output not saved: %d bytes, %s. This run's files of full output already hold the 1 GiB a copy keeps until your next task. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
+		}
 		if w.saved && w.capped {
 			note = fmt.Sprintf("[Full output: %d bytes, %s. Its first %d bytes, %s, are in %s, kept until your next task; the other %d bytes were not saved. Read parts of it, for example: sed -n '%d,%dp' %s]", w.size, plural(lines, "line"), outputCap, plural(w.filed, "line"), w.path, w.size-outputCap, min(first, w.filed), min(end, w.filed), quote(w.path))
 		} else if w.saved {
@@ -608,6 +619,10 @@ func (w *output) open() {
 		w.lost = true
 		return
 	}
+	if folderSize(dir) > outputFolder-outputCap {
+		w.lost, w.full = true, true
+		return
+	}
 	f, err := os.OpenFile(w.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		w.lost = true
@@ -617,6 +632,21 @@ func (w *output) open() {
 	if _, err := f.Write(w.buf.Bytes()); err != nil {
 		w.drop()
 	}
+}
+
+// folderSize adds up the regular files in dir.
+func folderSize(dir string) int64 {
+	files, err := os.ReadDir(dir)
+	var total int64
+	for _, file := range files {
+		if info, e := file.Info(); e == nil && info.Mode().IsRegular() {
+			total += info.Size()
+		}
+	}
+	if err != nil {
+		return outputFolder
+	}
+	return total
 }
 
 // drop removes a file that cannot hold all the output.

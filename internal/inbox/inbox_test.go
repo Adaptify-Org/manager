@@ -113,10 +113,20 @@ func TestBounds(t *testing.T) {
 			t.Fatal(m)
 		}
 	}
-	// One message has no bound of its own: it may take the whole queue,
-	// and past the queue's bound the sender is told inbox_full.
-	if _, err := q.Notify(Message{ID: "long", Body: strings.Repeat("x", maxBytes+1)}, time.Now()); err == nil || err.Error() != "inbox_full" {
-		t.Fatal(err)
+	// One message has no bound of its own: it may take the whole queue.
+	// One that alone passes the queue's bound is too large, on every
+	// retry, while a full queue says inbox_full.
+	for range 2 {
+		if _, err := q.Notify(Message{ID: "long", Body: strings.Repeat("x", maxBytes+1)}, time.Now()); err == nil || err.Error() != "message_too_large" {
+			t.Fatal(err)
+		}
+	}
+	whole := Message{ID: "fits", Body: strings.Repeat("x", maxBytes-64)}
+	if fits([]entry{{Update: whole}}) == false {
+		t.Fatal("the test message does not fit alone")
+	}
+	if _, err := q.Notify(whole, time.Now()); err != nil || q.Ack("fits") != nil {
+		t.Fatal("refused a message that fits alone", err)
 	}
 	if _, err := q.Notify(Message{ID: "whole", Body: strings.Repeat("x", 4096)}, time.Now()); err != nil || q.Ack("whole") != nil {
 		t.Fatal("refused a message past the old 1 KiB", err)

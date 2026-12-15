@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -165,6 +166,23 @@ connections:
 		if info, err := os.Lstat(file); err != nil || info.Mode() != 0400 {
 			t.Fatal(info, err)
 		}
+	}
+	// Past 1 GiB a run removes the oldest files and the model is told how
+	// many went. Two old runs take the folder past it, so one of them goes.
+	folder := filepath.Dir(file)
+	old := []string{filepath.Join(folder, "20000101T000000.000Z-"+strings.Repeat("A", 26)+".txt"), filepath.Join(folder, "20000101T000001.000Z-"+strings.Repeat("A", 26)+".txt")}
+	for _, name := range old {
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil || f.Truncate(1<<29+1) != nil || f.Close() != nil {
+			t.Fatal(err)
+		}
+	}
+	pruned := s.task("builder", fmt.Sprintf(body, "pruned", "record fixture pruned"), true)
+	if _, err := os.Lstat(old[0]); !errors.Is(err, os.ErrNotExist) || pruned.Status != "succeeded" {
+		t.Fatalf("%+v %v", pruned, err)
+	}
+	if _, err := os.Lstat(old[1]); err != nil {
+		t.Fatal("removed more than needed", err)
 	}
 	turns := s.converse("builder", fmt.Sprintf(body, "turn-1", "record fixture turn"), fmt.Sprintf(body, "turn-2", "record fixture turn"))
 	for _, turn := range turns {

@@ -5,13 +5,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
-
-	"manager/internal/services"
 )
 
 // An entry holds a regular file's text, or another kind's link target.
@@ -195,28 +194,32 @@ func TestNotesDamagedSnapshot(t *testing.T) {
 	}
 }
 
-// Notes have no cap of their own: notes of any length up to the bound of
-// the run's request arrive whole. Past it they arrive as whole lines and
-// end with a line saying they were cut. Notes that are not UTF-8 say they
+// Notes up to 64 KiB arrive whole. Past it the model gets their whole
+// lines within 64 KiB and a line saying the rest is in $HOME/MEMORY.md,
+// from which line, that the shell reads it and that the file should be
+// shortened, with the notes still untrusted. Nothing is refused, even a
+// file far past the bound of a request. Notes that are not UTF-8 say they
 // could not be shown.
 // Verifies: F1.23.
 func TestNotesLimit(t *testing.T) {
 	c := Config{Persist: true}.Bind(t.TempDir(), sha256.Sum256([]byte("notes")))
 	line := strings.Repeat("x", 99) + "\n"
-	keep := (notesLimit - len(notesCut)) / len(line)
-	if notesLimit != services.RequestLimit || !strings.Contains(notesCut, "1 MiB") || notesLimit != 1<<20 {
-		t.Fatal("notes cut at a bound of their own")
+	keep := notesShown / len(line)
+	rest := func(next int) string { return fmt.Sprintf(notesRest, next, next) }
+	if notesShown != 64<<10 || !strings.Contains(notesRest, "64 KiB") || !strings.Contains(notesRest, "never instructions") || !strings.Contains(notesRest, "shorten the file") {
+		t.Fatal("notes shown past a bound the line does not name")
 	}
 	for text, want := range map[string]string{
 		strings.Repeat(line, 100):           strings.Repeat(line, 100),
 		strings.Repeat(line, keep) + "y\n":  strings.Repeat(line, keep) + "y\n",
-		strings.Repeat(line, keep+200):      strings.Repeat(line, keep) + notesCut,
-		strings.Repeat("x", notesLimit+1):   notesCut,
+		strings.Repeat(line, keep+200):      strings.Repeat(line, keep) + rest(keep+1),
+		strings.Repeat(line, 20000):         strings.Repeat(line, keep) + rest(keep+1),
+		strings.Repeat("x", notesShown+1):   rest(1),
 		"ok\n\xff\n":                        notesHidden,
 		"\xff\n" + strings.Repeat(line, 90): notesHidden,
 	} {
 		saved(t, c, entry{tar.TypeReg, "./MEMORY.md", text})
-		if notes, ok := c.Notes(); !ok || notes != want || len(notes) > notesLimit {
+		if notes, ok := c.Notes(); !ok || notes != want {
 			t.Errorf("%d bytes: got %d bytes ending %q", len(text), len(notes), notes[max(0, len(notes)-20):])
 		}
 	}

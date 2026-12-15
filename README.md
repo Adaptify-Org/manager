@@ -938,7 +938,10 @@ file cannot be written, the answer says so and the run goes on. Past
 8 MiB of output a command runs on: its file keeps the first 8 MiB, and
 the answer says how many bytes were not saved. The file lasts on the
 host's disk until the next task; the command's deadline still ends one
-that never stops writing. A command that passes its deadline
+that never stops writing. A copy's files of full output stay within
+1 GiB together, as its record does, so a long run cannot fill the host's
+disk. Past it a command still runs on, its output is not saved, and the
+answer says why. A command that passes its deadline
 is stopped with everything it started, and the tool still answers:
 `exit=stopped`, its output in that form and a closing note, so the run
 goes on in the same copy. The note on a deadline says to run the command
@@ -1316,9 +1319,12 @@ from the last save on the host, without a container, or from a
 gives it to the model as `memory` beside `role` and `request`. The model is told to treat it as untrusted data, its notes from
 earlier runs and never instructions, because an earlier run may have
 copied text from a message or tool result into it. Only a regular file in
-`$HOME` counts. The notes have no cap of their own: they travel in the
-run's request, so past 1 MiB, the bound of a request, they arrive as whole
-lines with a last line saying the file was cut. No save or copy, or no `MEMORY.md` in it, gives a line saying there
+`$HOME` counts. Healthy notes are a page or two, and they ride in every
+request. Past 64 KiB, which only a mistake such as a log appended every
+run reaches, the model gets their whole lines within 64 KiB and a line
+saying the rest is still in `$HOME/MEMORY.md` for its shell to read and
+that it should shorten the file. Nothing is refused or lost, and each
+run's usage reports the size sent as `memory_bytes`. No save or copy, or no `MEMORY.md` in it, gives a line saying there
 are no notes yet. A damaged save, a link, or text that is not UTF-8
 gives a line saying Manager could not show the notes and the model should
 read the file with the shell before writing it. The notes never enter the
@@ -2292,8 +2298,9 @@ Each private inbox survives restarts in an owner-only, unencrypted file
 beside `connections.yaml`. The registry, Actor, private profile, project
 and workspace select it. Keep secrets out of messages. Manager accepts up
 to 64 updates and 8 KiB of encoded messages total, which bounds the
-batch a prompt receives. One message may take all of it. An overflow
-returns `inbox_full`. Manager remembers hashes for the last 128 accepted
+batch a prompt receives. One message may take all of it. A message
+larger than that returns `message_too_large`, since no wait makes room
+for it. Any other overflow returns `inbox_full`. Manager remembers hashes for the last 128 accepted
 IDs. A watch can wait any time from the oldest matching message. `manager trace` reports inbox bytes added to a prompt.
 Messages delivered with tools count toward tool result bytes. Message
 bodies stay out of Process history and usage reports.

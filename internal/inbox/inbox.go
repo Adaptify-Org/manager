@@ -21,7 +21,8 @@ import (
 // every update, and a ready batch goes whole into the model's request. So
 // a queue holds at most maxMessages messages and maxBytes of their JSON; a
 // sender past either gets inbox_full and keeps its message to send again.
-// A single message may take all of maxBytes.
+// A single message may take all of maxBytes; one that alone passes it
+// gets message_too_large, since no wait would make room for it.
 const (
 	maxMessages = 64
 	maxBytes    = 8192
@@ -123,6 +124,9 @@ func (q *Queue) Notify(m Message, now time.Time) (bool, error) {
 	}
 	if !m.valid() {
 		return false, errors.New("invalid_notification")
+	}
+	if !fits([]entry{{Update: m}}) {
+		return false, errors.New("message_too_large")
 	}
 	data, _ := json.Marshal(m)
 	token := receipt{ID: digest([]byte(m.ID)), Hash: digest(data)}

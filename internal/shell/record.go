@@ -98,11 +98,12 @@ func (r Record) Kept() bool {
 }
 
 // Line returns the line that tells the model where the record is, and
-// how many earlier runs Start removed. It is there only when the folder
-// existed before this Process.
+// how many earlier runs Start removed. It is there when the folder existed
+// before this Process, or when Start removed files another Process wrote
+// since.
 func (r Record) Line() (string, bool) {
 	if r.removed > 0 {
-		return recordLine + fmt.Sprintf(recordPruned, plural(r.removed, "earlier run")), r.earlier
+		return recordLine + fmt.Sprintf(recordPruned, plural(r.removed, "earlier run")), true
 	}
 	return recordLine, r.earlier
 }
@@ -117,7 +118,7 @@ func (r *Record) Start(provider, model string) {
 		Model    string `json:"model,omitempty"`
 	}{r.process, r.started.UTC().Format(time.RFC3339Nano), provider, model})
 	r.add(true, part{"start", body})
-	if r.name != "" {
+	if r.dir != "" {
 		r.removed = prune(r.dir, r.name)
 	}
 }
