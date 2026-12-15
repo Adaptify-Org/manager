@@ -39,7 +39,7 @@ func (o options) task() error {
 		}
 		if o.args[0] == "login" {
 			if err := driver.SignIn(p.Dir, o.args[1], os.Environ(), os.Stdin, os.Stdout, os.Stderr); err != nil {
-				return err
+				return errors.New(err.Error() + driver.CauseOf(err).Text())
 			}
 			fmt.Println("ready")
 			return nil

@@ -2309,7 +2309,7 @@ prompt or a credential.
 | --- | --- |
 | `invalid_result` | `not_json`: the answer is not JSON. `type`, `missing`, `unexpected` (a property the schema forbids) or `value`: the answer breaks the schema at `path`. `absent`: the Claude CLI gave no object. |
 | `invalid_response` | `empty`: no output. `unreadable`: a line that is not an event. `unknown_event`: an event type Manager does not know. `out_of_order`: an event where none can come. `other_session`: an event of another session. `cut_off`: the reply ended before its end. `unfinished`: the engine stopped early or with a call open. `no_answer`: a blank answer. |
-| `tool_failed` | `invalid_arguments`: the arguments did not fit the tool. `interrupted`: the call ended with its task. `unavailable`: the teammate, inbox, board or grant it needs is gone or changed. `failed`: any other error. `unreported`: the engine reported a failure Manager's tool server did not, such as a call the engine refused itself. `tool` names the tool. |
+| `tool_failed` | `invalid_arguments`: the arguments did not fit the tool. `interrupted`: the call ended with its task. `unavailable`: the teammate, inbox, board or grant it needs is gone or changed. `failed`: any other error. `unreported`: the engine reported a failure Manager's tool server did not, such as a call the engine refused itself. `tool` names the tool. The word is the server's for that very call, which it knows by the Claude CLI's call id or by a Docker Agent call's tool and arguments. |
 | `unexpected_tool` | `not_granted`: a tool the run was not granted. `wrong_toolset`: the engine loaded another set of tools. |
 | `driver_failed` | `exit`: the engine exited with an error and no event of its own about it. `engine_error`: the engine reported an error in its stream. `no_result`: the engine exited with an error part way through its stream. `too_large`: a Docker Agent one-shot reply past 2 MiB, which keeps this code where other replies answer `response_too_large`. `disconnected`: the stream broke. `setup`: Manager could not prepare the call. |
 | `response_too_large` | `too_large`. |
@@ -2336,7 +2336,7 @@ the request:
 | `connection_unsafe` | `file`, `env_file`, `login_folder` or `signin_folder`: that file or folder is not private to this user. `granted_path` or `read_folder`: a granted path reaches a private one. |
 | `invalid_schema` | `not_object`: not a JSON object. `too_large`: over 64 KiB. `not_inline`: a reference or nesting past the inline rules. `keyword`: a keyword the schema library refuses. |
 | `invalid_input` | `fields`: unknown or mistyped input fields. `prompt`: a blank prompt. `unsupported`: a field this Actor's engine cannot take. |
-| `engine_unavailable` | `not_approved`: the connection does not approve that engine for this Actor. `check_failed`: the engine's check failed. `no_credential`: the engine found no credential for the model. |
+| `engine_unavailable` | `not_approved`: the connection does not approve that engine for this Actor. `check_failed`: the engine's check failed. `no_credential`: the engine found no credential for the model. `not_started`: `manager connection login` could not start the engine's sign-in setup. |
 | `handoff_unavailable` | `request`: the request's change fields do not fit together, or a session turn asked for a review. `unsupported`: this runner cannot hand changes over. `unknown_change`: no reviewable change matches. `stale`: the change moved since it was named. `copy_failed`: taking or staging the copy failed. `changed`: the Process or its copy changed during the handoff. `interrupted`: the run ended before the change was taken. |
 
 Some refusals must not tell whether something exists, so they share one
@@ -2352,13 +2352,18 @@ runs no model. `connection_unavailable` and
 
 When an engine run fails, Manager keeps what the engine itself said about
 it: the end of its stderr and the message of its error event, at most
-16 KiB of each, since only the end explains an error. These words may
-quote a provider's reply or name the account, so they stay in a file of
-mode 0600 beside the Process in the Manager home, and no result, event,
-history or record holds them. `manager trace ID` names the file after the
-failed Process's error, as `engine_output=PATH`. A resident Docker Agent
-server writes one stderr for all its turns, so its file holds the end of
-that stderr at the time of the failure.
+16 KiB of each, since only the end explains an error. Manager holds only
+that end in memory while the engine writes, so an engine that logs until
+its deadline fills neither memory nor disk. These words may quote a
+provider's reply or name the account, so they stay in a file of mode 0600,
+`ID.engine`, in the project's own folder inside the Manager home, and no
+result, event, history or record holds them. `manager trace ID` names the
+file after the failed Process's error, as `engine_output=PATH`. A project
+keeps at most 1 MiB of these files, about the last 30 failures: writing a
+new one removes the oldest, since they take the host's disk and only
+recent failures are worth diagnosing. A resident Docker Agent server
+writes one stderr for all its turns, so its file holds the end of that
+stderr at the time of the failure.
 
 ### Local application API
 

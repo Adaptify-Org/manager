@@ -44,10 +44,10 @@ Ensures:
 - A model task with a saved shell workspace starts on the Actor's own MEMORY.md notes as untrusted data, or on a line saying there are none yet. Only the model receives them. Other envelopes stay unchanged (AC-0013)
 - A model task on a development copy leaves a record of its request, shell calls, answer and end, which later runs of the same instance read but cannot change (AC-0016)
 - A failed task's result keeps its error code and adds a cause beside it: a fixed reason word, a place named only from the request's schema, or the failed Manager tool. Events, history, stats and the run record show the same cause
-- What an engine itself said about a failed run, the end of its stderr and its error message, stays in a private file beside the Process that only the operator's trace names
+- What an engine itself said about a failed run, the end of its stderr and its error message, stays in a private file in the project's folder that only the operator's trace names
 - A refused task's result names the broken rule beside its code in a fixed word. A refusal that hides whether something exists gives one word for the missing case and for another Actor's, project's or runner's
 
-Stamp: af292a99a1b3
+Stamp: 21731c712b91
 
 ## candidate
 

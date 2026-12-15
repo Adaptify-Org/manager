@@ -1,6 +1,10 @@
 package driver
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"maps"
 	"math"
@@ -46,24 +50,75 @@ func (c *Cause) Text() string {
 }
 
 // failure is a safe error code with its cause. Error returns the code
-// alone, so every caller that reads the code reads it unchanged.
+// alone, so every caller that reads the code reads it unchanged. call is
+// the key of a failed tool call, never shown.
 type failure struct {
 	code  string
 	cause Cause
+	call  string
 }
 
 func (f *failure) Error() string { return f.code }
 
-func fail(code, reason string) error { return &failure{code, Cause{Reason: reason}} }
+func fail(code, reason string) error { return &failure{code: code, cause: Cause{Reason: reason}} }
 
 // Fail returns a safe error code with a fixed reason word beside it, for
 // a refusal Manager decides outside this package. Its Error is the code.
 func Fail(code, reason string) error { return fail(code, reason) }
 
-// toolFailed names the granted tool whose call failed. The runtime adds
-// the word Manager's tool server recorded for it.
-func toolFailed(tool string) error {
-	return &failure{"tool_failed", Cause{Tool: "manager." + tool}}
+// toolFailed names the granted tool whose call failed and keys that call.
+// The runtime adds the word Manager's tool server recorded for the call.
+func toolFailed(tool, call string) error {
+	return &failure{"tool_failed", Cause{Tool: "manager." + tool}, call}
+}
+
+// FailedCall returns the key of the failed tool call a run's error names,
+// or "" when it names none.
+func FailedCall(err error) string {
+	var f *failure
+	if !errors.As(err, &f) {
+		return ""
+	}
+	return f.call
+}
+
+// CallKeys returns the keys of a call of tool, a Manager tool's full name,
+// that both its engine and Manager's tool server know. One is the engine's
+// own call id, where the engine sends it to the server, as the Claude CLI
+// does. Docker Agent sends none, so the other is the call's tool and
+// arguments. The server records a failure under each key the call has, and
+// the driver names the failed call by the key its engine allows, so a word
+// never passes from one call to another.
+func CallKeys(tool, id string, arguments []byte) []string {
+	return slices.DeleteFunc([]string{callID(id), callArgs(tool, arguments)}, func(k string) bool { return k == "" })
+}
+
+func callID(id string) string {
+	if id == "" {
+		return ""
+	}
+	return "id:" + id
+}
+
+// callArgs keys a call by its tool and arguments in one form: an object
+// without its null members, as Docker Agent sends them, with sorted keys.
+// Arguments are model text, so the key is their digest. Arguments that are
+// not an object give no key.
+func callArgs(tool string, arguments []byte) string {
+	if len(bytes.TrimSpace(arguments)) == 0 {
+		arguments = []byte("{}")
+	}
+	var args map[string]any
+	if json.Unmarshal(arguments, &args) != nil || args == nil {
+		return ""
+	}
+	maps.DeleteFunc(args, func(_ string, v any) bool { return v == nil })
+	form, err := json.Marshal(args)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(append([]byte(tool+"\x00"), form...))
+	return "args:" + hex.EncodeToString(sum[:])
 }
 
 // CauseOf returns the cause a run's error carries, or nil.
@@ -98,7 +153,7 @@ func mismatch(schema *jsonschema.Resolved, value any) error {
 	if len(c.Path) > maxPath {
 		c.Path = ""
 	}
-	return &failure{"invalid_result", c}
+	return &failure{code: "invalid_result", cause: c}
 }
 
 type diagnosis struct {

@@ -212,7 +212,7 @@ func claudeInput(body []byte) []byte {
 	return bytes.ReplaceAll(body, []byte("@"), []byte(`\u0040`))
 }
 
-func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schema *jsonschema.Resolved) (json.RawMessage, error) {
+func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schema *jsonschema.Resolved) (answer json.RawMessage, err error) {
 	dir, err := os.MkdirTemp("", "manager-task-")
 	if err != nil {
 		return nil, errors.New("workspace_failed")
@@ -249,8 +249,9 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]string), calls: make(map[string]bool), shaped: schema != nil}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
 	stderr := captureStderr(cmd)
+	// Its words are read once the run's group has ended, below.
+	defer func() { t.words.stderr = stderr(err != nil) }()
 	err = cmd.Run()
-	t.words.stderr = stderr()
 	// What the CLI left running, its tool server included, gets the grace
 	// period to finish, so no command outlives the task.
 	if cmd.Process != nil {
@@ -515,7 +516,7 @@ func (w *claudeEvents) consume(line []byte) {
 				delete(w.pending, block.CallID)
 				// The CLI refuses a mismatching shape and the model tries again.
 				if block.Failed && tool != claudeShape {
-					w.failure = toolFailed(tool)
+					w.failure = toolFailed(tool, callID(block.CallID))
 					return
 				}
 			case "text", "thinking", "redacted_thinking":

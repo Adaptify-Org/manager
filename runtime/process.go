@@ -63,7 +63,8 @@ type Process struct {
 	Usage      *driver.Usage `json:"usage,omitempty"`
 
 	// ToolFailures holds, while the Process runs, the word its tool server
-	// recorded for each tool's last failed call.
+	// recorded for each of its first failed calls, by the call's keys:
+	// an id or a digest, never the arguments.
 	ToolFailures map[string]string `json:"tool_failures,omitempty"`
 }
 

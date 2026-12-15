@@ -39,6 +39,9 @@ var chatgptRefresh = regexp.MustCompile(`^chatgpt-auth\.json[0-9]{1,10}$`)
 var (
 	errUnsafe  = fail("connection_unsafe", "signin_folder")
 	errUnclean = errors.New("login_folder_unclean")
+	// errSetup is a sign-in setup Manager could not start: it had no
+	// temporary folder for it, or the engine would not run.
+	errSetup = fail("engine_unavailable", "not_started")
 )
 
 // chatgptModel reports a model the engine serves on a ChatGPT sign-in. The
@@ -243,7 +246,7 @@ func SignIn(home, name string, env []string, in io.Reader, out, errOut io.Writer
 	dir, err := os.MkdirTemp("", "manager-signin-")
 	if err != nil {
 		folder.Close()
-		return errEngine
+		return errSetup
 	}
 	defer os.RemoveAll(dir)
 	// The terminal's own interrupt reaches the setup, and Manager scrubs
@@ -255,7 +258,7 @@ func SignIn(home, name string, env []string, in io.Reader, out, errOut io.Writer
 	folder.Close()
 	var exit *exec.ExitError
 	if ran != nil && !errors.As(ran, &exit) {
-		return errEngine
+		return errSetup
 	}
 	after, err := c.openSignin()
 	if err != nil {

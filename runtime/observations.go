@@ -11,6 +11,13 @@ import (
 	"manager/internal/services"
 )
 
+// toolFailures bounds the failed calls a running Process keeps by key. A
+// run fails at the first call its engine reports failed, so its word is
+// among the first the server records: that call's and those of the calls
+// sent with it. 128 keys, two per call, are more than a model sends at
+// once, and keep the record's map within about 12 KiB.
+const toolFailures = 128
+
 // An MCP subprocess can outlive a slot. Only its original Process can
 // receive its observations. Telemetry failures must not retry a tool.
 // Satisfies: F2.16, F2.17.
@@ -29,7 +36,11 @@ func (m messenger) observe(o services.Observation) {
 			if p.ToolFailures == nil {
 				p.ToolFailures = make(map[string]string)
 			}
-			p.ToolFailures[o.Tool] = o.Failure
+			for _, key := range driver.CallKeys(o.Tool, o.Call, o.Arguments) {
+				if len(p.ToolFailures) < toolFailures {
+					p.ToolFailures[key] = o.Failure
+				}
+			}
 		case o.Tool != "":
 			if u.Tools == nil {
 				u.Tools = make(map[string]int)

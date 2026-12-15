@@ -2,11 +2,13 @@ package driver
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // engineTail bounds what Manager keeps of an engine's own words about a
@@ -55,33 +57,48 @@ func (t *Task) EngineWords() []byte {
 	return b.Bytes()
 }
 
-// captureStderr gives a one-shot engine run an unnamed private file for its
-// stderr. Unlike a pipe, a file never holds the run open for a child the
-// engine left behind, and it is whole once the engine has exited. It grows
-// only for the run's length. read returns its end and closes it.
-func captureStderr(cmd *exec.Cmd) (read func() []byte) {
-	f, err := os.CreateTemp("", "manager-stderr-")
+// captureStderr keeps the end of a one-shot engine run's stderr in memory
+// while the engine writes it, so an engine that logs until its deadline
+// holds no more than engineTail of memory and nothing on disk. The engine
+// writes to Manager's own pipe, an *os.File, so the run never waits on it
+// for a child the engine left behind. read returns the end once the run
+// has ended. For a failed run it first waits for the rest of the output,
+// up to the run's WaitDelay, the time Manager already gives a run's pipes
+// to close. A run that succeeded keeps no words, so it never waits.
+func captureStderr(cmd *exec.Cmd) (read func(failed bool) []byte) {
+	r, w, err := os.Pipe()
 	if err != nil {
-		return func() []byte { return nil }
+		return func(bool) []byte { return nil }
 	}
-	_ = os.Remove(f.Name())
-	cmd.Stderr = f
-	return func() []byte {
-		defer f.Close()
-		info, err := f.Stat()
-		if err != nil {
-			return nil
+	cmd.Stderr = w
+	var kept tail
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = io.Copy(&kept, r)
+	}()
+	return func(failed bool) []byte {
+		w.Close()
+		if failed {
+			// As with exec's own WaitDelay, zero waits for the end.
+			var expired <-chan time.Time
+			if cmd.WaitDelay > 0 {
+				expired = time.After(cmd.WaitDelay)
+			}
+			select {
+			case <-done:
+			case <-expired:
+			}
 		}
-		from := max(0, info.Size()-engineTail)
-		b := make([]byte, info.Size()-from)
-		n, _ := f.ReadAt(b, from)
-		return b[:n]
+		r.Close()
+		<-done
+		return kept.bytes()
 	}
 }
 
-// tail keeps the last engineTail bytes written to it. A resident server
-// writes its stderr for its whole life, so a turn reads only its end. The
-// server's goroutine writes while a turn reads.
+// tail keeps the last engineTail bytes written to it. An engine writes its
+// stderr for its whole run, and a resident server for its whole life, so
+// only the end is kept. The engine's writes may come while a turn reads.
 type tail struct {
 	mu   sync.Mutex
 	data []byte

@@ -155,6 +155,7 @@ func main() {
 	// Manager's tool server fails the call: list's arguments do not fit, and
 	// send names no teammate.
 	failing := strings.Contains(string(data), "tool error fixture")
+	stale := strings.Contains(string(data), "tool error fixture stale")
 	if failing {
 		tool = "list"
 		if strings.Contains(string(data), "tool error fixture send") {
@@ -214,7 +215,9 @@ func main() {
 		os.Exit(3)
 	}
 	s := sets[0]
-	fmt.Printf(call+"\n", tool)
+	if !failing {
+		fmt.Printf(call+"\n", tool)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
@@ -228,13 +231,37 @@ func main() {
 		if tool == "send" {
 			input = map[string]any{"actor": "nobody", "message": "secret question"}
 		}
-		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: input})
+		// Each engine names the call to the tool server as it does: the
+		// Claude CLI by its tool_use id, Docker Agent only by its arguments.
+		params := &mcp.CallToolParams{Name: tool, Arguments: input}
+		if args[0] == "-p" {
+			params.Meta = mcp.Meta{"claudecode/toolUseId": "a"}
+		}
+		res, err := cs.CallTool(ctx, params)
 		cs.Close()
 		if err != nil || res == nil || !res.IsError {
 			os.Exit(33)
 		}
-		// The engine reports the call failed, as each engine does.
-		fmt.Println(strings.NewReplacer(`"output":"private"`, `"isError":true`, `"content":"private"`, `"is_error":true,"content":"private"`).Replace(answered))
+		// The engine reports a call with its id and arguments, and reports
+		// it failed, as each engine does.
+		named := func(id string, input any) (used, failed string) {
+			arguments, _ := json.Marshal(input)
+			quoted, _ := json.Marshal(string(arguments))
+			used = strings.NewReplacer(`"id":"a"`, `"id":"`+id+`"`, `"name":"`+tool+`"}`, `"name":"`+tool+`","arguments":`+string(quoted)+"}",
+				`"input":{}`, `"input":`+string(arguments)).Replace(fmt.Sprintf(call, tool))
+			failed = strings.NewReplacer(`"tool_call_id":"a"`, `"tool_call_id":"`+id+`"`, `"tool_use_id":"a"`, `"tool_use_id":"`+id+`"`,
+				`"output":"private"`, `"isError":true`, `"content":"private"`, `"is_error":true,"content":"private"`).Replace(answered)
+			return used, failed
+		}
+		used, failed := named("a", input)
+		lines := []string{used, failed}
+		if stale {
+			// A second call of the tool, which only the engine fails, is
+			// reported first. It never reached the tool server.
+			again, refused := named("b", map[string]any{"role": 8})
+			lines = []string{used, again, refused, failed}
+		}
+		fmt.Println(strings.Join(lines, "\n"))
 		finish("secret-marker")
 		return
 	}

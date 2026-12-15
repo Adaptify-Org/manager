@@ -206,8 +206,9 @@ func (s sandbox) engineOutput(request string) string {
 }
 
 // A call that Manager's tool server fails names the tool and Manager's own
-// word for the failure, on both engines: list's arguments do not fit it,
-// and send names no reachable teammate.
+// word for that call, on both engines: list's arguments do not fit it, and
+// send names no reachable teammate. A later call that only the engine
+// failed reads unreported, never the earlier call's word.
 // Verifies: F1.7.
 func TestToolFailureCause(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "provider")
@@ -228,8 +229,12 @@ accounts:
 connections:
   work: {actor: runner, identity: app, role: builder, providers: [{name: %s, account: main, model: %s}], networks: [team], mcp: {manager: [list, send]}}
 `, engine.driver, exe, realDir(t), engine.provider, engine.model))
-		for _, tc := range []struct{ tool, reason string }{{"list", "invalid_arguments"}, {"send", "unavailable"}} {
-			r := s.task("runner", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":"tool error fixture %s"}}`, tc.tool, tc.tool), false)
+		// A later call of a tool that only the engine failed does not read
+		// as an earlier call the server failed.
+		for _, tc := range []struct{ prompt, tool, reason string }{
+			{"list", "list", "invalid_arguments"}, {"send", "send", "unavailable"}, {"stale", "list", "unreported"},
+		} {
+			r := s.task("runner", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":"tool error fixture %s"}}`, tc.prompt, tc.prompt), false)
 			if want := (driver.Cause{Reason: tc.reason, Tool: "manager." + tc.tool}); r.Error != "tool_failed" || r.Cause == nil || *r.Cause != want {
 				t.Fatal(engine.driver, r)
 			}

@@ -5,7 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
+	"time"
 
 	"manager/internal/driver"
 )
@@ -43,18 +46,20 @@ func handoffFailed(reason string) error {
 }
 
 // cause is the cause of a failed run. A failed tool call gets the word
-// Manager's tool server recorded for that tool in this run, or unreported
-// when the server recorded none, as for a call the engine itself refused.
+// Manager's tool server recorded for that very call in this run, or
+// unreported when the server recorded none, as for a call the engine
+// itself refused.
 func (p *Process) cause(err error) *driver.Cause {
 	c := driver.CauseOf(err)
 	if c != nil && c.Tool != "" && c.Reason == "" {
-		c.Reason = cmp.Or(p.ToolFailures[c.Tool], "unreported")
+		c.Reason = cmp.Or(p.ToolFailures[driver.FailedCall(err)], "unreported")
 	}
 	return c
 }
 
 // EnginePath names the private file that keeps what an engine said about a
-// failed run, beside the Process's lease and stop files in its home.
+// failed run, beside the Process's lease and stop files in the project's
+// folder of the Manager home.
 func EnginePath(home, id string) string {
 	if !ValidProcessID(id) {
 		return ""
@@ -62,10 +67,17 @@ func EnginePath(home, id string) string {
 	return filepath.Join(home, id+".engine")
 }
 
+// engineFiles bounds the total size of a project's engine files. They take
+// the host's disk, and only recent failures are worth diagnosing. One file
+// holds at most two ends of 16 KiB, so 1 MiB keeps about the last 30.
+const engineFiles = 1 << 20
+
 // keepEngineWords writes what the engine said about a failed run to the
 // operator's own file, mode 0600. The words may quote a provider's reply or
 // name the account, so no result, event, history or record holds them;
-// manager trace names the file.
+// manager trace names the file. Older files then go, oldest first, until
+// the rest fit engineFiles. A file that cannot be written or removed
+// changes nothing about the task.
 func (h *Host) keepEngineWords(id string, words []byte) {
 	path := EnginePath(h.home, id)
 	if len(words) == 0 || path == "" {
@@ -75,6 +87,41 @@ func (h *Host) keepEngineWords(id string, words []byte) {
 	if err != nil {
 		return
 	}
-	defer f.Close()
 	_, _ = f.Write(words)
+	f.Close()
+	h.pruneEngineFiles(path)
+}
+
+// pruneEngineFiles removes the oldest engine files, never newest, until
+// the project's engine files fit engineFiles.
+func (h *Host) pruneEngineFiles(newest string) {
+	entries, err := os.ReadDir(h.home)
+	if err != nil {
+		return
+	}
+	type file struct {
+		path string
+		size int64
+		at   time.Time
+	}
+	var files []file
+	var total int64
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".engine")
+		info, err := e.Info()
+		if !ok || !ValidProcessID(id) || err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		files = append(files, file{filepath.Join(h.home, e.Name()), info.Size(), info.ModTime()})
+		total += info.Size()
+	}
+	slices.SortFunc(files, func(a, b file) int { return a.at.Compare(b.at) })
+	for _, f := range files {
+		if total <= engineFiles {
+			return
+		}
+		if f.path != newest && os.Remove(f.path) == nil {
+			total -= f.size
+		}
+	}
 }

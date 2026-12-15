@@ -21,9 +21,11 @@ type agentEvents struct {
 	buffer   bytes.Buffer
 	size     int
 	pending  map[string]string
-	answer   strings.Builder
-	stopped  bool
-	failure  error
+	// keys holds each pending call's key, its tool and arguments.
+	keys    map[string]string
+	answer  strings.Builder
+	stopped bool
+	failure error
 	// seen marks a reply with at least one event, overflow one past the
 	// size limit, and reported one with an error event.
 	seen     bool
@@ -64,7 +66,11 @@ func (w *agentEvents) consume(line []byte) {
 		Usage     json.RawMessage
 		Call      struct {
 			ID       string
-			Function struct{ Name string }
+			Function struct {
+				Name string
+				// Docker Agent writes the arguments as a JSON string.
+				Arguments json.RawMessage
+			}
 		} `json:"tool_call"`
 		CallID string `json:"tool_call_id"`
 		Result *struct {
@@ -152,6 +158,15 @@ func (w *agentEvents) consume(line []byte) {
 			return
 		}
 		w.pending[e.Call.ID] = name
+		args := []byte(e.Call.Function.Arguments)
+		var text string
+		if json.Unmarshal(args, &text) == nil {
+			args = []byte(text)
+		}
+		if w.keys == nil {
+			w.keys = make(map[string]string)
+		}
+		w.keys[e.Call.ID] = callArgs("manager."+name, args)
 		w.answer.Reset()
 		t.Usage.call(name)
 		if t.stream != nil {
@@ -163,9 +178,10 @@ func (w *agentEvents) consume(line []byte) {
 		} else if e.Result == nil {
 			invalid("unreadable")
 		} else if e.Result.Error {
-			w.failure = toolFailed(w.pending[e.CallID])
+			w.failure = toolFailed(w.pending[e.CallID], w.keys[e.CallID])
 		}
 		delete(w.pending, e.CallID)
+		delete(w.keys, e.CallID)
 	case "token_usage":
 		if t.Usage.report(e.Usage) && t.Meter != nil {
 			t.Meter.Usage(t.Usage.meter())

@@ -199,10 +199,12 @@ func (t *Task) runAgent(ctx context.Context, lease *os.File, body []byte, schema
 	events := &agentEvents{task: t, pending: make(map[string]string)}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, append([]*os.File{lease}, cmd.ExtraFiles...)
 	stderr := captureStderr(cmd)
-	err = cmd.Run()
-	t.words.stderr = stderr()
-	if err != nil {
-		return nil, events.exited()
+	var answer json.RawMessage
+	if err = cmd.Run(); err != nil {
+		err = events.exited()
+	} else {
+		answer, err = events.result(schema)
 	}
-	return events.result(schema)
+	t.words.stderr = stderr(err != nil)
+	return answer, err
 }

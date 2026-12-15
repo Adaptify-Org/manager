@@ -147,3 +147,40 @@ func TestReplyCause(t *testing.T) {
 	_, err = w2.result(resolved(t, `{"type":"object"}`))
 	checkCause(t, err, "invalid_result", Cause{Reason: "absent"})
 }
+
+// A failed tool call is named by a key Manager's tool server knows too: the
+// Claude CLI's call id, or a Docker Agent call's tool and arguments in one
+// form. A call of the same tool with other arguments has another key.
+// Verifies: F1.7.
+func TestToolCallKeys(t *testing.T) {
+	const start = `{"type":"stream_started","session_id":"01234567-abcd-1234-dead-0123456789ab"}` + "\n"
+	const call = `{"type":"tool_call","tool_call":{"id":"a","function":{"name":"send","arguments":"{\"message\": \"hi\", \"actor\":\"x\", \"note\": null}"}}}` + "\n"
+	const failed = `{"type":"tool_call_response","tool_call_id":"a","result":{"isError":true,"output":"` + marker + `"}}` + "\n"
+	w := newTranscript()
+	w.Write([]byte(start + call + failed))
+	_, err := w.result(nil)
+	served := CallKeys("manager.send", "", []byte(`{"actor":"x","message":"hi"}`))
+	if len(served) != 1 || FailedCall(err) != served[0] {
+		t.Fatal("the failed call's key differs from the one the server recorded", served, FailedCall(err))
+	}
+	for _, other := range [][]string{
+		CallKeys("manager.send", "", []byte(`{"actor":"y","message":"hi"}`)),
+		CallKeys("manager.list", "", []byte(`{"actor":"x","message":"hi"}`)),
+	} {
+		if len(other) != 1 || other[0] == served[0] {
+			t.Fatal("another call has the same key", other)
+		}
+	}
+	if keys := CallKeys("manager.send", "", []byte(`"text"`)); len(keys) != 0 {
+		t.Fatal("arguments that are not an object have a key", keys)
+	}
+
+	const use = `{"type":"assistant","session_id":"abc","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__list","input":{}}]}}` + "\n"
+	const reply = `{"type":"user","session_id":"abc","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":true,"content":"` + marker + `"}]}}` + "\n"
+	c, _ := claudeRun("list")
+	c.Write([]byte(claudeStart + use + reply))
+	_, err = c.result(nil)
+	if keys := CallKeys("manager.list", "a", nil); len(keys) != 2 || FailedCall(err) != keys[0] {
+		t.Fatal("the CLI's failed call is not named by its id", keys, FailedCall(err))
+	}
+}

@@ -235,12 +235,19 @@ func managerServer(m Messenger, tools []string, observe func(context.Context, st
 // this layer.
 // Satisfies: F2.16, F2.17, F1.7.
 type Observation struct {
-	Tool         string
-	Failure      string
+	Tool    string
+	Failure string
+	// Call and Arguments name a failed call: the engine's own id for it,
+	// when the engine sent one, and its arguments. Only their keys are kept.
+	Call         string
+	Arguments    json.RawMessage
 	Instructions *int
 	Definitions  *int
 	Result       *int
 }
+
+// engineCallID is where the Claude CLI sends a call's tool_use id.
+const engineCallID = "claudecode/toolUseId"
 
 // ran marks, in a call's context, that its tool began. A call that failed
 // before had arguments that did not fit the tool.
@@ -277,7 +284,8 @@ func failures(m Messenger, observe func(Observation)) mcp.Middleware {
 			}
 			// The SDK answers a call to a tool it does not serve with a
 			// protocol error, so this name is one of Manager's own.
-			observe(Observation{Tool: "manager." + call.Params.Name, Failure: word})
+			id, _ := call.Params.GetMeta()[engineCallID].(string)
+			observe(Observation{Tool: "manager." + call.Params.Name, Failure: word, Call: id, Arguments: call.Params.Arguments})
 			return result, err
 		}
 	}
