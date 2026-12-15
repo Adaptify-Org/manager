@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,63 @@ func TestClosedByDefault(t *testing.T) {
 	}
 	if _, err := b.Write([]byte("x")); err == nil || ctx.Err() == nil || b.buf.Len() != limit {
 		t.Fatal("output limit not enforced")
+	}
+}
+
+// Manager's own limits stop a command with an answer: exit=stopped, the
+// output that fits and a closing note, never past 16 KiB. A parent's stop,
+// a shell that never started or a command that could not run answers
+// nothing, and only output past the limit is cut.
+// Verifies: F1.21.
+func TestStoppedOutput(t *testing.T) {
+	parent, stop := context.WithCancel(t.Context())
+	defer stop()
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	b := &output{cancel: cancel, marker: true}
+	b.Write([]byte(".head "))
+	if _, err := b.Write([]byte(strings.Repeat("x", limit))); err == nil || !b.cut || ctx.Err() == nil || b.buf.Len() != limit || !strings.HasPrefix(b.buf.String(), "head x") {
+		t.Fatal("dropped the chunk that crossed the limit")
+	}
+	if got, ok := b.result(unavailable, ctx, parent, -1, time.Minute); !ok || !strings.HasPrefix(got, "exit=stopped\nhead x") ||
+		!strings.HasSuffix(got, "x\n"+outputCut) || len(got) != limit {
+		t.Fatal(ok, len(got))
+	}
+	// The command's own deadline, while the parent holds.
+	ctx, cancel = context.WithTimeout(parent, time.Nanosecond)
+	<-ctx.Done()
+	b = &output{cancel: cancel}
+	b.Write([]byte("early"))
+	want := "exit=stopped\nearly\n[Manager stopped this command at its 90-second deadline. Split long work into shorter commands.]"
+	if got, ok := b.result(&exec.ExitError{}, ctx, parent, -1, 90*time.Second); !ok || got != want || b.cut {
+		t.Fatal(got)
+	}
+	// Output that ends at the limit is whole.
+	ctx, cancel = context.WithCancel(parent)
+	b = &output{cancel: cancel}
+	if _, err := b.Write([]byte(strings.Repeat("y", limit))); err != nil || b.cut {
+		t.Fatal("cut output at the limit", err)
+	}
+	if got, ok := b.result(nil, ctx, parent, 0, time.Minute); !ok || got != "exit=0\n"+strings.Repeat("y", limit) {
+		t.Fatal(len(got))
+	}
+	if _, ok := (&output{cancel: cancel, marker: true}).result(nil, ctx, parent, 0, time.Minute); ok {
+		t.Fatal("answered for a shell that never started")
+	}
+	if _, ok := (&output{cancel: cancel}).result(unavailable, ctx, parent, 0, time.Minute); ok {
+		t.Fatal("answered for a command that could not run")
+	}
+	// A parent's stop fails even after a cut, and cuts nothing itself.
+	b, cut := &output{cancel: cancel}, &output{cancel: cancel, cut: true}
+	b.Write([]byte("partial"))
+	stop()
+	for _, b := range []*output{b, cut} {
+		if got, ok := b.result(context.Canceled, ctx, parent, -1, time.Minute); ok || got != "" {
+			t.Fatal("answered a parent's stop")
+		}
+	}
+	if b.cut {
+		t.Fatal("a parent's stop cut the output")
 	}
 }
 

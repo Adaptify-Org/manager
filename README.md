@@ -866,7 +866,10 @@ the effective duration is unlimited. A stopped or timed-out task ends a
 running command and everything it started before the copy is released,
 whether the provider exits or Manager's tool server gets SIGTERM, SIGINT
 or SIGHUP. Input and output are each limited
-to 16 KiB. Removing the private grant stops development access on the
+to 16 KiB. A command that passes its deadline or 16 KiB of output is
+stopped with everything it started, and the tool still answers:
+`exit=stopped`, the output that fits and a closing note, so the run
+goes on in the same copy. Removing the private grant stops development access on the
 next call. Saved changes stay on disk. A project without a grant or a task
 without a workspace ID gets only the existing Docker shell.
 
@@ -972,7 +975,9 @@ with a read-only root, user 65534, all capabilities dropped, one CPU,
 `/work` and 32 MiB in `/tmp`. Unless the effective duration is unlimited,
 each command has 20 seconds including startup. Input and combined
 output each have a 16 KiB limit. Timeout
-or output overflow closes the workspace. A nonzero script exit returns
+or output overflow closes the workspace. Unlike a development copy, the
+container is not answered and reused after such a stop, because stopping
+the Docker client does not stop the command inside it. A nonzero script exit returns
 the status and output to the agent. A failed launch never falls back
 to the host terminal.
 

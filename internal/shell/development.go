@@ -183,11 +183,16 @@ func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *ex
 	return cmd
 }
 
+// developDeadline bounds each development command unless the effective
+// duration is unlimited.
+var developDeadline = 90 * time.Second
+
 func (s *Session) develop(ctx context.Context, config Config, script string) (string, error) {
 	if !config.Persist || !config.Checkout.Valid() || !filepath.IsAbs(config.store) {
 		return "", unavailable
 	}
-	ctx, cancel := s.commandContext(ctx, 90*time.Second)
+	parent := ctx
+	ctx, cancel := s.commandContext(ctx, developDeadline)
 	defer cancel()
 	root := config.store + ".dev"
 	if s.lock == nil {
@@ -215,9 +220,11 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	}
 	err = cmd.Wait()
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	var exit *exec.ExitError
-	if ctx.Err() != nil || out.marker || err != nil && !errors.As(err, &exit) {
+	// Past its output limit or its own deadline a command is stopped with
+	// an answer, so the run goes on. Any other stop fails as before.
+	answer, ok := out.result(err, ctx, parent, cmd.ProcessState.ExitCode(), developDeadline)
+	if !ok {
 		return "", errors.New("development shell stopped or command limit exceeded")
 	}
-	return fmt.Sprintf("exit=%d\n%s", cmd.ProcessState.ExitCode(), strings.ToValidUTF8(out.buf.String(), "?")), nil
+	return answer, nil
 }

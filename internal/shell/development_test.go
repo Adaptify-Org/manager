@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Verifies: F1.21, S1.21.1.
@@ -114,6 +115,71 @@ func TestDevelopment(t *testing.T) {
 			t.Fatal("accepted private file")
 		}
 	})
+}
+
+// A development command past its output limit or its own deadline is
+// stopped and answers with the output that fits and a closing note, and
+// the copy takes the next command. Output that ends at the limit is whole,
+// and a stop from the parent still fails.
+// Verifies: F1.21.
+func TestDevelopmentLimits(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires macOS")
+	}
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(tmp, "source")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--allow-empty", "-m", "fixture"}} {
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = source
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + tmp, "GIT_CONFIG_NOSYSTEM=1"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	c := Config{Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{4})
+	var s Session
+	defer s.Close()
+	develop := func(code string) string {
+		t.Helper()
+		got, err := s.develop(t.Context(), c, code)
+		if err != nil {
+			t.Fatal(code, err)
+		}
+		return got
+	}
+	if got := develop("head -c 17000 /dev/zero | tr '\\0' x"); !strings.HasPrefix(got, "exit=stopped\nxxx") || !strings.HasSuffix(got, "x\n"+outputCut) || len(got) > limit {
+		t.Fatal(len(got), got[max(0, len(got)-200):])
+	}
+	if got := develop("echo next"); got != "exit=0\nnext\n" {
+		t.Fatal(got)
+	}
+	if got := develop("head -c 16384 /dev/zero | tr '\\0' y"); got != "exit=0\n"+strings.Repeat("y", limit) {
+		t.Fatal(len(got))
+	}
+	bound := developDeadline
+	defer func() { developDeadline = bound }()
+	developDeadline = time.Second
+	if got := develop("printf early; sleep 30"); got != "exit=stopped\nearly\n"+fmt.Sprintf(deadlineCut, 1) {
+		t.Fatal(got)
+	}
+	if got := develop("echo next"); got != "exit=0\nnext\n" {
+		t.Fatal(got)
+	}
+	developDeadline = bound
+	stopped, stop := context.WithCancel(t.Context())
+	time.AfterFunc(500*time.Millisecond, stop)
+	if got, err := s.develop(stopped, c, "printf early; sleep 30"); err == nil || got != "" {
+		t.Fatal("answered a stop from the parent", got)
+	}
+	if got := develop("echo next"); got != "exit=0\nnext\n" {
+		t.Fatal(got)
+	}
 }
 
 // Verifies: F1.21, S1.21.2.

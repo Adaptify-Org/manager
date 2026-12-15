@@ -337,7 +337,8 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		if err != nil || len(list.Tools) == 0 || len(list.Tools) > 2 || list.Tools[0].Name != "shell" && list.Tools[0].Name != "continue" ||
 			list.Tools[len(list.Tools)-1].Name != "shell" ||
 			!handoff && strings.Contains(list.Tools[len(list.Tools)-1].Description, "untrusted handoff notes") != persist ||
-			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Each command starts at the repository root; there is no /work.") {
+			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Each command starts at the repository root; there is no /work.") ||
+			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "is stopped and its output cut; the run continues.") {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
@@ -368,6 +369,13 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		}})
 		if answer, ok := served(first); err != nil || !ok || answer != "exit=0\n" {
 			os.Exit(7)
+		}
+		if handoff {
+			// Output past 16 KiB is cut and answered, and the copy goes on.
+			long, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{"command": "head -c 17000 /dev/zero | tr '\\0' x"}})
+			if answer, ok := served(long); err != nil || !ok || !strings.HasPrefix(answer, "exit=stopped\nxxx") || !strings.HasSuffix(answer, "read parts of it.]") || len(answer) > 16<<10 {
+				os.Exit(25)
+			}
 		}
 		input = map[string]string{"command": "cat note"}
 	} else if tool == "read" {

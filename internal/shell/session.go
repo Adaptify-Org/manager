@@ -234,6 +234,40 @@ type output struct {
 	buf    bytes.Buffer
 	cancel context.CancelFunc
 	marker bool
+	// cut marks output past the limit: the part that fit is kept and the
+	// command is stopped.
+	cut bool
+}
+
+// The model sees one of these last when Manager's own limit stopped a
+// development command, after the output that fit.
+const (
+	outputCut   = "[Manager stopped this command because its output passed 16 KiB. Send long output to a file and read parts of it.]"
+	deadlineCut = "[Manager stopped this command at its %d-second deadline. Split long work into shorter commands.]"
+)
+
+// result answers for a finished command. Output past the limit, or the
+// command's own deadline while its parent's context held, stops it with an
+// answer: exit=stopped, the output that fits 16 KiB with the note, and the
+// note. A parent's stop, a shell that never started or a command that
+// could not run is not ok.
+func (w *output) result(err error, ctx, parent context.Context, code int, deadline time.Duration) (string, bool) {
+	note := fmt.Sprintf(deadlineCut, int(deadline/time.Second))
+	var exit *exec.ExitError
+	switch {
+	case w.marker || parent.Err() != nil:
+		return "", false
+	case w.cut:
+		note = outputCut
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case ctx.Err() != nil || err != nil && !errors.As(err, &exit):
+		return "", false
+	default:
+		return fmt.Sprintf("exit=%d\n%s", code, strings.ToValidUTF8(w.buf.String(), "?")), true
+	}
+	const status = "exit=stopped\n"
+	text := w.buf.Bytes()[:min(w.buf.Len(), limit-len(status)-len(note)-1)]
+	return status + strings.ToValidUTF8(string(text), "?") + "\n" + note, true
 }
 
 func (w *output) Write(p []byte) (int, error) {
@@ -247,6 +281,8 @@ func (w *output) Write(p []byte) (int, error) {
 		p = p[1:]
 	}
 	if len(p) > limit-w.buf.Len() {
+		w.buf.Write(p[:limit-w.buf.Len()])
+		w.cut = true
 		w.cancel()
 		return 0, unavailable
 	}
