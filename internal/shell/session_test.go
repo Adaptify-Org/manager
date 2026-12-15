@@ -173,7 +173,7 @@ func shortened(t *testing.T, got, status, whole string) (int, int, string) {
 	return first, last, got[notes:]
 }
 
-var example = regexp.MustCompile(`^\[Full output: (/.+?), (\d+) bytes, (\d+ lines?)\. Read parts of it, for example: sed -n '(\d+),(\d+)p' ('.+')\]`)
+var example = regexp.MustCompile(`^\[Full output: (/.+?), (\d+) bytes, (\d+ lines?), kept until your next task\. Read parts of it, for example: sed -n '(\d+),(\d+)p' ('.+')\]`)
 
 // fileNote checks a closing note that names the file: its path, the real
 // sizes and an example that reads from the first line left out, and returns

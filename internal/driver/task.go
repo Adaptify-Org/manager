@@ -31,6 +31,7 @@ type Task struct {
 	Usage        *Usage
 	Meter        Meter
 	Workspace    shell.Config
+	Record       shell.Record
 	BackendID    string
 	Connection   string
 	profile      connection
@@ -132,12 +133,15 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	switch a.Agent.Driver {
 	case "docker-agent":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
+			// The record keeps the request without inbox messages.
+			request, _ := json.Marshal(q)
 			// Inject the inbox after capturing the original turn for history.
 			q.Prompt += t.Inbox
 			envelope := struct {
 				Role    string  `json:"role"`
 				Request any     `json:"request"`
 				Memory  *string `json:"memory,omitempty"`
+				Record  *string `json:"record,omitempty"`
 			}{Role: brief, Request: q}
 			// Read the Actor's notes under the lease, from the save its shell
 			// restores or the development copy as it is. Only the model
@@ -145,10 +149,16 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			if notes, ok := t.Workspace.Notes(); ok {
 				envelope.Memory, t.Usage.MemoryBytes = &notes, len(notes)
 			}
+			// One fixed line, counted as framing, names the record of the
+			// Actor's earlier runs once there is one.
+			if line, ok := t.Record.Line(); ok {
+				envelope.Record = &line
+			}
 			body, err := json.Marshal(envelope)
 			if err != nil {
 				return nil, errors.New("invalid_input")
 			}
+			t.Record.Request(request)
 			switch {
 			case t.login().Driver == "claude":
 				return t.runClaude(ctx, lease, body, schema)

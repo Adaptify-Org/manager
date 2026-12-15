@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -22,7 +23,8 @@ import (
 // server sees its input end. The Claude engine's stop or timeout sends the server SIGTERM with the
 // CLI's group. Either way the server ends the command's own group, then
 // exits. Neither engine's login folder, HOME or host file is readable there.
-// Verifies: F1.21, S1.9.2, F1.19.
+// Each run's record ends with its end entry, however it ended.
+// Verifies: F1.21, S1.9.2, F1.19, F1.25.
 func TestStopDevelopment(t *testing.T) {
 	if goruntime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
@@ -176,6 +178,10 @@ connections:
 	for _, p := range s.registry().Processes {
 		if p.RequestID == "claude-stop" && p.Status != "stopped" || p.RequestID == "timeout" && p.Failure != "timeout" {
 			t.Fatal(p.RequestID, p.Status, p.Failure)
+		}
+		got := readRecord(t, recordOf(t, filepath.Dir(path), p.ID))
+		if len(got) < 4 || got[len(got)-1] != endEntry(p.Status, p.Failure) || slices.ContainsFunc(got, func(e recordEntry) bool { return e.kind == "answer" }) {
+			t.Fatalf("%s %q", p.RequestID, got)
 		}
 	}
 }

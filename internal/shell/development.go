@@ -159,6 +159,7 @@ func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *ex
 		}
 		args = append(args, "-D", key+"="+path)
 	}
+	args = append(args, "-D", "RECORD="+records(root))
 	// sh checks the metadata of each ancestor during a logical cd.
 	for dir, n := filepath.Dir(root), 0; dir != "/"; dir, n = filepath.Dir(dir), n+1 {
 		key := fmt.Sprintf("PARENT%d", n)
@@ -209,6 +210,7 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		}
 		// Files of an earlier session go once it has released the copy.
 		_ = os.RemoveAll(outputs(root))
+		prune(records(root), s.record.name)
 	}
 	s.commands++
 	if config.review {
@@ -223,7 +225,10 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		return "", unavailable
 	}
 	cmd := config.Checkout.command(ctx, root, script)
-	out := &output{cancel: cancel, marker: true, keep: true, path: filepath.Join(outputs(root), fmt.Sprintf("%d.txt", s.commands))}
+	if !config.review {
+		cmd.Env = append(cmd.Env, recordEnv+"="+records(root))
+	}
+	out := &output{cancel: cancel, marker: true, keep: true, path: filepath.Join(outputs(root), s.outputName())}
 	cmd.Stdout = out
 	if cmd.Start() != nil {
 		return "", unavailable

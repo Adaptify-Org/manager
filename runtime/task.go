@@ -357,6 +357,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			// The model starts on the notes in the workspace its shell uses.
 			if config, ok := p.shellBinding(h.home); ok && slices.Contains(tools, "shell") {
 				task.Workspace = config
+				task.Record = config.Record(p.ID, p.Started)
 			}
 		}
 		p.Connection, p.Usage = task.Connection, task.Usage
@@ -384,6 +385,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if res.Error != "" {
 		return res
 	}
+	// The task's own process writes the record's opening, request, answer
+	// and end entries; its tool server writes the shell calls.
+	task.Record.Start(task.Engine, task.Model())
 	if a.Agent.ModelTask() {
 		var release, stopMeter func()
 		ctx, release = h.watchStop(ctx, res.ProcessID)
@@ -452,5 +456,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	} else if runErr == nil {
 		task.Remember(result)
 	}
+	if res.Status == "succeeded" {
+		task.Record.Answer(result)
+	}
+	task.Record.End(res.Status, res.Error)
 	return res
 }
