@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,8 +19,10 @@ import (
 // a chatgpt/ model. Its stand-in engine notes its environment, arguments and
 // working folder in the login folder. Asked to hold, it leaves a process
 // behind that keeps the files it inherited, as an engine's tool server
-// would. Its setup signs in and also writes a settings file, an env file
-// and a hook, as the engine's other setup paths would.
+// would. Its doctor finds the key provider's key unless told there is none.
+// Its setup signs in and also writes a settings file, an env file and a
+// hook, as the engine's other setup paths would, or fails after writing the
+// settings file.
 func chatgptAccount(t *testing.T) connection {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -38,10 +41,21 @@ if [ -e "$DOCKER_AGENT_DATA_DIR/hold" ]; then
 	sleep 30 </dev/null >/dev/null 2>&1 &
 	echo $! >"$DOCKER_AGENT_DATA_DIR/held"
 fi
+if [ "$1" = doctor ]; then
+	for team; do :; done
+	found=true
+	[ -e "$DOCKER_AGENT_DATA_DIR/nokey" ] && found=false
+	echo '{"agent_file":{"ref":"'"$team"'","requirements":[{"env_var":"OPENAI_API_KEY","found":'$found'}]}}'
+	exit 0
+fi
 if [ "$1" = setup ]; then
 	[ -e "$DOCKER_AGENT_DATA_DIR/cancel" ] && exit 0
 	cd "$DOCKER_AGENT_CONFIG_DIR" || exit 2
 	umask 077
+	if [ -e "$DOCKER_AGENT_DATA_DIR/fail" ]; then
+		echo 'settings: {}' >config.yaml
+		exit 3
+	fi
 	echo '{}' >chatgpt-auth.json
 	echo 'settings: {}' >config.yaml
 	echo 'PROVIDER_KEY=fixture' >.env
@@ -76,6 +90,25 @@ func oneShot(t *testing.T, c connection, engine string) (string, error) {
 	_, err = task.runAgent(t.Context(), lease, []byte(`{}`), nil)
 	env, _ := os.ReadFile(noted)
 	return string(env), err
+}
+
+// holder returns what ends the process the stand-in left holding its
+// files, which also ends at the end of the test.
+func holder(t *testing.T, c connection) func() {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(c.ConfigDir, "held"))
+	pid, problem := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || problem != nil {
+		t.Fatal(err, problem)
+	}
+	end := func() {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	t.Cleanup(end)
+	return end
 }
 
 func plant(t *testing.T, files map[string]string) {
@@ -189,6 +222,39 @@ func TestChatGPTScrub(t *testing.T) {
 			t.Fatal("removal followed a link", path, err)
 		}
 	}
+
+	// Only the engine's exact names stay: another casing of a file the
+	// engine loads goes too.
+	plant(t, map[string]string{
+		filepath.Join(folder, "Config.yaml"):          "settings: {}",
+		filepath.Join(folder, "HOOKS.D", "hook.yaml"): "{}",
+		filepath.Join(folder, ".ENV"):                 "PROVIDER_KEY=fixture",
+	})
+	if env, err := oneShot(t, c, "gpt"); env == "" || fmt.Sprint(err) != "driver_failed" {
+		t.Fatal("the engine did not start after the scrub", err)
+	}
+	if got := listing(t, folder); !slices.Equal(got, []string{".cagent_first_run", "chatgpt-auth.json"}) {
+		t.Fatal("another casing stayed", got)
+	}
+}
+
+// With no engine live, an entry Manager cannot remove refuses the start with
+// login_folder_unclean, and the engine does not start.
+// Verifies: S1.10.1.
+func TestChatGPTUnremovable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes any entry")
+	}
+	c := chatgptAccount(t)
+	stuck := filepath.Join(c.ConfigDir, "chatgpt", "stuck")
+	plant(t, map[string]string{filepath.Join(stuck, "file"): ""})
+	if err := os.Chmod(stuck, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stuck, 0700) })
+	if env, err := oneShot(t, c, "gpt"); env != "" || fmt.Sprint(err) != "login_folder_unclean" {
+		t.Fatal("an entry left behind did not refuse the start", err)
+	}
 }
 
 // With an engine live on the folder, even after Manager closed its own copy,
@@ -207,18 +273,7 @@ func TestChatGPTLiveEngine(t *testing.T) {
 	if err := os.Remove(hold); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(c.ConfigDir, "held"))
-	pid, problem := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || problem != nil {
-		t.Fatal(err, problem)
-	}
-	end := func() {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-		for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil && time.Now().Before(deadline); {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	t.Cleanup(end)
+	end := holder(t, c)
 
 	sibling := filepath.Join(folder, "chatgpt-auth.json4294967295")
 	plant(t, map[string]string{sibling: "{}", filepath.Join(folder, "config.yaml"): "settings: {}"})
@@ -326,7 +381,7 @@ func TestChatGPTReadiness(t *testing.T) {
 		"no file":    func() error { return nil },
 		"wrong mode": func() error { return os.WriteFile(file, []byte("{}"), 0644) },
 		"link":       func() error { return os.Symlink(filepath.Join(outside, "auth.json"), file) },
-		"two links":  func() error { return os.Link(filepath.Join(outside, "auth.json"), file) },
+		"hard link":  func() error { return os.Link(filepath.Join(outside, "auth.json"), file) },
 		"folder":     func() error { return os.Mkdir(file, 0700) },
 	} {
 		_ = os.RemoveAll(file)
@@ -353,10 +408,84 @@ func TestChatGPTReadiness(t *testing.T) {
 	}
 }
 
+// A chatgpt/ provider and a key provider on one account are each checked:
+// the Actor's check fails on a missing sign-in while the key is found, and
+// on a missing key while the sign-in is there, and each provider's own
+// check answers for its own login.
+// Verifies: S1.10.1, F2.14.
+func TestChatGPTSharedAccount(t *testing.T) {
+	c := chatgptAccount(t)
+	home := t.TempDir()
+	body := fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  mixed: {actor: builder, identity: team, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}, {name: gpt, account: main, model: chatgpt/gpt-5}]}
+`, c.Executable, c.ConfigDir)
+	if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// check answers for the Actor, then for codex and for gpt alone.
+	check := func() []string {
+		t.Helper()
+		var got []string
+		for _, engine := range []string{"", "codex", "gpt"} {
+			_, err := Probe(t.Context(), home, "builder", builder("mixed"), engine)
+			got = append(got, fmt.Sprint(err))
+		}
+		return got
+	}
+	if got := check(); !slices.Equal(got, []string{"login_required", "<nil>", "login_required"}) {
+		t.Fatal("signed out", got)
+	}
+	plant(t, map[string]string{filepath.Join(c.ConfigDir, "chatgpt", "chatgpt-auth.json"): "{}"})
+	if got := check(); !slices.Equal(got, []string{"<nil>", "<nil>", "<nil>"}) {
+		t.Fatal("signed in", got)
+	}
+	plant(t, map[string]string{filepath.Join(c.ConfigDir, "nokey"): ""})
+	if got := check(); !slices.Equal(got, []string{"login_required", "login_required", "<nil>"}) {
+		t.Fatal("no key", got)
+	}
+}
+
+// Connection validation admits only a lowercase provider part, so a model
+// that names chatgpt in another casing, which the engine would not serve on
+// the sign-in, is refused when the connection is read: no check or sign-in
+// runs the engine for it.
+// Verifies: S1.10.1.
+func TestChatGPTModelCase(t *testing.T) {
+	c := chatgptAccount(t)
+	for _, model := range []string{"ChatGPT/gpt-5", "CHATGPT/gpt-5"} {
+		home := t.TempDir()
+		body := fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  one: {actor: builder, identity: team, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}, {name: gpt, account: main, model: %s}]}
+`, c.Executable, c.ConfigDir, model)
+		if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Probe(t.Context(), home, "builder", builder("one"), ""); fmt.Sprint(err) != "connection_invalid" {
+			t.Fatal(model, err)
+		}
+		if err := SignIn(home, "main", nil, strings.NewReader(""), io.Discard, io.Discard); fmt.Sprint(err) != "connection_invalid" {
+			t.Fatal(model, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(c.ConfigDir, "environment")); !os.IsNotExist(err) {
+		t.Fatal("the engine ran", err)
+	}
+}
+
 // The sign-in runs the engine's own setup in a temporary home with the
-// reserved folder as its config folder, then leaves only the sign-in there.
-// It refuses an unknown account and one no chatgpt/ provider names, and a
-// setup that ends without a sign-in reads login_required.
+// reserved folder as its config folder and only the terminal's settings of
+// the operator's environment, then leaves only the sign-in there. It refuses
+// an unknown account, one no chatgpt/ provider names and one whose engine
+// is not an absolute path. A setup that ends without a sign-in reads
+// login_required, and one that fails reads login_failed and keeps an
+// earlier sign-in. A process the setup leaves holding the folder makes the
+// sign-in refuse with login_folder_unclean, removing nothing, until it ends.
 // Verifies: S1.10.1.
 func TestSignIn(t *testing.T) {
 	c := chatgptAccount(t)
@@ -365,18 +494,22 @@ func TestSignIn(t *testing.T) {
 accounts:
   main: {driver: docker-agent, executable: %q, config_dir: %q}
   other: {driver: docker-agent, executable: %q, config_dir: %q}
+  relative: {driver: docker-agent, executable: docker-agent, config_dir: %q}
 connections:
   one: {actor: builder, identity: team, role: builder, providers: [{name: codex, account: other, model: openai/gpt-5}, {name: gpt, account: main, model: chatgpt/gpt-5}]}
-`, c.Executable, c.ConfigDir, c.Executable, t.TempDir())
+  two: {actor: builder, identity: team, role: builder, providers: [{name: gpt, account: relative, model: chatgpt/gpt-5}]}
+`, c.Executable, c.ConfigDir, c.Executable, t.TempDir(), t.TempDir())
 	if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
+	operator := []string{"TERM=xterm-256color", "LANG=en_US.UTF-8", "LC_ALL=C", "LC_CTYPE=UTF-8",
+		"OPENAI_API_KEY=not-a-key", "PATH=/elsewhere", "HOME=/elsewhere", "DOCKER_AGENT_CONFIG_DIR=/elsewhere"}
 	signIn := func(name string) (string, error) {
 		var out bytes.Buffer
-		err := SignIn(home, name, strings.NewReader(""), &out, &out)
+		err := SignIn(home, name, operator, strings.NewReader(""), &out, &out)
 		return out.String(), err
 	}
-	for name, want := range map[string]string{"missing": "account_unknown", "other": "connection_invalid"} {
+	for name, want := range map[string]string{"missing": "account_unknown", "other": "connection_invalid", "relative": "connection_invalid"} {
 		if _, err := signIn(name); fmt.Sprint(err) != want {
 			t.Fatal(name, err)
 		}
@@ -407,7 +540,49 @@ connections:
 		!strings.Contains(read("environment"), "DOCKER_AGENT_DATA_DIR="+c.ConfigDir+"\n") {
 		t.Fatal("the setup ran unlike an engine of the account")
 	}
+	env := "\n" + read("environment")
+	for _, v := range []string{"TERM=xterm-256color", "LANG=en_US.UTF-8", "LC_ALL=C", "LC_CTYPE=UTF-8", "PATH=/usr/bin:/bin"} {
+		if !strings.Contains(env, "\n"+v+"\n") {
+			t.Fatal("the setup missed", v)
+		}
+	}
+	if strings.Contains(env, "OPENAI_API_KEY") || strings.Contains(env, "/elsewhere") {
+		t.Fatal("the setup got more of the operator's environment")
+	}
 	if _, err := os.Stat(strings.TrimSpace(read("pwd"))); !os.IsNotExist(err) {
 		t.Fatal("the setup's home stayed", err)
+	}
+
+	// A failed setup keeps the earlier sign-in and still cleans the folder.
+	plant(t, map[string]string{filepath.Join(c.ConfigDir, "fail"): ""})
+	if _, err := signIn("main"); fmt.Sprint(err) != "login_failed" {
+		t.Fatal("a failed setup", err)
+	}
+	if got := listing(t, folder); !slices.Equal(got, []string{"chatgpt-auth.json"}) {
+		t.Fatal("a failed setup left", got)
+	}
+	if err := os.Remove(filepath.Join(c.ConfigDir, "fail")); err != nil {
+		t.Fatal(err)
+	}
+
+	// A process the setup leaves behind keeps the folder live.
+	hold := filepath.Join(c.ConfigDir, "hold")
+	plant(t, map[string]string{hold: ""})
+	if _, err := signIn("main"); fmt.Sprint(err) != "login_folder_unclean" {
+		t.Fatal("a held folder", err)
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	end := holder(t, c)
+	if got := listing(t, folder); !slices.Equal(got, []string{".env", "chatgpt-auth.json", "config.yaml", "hooks.d"}) {
+		t.Fatal("the sign-in removed files beside a live process", got)
+	}
+	end()
+	if _, err := signIn("main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := listing(t, folder); !slices.Equal(got, []string{"chatgpt-auth.json"}) {
+		t.Fatal("the sign-in left", got)
 	}
 }

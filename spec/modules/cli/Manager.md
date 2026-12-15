@@ -89,8 +89,9 @@ Requires: none
 
 Ensures:
 - Runs the account's own Docker Agent setup on the operator's terminal with the account's chatgpt subfolder as its config folder, and prints ready only when the sign-in file is there afterwards
+- Passes the setup only TERM, LANG and the LC_ variables of the operator's environment, beside what every engine start gets
 - Cleans the subfolder before and after the setup as before an engine start, and refuses with login_folder_unclean or connection_unsafe as such a start would
 - Answers account_unknown for an account the project's connections do not define, and connection_invalid for one that is not a Docker Agent account a chatgpt/ provider names, running nothing
-- Answers login_required when the setup ends without a sign-in, and engine_unavailable when the engine cannot start
+- Answers login_required when the setup ends without a sign-in, login_failed when it exits non-zero, keeping an earlier sign-in, and engine_unavailable when the engine cannot start
 
-Stamp: 3e58bce04037
+Stamp: f2ac9b98677a

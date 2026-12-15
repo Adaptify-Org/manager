@@ -41,6 +41,10 @@ var (
 	errUnclean = errors.New("login_folder_unclean")
 )
 
+// chatgptModel reports a model the engine serves on a ChatGPT sign-in. The
+// match is exact, as the engine's own (pkg/model/provider/openai/chatgpt.go),
+// and connection validation admits only a lowercase provider part, so no
+// other casing of chatgpt reaches the engine.
 func chatgptModel(model string) bool { return strings.HasPrefix(model, "chatgpt/") }
 
 func (c connection) chatgptDir() string { return filepath.Join(c.ConfigDir, chatgptFolder) }
@@ -209,10 +213,12 @@ func kept(name string, info fs.FileInfo, live bool) bool {
 // SignIn signs a Docker Agent account of the project in to ChatGPT. It runs
 // the engine's own setup, which needs a terminal and a browser, on the
 // operator's terminal with the account's reserved folder as its config
-// folder. It scrubs that folder before and after, as before an engine start,
-// and returns nil only when the sign-in file is there. The account must be
-// a Docker Agent account that a chatgpt/ provider names.
-func SignIn(home, name string, in io.Reader, out, errOut io.Writer) error {
+// folder. Of the operator's environment env it passes on only TERM, LANG
+// and the LC_ variables. It scrubs that folder before and after, as before
+// an engine start. It returns nil only when the setup succeeds and the
+// sign-in file is there. The account must be a Docker Agent account that a
+// chatgpt/ provider names.
+func SignIn(home, name string, env []string, in io.Reader, out, errOut io.Writer) error {
 	file, err := readConnections(home)
 	if err != nil {
 		return err
@@ -243,6 +249,7 @@ func SignIn(home, name string, in io.Reader, out, errOut io.Writer) error {
 	// The terminal's own interrupt reaches the setup, and Manager scrubs
 	// the folder after it ends either way.
 	cmd := c.engine(context.Background(), dir, folder, "setup")
+	cmd.Env = append(cmd.Env, terminalEnv(env)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errOut
 	ran := cmd.Run()
 	folder.Close()
@@ -255,5 +262,23 @@ func SignIn(home, name string, in io.Reader, out, errOut io.Writer) error {
 		return err
 	}
 	after.Close()
+	// A failed setup fails the sign-in, even when an earlier file stays.
+	if ran != nil {
+		return errors.New("login_failed")
+	}
 	return c.chatgptReady()
+}
+
+// terminalEnv keeps of the operator's environment only what a setup on the
+// terminal needs to draw and to open a browser: TERM, LANG and the LC_
+// variables.
+func terminalEnv(env []string) []string {
+	var kept []string
+	for _, v := range env {
+		name, _, _ := strings.Cut(v, "=")
+		if name == "TERM" || name == "LANG" || strings.HasPrefix(name, "LC_") {
+			kept = append(kept, v)
+		}
+	}
+	return kept
 }

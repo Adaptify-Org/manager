@@ -1859,8 +1859,16 @@ account's `config_dir` with mode `0700` when it is missing, runs Docker
 Agent's own `setup` on your terminal with `DOCKER_AGENT_CONFIG_DIR` set to
 that folder, in a temporary home, then cleans the folder as before a run
 and prints `ready` when the sign-in is there. A setup that ends without one
-answers `login_required`. Sign in again the same way when a task fails
-because the provider no longer accepts the sign-in.
+answers `login_required`; a setup that exits non-zero answers
+`login_failed`, and an earlier sign-in file stays. Sign in again the same
+way when a task fails because the provider no longer accepts the sign-in.
+
+Of your environment the setup gets only `TERM`, `LANG` and the `LC_…`
+variables, so that it can draw on your terminal and open your browser.
+Everything else it gets is what every Docker Agent start gets:
+`PATH=/usr/bin:/bin`, the temporary home as `HOME` and `TMPDIR`,
+`DOCKER_AGENT_DATA_DIR` set to the account's `config_dir`, and automatic
+installs and telemetry turned off.
 
 Only an engine that serves a `chatgpt/…` model gets
 `DOCKER_AGENT_CONFIG_DIR`, set to that folder: a task on such a provider,
@@ -1879,12 +1887,24 @@ nothing else there. Before each engine start on the account:
   temporary copy that engine writes while it saves a refreshed sign-in,
   and refuses the start with `login_folder_unclean` for anything else.
 
+Only the exact names stay: `Config.yaml` or `HOOKS.D` goes like any other
+entry.
+
 Each engine holds a shared lock on the folder for as long as it or a
 child of it runs, and Manager reads the folder as idle when it can take an
-exclusive lock at once. The folder must be a real directory you own,
-reached without a link, that group and others cannot write; the login
-folder must be reached without a link too. Otherwise a check, a start or
-the sign-in answers `connection_unsafe`.
+exclusive lock at once. Manager's own tool server inherits the lock from
+the engine but passes it to none of the shell, development, terminal or
+container commands it starts, so neither such a command nor a process it
+leaves running keeps the folder live. A process that the setup leaves
+running does keep it live: `connection login` then answers
+`login_folder_unclean` and removes nothing until that process ends.
+
+The folder must be a real directory you own, reached without a link, that
+group and others cannot write; the login folder must be reached without a
+link too. Otherwise a check, a start or the sign-in answers
+`connection_unsafe`. Manager assumes that only you can write in the login
+folder, since Docker Agent opens by name the folder that Manager checked
+and locked.
 
 Readiness for a `chatgpt/…` provider never runs Docker Agent: its
 credential lookup can refresh the sign-in, and a check cut off at 10
@@ -1895,6 +1915,8 @@ file is there, not that the provider accepts it, as for an API key. The
 sign-in counts as a login of its own: `connection check` and
 `ps --check` check it also when a provider on a key comes first on the
 same account, and `inspect --check` gives each provider its own answer.
+The `chatgpt/` prefix is exact, as in Docker Agent: a provider whose model
+names it in another casing makes the connection `connection_invalid`.
 
 Not verified: whether the provider cancels a sign-in when two engines on
 one account refresh it at the same moment, such as two Actors or an online
