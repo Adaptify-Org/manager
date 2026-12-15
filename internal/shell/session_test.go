@@ -39,6 +39,83 @@ func TestClosedByDefault(t *testing.T) {
 	}
 }
 
+// Calls take turns in the order they reach a session. A call whose context
+// ends while it waits leaves at once with no turn, and the turn passes on
+// to the next call in line.
+// Verifies: F1.19.
+func TestTurns(t *testing.T) {
+	var s Session
+	defer s.Close()
+	first, err := s.Turn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inLine := func(n int) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			s.line.mu.Lock()
+			k := len(s.line.waiting)
+			s.line.mu.Unlock()
+			if k == n {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("calls in line", k, "want", n)
+			}
+		}
+	}
+	order := make(chan string, 3)
+	take := func(ctx context.Context, name string) chan error {
+		done := make(chan error, 1)
+		go func() {
+			release, err := s.Turn(ctx)
+			if err == nil {
+				order <- name
+				release()
+			}
+			done <- err
+		}()
+		return done
+	}
+	ended := func(done chan error) error {
+		t.Helper()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Fatal("a call kept waiting")
+			return nil
+		}
+	}
+	a := take(t.Context(), "a")
+	inLine(1)
+	stopped, stop := context.WithCancel(t.Context())
+	b := take(stopped, "b")
+	inLine(2)
+	c := take(t.Context(), "c")
+	inLine(3)
+	stop()
+	if err := ended(b); !errors.Is(err, context.Canceled) {
+		t.Fatal("a stopped call got a turn", err)
+	}
+	inLine(2)
+	if len(order) != 0 {
+		t.Fatal("a call ran while another held the turn")
+	}
+	first()
+	if ended(a) != nil || ended(c) != nil || <-order != "a" || <-order != "c" {
+		t.Fatal("calls ran out of order")
+	}
+	if _, err := s.Turn(stopped); err == nil {
+		t.Fatal("a stopped call took a free turn")
+	}
+	release, err := s.Turn(t.Context())
+	if err != nil {
+		t.Fatal("the turn was not handed back", err)
+	}
+	release()
+}
+
 // A container command past the limit is stopped there, as before, with
 // only the part that fit kept, so its session closes.
 // Verifies: F1.19.

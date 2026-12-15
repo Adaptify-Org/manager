@@ -132,7 +132,8 @@ func main() {
 	tool := "request"
 	handoff := strings.Contains(string(data), "handoff fixture")
 	long := strings.Contains(string(data), "stop long command")
-	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff || long {
+	parallel := strings.Contains(string(data), "parallel shell fixture")
+	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff || long || parallel {
 		tool = "shell"
 	} else if strings.Contains(string(data), "inspect workspace") {
 		tool = "workspace"
@@ -281,8 +282,43 @@ func main() {
 		if answer, ok := served(res); err != nil || !ok || answer != "exit=0\n" {
 			os.Exit(19)
 		}
-		cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "echo $$ >$HOME/command; exec sleep 600"}})
+		// A second call sent while the long command runs waits its turn. The
+		// stop must end it before its command runs.
+		go cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "echo $$ >$HOME/command; exec sleep 600"}})
+		command := filepath.Join(s.Args[1], "workspaces", "*.dev", "home", "command")
+		for found, _ := filepath.Glob(command); len(found) == 0; found, _ = filepath.Glob(command) {
+			if ctx.Err() != nil {
+				os.Exit(27)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "touch $HOME/after"}})
 		os.Exit(18)
+	}
+	if parallel {
+		// A model sends two shell calls in one turn. Each holds the shell
+		// alone for a second and gets its own whole answer.
+		answers := make(chan string, 2)
+		for _, word := range []string{"one", "two"} {
+			go func() {
+				res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{
+					"command": "test ! -e running && touch running && sleep 1 && rm running && echo " + word}})
+				answer, ok := served(res)
+				if err != nil || !ok {
+					answer = "failed"
+				}
+				answers <- answer
+			}()
+		}
+		got := []string{<-answers, <-answers}
+		slices.Sort(got)
+		cs.Close()
+		if !slices.Equal(got, []string{"exit=0\none\n", "exit=0\ntwo\n"}) {
+			os.Exit(28)
+		}
+		fmt.Println(answered)
+		finish("parallel")
+		return
 	}
 	if tool == "list" {
 		// Report what the model saw before and after one model call.

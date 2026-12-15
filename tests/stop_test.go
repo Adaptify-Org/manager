@@ -16,9 +16,10 @@ import (
 )
 
 // A run stopped during a long command in its development copy leaves
-// nothing running and frees the workspace for the next turn. Docker Agent's
-// stop kills only the provider, so Manager's tool server sees its input
-// end. The Claude engine's stop or timeout sends the server SIGTERM with the
+// nothing running and frees the workspace for the next turn. A second call
+// that waits its turn meanwhile ends with the stop, and its command never
+// runs. Docker Agent's stop kills only the provider, so Manager's tool
+// server sees its input end. The Claude engine's stop or timeout sends the server SIGTERM with the
 // CLI's group. Either way the server ends the command's own group, then
 // exits. Neither engine's login folder, HOME or host file is readable there.
 // Verifies: F1.21, S1.9.2, F1.19.
@@ -94,6 +95,7 @@ connections:
 	}
 	serverFile := filepath.Join(agentLogin, "server")
 	commandFiles := filepath.Join(filepath.Dir(path), "workspaces", "*.dev", "home", "command")
+	afterFiles := filepath.Join(filepath.Dir(path), "workspaces", "*.dev", "home", "after")
 	// The same workspace each time: a lock left behind would refuse the next.
 	body := `{"version":1,"request_id":%q,"project":"app","workspace_id":"` + strings.Repeat("b", 64) + `","input":{"prompt":"stop long command"}}`
 	stop := func(how string) {
@@ -120,6 +122,14 @@ connections:
 				_ = syscall.Kill(-command, syscall.SIGKILL)
 			}
 		})
+		// The probe, the long command and the call waiting its turn. A
+		// timeout comes on its own, so that run does not wait here.
+		for p := s.registry().Live("builder"); how != "timeout" && (p == nil || p.Usage == nil || p.Usage.Tools["manager.shell"] < 3); p = s.registry().Live("builder") {
+			if ctx.Err() != nil {
+				t.Fatal(how, "the second call never reached Manager")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 		if how == "signal" {
 			if err := syscall.Kill(server, syscall.SIGTERM); err != nil {
 				t.Fatal(err)
@@ -135,6 +145,9 @@ connections:
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
+		}
+		if after, _ := filepath.Glob(afterFiles); len(after) != 0 {
+			t.Fatal(how, "a waiting command ran after the stop")
 		}
 		files, _ := filepath.Glob(commandFiles)
 		for _, file := range append(files, serverFile) {

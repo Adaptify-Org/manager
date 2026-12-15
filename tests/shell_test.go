@@ -2,9 +2,11 @@ package tests
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 
@@ -126,6 +128,86 @@ connections:
 			s.task("builder", `{"version":1,"request_id":"restored","project":"alpha","input":{"prompt":"run scratch check resume saved workspace"}}`, true)
 		})
 	}
+}
+
+// Two shell calls that a model sends at once both answer in full through
+// Manager's tool server, one after the other, in a container and in a
+// development copy. Neither ends the run on a busy shell.
+// Verifies: F1.19.
+func TestParallelShell(t *testing.T) {
+	dir := t.TempDir()
+	provider := filepath.Join(dir, "provider")
+	if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	sockets, err := os.MkdirTemp("/tmp", "mgr-parallel-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(sockets)
+	socket := filepath.Join(sockets, "docker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	image := "sha256:" + strings.Repeat("a", 64)
+	// parallel runs one task whose model sends two shell calls at once.
+	parallel := func(t *testing.T, actor, shell, request string) {
+		s := newSandbox(t)
+		parent, err := filepath.EvalSymlinks(filepath.Dir(s.home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.home = filepath.Join(parent, "state")
+		write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
+identities: {app: {}}
+roles: {builder: {brief: Registered instructions., permissions: [mcp.call]}}
+assignments: {app: [builder]}
+networks: {local: {services: [manager]}}
+actors:
+  builder: {identity: app, role: builder, connection: approved, agentfile: Agentfile, networks: [local]`+actor+`}
+`)
+		write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+		s.run("compose", "apply")
+		write(t, s.run("connection", "path"), fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: docker-agent, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: builder, identity: app, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [local], mcp: {manager: [shell]}, shell: %s}
+`, provider, realDir(t), shell))
+		res := s.task("builder", request, true)
+		calls := 0
+		for _, p := range s.registry().Processes {
+			if p.ID == res.ProcessID && p.Usage != nil {
+				calls = p.Usage.Tools["manager.shell"]
+			}
+		}
+		if string(res.Result) != `"parallel"` || calls != 2 {
+			t.Fatal(res, calls)
+		}
+	}
+	t.Run("container", func(t *testing.T) {
+		docker := script(t, t.TempDir(), "docker", fmt.Sprintf(continueDocker, filepath.Join(t.TempDir(), "work")))
+		parallel(t, "", fmt.Sprintf(`{executable: %q, socket: %q, image: %q}`, docker, socket, image),
+			`{"version":1,"request_id":"parallel","input":{"prompt":"parallel shell fixture"}}`)
+	})
+	t.Run("development", func(t *testing.T) {
+		if goruntime.GOOS != "darwin" {
+			t.Skip("macOS development sandbox")
+		}
+		root := realDir(t)
+		for _, args := range [][]string{{"init", "-b", "feature/example"}, {"-c", "user.name=Tester", "-c", "user.email=t@localhost", "commit", "--allow-empty", "-m", "example"}} {
+			cmd := exec.Command("/usr/bin/git", args...)
+			cmd.Dir = root
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + root, "GIT_CONFIG_NOSYSTEM=1"}
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatal(string(out), err)
+			}
+		}
+		parallel(t, ", runner_instances: true", fmt.Sprintf(`{persist: true, executable: /usr/bin/false, socket: %q, image: %q}, development: {app: {root: %q, branch: feature/example}}`, socket, image, root),
+			`{"version":1,"request_id":"parallel","project":"app","workspace_id":"`+strings.Repeat("b", 64)+`","input":{"prompt":"parallel shell fixture"}}`)
+	})
 }
 
 // An external MCP client or an echo worker has no shell. A missing

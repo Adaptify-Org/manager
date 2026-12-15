@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -65,6 +66,8 @@ type Session struct {
 	clientDir string
 	// commands numbers a development session's commands for their files.
 	commands int
+	// line orders the calls that share this session.
+	line turns
 
 	mu             sync.Mutex
 	lock           *os.File
@@ -85,6 +88,78 @@ type Session struct {
 // Satisfies: F1.14.
 func NewSession(unlimited bool) *Session {
 	return &Session{unlimited: unlimited}
+}
+
+// Turn returns once every call that reached this session before the caller
+// has ended, and keeps the session for the caller until release. A model
+// may send several shell calls at once. Taking turns lets each check its
+// grants and then run whole, with its own deadline. A call whose context
+// ends while it waits gets no turn. Run, RunMounted and Save still refuse
+// a call that finds the session in use.
+func (s *Session) Turn(ctx context.Context) (release func(), err error) {
+	if err := s.line.wait(ctx); err != nil {
+		return nil, err
+	}
+	return sync.OnceFunc(s.line.next), nil
+}
+
+// turns gives the calls that share a session one turn at a time, in the
+// order they arrive. A call whose context ends while it waits leaves the
+// line at once. The zero value has no turn taken.
+// Satisfies: F1.19.
+type turns struct {
+	mu      sync.Mutex
+	taken   bool
+	waiting []chan struct{}
+}
+
+// wait returns once the caller has the turn, or with ctx's error and no
+// turn once ctx ends first.
+func (t *turns) wait(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	if !t.taken {
+		t.taken = true
+		t.mu.Unlock()
+		return nil
+	}
+	turn := make(chan struct{})
+	t.waiting = append(t.waiting, turn)
+	t.mu.Unlock()
+	select {
+	case <-turn:
+		if ctx.Err() == nil {
+			return nil
+		}
+	case <-ctx.Done():
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if i := slices.Index(t.waiting, turn); i >= 0 {
+		t.waiting = slices.Delete(t.waiting, i, i+1)
+	} else {
+		// The turn came as ctx ended. Hand it on.
+		t.pass()
+	}
+	return ctx.Err()
+}
+
+// next ends the turn and gives the next one to the first call in line.
+func (t *turns) next() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.pass()
+}
+
+func (t *turns) pass() {
+	if len(t.waiting) == 0 {
+		t.taken = false
+		return
+	}
+	close(t.waiting[0])
+	t.waiting = t.waiting[1:]
 }
 
 func (s *Session) commandContext(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {

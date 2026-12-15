@@ -80,8 +80,15 @@ func (m messenger) MountedShell(ctx context.Context, spec, command string) (stri
 	}
 	want := Permission{Tool: "manager.shell", Volume: name, Mode: mode}
 	return m.authorize(ctx, want, func(m messenger) (string, error) {
+		// Wait for the turn only after the operator's decision, so a pending
+		// request holds up no other command, and check the grant once it comes.
+		release, err := m.scratch.Turn(ctx)
+		if err != nil {
+			return "", stalePermission
+		}
+		defer release()
 		var extra shell.Attachment
-		err := m.host.locked(func(r *Registry) error {
+		err = m.host.locked(func(r *Registry) error {
 			p, binding := m.resolveTerminal(r, &want)
 			q := r.permission(m.permission)
 			if p == nil || q == nil || q.State != "approved" || q.Tool != want.Tool || q.Actor != p.Actor ||

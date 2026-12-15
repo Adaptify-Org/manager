@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -266,6 +268,73 @@ ls $out`, out)
 		if got, err := s.develop(t.Context(), c, command); err != nil || got != "exit=0\n"+strings.Join(lines(whole)[first-1:end], "") {
 			t.Fatal(name, command, err, got[:min(len(got), 200)])
 		}
+	}
+}
+
+// Two development commands sent at once each run whole, one after the
+// other, each with its full deadline counted from its own start.
+// Verifies: F1.21, F1.19.
+func TestDevelopmentTurns(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires macOS")
+	}
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(tmp, "source")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--allow-empty", "-m", "fixture"}} {
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = source
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + tmp, "GIT_CONFIG_NOSYSTEM=1"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	sockets, err := os.MkdirTemp("/tmp", "shell-turns-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(sockets)
+	listener, err := net.Listen("unix", filepath.Join(sockets, "docker.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	c := Config{Executable: "/usr/bin/false", Socket: filepath.Join(sockets, "docker.sock"), Image: "sha256:" + strings.Repeat("a", 64),
+		Persist: true, Checkout: Checkout{Root: source, Branch: "main"}}.Bind(tmp, [32]byte{6})
+	var s Session
+	defer s.Close()
+	run := func(script string) string {
+		release, err := s.Turn(t.Context())
+		if err != nil {
+			return err.Error()
+		}
+		defer release()
+		got, err := s.Run(t.Context(), c, script)
+		if err != nil {
+			return err.Error()
+		}
+		return got
+	}
+	// The first command makes the copy.
+	if got := run("true"); got != "exit=0\n" {
+		t.Fatal(got)
+	}
+	bound := developDeadline
+	defer func() { developDeadline = bound }()
+	developDeadline = 3 * time.Second
+	answers := make(chan string, 2)
+	for _, word := range []string{"one", "two"} {
+		go func() { answers <- run("test ! -e running && touch running && sleep 2 && rm running && echo " + word) }()
+	}
+	got := []string{<-answers, <-answers}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"exit=0\none\n", "exit=0\ntwo\n"}) {
+		t.Fatal(got)
 	}
 }
 

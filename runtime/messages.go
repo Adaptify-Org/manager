@@ -238,12 +238,18 @@ func (m messenger) TerminalShell() (live, network bool) {
 }
 
 // Shell is available only to an active, directly invoked model Process.
-// Recheck grants before each command, even in an existing workspace.
+// Recheck grants before each command, even in an existing workspace. Calls
+// sent at once take turns, and each checks once its turn has come.
 // Satisfies: F1.19.
 func (m messenger) Shell(ctx context.Context, command string) (string, error) {
 	if m.scratch == nil {
 		return "", unavailable
 	}
+	release, err := m.scratch.Turn(ctx)
+	if err != nil {
+		return "", unavailable
+	}
+	defer release()
 	r, err := m.host.Snapshot()
 	if err != nil {
 		return "", unavailable
