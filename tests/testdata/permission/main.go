@@ -42,7 +42,9 @@ type server struct {
 
 // claude reads the flags Manager gives the Claude CLI: one Manager server in
 // --mcp-config and its tools after --allowedTools. It returns the CLI's
-// stream-json lines: the first event lists exactly those tools.
+// stream-json lines: the first event lists exactly those tools, and the
+// CLI's StructuredOutput tool first with --json-schema, whose call carries
+// the answer as {"reply": answer} to the result's structured_output.
 func claude(args []string) (sets []server, start, call, answered, say string, finish func(string)) {
 	flag := func(name string) string {
 		i := slices.Index(args, name)
@@ -68,14 +70,25 @@ func claude(args []string) (sets []server, start, call, answered, say string, fi
 		sets, servers = []server{s}, []map[string]string{{"name": "manager", "status": "connected"}}
 	}
 	session := flag("--session-id")
-	first, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": names,
+	shaped, listed := slices.Contains(args, "--json-schema"), names
+	if shaped {
+		listed = append([]string{"StructuredOutput"}, names...)
+	}
+	first, _ := json.Marshal(map[string]any{"type": "system", "subtype": "init", "session_id": session, "tools": listed,
 		"mcp_servers": servers, "permissionMode": "dontAsk", "model": flag("--model")})
 	return sets, string(first),
 		`{"type":"assistant","session_id":"` + session + `","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__%s","input":{}}]}}`,
 		`{"type":"user","session_id":"` + session + `","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}`,
 		`{"type":"stream_event","session_id":"` + session + `","event":{"delta":{"type":"text_delta","text":%q}}}`,
 		func(answer string) {
-			fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"result":%q,"usage":{"input_tokens":11,"output_tokens":4}}`+"\n", session, answer)
+			output := ""
+			if shaped {
+				object, _ := json.Marshal(map[string]string{"reply": answer})
+				fmt.Printf(`{"type":"assistant","session_id":%q,"message":{"content":[{"type":"tool_use","id":"shape","name":"StructuredOutput","input":%s}]}}`+"\n", session, object)
+				fmt.Printf(`{"type":"user","session_id":%q,"message":{"content":[{"type":"tool_result","tool_use_id":"shape","content":"Structured output provided successfully"}]}}`+"\n", session)
+				output = `,"structured_output":` + string(object)
+			}
+			fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"result":%q%s,"usage":{"input_tokens":11,"output_tokens":4}}`+"\n", session, answer, output)
 		}
 }
 

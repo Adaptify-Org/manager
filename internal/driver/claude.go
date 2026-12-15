@@ -40,6 +40,10 @@ const claudeDenied = "Agent,Task,TaskCreate,TaskGet,TaskList,TaskUpdate,TaskOutp
 	"ListMcpResourcesTool,ReadMcpResourceTool,CronCreate,CronDelete,CronList,EnterWorktree,ExitWorktree,EnterPlanMode,ExitPlanMode," +
 	"AskUserQuestion,SendMessage,CrossSessionMessage,ListAgents"
 
+// claudeShape is the CLI's own tool that --json-schema adds. It carries a
+// requested shape and is no Manager tool call: never counted or streamed.
+const claudeShape = "StructuredOutput"
+
 // errLogin names a signed-out config_dir, so the operator knows to sign in.
 var errLogin = errors.New("login_required")
 
@@ -113,10 +117,21 @@ func (t *Task) claudeModel() string {
 	return strings.TrimPrefix(t.Model(), "anthropic/")
 }
 
+// claudeInstruction asks a run with a schema to answer through the CLI's
+// StructuredOutput tool at once, not first in text the CLI sends back.
+func claudeInstruction(schema json.RawMessage) string {
+	if len(schema) == 0 {
+		return instruction
+	}
+	return strings.Replace(instruction, "If request.schema is present return only matching JSON, without Markdown.",
+		"Give the result only by calling "+claudeShape+" with an object matching request.schema, never as text.", 1)
+}
+
 // claudeArgs uses only Manager constants, the profile's model and the
-// Process grants. Settings, slash commands, other MCP servers, Chrome,
-// permission prompts and session storage stay off with or without tools.
-func (t *Task) claudeArgs(session string) ([]string, error) {
+// Process grants, and the request's schema for the CLI's structured
+// output. Settings, slash commands, other MCP servers, Chrome, permission
+// prompts and session storage stay off with or without tools.
+func (t *Task) claudeArgs(session string, schema json.RawMessage) ([]string, error) {
 	servers := map[string]any{}
 	if m := t.MCP; len(m.Tools) > 0 {
 		servers["manager"] = map[string]any{"command": m.Executable, "args": m.Args}
@@ -125,16 +140,24 @@ func (t *Task) claudeArgs(session string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"-p", "--model", t.claudeModel(), "--system-prompt", instruction,
+	args := []string{"-p", "--model", t.claudeModel(), "--system-prompt", claudeInstruction(schema),
 		"--restricted", "--tools", "", "--disallowedTools", claudeDenied, "--disable-slash-commands", "--no-chrome",
 		"--strict-mcp-config", "--mcp-config", string(config), "--setting-sources", "", "--no-session-persistence",
 		"--session-id", session, "--permission-mode", "dontAsk", "--permission-prompts", "none",
 		"--output-format", "stream-json", "--verbose", "--include-hook-events"}
-	// A tool-free task gets one model call. With Manager tools, as with
-	// Docker Agent, only the Actor's timeout and a stop bound the run. The
-	// 2.1.328 help no longer lists --max-turns; drop it if a release refuses.
-	if len(t.MCP.Tools) == 0 {
-		args = append(args, "--max-turns", "1")
+	if len(schema) > 0 {
+		args = append(args, "--json-schema", string(schema))
+	}
+	// A tool-free task gets one model call, or three with a schema: room
+	// for the StructuredOutput call after a text answer the CLI sends back
+	// and after a refused shape. With Manager tools, as with Docker Agent,
+	// only the Actor's timeout and a stop bound the run. The 2.1.328 help
+	// no longer lists --max-turns; drop it if a release refuses.
+	if turns := "1"; len(t.MCP.Tools) == 0 {
+		if len(schema) > 0 {
+			turns = "3"
+		}
+		args = append(args, "--max-turns", turns)
 	}
 	if t.stream != nil && t.stream.preview {
 		args = append(args, "--include-partial-messages")
@@ -164,7 +187,14 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	_, _ = rand.Read(id[:])
 	id[6], id[8] = id[6]&0x0f|0x40, id[8]&0x3f|0x80
 	t.BackendID = fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
-	args, err := t.claudeArgs(t.BackendID)
+	// The CLI gets the schema as the envelope carries it to the model.
+	var envelope struct {
+		Request struct{ Schema json.RawMessage }
+	}
+	if json.Unmarshal(body, &envelope) != nil || (schema != nil) != (envelope.Request.Schema != nil) {
+		return nil, errors.New("invalid_input")
+	}
+	args, err := t.claudeArgs(t.BackendID, envelope.Request.Schema)
 	if err != nil {
 		return nil, errors.New("invalid_input")
 	}
@@ -180,9 +210,9 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 		cmd.Env = append(cmd.Env, "DISABLE_AUTO_COMPACT=1")
 	}
 	body = claudeInput(body)
-	t.Usage.frame(len(instruction) + len(body))
+	t.Usage.frame(len(claudeInstruction(envelope.Request.Schema)) + len(body))
 	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]string), calls: make(map[string]bool),
-		earlier: t.Usage.Tokens.clone(), invalid: t.Usage.InvalidCounters}
+		earlier: t.Usage.Tokens.clone(), invalid: t.Usage.InvalidCounters, shaped: schema != nil}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
 	err = cmd.Run()
 	// What the CLI left running, its tool server included, gets the grace
@@ -226,6 +256,9 @@ type claudeEvents struct {
 	earlier *Tokens
 	invalid bool
 	ended   bool
+	// shaped marks a run with a schema: its answer is the CLI's structured
+	// output, never the model's text.
+	shaped bool
 }
 
 func (w *claudeEvents) Write(p []byte) (int, error) {
@@ -271,6 +304,7 @@ type claudeEvent struct {
 	Error          string
 	Failed         bool `json:"is_error"`
 	Result         string
+	Structured     json.RawMessage `json:"structured_output"`
 	Usage          json.RawMessage
 	Cost           float64 `json:"total_cost_usd"`
 	Event          struct{ Delta struct{ Type, Text string } }
@@ -296,7 +330,7 @@ func (w *claudeEvents) checkInit(e claudeEvent) error {
 		return errors.New("init_tools")
 	}
 	for _, name := range e.Tools {
-		if _, ok := w.tool(name); !ok {
+		if _, ok := w.tool(name); !ok && (!w.shaped || name != claudeShape) {
 			return errors.New("init_tools")
 		}
 	}
@@ -335,6 +369,9 @@ func (w *claudeEvents) checkInit(e claudeEvent) error {
 		if !slices.Contains(e.Tools, "mcp__manager__"+tool) {
 			return errors.New("init_tools_missing")
 		}
+	}
+	if w.shaped && !slices.Contains(e.Tools, claudeShape) {
+		return errors.New("init_tools_missing")
 	}
 	if len(t.MCP.Tools) > 0 && !slices.ContainsFunc(e.MCPServers, func(s struct{ Name, Status string }) bool {
 		return s.Name == "manager" && s.Status == "connected"
@@ -403,7 +440,8 @@ func (w *claudeEvents) consume(line []byte) {
 			switch block.Type {
 			case "tool_use":
 				tool, ok := w.tool(block.Name)
-				if e.Type != "assistant" || !ok {
+				shape := w.shaped && block.Name == claudeShape
+				if e.Type != "assistant" || !ok && !shape {
 					w.failure = errors.New("unexpected_tool")
 					return
 				}
@@ -411,7 +449,9 @@ func (w *claudeEvents) consume(line []byte) {
 					w.failure = invalid
 					return
 				}
-				w.pending[block.ID] = tool
+				if w.pending[block.ID] = tool; shape {
+					continue
+				}
 				t.Usage.call(tool)
 				if t.stream != nil {
 					t.stream.Emit("tool", "manager."+tool)
@@ -423,7 +463,8 @@ func (w *claudeEvents) consume(line []byte) {
 					return
 				}
 				delete(w.pending, block.CallID)
-				if block.Failed {
+				// The CLI refuses a mismatching shape and the model tries again.
+				if block.Failed && tool != claudeShape {
 					w.failure = errors.New("tool_failed")
 					return
 				}
@@ -456,7 +497,10 @@ func (w *claudeEvents) consume(line []byte) {
 				t.Usage.CostUSD = &cost
 			}
 		}
-		if e.Failed || e.Subtype != "success" {
+		// Past the CLI's own retries a shaped run has no answer, and fails
+		// as a mismatch would unless it ended on continue.
+		retried := w.shaped && e.Subtype == "error_max_structured_output_retries"
+		if (e.Failed || e.Subtype != "success") && !retried {
 			w.failure = errors.New("driver_failed")
 			// A signed-out CLI reports success with an error and only this
 			// fixed text. The text itself is never kept.
@@ -465,6 +509,12 @@ func (w *claudeEvents) consume(line []byte) {
 			}
 		}
 		w.answer = e.Result
+		if w.shaped {
+			w.answer = ""
+			if !retried {
+				w.answer = string(e.Structured)
+			}
+		}
 	default:
 		w.failure = invalid
 	}
@@ -486,7 +536,8 @@ func (w *claudeEvents) result(schema *jsonschema.Resolved) (json.RawMessage, err
 			return nil, cmp.Or(err, errContinued)
 		}
 	}
-	if !w.done || strings.TrimSpace(w.answer) == "" {
+	// Manager checks a shaped run's object itself; absent, it is no result.
+	if !w.done || !w.shaped && strings.TrimSpace(w.answer) == "" {
 		return nil, errors.New("invalid_response")
 	}
 	return checkedResult(w.answer, schema)

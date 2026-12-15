@@ -2,12 +2,16 @@ package driver
 
 import (
 	"encoding/json"
+	"errors"
+	"maps"
 	"os/user"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
 )
 
 func claudeRun(tools ...string) (*claudeEvents, *bool) {
@@ -59,6 +63,9 @@ func TestClaudeTranscript(t *testing.T) {
 		{start + strings.Replace(use, "mcp__manager__list", "Bash", 1) + reply + end, "unexpected_tool"},
 		{start + strings.Replace(use, "__manager__", "__outside__", 1) + reply + end, "unexpected_tool"},
 		{start + strings.Replace(use, `"tool_use"`, `"server_tool_use"`, 1) + end, "unexpected_tool"},
+		// Without a schema the CLI's structured output tool is another tool.
+		{strings.Replace(start, `["mcp__manager__list"]`, `["StructuredOutput","mcp__manager__list"]`, 1) + end, "init_tools"},
+		{start + strings.Replace(use, "mcp__manager__list", "StructuredOutput", 1) + reply + end, "unexpected_tool"},
 		{start + use + strings.Replace(reply, `"content":"private"`, `"is_error":true`, 1) + end, "tool_failed"},
 		{start + use + end, "invalid_response"},
 		{start + reply + end, "invalid_response"},
@@ -134,15 +141,30 @@ func TestClaudeCommand(t *testing.T) {
 		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--no-session-persistence",
 		"--session-id", "abc", "--permission-mode", "dontAsk", "--permission-prompts", "none",
 		"--output-format", "stream-json", "--verbose", "--include-hook-events", "--max-turns", "1"}
-	if args, err := task.claudeArgs("abc"); err != nil || !slices.Equal(args, want) {
+	if args, err := task.claudeArgs("abc", nil); err != nil || !slices.Equal(args, want) {
+		t.Fatal(args, err)
+	}
+	// A schema goes to the CLI whole, with the sentence that asks for its
+	// tool in place of the one that asks for text, and three turns.
+	const shape = `{"type":"object","properties":{"verdict":{"enum":["pass","fail"]}}}`
+	shaped := append(slices.Clone(want[:len(want)-2]), "--json-schema", shape, "--max-turns", "3")
+	shaped[4] = strings.Replace(instruction, "If request.schema is present return only matching JSON, without Markdown.",
+		"Give the result only by calling StructuredOutput with an object matching request.schema, never as text.", 1)
+	if args, err := task.claudeArgs("abc", json.RawMessage(shape)); err != nil || !slices.Equal(args, shaped) || shaped[4] == instruction {
 		t.Fatal(args, err)
 	}
 	// With tools no turn limit applies, as with Docker Agent.
 	task.MCP = MCP{Executable: "/private/manager", Args: []string{"__mcp", "/private/home", "chat", "id"}, Tools: []string{"list"}}
 	want[14] = `{"mcpServers":{"manager":{"args":["__mcp","/private/home","chat","id"],"command":"/private/manager"}}}`
 	want = append(want[:len(want)-2], "--allowedTools", "mcp__manager__list")
-	args, err := task.claudeArgs("abc")
+	args, err := task.claudeArgs("abc", nil)
 	if err != nil || !slices.Equal(args, want) {
+		t.Fatal(args, err)
+	}
+	// With tools a schema adds no turn limit.
+	shaped = append(slices.Clone(want[:len(want)-2]), "--json-schema", shape, "--allowedTools", "mcp__manager__list")
+	shaped[4] = claudeInstruction(json.RawMessage(shape))
+	if args, err := task.claudeArgs("abc", json.RawMessage(shape)); err != nil || !slices.Equal(args, shaped) {
 		t.Fatal(args, err)
 	}
 	// The caller's HOME and USER never reach the CLI.
@@ -208,6 +230,86 @@ func TestClaudeUsage(t *testing.T) {
 	if u.ModelCalls != 2 || u.Tokens.Input != 23 || u.Tokens.Output != 9 || *u.Tokens.CacheRead != 8 || *u.Tokens.CacheWrite != 10 ||
 		u.Tokens.Reasoning != nil || *u.CostUSD != 0.02 || *u.ContextTokens != 11 || u.ContextLimit != nil || u.InvalidCounters {
 		t.Fatal(u)
+	}
+}
+
+// A run with a schema answers through the CLI's StructuredOutput tool. Its
+// start event lists that tool beside the granted ones, its calls are not
+// Manager calls, and only the result's structured output, checked against
+// the schema, is the answer. A run that ends on continue is never read.
+// Verifies: S1.9.2.
+func TestClaudeStructured(t *testing.T) {
+	var s jsonschema.Schema
+	if json.Unmarshal([]byte(`{"type":"object","properties":{"verdict":{"enum":["pass","fail"]}},"required":["verdict"]}`), &s) != nil {
+		t.Fatal("bad schema")
+	}
+	schema, err := s.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Replace(claudeStart, `["mcp__manager__list"]`, `["StructuredOutput","mcp__manager__list"]`, 1)
+	const use = `{"type":"assistant","session_id":"abc","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__list","input":{}}]}}` + "\n" +
+		`{"type":"user","session_id":"abc","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}` + "\n"
+	// The model's prose and the CLI's reminder to call its tool.
+	const prose = `{"type":"assistant","session_id":"abc","message":{"id":"m2","content":[{"type":"text","text":"It passes."}]}}` + "\n" +
+		`{"type":"user","session_id":"abc","message":{"content":[{"type":"text","text":"Call StructuredOutput."}]}}` + "\n"
+	shape := func(id, object string, refused bool) string {
+		return `{"type":"assistant","session_id":"abc","message":{"id":"s` + id + `","content":[{"type":"tool_use","id":"` + id + `","name":"StructuredOutput","input":` + object + `}]}}` + "\n" +
+			`{"type":"user","session_id":"abc","message":{"content":[{"type":"tool_result","tool_use_id":"` + id + `","is_error":` + map[bool]string{true: "true", false: "false"}[refused] + `,"content":"checked"}]}}` + "\n"
+	}
+	end := func(subtype, extra string) string {
+		return `{"type":"result","subtype":"` + subtype + `","session_id":"abc","result":"It passes."` + extra + "}\n"
+	}
+	pass, maybe := `{"verdict":"pass"}`, `{"verdict":"maybe"}`
+	run := func(stream string, chain *Chain) (*claudeEvents, []string, json.RawMessage, error) {
+		w, stopped := claudeRun("list")
+		var streamed []string
+		w.shaped, w.task.Chain = true, chain
+		w.task.stream = &Stream{Emit: func(kind, value string) { streamed = append(streamed, kind+" "+value) }}
+		w.Write([]byte(stream))
+		if w.failure != nil && !*stopped {
+			t.Fatal("left the CLI running after", w.failure)
+		}
+		result, err := w.result(schema)
+		return w, streamed, result, err
+	}
+	// The answer is the checked object, never the text; a refused shape is
+	// tried again; the tool is neither counted nor streamed.
+	for _, stream := range []string{
+		start + use + prose + shape("x", pass, false) + end("success", `,"structured_output":`+pass),
+		start + shape("x", maybe, true) + shape("y", pass, false) + use + end("success", `,"structured_output":`+pass),
+	} {
+		w, streamed, result, err := run(stream, nil)
+		if err != nil || string(result) != pass || !maps.Equal(w.task.Usage.Tools, map[string]int{"manager.list": 1}) ||
+			!slices.Equal(streamed, []string{"tool manager.list"}) {
+			t.Fatal(string(result), err, w.task.Usage.Tools, streamed)
+		}
+	}
+	for _, tc := range []struct{ stream, code string }{
+		// No object, the CLI's retries spent, or an object the CLI let pass
+		// that does not match.
+		{start + use + prose + end("success", ""), "invalid_result"},
+		{start + shape("x", maybe, true) + end("error_max_structured_output_retries", `,"is_error":true`), "invalid_result"},
+		{start + shape("x", maybe, false) + end("success", `,"structured_output":`+maybe), "invalid_result"},
+		{start + end("success", `,"structured_output":"pass"`), "invalid_result"},
+		// The start check stays exact, before any output is read.
+		{claudeStart + shape("x", pass, false) + end("success", `,"structured_output":`+pass), "init_tools_missing"},
+		{strings.Replace(start, "StructuredOutput", "StructuredOutput\",\"Bash", 1) + end("success", `,"structured_output":`+pass), "init_tools"},
+		// Other failures keep their codes.
+		{start + end("error_max_turns", `,"is_error":true`), "driver_failed"},
+		{start + strings.Replace(use, `"content":"private"`, `"is_error":true`, 1) + end("success", `,"structured_output":`+pass), "tool_failed"},
+		{start + shape("x", pass, false)[:strings.Index(shape("x", pass, false), "\n")+1] + end("success", `,"structured_output":`+pass), "invalid_response"},
+	} {
+		if _, _, result, err := run(tc.stream, nil); err == nil || err.Error() != tc.code || result != nil {
+			t.Fatalf("want %s, got %v for %s", tc.code, err, tc.stream)
+		}
+	}
+	// A run that ended on continue goes on, whatever object it gave.
+	for _, last := range []string{end("success", `,"structured_output":`+pass), end("error_max_structured_output_retries", `,"is_error":true`)} {
+		chain := &Chain{Recorded: func() bool { return true }, Next: func() (bool, error) { return true, nil }}
+		if _, _, result, err := run(start+use+last, chain); !errors.Is(err, errContinued) || result != nil {
+			t.Fatal("read the object of a run that continued", err)
+		}
 	}
 }
 

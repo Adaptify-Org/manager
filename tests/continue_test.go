@@ -124,8 +124,16 @@ connections:
 		}
 		return s
 	}
-	// A claude account runs each run as a fresh Claude CLI process.
-	t.Run("claude", func(t *testing.T) { chain(t, "claude", "anthropic/claude-sonnet-4-5") })
+	// A claude account runs each run as a fresh Claude CLI process. With a
+	// schema the last run's structured output is the answer, never the
+	// object of the run that continued.
+	t.Run("claude", func(t *testing.T) {
+		s := chain(t, "claude", "anthropic/claude-sonnet-4-5")
+		res := s.task("builder", `{"version":1,"request_id":"shaped","input":{"prompt":"continue fixture","schema":{"type":"object","properties":{"reply":{"type":"string"}},"required":["reply"]}}}`, true)
+		if u := process(s, "shaped")[0].Usage; string(res.Result) != `{"reply":"final reply"}` || u.ModelRuns != 2 || u.Tools["manager.continue"] != 2 || len(u.Tools) != 2 {
+			t.Fatal(res, u)
+		}
+	})
 	s := chain(t, "docker-agent", "openai/gpt-5")
 	// An Agent kept online runs each run as a fresh engine session.
 	t.Run("online", func(t *testing.T) {

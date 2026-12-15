@@ -1762,10 +1762,11 @@ folder with `--model` set to the name after `anthropic/`, `--restricted`,
 built-in tools off and denied by name, no user, project or local settings,
 no slash commands, no Chrome, no permission prompts, no stored session and
 no MCP server except Manager's, which offers only the tools granted to
-that Process. A task without tools gets one turn (`--max-turns 1`); with
+that Process. A task without tools gets one turn (`--max-turns 1`), or
+three with a `schema`; with
 tools, as with Docker Agent, only the Actor's timeout and a stop bound
 it. The CLI's first event must name this session, every granted
-tool and no other, only Manager's MCP server (connected when tools are
+tool and no other (with a `schema`, also the CLI's own `StructuredOutput`), only Manager's MCP server (connected when tools are
 granted), the `dontAsk` permission mode, the requested model, only
 built-in plugins, no skills or slash commands and the default output
 style. Do not add `--safe-mode`: it drops Manager's MCP server. Manager fails the task, and stops the CLI with every
@@ -1794,6 +1795,13 @@ it was at the start, so point the account's `executable` at a pinned copy
 of the CLI that does not update itself: an update during a run fails that
 run's next Manager tool call and closes an open terminal. The Actor cannot
 stay online with `manager up`.
+A request's `schema` reaches the CLI as `--json-schema`, and the
+instruction asks the model to answer by calling `StructuredOutput`. The
+result is that call's object from the CLI's `structured_output`, never
+the model's text, once Manager has checked it against the schema itself.
+That call is not a Manager tool call: it is not counted or streamed. A
+missing or mismatching object, or the CLI's
+`error_max_structured_output_retries`, fails with `invalid_result`.
 Sessions and live usage work as with Docker Agent; the context
 limit stays unknown. A run that ends before the CLI's final total, such
 as a stopped one, keeps its counts marked partial: reports and budgets

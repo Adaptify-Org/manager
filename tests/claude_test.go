@@ -49,6 +49,23 @@ case "$input" in
     emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"'$tool'","input":{}}]}}' "$2"
     emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"secret-teammates"}]}}' "$2"
     emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"done"}' "$2";;
+  *'"prompt":"shaped'*)
+    # As CLI 2.1.328 does: --json-schema adds its own tool, the CLI sends
+    # back a text answer, and the result carries the tool's object.
+    tools='[]'; grep -qx -- --json-schema "$CLAUDE_CONFIG_DIR/args" && tools='["StructuredOutput"]'
+    case "$input" in *unlisted*) tools='[]';; *listed*) tools='["StructuredOutput"]';; esac
+    object='{"verdict":"pass"}'
+    case "$input" in *mismatch*) object='{"verdict":"maybe"}';; esac
+    emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":'"$tools"',"mcp_servers":[],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
+    emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m1","content":[{"type":"text","text":"It passes, as the check shows."}]}}' "$2"
+    emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"text","text":"You MUST call the StructuredOutput tool."}]}}' "$2"
+    emit '{"type":"assistant","session_id":"SESSION","message":{"id":"m2","content":[{"type":"tool_use","id":"s1","name":"StructuredOutput","input":'"$object"'}]}}' "$2"
+    emit '{"type":"user","session_id":"SESSION","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"Structured output provided successfully"}]}}' "$2"
+    case "$input" in
+      *absent*) emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"It passes."}' "$2";;
+      *retries*) emit '{"type":"result","subtype":"error_max_structured_output_retries","is_error":true,"session_id":"SESSION"}' "$2";;
+      *) emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"It passes.","structured_output":'"$object"'}' "$2";;
+    esac;;
   *'"prompt":"notools"'*)
     emit '{"type":"system","subtype":"init","session_id":"SESSION","tools":[],"mcp_servers":[{"name":"manager","status":"connected","source":"dynamic"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}' "$2"
     emit '{"type":"result","subtype":"success","session_id":"SESSION","result":"I have no such tool"}' "$2";;
@@ -289,6 +306,53 @@ connections:
 	write(t, path, strings.ReplaceAll(host, "anthropic/claude-sonnet-4-5", "openai/gpt-5"))
 	if r := s.task("chat", strings.Replace(plain, "r1", "r2", 1), false); r.Error != "connection_invalid" || r.ProcessID != "" {
 		t.Fatal(r)
+	}
+	s.checkPrivate()
+}
+
+// A request with a schema hands it to the CLI and answers with the object
+// the CLI's StructuredOutput tool returned, once Manager has checked it,
+// never with the model's text. A tool-free Actor gets the turns it needs.
+// Verifies: S1.9.2.
+func TestClaudeSchema(t *testing.T) {
+	s := newSandbox(t)
+	path := s.register("chat", "docker-agent\nmodel: anthropic/claude-sonnet-4-5")
+	dir := realDir(t)
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: claude, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: chat, identity: app, role: chat, providers: [{name: claude, account: main, model: anthropic/claude-sonnet-4-5}]}
+`, script(t, dir, "claude", claudeCLI), dir))
+	const schema = `{"type":"object","properties":{"verdict":{"enum":["pass","fail"]}},"required":["verdict"]}`
+	request := func(id, prompt string) string {
+		return fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":%q,"schema":%s}}`, id, prompt, schema)
+	}
+	if r := s.task("chat", request("r1", "shaped"), true); string(r.Result) != `{"verdict":"pass"}` {
+		t.Fatal(r)
+	}
+	args := claudeArgs(t, dir)
+	if after(args, "--json-schema") != schema || after(args, "--max-turns") != "3" || !strings.Contains(after(args, "--system-prompt"), "calling StructuredOutput") {
+		t.Fatal(args)
+	}
+	for i, prompt := range []string{"shaped absent", "shaped retries", "shaped mismatch"} {
+		if r := s.task("chat", request(fmt.Sprint("r", i+2), prompt), false); r.Error != "invalid_result" || r.ProcessID == "" {
+			t.Fatal(prompt, r)
+		}
+	}
+	// The start check stays exact: the CLI's tool only with a schema, and
+	// never missing then. A call to it without a schema is another tool.
+	for i, test := range []struct{ request, code string }{
+		{request("r5", "shaped unlisted"), "init_tools_missing"},
+		{`{"version":1,"request_id":"r6","input":{"prompt":"shaped listed"}}`, "init_tools"},
+		{`{"version":1,"request_id":"r7","input":{"prompt":"shaped"}}`, "unexpected_tool"},
+	} {
+		if r := s.task("chat", test.request, false); r.Error != test.code || r.ProcessID == "" {
+			t.Fatal(i, r)
+		}
+		if i > 0 && slices.Contains(claudeArgs(t, dir), "--json-schema") {
+			t.Fatal("a request without a schema gave the CLI one")
+		}
 	}
 	s.checkPrivate()
 }
