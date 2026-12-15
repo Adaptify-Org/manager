@@ -119,8 +119,9 @@ func (c connection) claude(ctx context.Context, dir string, args ...string) (*ex
 	return cmd, nil
 }
 
-// running holds the process group of each Claude CLI that a task of this
-// Manager process runs, until the group has ended.
+// running holds the process group of each engine, a Claude CLI or Docker
+// Agent, that a task of this Manager process runs, until the group has
+// ended.
 var running = struct {
 	sync.Mutex
 	groups map[int]bool
@@ -139,16 +140,22 @@ func tracked(pgid int) func() {
 	}
 }
 
-// KillGroups ends at once, with SIGKILL, the group of every Claude CLI a
-// task of this process still runs, its tool server included, as a stop
-// does when the grace period is over. It is for a Manager that the
-// operator ends before its turn has ended, after a stop sent SIGTERM.
-func KillGroups() {
+// KillGroups ends at once, with SIGKILL, the group of every engine a task
+// of this process still runs, with what the engine started in it, as a
+// stop does when the grace period is over. It is for a Manager that the
+// operator ends before its turn has ended. It returns how many groups got
+// the signal.
+// Satisfies: S1.13.1.
+func KillGroups() int {
 	running.Lock()
 	defer running.Unlock()
+	killed := 0
 	for pgid := range running.groups {
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		if syscall.Kill(-pgid, syscall.SIGKILL) == nil {
+			killed++
+		}
 	}
+	return killed
 }
 
 // endGroup sends SIGTERM to a process group, then SIGKILL to whatever is

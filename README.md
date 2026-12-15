@@ -496,10 +496,21 @@ line. After every turn that ran, one line says what the turn used and
 how long it took, in the form of the Actor's
 [own meter](#the-actors-own-meter), such as
 `Manager meter: 1 model call, 15 tokens, 3s elapsed`. Ctrl-C ends the
-running turn and keeps the conversation; a second Ctrl-C before that turn
-has ended kills its processes and ends Manager at once with status 130.
-With no turn running Ctrl-C ends the conversation at once, as the end of
-input (Ctrl-D) does. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
+running turn and keeps the conversation. A second Ctrl-C before that turn
+has ended kills, with SIGKILL, the engine's process group, Manager's tool
+server and the process group of each command still running, even one
+that ignores SIGTERM, says what it killed and ends Manager at once with
+status 130. No signal reaches a command inside a container, which ends
+when its tool server does, or a process that left its command's group,
+and the message says so. Whenever a run ends, Manager also kills the
+group of any command its tool server left running. With `--resume` the
+turn runs in the detached session's own process: Ctrl-C closes the
+connection, the session ends the turn, and Manager says so and names
+`manager stop` with the turn's Process ID; it kills nothing. A line
+answers a permission prompt only if it arrives while the prompt is on
+screen; a line typed before it stays the conversation's, and no prompt
+starts once Ctrl-C has ended its turn. With no turn running Ctrl-C ends
+the conversation at once, as the end of input (Ctrl-D) does. `--model PROVIDER/MODEL` and `--account NAME` choose the model and
 account of every turn, as a request's `model` and `account` do. A
 `--json` client gets only the events below.
 

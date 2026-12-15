@@ -22,9 +22,12 @@ import (
 // runs. Docker Agent's stop kills only the provider, so Manager's tool
 // server sees its input end. The Claude engine's stop or timeout sends the server SIGTERM with the
 // CLI's group. Either way the server ends the command's own group, then
-// exits. Neither engine's login folder, HOME or host file is readable there.
-// Each run's record ends with its end entry, however it ended.
-// Verifies: F1.21, S1.9.2, F1.19, F1.25.
+// exits. A server killed before it can end its command leaves the group
+// listed, and the run's end kills it, the command's child too, though the
+// command ignores SIGTERM. Neither engine's login folder, HOME or host
+// file is readable there. Each run's record ends with its end entry,
+// however it ended.
+// Verifies: F1.21, S1.9.2, F1.19, F1.25, S1.13.1.
 func TestStopDevelopment(t *testing.T) {
 	if goruntime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
@@ -98,6 +101,7 @@ connections:
 	}
 	serverFile := filepath.Join(agentLogin, "server")
 	commandFiles := filepath.Join(filepath.Dir(path), "workspaces", "*.dev", "home", "command")
+	childFiles := filepath.Join(filepath.Dir(path), "workspaces", "*.dev", "home", "child")
 	afterFiles := filepath.Join(filepath.Dir(path), "workspaces", "*.dev", "home", "after")
 	// The same workspace each time: a lock left behind would refuse the next.
 	body := `{"version":1,"request_id":%q,"project":"app","workspace_id":"` + strings.Repeat("b", 64) + `","input":{"prompt":"stop long command"}}`
@@ -109,8 +113,8 @@ connections:
 		if err := run.Start(); err != nil {
 			t.Fatal(err)
 		}
-		var server, command int
-		for server <= 0 || command <= 0 {
+		var server, command, child int
+		for server <= 0 || command <= 0 || child <= 0 {
 			if ctx.Err() != nil {
 				t.Fatal(how, "the long command did not start")
 			}
@@ -118,6 +122,9 @@ connections:
 			server = pid(serverFile)
 			if files, _ := filepath.Glob(commandFiles); len(files) == 1 {
 				command = pid(files[0])
+			}
+			if files, _ := filepath.Glob(childFiles); len(files) == 1 {
+				child = pid(files[0])
 			}
 		}
 		t.Cleanup(func() {
@@ -133,15 +140,21 @@ connections:
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		if how == "signal" {
+		switch how {
+		case "signal":
 			if err := syscall.Kill(server, syscall.SIGTERM); err != nil {
 				t.Fatal(err)
 			}
-		} else if how != "timeout" {
+		case "kill":
+			if err := syscall.Kill(server, syscall.SIGKILL); err != nil {
+				t.Fatal(err)
+			}
+		case "timeout":
+		default:
 			contains(t, s.run("stop", s.registry().Live("builder").ID, "--request-id", how, "--json"), "stopped")
 		}
 		_ = run.Wait()
-		for _, p := range []int{command, server} {
+		for _, p := range []int{command, child, server} {
 			for syscall.Kill(p, 0) == nil {
 				if ctx.Err() != nil {
 					t.Fatal(how, "left process", p, "running")
@@ -153,7 +166,8 @@ connections:
 			t.Fatal(how, "a waiting command ran after the stop")
 		}
 		files, _ := filepath.Glob(commandFiles)
-		for _, file := range append(files, serverFile) {
+		children, _ := filepath.Glob(childFiles)
+		for _, file := range append(append(files, children...), serverFile) {
 			if err := os.Remove(file); err != nil {
 				t.Fatal(err)
 			}
@@ -162,6 +176,7 @@ connections:
 	stop("stop")
 	stop("signal")
 	stop("again")
+	stop("kill")
 	// The same Actor on a claude account, stopped, then timed out.
 	claude := func(timeout string) {
 		write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: anthropic/claude-sonnet-4-5\ntimeout_seconds: "+timeout+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")

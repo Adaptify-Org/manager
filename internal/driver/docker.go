@@ -204,13 +204,22 @@ func (t *Task) runAgent(ctx context.Context, lease *os.File, body []byte, schema
 		defer folder.Close()
 	}
 	cmd := login.engine(ctx, dir, folder, append(args, path, "-")...)
+	// In a group of its own, which a second Ctrl-C kills with what the
+	// engine started in it. A stop still kills the engine alone, and its
+	// tool server, seeing its input end, ends its command and closes.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	body = agentInput(body)
 	t.Usage.frame(len(instruction) + len(body))
 	events := &agentEvents{task: t, pending: make(map[string]string)}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, append([]*os.File{lease}, cmd.ExtraFiles...)
 	stderr := captureStderr(cmd)
 	var answer json.RawMessage
-	if err = cmd.Run(); err != nil {
+	if err = cmd.Start(); err == nil {
+		release := tracked(cmd.Process.Pid)
+		err = cmd.Wait()
+		release()
+	}
+	if err != nil {
 		err = events.exited()
 	} else {
 		answer, err = events.result(schema)

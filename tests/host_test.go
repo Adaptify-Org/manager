@@ -165,68 +165,92 @@ func TestHostShell(t *testing.T) {
 }
 
 // A second Ctrl-C before a turn has ended ends Manager at once with status
-// 130 and kills the turn's processes, here one in the engine's group that
-// ignores the SIGTERM of the first Ctrl-C and would otherwise outlive
-// Manager.
+// 130 and kills what the turn started, on either engine, and says what it
+// killed. Here a process of the engine's group ignores SIGTERM and holds
+// the engine's output, Manager's tool server runs in a group of its own
+// with its input held open, so it never sees the engine end, and its
+// command ignores SIGTERM and has put a child in its group. Only the
+// process that holds the server's input, which left the engine's group, is
+// out of reach, and the message says so.
 // Verifies: S1.13.1.
 func TestHostShellSecondInterrupt(t *testing.T) {
-	s, _, login, folder, env := hostSandbox(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	var out bytes.Buffer
-	cmd := talk(ctx, s, folder, env, &out)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stdin.Close()
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	io.WriteString(stdin, "host fixture stuck\n")
-	// await waits for the fixture to write the file at path.
-	await := func(path string) string {
-		for data, _ := os.ReadFile(path); !bytes.HasSuffix(data, []byte("\n")); data, _ = os.ReadFile(path) {
-			if ctx.Err() != nil {
-				t.Fatal("no", path, out.String())
+	for _, engine := range []string{"claude", "docker-agent"} {
+		t.Run(engine, func(t *testing.T) {
+			s, path, login, folder, env := hostSandbox(t)
+			write(t, path, strings.Replace(read(t, path), "driver: claude", "driver: "+engine, 1))
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			var out bytes.Buffer
+			cmd := talk(ctx, s, folder, env, &out)
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
 			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		return read(t, path)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(await(filepath.Join(login, "stuck"))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A failed run must not leave the process behind for ten minutes.
-	t.Cleanup(func() {
-		if t.Failed() {
-			syscall.Kill(pid, syscall.SIGKILL)
-		}
-	})
-	if err := cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Fatal(err)
-	}
-	// The first Ctrl-C has reached the turn once the engine has its SIGTERM.
-	for _, err := os.Stat(filepath.Join(login, "terminated")); err != nil; _, err = os.Stat(filepath.Join(login, "terminated")) {
-		if ctx.Err() != nil {
-			t.Fatal("the first Ctrl-C did not stop the turn", out.String())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if err := cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Fatal(err)
-	}
-	err = cmd.Wait()
-	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 130 || ctx.Err() != nil {
-		t.Fatal("a second Ctrl-C did not end Manager", err, out.String())
-	}
-	inOrder(t, out.String(), "^killed: a second Ctrl-C killed the turn's processes and ended Manager; run manager session terminal to talk again$")
-	for syscall.Kill(pid, 0) == nil {
-		if ctx.Err() != nil {
-			t.Fatal("the turn's process outlived Manager")
-		}
-		time.Sleep(20 * time.Millisecond)
+			defer stdin.Close()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			io.WriteString(stdin, "host fixture kill\n")
+			// await waits for the fixture to name a process in the file at
+			// path.
+			await := func(path string) int {
+				for data, _ := os.ReadFile(path); !bytes.HasSuffix(data, []byte("\n")); data, _ = os.ReadFile(path) {
+					if ctx.Err() != nil {
+						t.Fatal("no", path, out.String())
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+				pid, err := strconv.Atoi(strings.TrimSpace(read(t, path)))
+				if err != nil || pid <= 1 {
+					t.Fatal(path, err)
+				}
+				return pid
+			}
+			pids := map[string]int{}
+			for _, name := range []string{"engine", "helper", "server", "holder"} {
+				pids[name] = await(filepath.Join(login, name))
+			}
+			for _, name := range []string{"command", "child"} {
+				pids[name] = await(filepath.Join(folder, name))
+			}
+			// The holder is out of reach by design; a failed run must not
+			// leave the others behind for ten minutes either.
+			t.Cleanup(func() {
+				for name, pid := range pids {
+					if name == "holder" || t.Failed() {
+						syscall.Kill(pid, syscall.SIGKILL)
+					}
+				}
+			})
+			if err := cmd.Process.Signal(os.Interrupt); err != nil {
+				t.Fatal(err)
+			}
+			// The first Ctrl-C has reached the turn once the Claude CLI has
+			// its SIGTERM, or Docker Agent, which a stop kills, has ended.
+			for _, err := os.Stat(filepath.Join(login, "terminated")); err != nil && syscall.Kill(pids["engine"], 0) == nil; _, err = os.Stat(filepath.Join(login, "terminated")) {
+				if ctx.Err() != nil {
+					t.Fatal("the first Ctrl-C did not stop the turn", out.String())
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if err := cmd.Process.Signal(os.Interrupt); err != nil {
+				t.Fatal(err)
+			}
+			err = cmd.Wait()
+			if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 130 || ctx.Err() != nil {
+				t.Fatal("a second Ctrl-C did not end Manager", err, out.String())
+			}
+			inOrder(t, out.String(), "^killed: the engine's process group, Manager's tool server and 1 running command's process group; a second Ctrl-C ended Manager. Run manager session terminal to talk again$",
+				"^A signal reaches no command inside a container and no process that left its command's group$")
+			for _, name := range []string{"engine", "helper", "server", "command", "child"} {
+				for syscall.Kill(pids[name], 0) == nil {
+					if ctx.Err() != nil {
+						t.Fatal("the turn's", name, "outlived Manager")
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+			}
+		})
 	}
 }
 

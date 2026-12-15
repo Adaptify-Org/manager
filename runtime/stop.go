@@ -5,7 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
+
+	"manager/internal/driver"
+	"manager/internal/shell"
 )
 
 var errStopped = errors.New("stop requested")
@@ -15,6 +19,60 @@ var errStopped = errors.New("stop requested")
 // Polling one path avoids reading the entire registry per running task.
 func (h *Host) stopPath(id string) string {
 	return filepath.Join(h.home, id+".stop")
+}
+
+// groupsPath is the folder where a Process's tool server lists itself and
+// each command it runs in a process group of its own, beside the stop
+// marker, where no development command may write.
+func (h *Host) groupsPath(id string) string {
+	return filepath.Join(h.home, id+".groups")
+}
+
+// runs holds the folder of groups of each Process whose run a task of this
+// Manager process holds, until the run has ended.
+var runs = struct {
+	sync.Mutex
+	dirs map[string]bool
+}{dirs: make(map[string]bool)}
+
+// holdRun keeps a run's folder of groups in runs until the returned
+// function is called at the run's end, which ends any command group its
+// tool server left listed and removes the folder.
+func (h *Host) holdRun(id string) func() {
+	dir := h.groupsPath(id)
+	runs.Lock()
+	runs.dirs[dir] = true
+	runs.Unlock()
+	return func() {
+		runs.Lock()
+		delete(runs.dirs, dir)
+		runs.Unlock()
+		shell.EndListed(dir)
+	}
+}
+
+// Killed says what KillRunning ended: engine groups, Manager's tool
+// servers and command groups that got SIGKILL, and the tool servers still
+// running a second after theirs.
+type Killed struct {
+	Engines, Servers, Commands, Running int
+}
+
+// KillRunning ends at once, with SIGKILL, what every run of this Manager
+// process has started: each engine's process group, Manager's tool server
+// and every command group the tool server lists. It is for an operator who
+// ends Manager before a turn has ended. A command inside a container and a
+// process that left its command's group are out of its reach.
+// Satisfies: S1.13.1.
+func KillRunning() Killed {
+	k := Killed{Engines: driver.KillGroups()}
+	runs.Lock()
+	defer runs.Unlock()
+	for dir := range runs.dirs {
+		servers, commands, running := shell.KillListed(dir)
+		k.Servers, k.Commands, k.Running = k.Servers+servers, k.Commands+commands, k.Running+running
+	}
+	return k
 }
 
 func (h *Host) watchStop(parent context.Context, id string) (context.Context, func()) {

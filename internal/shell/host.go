@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 )
 
 // notesEnv names the variable that holds the path of a host shell's notes
@@ -84,14 +83,16 @@ func (s *Session) host(parent context.Context, config Config, script string) (st
 	cmd := inGroup(exec.CommandContext(ctx, config.Operator.login(), "-l", "-s"))
 	cmd.Dir = config.Operator.Folder
 	cmd.Env = append(slices.Clone(config.Operator.Env), recordEnv+"="+records(config.store), notesEnv+"="+filepath.Join(notes, "MEMORY.md"))
-	cmd.Stdin = strings.NewReader(script)
 	out := &output{cancel: cancel, keep: true, shown: s.call.Shown, path: filepath.Join(outputs(config.store), s.outputName())}
 	cmd.Stdout, cmd.Stderr = out, out
-	if cmd.Start() != nil {
+	wait, err := s.launch(cmd, script)
+	if errors.Is(err, errUnlisted) {
+		return "", err
+	}
+	if err != nil {
 		return "", errors.New("host shell unavailable: the login shell or the session's folder is gone")
 	}
-	err := cmd.Wait()
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	err = wait()
 	answer, ok := out.result(err, ctx, parent, cmd.ProcessState.ExitCode(), s.deadline(developDeadline))
 	if !ok {
 		return "", errors.New("host shell stopped or command limit exceeded")

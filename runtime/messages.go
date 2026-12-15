@@ -311,9 +311,17 @@ func (h *Host) ServeMCP(ctx context.Context, name, id string) error {
 	if id == "" {
 		return services.Serve(ctx, m, tools, nil, nil)
 	}
+	// While it serves, a second Ctrl-C in the Manager that runs this
+	// Process finds this server and each command group it lists.
+	unlist, err := shell.ListServer(h.groupsPath(id))
+	if err != nil {
+		return err
+	}
+	defer unlist()
 	if slices.Contains(tools, "shell") {
 		m.scratch = shell.NewSession(m.unlimited)
 		m.scratch.Record(m.record)
+		m.scratch.Groups(h.groupsPath(id))
 		if !m.review {
 			m.scratch.Pull(m.merged)
 		}

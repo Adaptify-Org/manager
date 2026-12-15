@@ -77,7 +77,7 @@ func (s *Session) RunMounted(ctx context.Context, c Config, alias string, a Atta
 	}
 	child := NewSession(s.unlimited)
 	defer child.Close()
-	child.parentCheckout, child.alias, child.extra = s.checkout, alias, a
+	child.parentCheckout, child.alias, child.extra, child.groups = s.checkout, alias, a, s.groups
 	c.Persist, c.Terminal.Network = false, false
 	return child.Call(ctx, c, script, call)
 }

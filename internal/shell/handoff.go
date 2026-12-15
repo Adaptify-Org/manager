@@ -79,7 +79,8 @@ func (c Config) sandboxed(ctx context.Context, script string) ([]byte, error) {
 	// folder missing for a moment never fails them.
 	d := c.Checkout
 	d.Read = nil
-	cmd := d.sandbox(ctx, root, script, profile)
+	cmd := d.sandbox(ctx, root, profile)
+	cmd.Stdin = strings.NewReader(script)
 	var buf bytes.Buffer
 	cmd.Stdout = &archiveWriter{dest: &buf, cancel: cancel}
 	if cmd.Start() != nil {

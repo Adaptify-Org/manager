@@ -1,11 +1,123 @@
 package cli
 
 import (
+	"context"
+	"io"
+	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"manager/internal/project"
 	"manager/runtime"
 )
+
+// arrived waits until in holds n lines that no one has taken, for at most
+// five seconds, far more than its reader needs to take a line from a pipe.
+func arrived(t *testing.T, in *input, n int) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		in.mu.Lock()
+		held := len(in.lines) + len(in.answers)
+		in.mu.Unlock()
+		if held == n {
+			return
+		}
+	}
+	t.Fatal("expected", n, "lines held")
+}
+
+// A line of standard input belongs to what is on screen when it arrives. A
+// line typed ahead stays the conversation's though a permission prompt
+// starts before the conversation takes it, a line that arrives while the
+// prompt is on screen answers it, a line that came for a prompt withdrawn
+// before it was read goes with the prompt, and once the prompt has gone
+// the next line is the conversation's again.
+// Verifies: S1.13.1.
+func TestInputOwner(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	in := newInput()
+	go in.read(r, true)
+	ctx := t.Context()
+	io.WriteString(w, "typed ahead\n")
+	arrived(t, in, 1)
+	in.ask()
+	io.WriteString(w, "once ABCDEF\n")
+	arrived(t, in, 2)
+	if line, ok := in.answer(ctx); !ok || string(line) != "once ABCDEF" {
+		t.Fatalf("the prompt got %q", line)
+	}
+	in.withdraw()
+	if line, ok := in.line(ctx); !ok || string(line) != "typed ahead" {
+		t.Fatalf("the conversation got %q", line)
+	}
+	// Ctrl-C ends the turn while its prompt is on screen; the answer
+	// arrives after that, before the prompt is withdrawn.
+	in.ask()
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	io.WriteString(w, "run ABCDEF\n")
+	arrived(t, in, 1)
+	if line, ok := in.answer(cancelled); ok {
+		t.Fatalf("a cancelled prompt took %q", line)
+	}
+	in.withdraw()
+	io.WriteString(w, "next prompt\n")
+	if line, ok := in.line(ctx); !ok || string(line) != "next prompt" {
+		t.Fatalf("the conversation got %q", line)
+	}
+	w.Close()
+	if line, ok := in.line(ctx); ok || in.failure() != nil {
+		t.Fatalf("after the end of input: %q %v", line, in.failure())
+	}
+}
+
+// No permission prompt starts for a turn that Ctrl-C has cancelled. Its
+// request, still pending while the engine ends, expires with the turn, and
+// a line typed ahead stays the conversation's.
+// Verifies: S1.13.1.
+func TestNoPromptAfterCancel(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	in := newInput()
+	go in.read(r, true)
+	io.WriteString(w, "typed ahead\n")
+	arrived(t, in, 1)
+	shown, screen, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = screen
+	defer func() { os.Stderr = stderr }()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	invoke := func(ctx context.Context, sink eventSink) error {
+		started := sessionEvent{Type: "started"}
+		started.ProcessID = "P1"
+		if err := sink(started); err != nil {
+			return err
+		}
+		cancel()
+		// The engine takes a while to end after its SIGTERM: here long
+		// enough for the 250 ms check of pending requests to come twice.
+		time.Sleep(600 * time.Millisecond)
+		return ctx.Err()
+	}
+	pending := func() []runtime.Permission {
+		return []runtime.Permission{{ID: "ABCDEF234567", Process: "P1", State: "pending", Actor: "asker", Tool: "manager.read"}}
+	}
+	permissionTurn(ctx, project.Project{Name: "one"}, in, true, pending, invoke, func(sessionEvent) error { return nil })
+	os.Stderr = stderr
+	screen.Close()
+	if got, _ := io.ReadAll(shown); strings.Contains(string(got), "Manager permission") {
+		t.Fatalf("a prompt started for a cancelled turn: %q", got)
+	}
+	if line, ok := in.line(t.Context()); !ok || string(line) != "typed ahead" {
+		t.Fatalf("the conversation got %q", line)
+	}
+}
 
 // Text from a run or a model reaches the operator's terminal only in
 // visible form: an escape sequence that would erase its line, a carriage
