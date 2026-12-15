@@ -26,6 +26,7 @@ type messenger struct {
 	permission string
 	scratch    *shell.Session
 	binding    shell.Config
+	record     shell.Record
 	review     bool
 	unlimited  bool
 }
@@ -209,6 +210,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 			return messenger{}, nil, unavailable
 		}
 		m.binding = config
+		m.record = config.Record(p.ID, p.Started)
 		m.unlimited = r.Timeout(name) == 0
 		m.review = p.Handoff != nil && p.Handoff.Source != ""
 		if m.review {
@@ -238,7 +240,7 @@ func (m messenger) TerminalShell() (live, network bool) {
 // Recheck grants before each command, even in an existing workspace. Calls
 // sent at once take turns, and each checks once its turn has come.
 // Satisfies: F1.19.
-func (m messenger) Shell(ctx context.Context, command string) (string, error) {
+func (m messenger) Shell(ctx context.Context, command string) (answer string, err error) {
 	if m.scratch == nil {
 		return "", unavailable
 	}
@@ -247,6 +249,9 @@ func (m messenger) Shell(ctx context.Context, command string) (string, error) {
 		return "", unavailable
 	}
 	defer release()
+	// The record of a development copy keeps each call that had its turn,
+	// with the answer this tool returns, before the next call runs.
+	defer func() { m.record.Shell(command, answer, err) }()
 	r, err := m.host.Snapshot()
 	if err != nil {
 		return "", unavailable
@@ -259,7 +264,7 @@ func (m messenger) Shell(ctx context.Context, command string) (string, error) {
 	if !ok || !config.Equal(m.binding) || m.unlimited != (r.Timeout(m.name) == 0) {
 		return "", unavailable
 	}
-	answer, err := m.scratch.Run(ctx, config, command)
+	answer, err = m.scratch.Run(ctx, config, command)
 	if err == nil && p.Handoff != nil && !p.Handoff.Opened {
 		err = m.markOpened()
 	}
@@ -286,6 +291,7 @@ func (h *Host) ServeMCP(ctx context.Context, name, id string) error {
 	}
 	if slices.Contains(tools, "shell") {
 		m.scratch = shell.NewSession(m.unlimited)
+		m.scratch.Record(m.record)
 		defer m.scratch.Close()
 	}
 	return services.Serve(ctx, m, tools, m.observe, m.gauge)

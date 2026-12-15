@@ -1,0 +1,12 @@
+id: AC-0016
+story: teams
+born: 65
+title: Keep a record of each run for the Actor's later runs
+touches:
+  - Manager.run
+checked_by: test
+tests:
+  - tests/record_test.go
+given: The builder Actor has a development copy with separate instances and no record yet.
+when: The application runs a task whose shell command prints a line shaped like an entry header, then a second task on the same instance, then a task whose provider fails after a shell call.
+then: Only the second envelope has the record line, counted as framing. The second task reads the first run's file whole and cannot write, remove or link it. Each file ends with its end entry, and the header-shaped line stays inside its result.

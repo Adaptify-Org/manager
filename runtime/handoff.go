@@ -117,6 +117,14 @@ func (p Process) shellBinding(home string) (shell.Config, bool) {
 	return config, true
 }
 
+// shellTool returns the shell of a model task's Process whose tools
+// include it. A session turn decides from it whether a run record replaces
+// the replay, and admission wires the record from it.
+func (p Process) shellTool(home string, tools []string) (shell.Config, bool) {
+	config, ok := p.shellBinding(home)
+	return config, ok && slices.Contains(tools, "shell")
+}
+
 // Provider telemetry alone cannot establish that the review copy opened.
 func (m messenger) markOpened() error {
 	return m.host.locked(func(r *Registry) error {

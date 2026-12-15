@@ -2,6 +2,7 @@
 ; Private development copy, system toolchain and explicitly selected
 ; read-only dependencies. No home directory, control sockets or internet.
 ; OUTPUT, the full output of earlier commands beside the copy, is read-only.
+; RECORD, Manager's record of the copy's runs, is read-only too.
 ; TEMP, a short link to the copy's tmp folder or /dev/null, is only read.
 (deny default)
 (allow process-exec)
@@ -13,6 +14,7 @@
   (literal "/private/var/select/sh")
   (subpath (param "WORK"))
   (subpath (param "OUTPUT"))
+  (subpath (param "RECORD"))
   (subpath (param "GO"))
   (subpath (param "NODE"))
   (subpath (param "MODULES"))

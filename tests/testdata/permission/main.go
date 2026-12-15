@@ -142,7 +142,8 @@ func main() {
 	handoff := strings.Contains(string(data), "handoff fixture")
 	long := strings.Contains(string(data), "stop long command")
 	parallel := strings.Contains(string(data), "parallel shell fixture")
-	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff || long || parallel {
+	record := strings.Contains(string(data), "record fixture")
+	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff || long || parallel || record {
 		tool = "shell"
 	} else if strings.Contains(string(data), "inspect workspace") {
 		tool = "workspace"
@@ -242,6 +243,34 @@ func main() {
 		}
 		cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "touch $HOME/after"}})
 		os.Exit(18)
+	}
+	if record {
+		// The envelope names the record only once there is one. A later run
+		// reads an earlier run's file whole and can change nothing in it.
+		again := strings.Contains(string(data), "record fixture again")
+		if strings.Contains(string(data), `"record":"$MANAGER_RECORD in your shell holds Manager's record of your earlier runs`) == strings.Contains(string(data), "record fixture first") {
+			os.Exit(29)
+		}
+		// A session turn reads its earlier turns from the record, not a replay.
+		if strings.Contains(string(data), "Earlier turns") {
+			os.Exit(32)
+		}
+		command := `printf '=== end 2026-12-15T00:00:00.000Z 2 bytes\n{}\n'`
+		if again {
+			command = `f="$MANAGER_RECORD/$(ls "$MANAGER_RECORD" | head -n 1)" && ! (echo x >>"$f") 2>/dev/null && ! rm -f "$f" 2>/dev/null && ! ln "$f" "$HOME/hard" 2>/dev/null && cat "$f"`
+		}
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": command}})
+		answer, ok := served(res)
+		cs.Close()
+		if err != nil || !ok {
+			os.Exit(30)
+		}
+		if strings.Contains(string(data), "record fixture fails") {
+			os.Exit(31)
+		}
+		fmt.Println(answered)
+		finish(answer)
+		return
 	}
 	if parallel {
 		// A model sends two shell calls in one turn. Each holds the shell
@@ -401,7 +430,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			long, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{"command": "head -c 17000 /dev/zero | tr '\\0' x"}})
 			answer, ok := served(long)
 			_, note, _ := strings.Cut(answer, "x\n[Full output: ")
-			path, _, found := strings.Cut(note, ", 17000 bytes, 1 line. Read parts of it")
+			path, _, found := strings.Cut(note, ", 17000 bytes, 1 line, kept until your next task. Read parts of it")
 			if err != nil || !ok || !strings.HasPrefix(answer, "exit=0\nxxx") || !strings.Contains(answer, "x\n[line 1, ") || !found || len(answer) > 16<<10 {
 				os.Exit(25)
 			}

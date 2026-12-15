@@ -270,6 +270,7 @@ func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *ex
 		}
 		args = append(args, "-D", key+"="+path)
 	}
+	args = append(args, "-D", "RECORD="+records(root))
 	// A command may read each read folder and see that the folders above
 	// it exist. Nothing makes it writable. A link in it leads only to a
 	// place the profile already allows.
@@ -333,8 +334,10 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		if err := s.acquire(); err != nil {
 			return "", err
 		}
-		// Files of an earlier session go once it has released the copy.
-		_ = os.RemoveAll(outputs(root))
+		// Files of an earlier session go once it has released the copy,
+		// apart from those of the Process this session serves.
+		s.clean(outputs(root))
+		prune(records(root), s.record.name)
 	}
 	s.commands++
 	if config.review {
@@ -352,7 +355,10 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	if err != nil {
 		return "", err
 	}
-	out := &output{cancel: cancel, marker: true, keep: true, path: filepath.Join(outputs(root), fmt.Sprintf("%d.txt", s.commands))}
+	if !config.review {
+		cmd.Env = append(cmd.Env, recordEnv+"="+records(root))
+	}
+	out := &output{cancel: cancel, marker: true, keep: true, path: filepath.Join(outputs(root), s.outputName())}
 	cmd.Stdout = out
 	if cmd.Start() != nil {
 		return "", unavailable

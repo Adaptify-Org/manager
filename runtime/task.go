@@ -275,6 +275,13 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return res
 		}
 		stream = &q.session.stream
+		// A development copy's run record replaces the replay of earlier
+		// turns. Decide it as admission wires the record, which refuses the
+		// turn if the two disagree.
+		probe := before.newProcess(name)
+		probe.Project, probe.WorkspaceScope, probe.Handoff = q.Project, q.WorkspaceID.scope(), transfer
+		config, ok := probe.shellTool(h.home, before.modelTools(&probe))
+		stream.Recorded = ok && config.Recorded()
 	}
 	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name), string(q.Engine))
 	if err != nil {
@@ -343,21 +350,33 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		if q.session != nil {
 			p.SessionID = q.session.id
 		}
+		var tools []string
+		if from == nil && a.Agent.ModelTask() {
+			tools = r.modelTools(&p)
+		}
+		// The model starts on the notes in the workspace its shell uses.
+		if config, ok := p.shellTool(h.home, tools); ok {
+			task.Workspace = config
+			task.Record = config.Record(p.ID, p.Started)
+		}
+		// A session turn decided before admission whether a run record
+		// replaces its replay. Refuse it when the record here disagrees, so
+		// no turn runs with neither.
+		if stream != nil && stream.Recorded != task.Record.Kept() {
+			res.Error = "session_connection_changed"
+			return nil
+		}
 		if from != nil {
 			p.From, p.ParentID, p.Access = from.name, from.id, agent.Access{}
 			if from.permission != "" {
 				from.recordSend(r)
 			}
-		} else if tools := r.modelTools(&p); a.Agent.ModelTask() && len(tools) > 0 {
+		} else if len(tools) > 0 {
 			if slices.Contains(tools, "inbox") && h.claimInbox(r, &p, task, q.apiBinding) != nil {
 				res.Error = "inbox_unavailable"
 				return nil
 			}
 			task.MCP = driver.MCP{Executable: h.executable, Args: []string{"__mcp", h.home, name, p.ID}, Tools: tools}
-			// The model starts on the notes in the workspace its shell uses.
-			if config, ok := p.shellBinding(h.home); ok && slices.Contains(tools, "shell") {
-				task.Workspace = config
-			}
 		}
 		p.Connection, p.Usage = task.Connection, task.Usage
 		p.BackendID, p.Status = task.BackendID, "running"
@@ -384,6 +403,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if res.Error != "" {
 		return res
 	}
+	// The task's own process writes the record's opening, request, answer
+	// and end entries; its tool server writes the shell calls.
+	task.Record.Start(task.Engine, task.Model())
 	if a.Agent.ModelTask() {
 		var release, stopMeter func()
 		ctx, release = h.watchStop(ctx, res.ProcessID)
@@ -452,5 +474,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	} else if runErr == nil {
 		task.Remember(result)
 	}
+	if res.Status == "succeeded" {
+		task.Record.Answer(result)
+	}
+	task.Record.End(res.Status, res.Error)
 	return res
 }

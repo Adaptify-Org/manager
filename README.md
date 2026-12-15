@@ -335,7 +335,8 @@ records without putting sensitive information into an ID.
   Docker Agent `last_message` once and skips snapshot updates. A failed result can still consume tokens.
 - **Visible context** in `trace` lists the largest components first.
   `prompt`, `system`, `role` and `schema` measure the request fields and
-  Role brief. `history` measures serialized conversation replay. A repeated
+  Role brief. `history` measures serialized conversation replay, which
+  is 0 for an Actor whose shell is a development copy. A repeated
   session prompt matches an earlier retained prompt exactly. `framing`
   includes Manager's instructions, separators and encoding overhead.
   **Visible total (once)** adds each recorded component once. In
@@ -472,6 +473,12 @@ serialized history in memory, evicting whole turns oldest first. An
 oversized exchange can empty that history. Each turn starts a fresh
 provider invocation with the retained conversation in the prompt.
 This replay can consume input tokens. Failed turns stay out of context.
+An Actor whose shell tool works on a
+[development copy](#give-a-runner-a-development-copy-on-macos) gets no
+replay: each turn is in its [run record](#read-the-record-of-earlier-runs),
+which later turns read with the shell. An Actor whose role cannot call
+the shell keeps the replay. If the copy comes or goes between turns, or
+while Manager admits a turn, that turn fails with `session_connection_changed`.
 After the first successful turn, Manager pins the selected profile.
 If the registration revision or profile configuration changes, start a
 new session. Turns within a session run one at a time. Independent
@@ -917,9 +924,11 @@ answer shows. Output past 16 KiB does not stop a command: the tool answers
 with its real exit status, the start and the end of the output, one line
 naming the lines and bytes left out, in the line numbers `sed -n` uses,
 and the full size. Manager saves all of that output to a file in a private
-folder beside the copy and names its absolute path in the answer. Later
+folder beside the copy and names its absolute path in the answer. The file's name carries the
+Process ID, and the answer says it is kept until the next task. Later
 commands of the same run can read it in parts, never change it. The next
-session of the copy, or the end of a review, removes these files. If the
+session of the copy removes the files of other tasks, and the end of a
+review removes them all. If the
 file cannot be written, the answer says so and the run goes on. A command that passes its deadline or 8 MiB of output
 is stopped with everything it started, and the tool still answers:
 `exit=stopped`, its output in that form and a closing note, so the run
@@ -938,6 +947,41 @@ host without following any link, because the Actor's commands can rename
 and link anything in the copy. A link at the copy, its home or the file, a
 file with another hard link, or a copy others can reach gives a line
 saying Manager could not show the notes.
+
+### Read the record of earlier runs
+
+Manager keeps a record of each run of a development copy for the Actor's
+later runs to read with the shell. Each task or session turn gets one file
+in a private folder beside the copy, named for its start time and Process
+ID. It holds, in order: the Process ID, start time, provider and model;
+the request as the model received it; each shell command with the answer
+the model saw; the validated answer; and the status and error code,
+written for every ending after the start, failed, stopped and timed out
+included. Other tools, the model's own text between calls, inbox
+messages and meter lines are left out. Each entry starts with a line such
+as `=== command 2026-12-15T09:58:16.731Z 31 bytes`, then exactly that
+many bytes and a line break, so output shaped like a header stays inside
+its entry.
+
+The shell sees the folder as `$MANAGER_RECORD`, read-only: commands read
+every file and cannot create, change, link or remove anything there. A
+review copy, a saved container workspace and another instance keep no
+record and cannot read this one. Once the folder exists, each run's
+envelope carries one fixed line after `memory` that names it as
+untrusted data about the Actor's own earlier runs; `trace` counts that
+line as `framing`. A run's file stops at 8 MiB with an entry saying so,
+and only its end follows. When a run opens the copy's first shell,
+Manager removes the oldest files until the folder holds at most 32 MiB,
+never that run's own file.
+
+Manager now keeps request text, shell results and answers of these
+instances on disk; before, it kept a session's turns only in memory while
+the session lasted. The record stays when a grant or Actor is removed,
+like the copy, and is readable again if the same grants return. Nothing
+but the size bounds deletes it. Without `runner_instances`, two tasks can
+share one copy: each writes its own file, the second's shell calls are
+refused as busy, and the first one's pruning may remove the second's file,
+which then takes no more entries.
 
 ### Review a runner's changes
 
@@ -1258,7 +1302,9 @@ cut. No save or copy, or no `MEMORY.md` in it, gives a line saying there
 are no notes yet. A damaged save, a link, or text that is not UTF-8
 gives a line saying Manager could not show the notes and the model should
 read the file with the shell before writing it. The notes never enter the
-registry, events, logs, stats or session replay; `trace` counts their
+registry, events, logs, stats or session replay, and the
+[run record](#read-the-record-of-earlier-runs) holds them only in a shell
+result that read them; `trace` counts their
 size as `memory`, apart from `framing`.
 Manager never saves chat history in the checkpoint or syncs it to
 CortexOS. When the agent reads a file, command output goes to the model.
@@ -1357,7 +1403,8 @@ only `anthropic/…` models. A name is a lowercase letter followed by up to
 once in the connection. The providers may name several accounts, such as a
 Docker Agent account and a `claude` account. The runner, its saved
 workspace and its session history stay the same across them, so the
-earlier turns reach the next provider's account. Such an Actor cannot stay
+earlier turns reach the next provider's account, through the run record
+for a development copy. Such an Actor cannot stay
 online with `manager up`: each turn starts its own engine process, even
 after the Actor was online on one account.
 Manager never imports a host CLI login or switches between accounts on failure.

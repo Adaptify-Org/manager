@@ -9,10 +9,13 @@ import (
 // the system field and the registry. Only providers of the same unchanged
 // connection may see prior turns. Satisfies: F1.13, S1.20.3.
 type Stream struct {
-	Emit    func(kind, value string)
-	binding string
-	history []exchange
-	preview bool
+	Emit func(kind, value string)
+	// Recorded marks a turn of an Actor whose shell is a development copy.
+	// Its run record holds the earlier turns, so none are replayed.
+	Recorded bool
+	binding  string
+	history  []exchange
+	preview  bool
 }
 
 type exchange struct {
@@ -22,11 +25,19 @@ type exchange struct {
 
 func (t *Task) converse(s *Stream, prompt *string, plain bool) error {
 	binding := t.profile.binding()
+	if binding != "" && s.Recorded {
+		// A copy that comes or goes between turns changes the session too.
+		binding += " recorded"
+	}
 	if binding == "" || s.binding != "" && s.binding != binding {
 		return errors.New("session_connection_changed")
 	}
 	t.stream = s
 	s.preview = plain
+	if s.Recorded {
+		t.remember = func(json.RawMessage) { s.binding = binding }
+		return nil
+	}
 	original := *prompt
 	if len(s.history) > 0 {
 		for _, turn := range s.history {

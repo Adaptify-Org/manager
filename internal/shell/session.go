@@ -75,6 +75,8 @@ type Session struct {
 	clientDir string
 	// commands numbers a development session's commands for their files.
 	commands int
+	// record is the file of the Process this session serves.
+	record Record
 	// line orders the calls that share this session.
 	line turns
 
@@ -403,7 +405,7 @@ func (w *output) shorten(status, stop string) string {
 	notes := func(first, end int) string {
 		note := fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
 		if w.saved {
-			note = fmt.Sprintf("[Full output: %s, %d bytes, %s. Read parts of it, for example: sed -n '%d,%dp' %s]", w.path, w.size, plural(lines, "line"), first, end, quote(w.path))
+			note = fmt.Sprintf("[Full output: %s, %d bytes, %s, kept until your next task. Read parts of it, for example: sed -n '%d,%dp' %s]", w.path, w.size, plural(lines, "line"), first, end, quote(w.path))
 		}
 		if stop != "" {
 			note += "\n" + stop
