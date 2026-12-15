@@ -121,9 +121,11 @@ type taskRequest struct {
 	started        func(string)
 	expected       *uint64
 	apiBinding     *string
-	Version        int             `json:"version"`
-	RequestID      string          `json:"request_id"`
-	Input          json.RawMessage `json:"input"`
+	// copy addresses a reply of a teammate with a shell: its own instance.
+	copy      *replyCopy
+	Version   int             `json:"version"`
+	RequestID string          `json:"request_id"`
+	Input     json.RawMessage `json:"input"`
 }
 
 // UniqueFields checks the original envelope before Go or the MCP SDK can
@@ -195,6 +197,11 @@ func (h *Host) CheckConnection(ctx context.Context, name string) error {
 // keeps the word runner, as every instance ID stored so far was made
 // with it.
 func (q taskRequest) instanceID(name string, a agent.Actor) string {
+	// A reply's instance follows its sender, project and thread, never a
+	// workspace ID a request chose.
+	if q.copy != nil {
+		return q.copy.instance
+	}
 	if !a.Instances || q.WorkspaceID == "" {
 		return ""
 	}
@@ -365,9 +372,13 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 				res.refuse(driver.Fail("model_unavailable", "no_account"))
 				return nil
 			}
-			if err := h.attachAgent(r, name, task); err != nil {
-				res.refuse(err)
-				return nil
+			// A reply in a copy runs its own engine process, in a group its
+			// sender's second Ctrl-C can find, never an Agent kept online.
+			if q.copy == nil {
+				if err := h.attachAgent(r, name, task); err != nil {
+					res.refuse(err)
+					return nil
+				}
 			}
 		}
 		p := r.newProcess(name)
@@ -396,8 +407,24 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		if host {
 			p.Operator = q.session.operator
 		}
+		// A reply names its sender before its tools are chosen. A teammate
+		// with a shell answers with its own tools but no send, request,
+		// inbox or board; any other answers with none. Its engine and
+		// commands are listed where the sender's second Ctrl-C ends them,
+		// when the sender's tool server lists itself there.
+		if from != nil {
+			p.From, p.ParentID = from.name, from.id
+			if from.listed {
+				task.Groups = from.groups
+			}
+			if q.copy == nil {
+				p.Access = agent.Access{}
+			} else {
+				p.Thread = q.copy.thread
+			}
+		}
 		var tools []string
-		if from == nil && a.Agent.ModelTask() {
+		if (from == nil || q.copy != nil) && a.Agent.ModelTask() {
 			tools = r.modelTools(&p)
 		}
 		// The model starts on the notes in the workspace its shell uses.
@@ -412,12 +439,10 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			res.Error = "session_connection_changed"
 			return nil
 		}
-		if from != nil {
-			p.From, p.ParentID, p.Access = from.name, from.id, agent.Access{}
-			if from.permission != "" {
-				from.recordSend(r)
-			}
-		} else if len(tools) > 0 {
+		if from != nil && from.permission != "" {
+			from.recordSend(r)
+		}
+		if len(tools) > 0 {
 			if slices.Contains(tools, "inbox") && h.claimInbox(r, &p, task, q.apiBinding) != nil {
 				res.Error = "inbox_unavailable"
 				return nil

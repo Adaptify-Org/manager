@@ -66,10 +66,15 @@ func call(ctx context.Context, server *mcp.Server, tool string, input any) (stri
 	if err != nil {
 		return "", err
 	}
-	if !result.IsError && len(result.Content) == 1 {
-		if c, ok := result.Content[0].(*mcp.TextContent); ok {
-			return c.Text, nil
+	// A reply may end with Manager's own line, as a second text item.
+	var texts []string
+	for _, content := range result.Content {
+		if c, ok := content.(*mcp.TextContent); ok {
+			texts = append(texts, c.Text)
 		}
 	}
-	return "", errors.New("MCP service did not return text")
+	if result.IsError || len(texts) == 0 || len(texts) != len(result.Content) {
+		return "", errors.New("MCP service did not return text")
+	}
+	return strings.Join(texts, "\n"), nil
 }

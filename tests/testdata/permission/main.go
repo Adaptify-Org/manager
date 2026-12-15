@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -254,7 +255,18 @@ func main() {
 	parallel := strings.Contains(string(data), "parallel shell fixture")
 	record := strings.Contains(string(data), "record fixture")
 	hostShell := strings.Contains(string(data), "host fixture")
-	if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff || long || parallel || record || hostShell {
+	// A lead's turn names each message it sends as
+	// actor:project:thread:mode[:model], ~ for an argument it leaves out, and
+	// a teammate's message names its mode and a name for its notes.
+	sends := regexp.MustCompile(`send fixture((?: [A-Za-z0-9_~-]+:[A-Za-z0-9_.~-]+:[A-Za-z0-9_.~-]+:[a-z]+(?::[A-Za-z0-9_./-]+)?)+)`).FindStringSubmatch(string(data))
+	child := regexp.MustCompile(`reply fixture ([a-z]+) ([A-Za-z0-9_-]+)`).FindStringSubmatch(string(data))
+	if sends != nil {
+		tool = "send"
+	} else if child != nil && child[1] == "read" {
+		tool = "read"
+	} else if child != nil {
+		tool = "shell"
+	} else if strings.Contains(string(data), "run scratch check") || strings.Contains(string(data), "attach sdk") || handoff || long || parallel || record || hostShell {
 		tool = "shell"
 	} else if strings.Contains(string(data), "inspect workspace") {
 		tool = "workspace"
@@ -327,12 +339,24 @@ func main() {
 		finish("direct review")
 		return
 	}
+	// A teammate without a shell notes all it was sent: its input, its
+	// instruction and its tools.
+	if strings.Contains(string(data), "plain reply fixture") {
+		// Paths differ from run to run; every other argument is kept.
+		kept := slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return strings.Contains(arg, "/") })
+		sent, _ := json.Marshal(map[string]any{"args": kept, "input": string(data), "instruction": instruction, "sets": len(sets), "allow": allow})
+		if os.WriteFile(filepath.Join(os.Getenv("DOCKER_AGENT_DATA_DIR")+os.Getenv("CLAUDE_CONFIG_DIR"), "plain-sent"), sent, 0600) != nil {
+			os.Exit(56)
+		}
+		finish("plain answer")
+		return
+	}
 	if len(sets) == 0 && strings.Contains(string(data), "from Actor project-runner.") {
 		finish("secret review")
 		return
 	}
 	if len(sets) != 1 || !slices.Equal(allow, sets[0].Tools) ||
-		!slices.Contains(sets[0].Tools, tool) || slices.Contains(sets[0].Tools, "send") && !failing {
+		!slices.Contains(sets[0].Tools, tool) || slices.Contains(sets[0].Tools, "send") && !failing && sends == nil && !slices.Contains(sets[0].Args, "terminal") {
 		os.Exit(3)
 	}
 	s := sets[0]
@@ -388,6 +412,14 @@ func main() {
 		}
 		fmt.Println(strings.Join(lines, "\n"))
 		finish("secret-marker")
+		return
+	}
+	if sends != nil {
+		lead(ctx, cs, strings.Fields(sends[1]), answered, finish)
+		return
+	}
+	if child != nil {
+		started(ctx, cs, manager, child[1], child[2], answered, finish)
 		return
 	}
 	if long {
@@ -791,6 +823,200 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 	} else {
 		os.Exit(6)
 	}
+	fmt.Println(answered)
+	finish(answer)
+}
+
+// lead stands for a lead's turn that sends teammates messages with
+// manager.send, each spec actor:project:thread:mode[:model] at once, and
+// answers what each call returned on its own line, in order. A turn that
+// sends a kill message notes its own SIGTERM and waits on, so only a kill
+// ends it.
+func lead(ctx context.Context, cs *mcp.ClientSession, specs []string, answered string, finish func(string)) {
+	login := os.Getenv("DOCKER_AGENT_DATA_DIR") + os.Getenv("CLAUDE_CONFIG_DIR")
+	all := strings.Join(specs, " ")
+	if strings.Contains(all, ":kill") {
+		terms := make(chan os.Signal, 1)
+		signal.Notify(terms, syscall.SIGTERM)
+		go func() {
+			<-terms
+			os.WriteFile(filepath.Join(login, "lead-terminated"), nil, 0600)
+		}()
+	}
+	// A turn that waits sends only once the test says go.
+	if strings.Contains(all, ":wait") {
+		os.WriteFile(filepath.Join(login, "lead-waiting"), nil, 0600)
+		for _, err := os.Stat(filepath.Join(login, "go")); err != nil; _, err = os.Stat(filepath.Join(login, "go")) {
+			if ctx.Err() != nil {
+				os.Exit(45)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	answers := make([]string, len(specs))
+	var wg sync.WaitGroup
+	for i, spec := range specs {
+		part := strings.Split(spec, ":")
+		name := part[2]
+		if name == "~" {
+			name = "none"
+		}
+		message := "reply fixture " + part[3] + " " + name
+		if part[3] == "plain" {
+			message = "plain reply fixture"
+		}
+		arguments := map[string]string{"actor": part[0], "message": message}
+		for at, key := range []string{"", "project", "thread", "", "model"} {
+			if key != "" && at < len(part) && part[at] != "~" {
+				arguments[key] = part[at]
+			}
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var got struct {
+				To      string `json:"to"`
+				Answer  string `json:"answer,omitempty"`
+				Closing string `json:"closing,omitempty"`
+				Error   string `json:"error,omitempty"`
+			}
+			got.To = part[0]
+			res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "send", Arguments: arguments})
+			switch {
+			case err != nil || res == nil || len(res.Content) == 0:
+				got.Error = "no result"
+			case res.IsError:
+				if text, ok := res.Content[0].(*mcp.TextContent); ok {
+					got.Error = text.Text
+				}
+			default:
+				// The answer, Manager's own line if the copy changed, then the meter.
+				var texts []string
+				for _, content := range res.Content {
+					if text, ok := content.(*mcp.TextContent); ok {
+						texts = append(texts, text.Text)
+					}
+				}
+				if len(texts) < 2 || !strings.HasPrefix(texts[len(texts)-1], "Manager meter: ") || len(texts) > 3 {
+					got.Error = "unexpected result"
+					break
+				}
+				got.Answer = texts[0]
+				if len(texts) == 3 {
+					got.Closing = texts[1]
+				}
+			}
+			line, _ := json.Marshal(got)
+			answers[i] = string(line)
+		}()
+	}
+	wg.Wait()
+	if strings.Contains(all, ":kill") {
+		// Only a kill ends this turn.
+		<-ctx.Done()
+		os.Exit(55)
+	}
+	cs.Close()
+	fmt.Println(answered)
+	finish(strings.Join(answers, "\n"))
+}
+
+// started stands for a teammate answering a lead's message with its own
+// tools. It notes the tools it was given in the login folder, then works
+// by its mode: write writes LABEL.txt in its copy, again finds it there,
+// fresh finds no one.txt, look changes nothing, overlap waits until a
+// second teammate runs beside it, read reads a volume's file, hold runs a
+// command that only a stop ends, and kill does what host fixture kill
+// does, so only a kill ends it before its grace period is over.
+func started(ctx context.Context, cs *mcp.ClientSession, server *exec.Cmd, mode, label, answered string, finish func(string)) {
+	login := os.Getenv("DOCKER_AGENT_DATA_DIR") + os.Getenv("CLAUDE_CONFIG_DIR")
+	listed, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		os.Exit(46)
+	}
+	var names []string
+	for _, t := range listed.Tools {
+		names = append(names, t.Name)
+	}
+	slices.Sort(names)
+	if os.WriteFile(filepath.Join(login, "tools-"+label), []byte(strings.Join(names, " ")), 0600) != nil {
+		os.Exit(46)
+	}
+	run := func(command string) string {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": command}})
+		answer, ok := served(res)
+		if err != nil || !ok {
+			os.Exit(47)
+		}
+		return answer
+	}
+	var answer string
+	switch mode {
+	case "write":
+		if run("printf '%s\\n' "+label+" >"+label+".txt") != "exit=0\n" {
+			os.Exit(48)
+		}
+		answer = "wrote " + label
+	case "again":
+		answer = "missing"
+		if run("test -f "+label+".txt") == "exit=0\n" {
+			answer = "continued"
+		}
+	case "fresh":
+		answer = "shared"
+		if run("test ! -e one.txt") == "exit=0\n" {
+			answer = "fresh"
+		}
+	case "look":
+		answer = "looked " + strings.TrimSpace(run("true"))
+	case "overlap":
+		if os.WriteFile(filepath.Join(login, "overlap-"+label), nil, 0600) != nil {
+			os.Exit(49)
+		}
+		for found, _ := filepath.Glob(filepath.Join(login, "overlap-*")); len(found) < 2; found, _ = filepath.Glob(filepath.Join(login, "overlap-*")) {
+			if ctx.Err() != nil {
+				os.Exit(49)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		answer = "overlapped"
+	case "read":
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "read", Arguments: map[string]string{"path": "/workspace/README.md"}})
+		got, ok := served(res)
+		switch {
+		case err != nil || !ok:
+			os.Exit(50)
+		case strings.Contains(got, "denied"):
+			answer = "declined"
+		case strings.Contains(got, "secret review"):
+			answer = "received"
+		default:
+			os.Exit(50)
+		}
+	case "hold":
+		// A command that only a stop ends names its process first.
+		run("echo $$ >$HOME/held; exec sleep 600")
+		os.Exit(51)
+	case "kill":
+		terms := make(chan os.Signal, 1)
+		signal.Notify(terms, syscall.SIGTERM)
+		helper := exec.Command("/bin/sh", "-c", `trap '' TERM; echo $$ >"$1"; exec sleep 600`, "helper", filepath.Join(login, "child-helper"))
+		helper.Stdout = os.Stdout
+		if helper.Start() != nil || os.WriteFile(filepath.Join(login, "child-engine"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0600) != nil ||
+			os.WriteFile(filepath.Join(login, "child-server"), []byte(strconv.Itoa(server.Process.Pid)+"\n"), 0600) != nil {
+			os.Exit(52)
+		}
+		go cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": `trap '' TERM; sleep 600 & echo $! >$HOME/child; echo $$ >$HOME/command; wait`}})
+		<-terms
+		if os.WriteFile(filepath.Join(login, "child-terminated"), nil, 0600) != nil {
+			os.Exit(52)
+		}
+		helper.Wait()
+		os.Exit(53)
+	default:
+		os.Exit(54)
+	}
+	cs.Close()
 	fmt.Println(answered)
 	finish(answer)
 }

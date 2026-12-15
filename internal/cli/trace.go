@@ -67,6 +67,9 @@ func printNode(n *stats.Node, indent, branch string) {
 		indent += "    "
 	}
 	fmt.Printf("%s    %s identity=%s role=%s", indent, n.Driver, n.Identity, n.Role)
+	if n.Thread != "" {
+		fmt.Print(" thread=", n.Thread)
+	}
 	if n.Model != "" {
 		fmt.Print(" model=", n.Model)
 	}

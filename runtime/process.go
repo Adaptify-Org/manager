@@ -75,6 +75,10 @@ type Process struct {
 	// recorded for each of its first failed calls, by the call's keys:
 	// an id or a digest, never the arguments.
 	ToolFailures map[string]string `json:"tool_failures,omitempty"`
+
+	// Thread names, for a reply to a message from the Actor From, the copy
+	// a teammate with a shell works in: the same thread continues it.
+	Thread string `json:"thread,omitempty"`
 }
 
 func (p Process) active() bool { return p.Status == "running" || p.Status == "starting" }

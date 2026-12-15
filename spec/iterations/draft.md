@@ -18,4 +18,13 @@ Decisions:
 - chose amber for a notice that the conversation was lost or ended over red because the session goes on and only its next turn starts over, and red is the turn's own failure, which follows on its own line.
 - chose showing a themed command and answer as written, a tab and a backslash kept and any other control character in reverse video in caret notation, over the escapes and doubled backslashes of the plain output because the operator reads and copies them, and the face alone tells a control character from the model's text.
 - chose measuring a line in terminal columns with a small table of wide characters from Unicode's East Asian width, emoji among them, and combining marks as none, over a new dependency because the table erring wide only cuts a line a column early.
+- chose a teammate with a shell working on a message through send over a separate tool to start one because the operator said "subagent should just be agent to agent communication through manager", and it adds no tool, grant or way to reach an Actor.
+- chose a reply's copy from the sender, the teammate, the project and the thread, under the tag manager-send-v1, over a request's workspace_id because the copy follows who asks and on what, and no message can name another sender's copy.
+- chose the sender's task's project, else the teammate's only one, else a refusal that names them, over a guess because a copy of the wrong project does work no one asked for.
+- chose Manager's own line after the answer, naming the Process and the change, over a JSON result because the reply stays the text send always returned, and the line comes from Manager outside the teammate's answer, as the meter line does.
+- chose keeping Actor messaging unavailable for a teammate the sender may not reach over a code and cause because it hides whether that Actor exists, as send did before.
+- chose keeping list in a reply's tools over removing it because the ask named send, request, inbox and board, and list only shows who exists.
+- chose counting a reply cut short by its sender's end at its measured usage over a gap that refuses its Actor for the day because the sender chose when it ended, not the teammate.
+- chose listing a reply's engine with its sender's tool server only when that server lists itself over always because an echo worker or an external client lists nothing, and an engine that cannot be listed is killed at once.
+- chose the meter line counting the sender's own task only over adding its teammates' usage because that was left out of scope, and trace shows the tree.
 Meaning: Manager.session.

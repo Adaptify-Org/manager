@@ -232,7 +232,7 @@ func (t *Task) runAgent(ctx context.Context, lease *os.File, body []byte, schema
 	stderr := captureStderr(cmd)
 	var answer json.RawMessage
 	if err = cmd.Start(); err == nil {
-		defer tracked(cmd.Process.Pid)()
+		defer t.tracked(cmd.Process.Pid)()
 		err = cmd.Wait()
 	}
 	if cmd.Process != nil {

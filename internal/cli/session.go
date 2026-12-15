@@ -49,7 +49,7 @@ func turn(ctx context.Context, s *runtime.Session, data []byte, write eventSink)
 			event.ProcessID = value
 		case "tool":
 			event.Tool = value
-		case "delta", "message", "command", "exit", "meter", "footer", "notice":
+		case "delta", "message", "command", "exit", "meter", "footer", "notice", "reply":
 			event.Text = value
 		case "record":
 		default:
@@ -367,7 +367,7 @@ func (o options) session() error {
 			// footer. A JSON client keeps today's events and reads the
 			// run's record and usage itself.
 			switch event.Type {
-			case "command", "exit", "meter", "footer", "record", "notice":
+			case "command", "exit", "meter", "footer", "record", "notice", "reply":
 				return nil
 			}
 			return enc.Encode(event)
@@ -395,6 +395,10 @@ func (o options) session() error {
 			say(commandLine(event.Text))
 		case "exit", "notice":
 			say(visible(event.Text))
+		case "reply":
+			if c, ok := readReply(event.Text); ok {
+				say(c.line())
+			}
 		case "meter":
 			meter = event.Text
 		case "delta":
@@ -503,7 +507,8 @@ func (o options) session() error {
 	watch := false
 	if registry, err := runtime.Read(p.Dir); err == nil {
 		for _, tool := range registry.AccessFor(name).MCP["manager"] {
-			watch = watch || tool == "request" || tool == "read"
+			// A teammate answering a message the turn sent asks here too.
+			watch = watch || tool == "request" || tool == "read" || tool == "send"
 		}
 	}
 	// Ctrl-C ends the running turn and keeps the session. A second Ctrl-C

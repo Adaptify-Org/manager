@@ -5,4 +5,4 @@ model: anthropic/claude-sonnet-5-5
 # answers. Ctrl-C ends a turn sooner and keeps the conversation.
 timeout_seconds: 900
 permissions: [mcp.call]
-mcp: {manager: [shell]}
+mcp: {manager: [shell, send]}

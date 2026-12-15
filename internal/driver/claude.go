@@ -140,6 +140,26 @@ func tracked(pgid int) func() {
 	}
 }
 
+// tracked holds the engine's group in running until the returned function
+// is called, and lists it in t.Groups for a task that answers another
+// run's message, so that run's second Ctrl-C ends it too. A group that cannot be listed is
+// killed at once, and the run fails before it can do anything.
+func (t *Task) tracked(pgid int) func() {
+	untrack := tracked(pgid)
+	if t.Groups == "" {
+		return untrack
+	}
+	unlist, err := shell.ListGroup(t.Groups, pgid)
+	if err != nil {
+		_ = shell.KillGroup(pgid, syscall.SIGKILL)
+		return untrack
+	}
+	return func() {
+		unlist()
+		untrack()
+	}
+}
+
 // KillGroups ends at once, with SIGKILL, the group of every engine a task
 // of this process still runs, with what the engine started in it, as a
 // stop does when the grace period is over. It is for a Manager that the
@@ -317,7 +337,7 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	// Its words are read once the run's group has ended, below.
 	defer func() { t.words.stderr = stderr(err != nil) }()
 	if err = cmd.Start(); err == nil {
-		defer tracked(cmd.Process.Pid)()
+		defer t.tracked(cmd.Process.Pid)()
 		err = cmd.Wait()
 	}
 	// What the CLI left running, its tool server included, gets the grace

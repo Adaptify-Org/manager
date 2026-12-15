@@ -164,4 +164,14 @@ func TestPermissionPrompt(t *testing.T) {
 	if got := visibleLines("version: 1\n  \"a\x1b[2Jb\"\n"); got != "version: 1\n  \"a\\x1b[2Jb\"\n" {
 		t.Fatalf("%q", got)
 	}
+	// A teammate answering the session's message names itself and its
+	// thread, if the message named one.
+	q.Actor, q.Thread, q.Parent = "coder", "fix-\x1b[2J", "lead-process"
+	if got := permissionPrompt(project.Project{Name: "one"}, q, "ABCDEF"); !strings.Contains(got, "\nAsked by coder, which answers a message this session sent on thread fix-\\x1b[2J.\n") {
+		t.Fatalf("%q", got)
+	}
+	q.Thread = ""
+	if got := permissionPrompt(project.Project{Name: "one"}, q, "ABCDEF"); !strings.Contains(got, "\nAsked by coder, which answers a message this session sent.\n") {
+		t.Fatalf("%q", got)
+	}
 }

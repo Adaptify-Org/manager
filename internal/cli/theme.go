@@ -274,7 +274,9 @@ func (t *theme) event(e sessionEvent) {
 	case "record":
 		t.recorded = true
 	case "tool":
-		if t.recorded && e.Tool == "manager.shell" {
+		// A recorded run shows each shell call as its command and each
+		// send call as the teammate's line, so not as a tool name.
+		if t.recorded && (e.Tool == "manager.shell" || e.Tool == "manager.send") {
 			break
 		}
 		t.flush()
@@ -290,6 +292,11 @@ func (t *theme) event(e sessionEvent) {
 	case "exit":
 		t.flush()
 		t.finish(e.Text)
+	case "reply":
+		if c, ok := readReply(e.Text); ok {
+			t.flush()
+			t.replyLine(c)
+		}
 	case "notice":
 		// A warning: the conversation was lost or ended, and the next
 		// turn starts a new one.
@@ -377,6 +384,70 @@ func (t *theme) finish(status string) {
 	room := max(t.width()-columns("$ "+extra+plain), commandShown)
 	t.toolLine(styleAccent + "$" + styleReset + " " + styleDim + fit(first, room) + extra + styleReset + outcome)
 	t.command = ""
+}
+
+// sentReply is one manager.send call as the run's record keeps it when
+// the call ends: the teammate, the thread, the status and code its reply
+// ended with, and the milliseconds it took.
+type sentReply struct {
+	Actor  string `json:"actor"`
+	Thread string `json:"thread"`
+	Status string `json:"status"`
+	Error  string `json:"error"`
+	MS     int64  `json:"ms"`
+}
+
+func readReply(body string) (sentReply, bool) {
+	var c sentReply
+	return c, json.Unmarshal([]byte(body), &c) == nil && c.Actor != ""
+}
+
+// outcome is how the call ended: true and the time it took, or false and
+// stopped or the code it ended with.
+func (c sentReply) outcome() (bool, string) {
+	switch {
+	case c.Status == "succeeded":
+		return true, took(time.Duration(c.MS) * time.Millisecond)
+	case c.Status == "stopped":
+		return false, "stopped"
+	case c.Error != "":
+		return false, c.Error
+	}
+	return false, c.Status
+}
+
+// line is the call's line without the theme: the teammate, the thread,
+// and a check with the time or a cross with the code.
+func (c sentReply) line() string {
+	ok, text := c.outcome()
+	mark := "✗ "
+	if ok {
+		mark = "✓ "
+	}
+	return "↳ " + visible(c.Actor) + c.thread(visible(c.Thread)) + "  " + mark + visible(text)
+}
+
+// thread is the space and thread after the teammate, or nothing for a
+// send that named no thread.
+func (c sentReply) thread(shown string) string {
+	if c.Thread == "" {
+		return ""
+	}
+	return " " + shown
+}
+
+// replyLine prints a manager.send call's one line: the accent arrow, the
+// teammate, its thread dim, then a green check with the time it took, or
+// a red cross with stopped or the code.
+// Satisfies: S1.13.1.
+func (t *theme) replyLine(c sentReply) {
+	ok, text := c.outcome()
+	outcome, plain := styleError+"✗ "+visible(text)+styleReset, "✗ "+visible(text)
+	if ok {
+		outcome, plain = styleOK+"✓"+styleReset+" "+styleDim+text+styleReset, "✓ "+text
+	}
+	room := max(t.width()-columns("↳ "+visible(c.Actor)+"   "+plain), commandShown)
+	t.toolLine(styleAccent + "↳" + styleReset + " " + visible(c.Actor) + c.thread(styleDim+fit(visible(c.Thread), room)+styleReset) + "  " + outcome)
 }
 
 // flush prints the answer's line still coming as a line of its own,

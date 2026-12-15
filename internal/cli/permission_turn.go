@@ -34,7 +34,10 @@ func permissionTurn(parent context.Context, project project.Project, in *input, 
 	}()
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
-	var process, seen string
+	var process string
+	// seen holds each request already shown: the turn's own and those of
+	// the teammates answering its messages may wait at the same time.
+	seen := make(map[string]bool)
 	for {
 		select {
 		case err := <-done:
@@ -53,7 +56,7 @@ func permissionTurn(parent context.Context, project project.Project, in *input, 
 				continue
 			}
 			for _, q := range pending() {
-				if q.Process != process || q.State != "pending" || q.ID == seen {
+				if q.Process != process && q.Parent != process || q.State != "pending" || seen[q.ID] {
 					continue
 				}
 				if interactive && ctx.Err() != nil {
@@ -61,7 +64,7 @@ func permissionTurn(parent context.Context, project project.Project, in *input, 
 					// request as it ends.
 					break
 				}
-				seen = q.ID
+				seen[q.ID] = true
 				if interactive {
 					if err := promptPermission(ctx, project, in, q, th); err != nil {
 						th.say(visible(err.Error()) + "\n")
@@ -134,6 +137,15 @@ func permissionPrompt(p project.Project, q runtime.Permission, code string) stri
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nManager permission %s\n%s  %s → %s  %s (%s)\n",
 		visible(q.ID), visible(p.Name), visible(q.Actor), visible(targetLabel(q)), visible(q.Tool), visible(q.Reason))
+	if q.Parent != "" {
+		// A teammate answering this session's message asks, not the
+		// session's own Actor.
+		thread := ""
+		if q.Thread != "" {
+			thread = " on thread " + visible(q.Thread)
+		}
+		fmt.Fprintf(&b, "Asked by %s, which answers a message this session sent%s.\n", visible(q.Actor), thread)
+	}
 	switch q.Tool {
 	case "manager.read":
 		b.WriteString("The file contents will be sent to the model.\n")

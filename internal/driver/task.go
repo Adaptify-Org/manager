@@ -50,6 +50,10 @@ type Task struct {
 	// notesTeam marks an online Agent team written for tasks that start on
 	// the Actor's notes.
 	notesTeam bool
+
+	// Groups is the folder of groups of the run whose message this task
+	// answers, where its engine lists its process group.
+	Groups string
 }
 
 // onNotes reports whether the task starts on the Actor's notes: its shell

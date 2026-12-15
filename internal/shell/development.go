@@ -374,7 +374,16 @@ func (s *Session) list(pgid int) (func(), error) {
 	if s.groups == "" {
 		return func() {}, nil
 	}
-	path := filepath.Join(s.groups, "group-"+strconv.Itoa(pgid))
+	return ListGroup(s.groups, pgid)
+}
+
+// ListGroup names a process group, with its leader's start time, in dir,
+// the folder of groups of a run whose tool server lists itself there,
+// until the returned function is called. A second Ctrl-C in the Manager
+// that holds that run ends the group, as it ends the run's commands.
+// Satisfies: S1.13.1.
+func ListGroup(dir string, pgid int) (func(), error) {
+	path := filepath.Join(dir, "group-"+strconv.Itoa(pgid))
 	f, err := placeEntry(path, pgid, false)
 	if err != nil {
 		return nil, err

@@ -39,6 +39,34 @@ func TestDailyLimits(t *testing.T) {
 	}
 }
 
+// A reply its sender's end cut short counts the usage measured until
+// then, so a missing final count never refuses its Actor for the rest of
+// the day; the same gap on any other task still does.
+// Verifies: F1.14, F1.11.
+func TestCutReplyUsage(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	tokens, price := int64(50), 0.125
+	a := agent.Actor{Agent: agent.Agentfile{Driver: "docker-agent"}, Limits: &agent.Limits{Tokens: &tokens}}
+	reg := Registry{Team: agent.NewTeam()}
+	reg.Actors["coder"] = a
+	partial := &driver.Usage{Partial: true, CostUSD: &price, Tokens: &driver.Tokens{Input: 10, Output: 2}}
+	for _, status := range []string{"stopped", "exited"} {
+		reg.Processes = []Process{{Actor: "coder", Definition: a, Started: now, Status: status, RequestID: "message-1", From: "lead", Thread: "one", Usage: partial},
+			{Actor: "coder", Definition: a, Started: now, Status: status, RequestID: "message-2", From: "lead"}}
+		if got := reg.limit("coder", now); got != "" {
+			t.Fatal("a cut reply refused its Actor:", status, got)
+		}
+		reg.Processes[0].Usage = &driver.Usage{Partial: true, Tokens: &driver.Tokens{Input: 45, Output: 5}}
+		if got := reg.limit("coder", now); got != "token_limit" {
+			t.Fatal("a cut reply's measured usage did not count:", status, got)
+		}
+		reg.Processes[0].Usage, reg.Processes[0].From = partial, ""
+		if got := reg.limit("coder", now); got != "tokens_unavailable" {
+			t.Fatal("a cut task of the Actor's own counted as measured:", status, got)
+		}
+	}
+}
+
 // An owner killed mid-task leaves only the running reading on a Process
 // that recovery marks exited. That reading is a gap in the daily budget,
 // never a measurement that could admit more work.

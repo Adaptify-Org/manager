@@ -21,6 +21,17 @@ func (r Registry) limit(name string, now time.Time) string {
 	return r.checkLimits(a.Limits, name, start)
 }
 
+// cut reports a reply to a message that its sender's end stopped, or
+// that ended with the Manager that ran it, as on a second Ctrl-C. Its
+// sender chose when it ended, not the task, so its daily limits count the
+// usage its meter measured until then, and a call the cut left without its
+// final count counts no more. That undercounts the cut call; the other
+// way, one cut would refuse every task of the Actor that day.
+// Satisfies: F1.14.
+func (p Process) cut() bool {
+	return p.From != "" && (p.Status == "stopped" || p.Status == "exited")
+}
+
 func (r Registry) checkLimits(l *agent.Limits, actor string, start time.Time) string {
 	if l == nil || (l.Tokens == nil && l.Cost == nil && l.Concurrency == nil) {
 		return ""
@@ -42,7 +53,17 @@ func (r Registry) checkLimits(l *agent.Limits, actor string, start time.Time) st
 			continue
 		}
 		// A partial reading is all that is left of a task that ended without
-		// its final write. It is a gap, not a measurement.
+		// its final write. It is a gap, not a measurement, except for a
+		// reply its sender's end cut short: it counts what was measured.
+		if p.cut() {
+			if p.Usage != nil && p.Usage.Tokens != nil {
+				tokens += p.Usage.Tokens.Input + p.Usage.Tokens.Output
+			}
+			if p.Usage != nil && p.Usage.CostUSD != nil {
+				usd += *p.Usage.CostUSD
+			}
+			continue
+		}
 		if p.Usage == nil || p.Usage.Tokens == nil || p.Usage.Partial {
 			missingTokens = true
 		} else {

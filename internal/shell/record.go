@@ -162,6 +162,12 @@ func (r Record) Result(result string, err error) {
 	r.add(false, answer)
 }
 
+// Reply records one manager.send call as it ends: the teammate, the
+// thread, the status and code its reply ended with, and how long it took.
+func (r Record) Reply(body []byte) {
+	r.add(false, part{"reply", body})
+}
+
 // Entry is one entry of a run's record: its kind and its body.
 type Entry struct{ Kind, Body string }
 

@@ -153,7 +153,8 @@ const followEvery = 250 * time.Millisecond
 // follow shows a session turn each shell command of its run as it starts,
 // and its exit, from the run's record, which the tool server writes. It
 // emits command with the command and exit with its end: exit and the
-// status, or failed and the error of a call that failed or was stopped. The returned function shows what is left
+// status, or failed and the error of a call that failed or was stopped,
+// and reply with each send call as it ends. The returned function shows what is left
 // and returns once nothing more will be shown.
 // Satisfies: S1.13.1.
 func follow(record shell.Record, emit func(kind, value string)) func() {
@@ -171,6 +172,8 @@ func follow(record shell.Record, emit func(kind, value string)) func() {
 				emit("exit", strings.Replace(status, "=", " ", 1))
 			case "error":
 				emit("exit", "failed: "+e.Body)
+			case "reply":
+				emit("reply", e.Body)
 			}
 		}
 	}

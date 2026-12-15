@@ -104,6 +104,40 @@ func TestThemeFailedCommand(t *testing.T) {
 	}
 }
 
+// Each manager.send call shows one line, not its tool name: the accent
+// arrow, the teammate, its thread dim if it named one, then a green check
+// with the time it took or a red cross with stopped or the code. A long
+// thread is cut to the width, the outcome never. Plain output shows the
+// same line unstyled.
+// Verifies: S1.13.1.
+func TestThemeReply(t *testing.T) {
+	th, out, err, _ := testTheme()
+	reply := func(actor, thread, status, code string, ms int64) sessionEvent {
+		data, _ := json.Marshal(sentReply{Actor: actor, Thread: thread, Status: status, Error: code, MS: ms})
+		return sessionEvent{Type: "reply", Text: string(data)}
+	}
+	for _, e := range []sessionEvent{{Type: "record"}, {Type: "tool", Tool: "manager.send"}, reply("coder", "one", "succeeded", "", 2100),
+		reply("coder", "two", "stopped", "", 900), reply("coder", "", "refused", "message_denied", 0),
+		reply("coder", "a-very-long-thread-for-the-copy", "failed", "driver_failed", 0), answered("")} {
+		th.event(e)
+	}
+	if got, want := err.String(), "\x1b[35m↳\x1b[0m coder \x1b[2mone\x1b[0m  \x1b[32m✓\x1b[0m \x1b[2m2.1s\x1b[0m\n"+
+		"\x1b[35m↳\x1b[0m coder \x1b[2mtwo\x1b[0m  \x1b[31m✗ stopped\x1b[0m\n"+
+		"\x1b[35m↳\x1b[0m coder  \x1b[31m✗ message_denied\x1b[0m\n"+
+		"\x1b[35m↳\x1b[0m coder \x1b[2ma-very-long-th…\x1b[0m  \x1b[31m✗ driver_failed\x1b[0m\n\n"; got != want {
+		t.Errorf("stderr:\n got %q\nwant %q", got, want)
+	}
+	if out.Len() != 0 {
+		t.Errorf("stdout %q", out)
+	}
+	if c, ok := readReply(reply("coder", "one", "succeeded", "", 12000).Text); !ok || c.line() != "↳ coder one  ✓ 12s" {
+		t.Errorf("plain line %q", c.line())
+	}
+	if c, ok := readReply(reply("coder", "", "succeeded", "", 12000).Text); !ok || c.line() != "↳ coder  ✓ 12s" {
+		t.Errorf("plain line %q", c.line())
+	}
+}
+
 // A refusal shows its first line red and what to do instead in the
 // default face. A notice that the conversation was lost shows amber.
 // Verifies: S1.13.1.

@@ -89,6 +89,7 @@ type Run struct {
 	Process    string        `json:"process"`
 	ParentID   string        `json:"parent_id,omitempty"`
 	From       string        `json:"from,omitempty"`
+	Thread     string        `json:"thread,omitempty"`
 	RequestID  string        `json:"request_id"`
 	SessionID  string        `json:"session_id,omitempty"`
 	Started    time.Time     `json:"started"`
@@ -192,7 +193,7 @@ func describe(project project.Project, p runtime.Process) Run {
 	a := p.Definition
 	run := Run{
 		Project: project.Name, ProjectID: project.ID, Actor: p.Actor, Identity: a.Identity, Role: a.Role,
-		Revision: p.Revision, Process: p.ID, ParentID: p.ParentID, From: p.From, RequestID: p.RequestID,
+		Revision: p.Revision, Process: p.ID, ParentID: p.ParentID, From: p.From, Thread: p.Thread, RequestID: p.RequestID,
 		Started: p.Started, Status: p.Status, Failure: p.Failure, Cause: p.Cause, Driver: a.Agent.Driver, Model: p.ResolvedModel(), Account: p.Account,
 		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage, Deadline: p.Deadline,
 	}

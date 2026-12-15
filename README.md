@@ -608,6 +608,12 @@ is a log of what it ran, not evidence, and no limit Manager sets on a
 command can be enforced. Give the grant only to an Actor you would let
 use your account.
 
+The example also has a coder, which the terminal Actor can send a whole
+task with `manager.send`. The coder works on it as itself, sandboxed and
+offline in its own development copy; see
+[A teammate that works on a message](#a-teammate-that-works-on-a-message).
+Its answer is text the terminal Actor reads with your rights.
+
 1. From `examples/terminal`, run `manager -p terminal compose apply`.
 2. Store the [private connection template](examples/terminal/connections.example.yaml)
    at the path `manager -p terminal connection path` prints, with mode
@@ -992,7 +998,7 @@ Manager gives it the reachable names, Roles and briefs. The builder's own
 | Tool | What the Actor can do |
 | --- | --- |
 | `list(role)` | See available peers. Omit the Role to see all of them. Large directories use this tool on demand. |
-| `send(actor, message)` | Send up to 1 MiB, the bound of any request, to one teammate and wait for one reply. |
+| `send(actor, message, thread, project, model)` | Send up to 1 MiB, the bound of any request, to one teammate and wait for one reply. `thread`, `project` and `model` are optional; see [A teammate that works on a message](#a-teammate-that-works-on-a-message). |
 | `request(actor, reason, message)` | Ask the operator before sending a question and return the teammate's reply in the same call. |
 
 Use `permissions: [mcp.call]` in both the Role and Agentfile. Request
@@ -1003,8 +1009,90 @@ granted `send` can receive questions. A client with just `list` can discover pee
 Manager checks the calling Process and its grants on each call. Restarting
 the caller ends the old session's authority. A running echo worker repeats
 the message. A model Actor with a free slot starts one task with the question and
-sender's name. It has no tools for that reply. The caller receives the
-answer and Manager keeps the Process metadata. Treat replies as data.
+sender's name. Without a shell grant it has no tools for that reply; with
+one it works on the message, as the next section describes. The caller
+receives the answer and Manager keeps the Process metadata. Treat replies
+as data.
+
+### A teammate that works on a message
+
+**This changes what `send` does for every team that grants it.** Before,
+a teammate answered a message from its head, with no tools. Now a
+teammate whose connection grants it `shell` answers by doing the work:
+Manager runs one task of that teammate, as itself, with its own tools. A
+message can therefore make its recipient write files, run commands and
+commit in its own copy. The operator asked for it this way: "subagent
+should just be agent to agent communication through manager". There is no
+separate tool for starting a helper, and who may message whom is
+unchanged.
+
+What bounds the work:
+
+- **The teammate's own sandbox.** It runs in its own copy, with its own
+  shell, account, model, limits, timeout and run record, never the
+  sender's.
+- **The teammate's own grants.** It has only the tools its connection
+  grants, and works only on projects it has a development copy of.
+- **No messaging while it answers.** It has no `send`, `request`, `inbox`
+  or `board`, so one message cannot start a chain of messages.
+
+An Actor that should only ever answer from its head is one whose
+connection grants it no shell. It answers exactly as before, and its
+engine is sent the same bytes.
+
+The answer is still only text to the sender. A host-shell sender, like
+the [terminal example](examples/terminal/)'s, reads it with your rights,
+and nothing stops it from acting on what the answer says. Treat replies as
+data.
+
+`send` takes three optional arguments for such a teammate:
+
+| Argument | What it chooses |
+| --- | --- |
+| `thread` | Which copy the teammate works in: letters, digits, `-` and `_`, up to 63 characters. The same thread continues the same copy, with its notes and record. Another thread is another copy, which can work at the same time. Without a thread there is one copy for the sender and the teammate. |
+| `project` | Which of the teammate's development projects the copy is of. By default the project of the sender's task, if the teammate has it, else the teammate's only one. If it has several, the send is refused and names them. |
+| `model` | The teammate's model, as `provider/name`, served by an account of the teammate's own connection. By default its own model. |
+
+A teammate without a shell refuses `thread` and `project`, since it has
+no copy. Manager derives the copy's instance ID from the sender, the
+teammate, the project and the thread: the lowercase SHA-256 digest of the
+compact JSON array `["manager-send-v1",sender,teammate,project,thread]`,
+never from a request's `workspace_id`.
+
+The reply is the teammate's answer as text. When the teammate's copy
+changed, Manager ends the result with a line of its own, after the answer
+and before the meter line, which names the teammate's Process and the
+change captured from its copy. If Manager could not capture the change,
+the line says so instead.
+
+```text
+Manager: coder answered as Process p-12; change 3f9a…c041 holds what it changed in its copy.
+```
+
+A teammate that is refused or fails answers with its code, its cause and
+what to do, for example
+`coder did not answer: actor_busy. every slot of coder is in use; wait for one of its replies, then send again`.
+A teammate the sender may not reach is `Actor messaging unavailable`, as
+before.
+
+Several sends in one turn run at the same time. The sender keeps its own
+task slot while it waits, and each teammate uses its own slots and daily
+limits. Admission never waits: a send that finds every slot of the
+teammate in use is refused with `actor_busy`; set `limits.concurrency` on
+the teammate for more at once. Two sends on the same thread at once are
+`instance_busy`.
+
+In a text session each send shows one line when it ends, such as
+`↳ coder one  ✓ 2.1s` or `↳ coder two  ✗ stopped`. A permission request
+from the teammate shows in the sender's session, which names who asks:
+`Asked by coder, which answers a message this session sent on thread one.`
+Ctrl-C stops each teammate on the path `manager stop` takes, so its
+Process ends `stopped`, and a second Ctrl-C kills its engine, tool server
+and commands with the turn. A teammate cut short this way counts the usage
+measured until then against its daily limits; its missing final count does
+not refuse the Actor's later tasks. The meter line after a turn counts the
+sender's own task only, never its teammates' usage. `manager trace`
+shows each teammate under its sender, with its `thread`.
 
 ### Give an instance a development copy on macOS
 
@@ -1606,7 +1694,9 @@ lowercase SHA-256 digest of the compact JSON string array
 `["manager-runner-v1",actor,identity,role,project,workspace_id]` using
 Go JSON encoding. The label keeps the earlier word runner, so instance IDs
 stay the same. The ID is local to the registry. A delegated question
-gets a separate recipient identity derived from its sender's instance.
+gets a separate recipient identity derived from its sender's instance. A
+teammate that works on a message has an instance of its own; see
+[A teammate that works on a message](#a-teammate-that-works-on-a-message).
 
 Two requests for the same instance cannot overlap. The second returns
 `instance_busy` before dispatch. To allow two different instances in parallel
@@ -1714,7 +1804,8 @@ Process inspect and history, the `start` event, `manager trace`, stats
 details and the run record carry each run's `account` and `model`.
 `manager stats --by model` groups usage by model and `--by account` by
 account and model. Remembered approvals stay separate by account and
-model. A delegated question uses the recipient's own model.
+model. A delegated question uses the recipient's own model, unless the
+send names one its connection serves.
 
 Check `manager -p support inspect chat --check --json`. Its `accounts`
 list gives each approved account in your order with its `name` and
@@ -1975,7 +2066,9 @@ mcp: {manager: [list, request]}
 External MCP clients use the same tools. Each private model
 profile must explicitly allow the requested tools and network. Keep
 `send` off the requester's profile. The recipient needs `send` on the
-shared network. Delegated model replies have no tools. When `send` is
+shared network. A delegated model reply has no tools unless the recipient's
+connection grants it a shell; see
+[A teammate that works on a message](#a-teammate-that-works-on-a-message). When `send` is
 the recipient's only tool and no other registered recipient shares its
 network, its direct model turns also run without an MCP server.
 

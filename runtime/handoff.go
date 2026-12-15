@@ -44,7 +44,9 @@ func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q 
 		return nil, nil
 	}
 	a := r.Actors[name]
-	if from != nil || !a.Instances || !slices.Contains(r.AccessFor(name).MCP["manager"], "shell") {
+	// A reply in a copy has an instance of its own, from its sender and
+	// thread.
+	if from != nil && q.copy == nil || !a.Instances && q.copy == nil || !slices.Contains(r.AccessFor(name).MCP["manager"], "shell") {
 		return nil, handoffFailed("unsupported")
 	}
 	// A session turn captures like a one-shot task. It never reviews.

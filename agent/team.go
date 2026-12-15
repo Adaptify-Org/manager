@@ -132,6 +132,10 @@ func NewTeam() Team {
 // label, hold any real one. A provider prefix of 32 characters and a model
 // ID of 128 hold any an engine lists.
 var namePattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
+
+// ValidName reports whether name may name an Actor.
+func ValidName(name string) bool { return namePattern.MatchString(name) }
+
 var modelPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
 
 func checkNames[V any](kind string, names map[string]V) error {

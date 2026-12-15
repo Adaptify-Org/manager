@@ -43,6 +43,12 @@ type Permission struct {
 	Decided  *time.Time `json:"decided,omitempty"`
 	Closed   *time.Time `json:"closed,omitempty"`
 	Binding  string     `json:"binding"`
+
+	// Parent and Thread name, for a reply to a message, the Process that
+	// sent it and the thread it named, so the sender's session shows the
+	// request and which teammate asks.
+	Parent string `json:"parent,omitempty"`
+	Thread string `json:"thread,omitempty"`
 }
 
 func (q *Permission) close(state string, now time.Time) {
@@ -118,7 +124,7 @@ var stalePermission = errors.New("permission unavailable, expired or changed")
 
 func (m messenger) mayRequest(r *Registry, target string) *Process {
 	p := m.sender(r)
-	if p == nil || !slices.Contains(p.Access.MCP["manager"], "request") {
+	if p == nil || p.From != "" || !slices.Contains(p.Access.MCP["manager"], "request") {
 		return nil
 	}
 	if _, ok := m.peer(r, p, target); !ok {
@@ -184,6 +190,9 @@ func (m messenger) beginRequest(want Permission) (Permission, error) {
 		request = want
 		request.Account, request.Model = p.Account, p.Model
 		request.ID, request.Actor, request.Process, request.RequestID = rand.Text(), p.Actor, p.ID, p.RequestID
+		if p.From != "" {
+			request.Parent, request.Thread = p.ParentID, p.Thread
+		}
 		request.State, request.Created = "pending", now
 		if p.Deadline != nil {
 			request.Deadline = p.Deadline.UTC()
@@ -196,12 +205,19 @@ func (m messenger) beginRequest(want Permission) (Permission, error) {
 
 // Request asks to message a teammate. A denial is an
 // ordinary tool result so the agent can continue without calling its peer.
-func (m messenger) Request(ctx context.Context, actor, reason, message string) (string, error) {
+func (m messenger) Request(ctx context.Context, actor, reason, message string) (services.Reply, error) {
 	if !slices.Contains([]string{"review", "clarification", "assistance"}, reason) ||
 		len(message) > services.RequestLimit || strings.TrimSpace(message) == "" || ctx.Err() != nil {
-		return "", fmt.Errorf("expected a teammate, review, clarification or assistance, and a message up to %d bytes", services.RequestLimit)
+		return services.Reply{}, fmt.Errorf("expected a teammate, review, clarification or assistance, and a message up to %d bytes", services.RequestLimit)
 	}
-	return m.authorize(ctx, Permission{Tool: "manager.send", Target: actor, Reason: reason}, func(m messenger) (string, error) { return m.Send(ctx, actor, message) })
+	// An approved message is sent as send sends it, Manager's line and all.
+	var closing string
+	answer, err := m.authorize(ctx, Permission{Tool: "manager.send", Target: actor, Reason: reason}, func(m messenger) (string, error) {
+		reply, err := m.Send(ctx, services.Message{Actor: actor, Message: message})
+		closing = reply.Closing
+		return reply.Answer, err
+	})
+	return services.Reply{Answer: answer, Closing: closing}, err
 }
 
 func (m messenger) authorize(ctx context.Context, want Permission, perform func(messenger) (string, error)) (string, error) {
