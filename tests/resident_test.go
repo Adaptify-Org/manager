@@ -141,7 +141,9 @@ func TestActorLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [read]}\nvolumes: [/workspace]\n")
-	write(t, filepath.Join(dir, "README.md"), "fixture")
+	// The volume is apart from the login folder, where the stand-in keeps its files.
+	docs := realDir(t)
+	write(t, filepath.Join(docs, "README.md"), "fixture")
 	test, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +155,7 @@ accounts:
   main: {driver: docker-agent, executable: %q, config_dir: %q}
 connections:
   approved: {actor: chat, identity: app, role: chat, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [team], mcp: {manager: [read]}, volumes: {blue: {root: %q, files: [README.md]}}}
-`, exe, dir, dir))
+`, exe, dir, docs))
 	team := filepath.Join(s.dir, "compose.yaml")
 	for _, bad := range []string{"strategy: never", "strategy: idle", "strategy: idle\n    timeout: 0s", "strategy: idle\n    timeout: 10", "strategy: always\n    timeout: 1s", "timeout: 30m"} {
 		write(t, team, lifetimeTeam(bad))

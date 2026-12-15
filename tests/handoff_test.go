@@ -18,7 +18,7 @@ import (
 	"manager/runtime"
 )
 
-// Verifies: S1.21.1, S1.21.2, S1.7.1, F1.21, F2.15, S1.9.2.
+// Verifies: S1.21.1, S1.21.2, S1.7.1, F1.21, F2.15, S1.9.2, S1.19.2.
 // Two distinct runners exercise the real CLI, provider adapter, MCP server
 // and private shells. No real Docker or provider account is used. The
 // application names its project and reaches the handoff through run and api,
@@ -58,7 +58,7 @@ func reviewHandoff(t *testing.T, account string) {
 		git("-c", "user.name=Tester", "-c", "user.email=t@localhost", "commit", "--allow-empty", "-m", "example")
 	}
 	commit()
-	provider := filepath.Join(root, "fixture")
+	provider, login := filepath.Join(root, "fixture"), realDir(t)
 	if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
@@ -104,7 +104,7 @@ connections:
     development:
       app: {root: %q, branch: feature/example}
       other: {root: %q, branch: feature/example}
-`, account, provider, root, model, sock, strings.Repeat("a", 64), strings.Repeat("c", 64), root, root))
+`, account, provider, login, model, sock, strings.Repeat("a", 64), strings.Repeat("c", 64), root, root))
 	// The Claude CLI's session is new on each run.
 	backend := func(id string) bool { return id == backendID || account == "claude" && len(id) == 36 }
 	for _, check := range [][]string{{"--json"}, {"--check", "--json"}} {
@@ -126,10 +126,16 @@ connections:
 			t.Fatal(raw)
 		}
 	}
-	// A terminal admits only its own runner, before any engine starts.
+	// A terminal admits only its own runner, before any engine starts, even
+	// to check its version or login.
+	started := func() string {
+		data, _ := os.ReadFile(filepath.Join(login, "started"))
+		return string(data)
+	}
+	before := started()
 	elsewhere := fmt.Sprintf(`{"version":1,"request_id":"elsewhere","project":"scratch","workspace_id":%q,"input":{"prompt":"run scratch check"}}`, strings.Repeat("d", 64))
-	if got := s.task("builder", elsewhere, false); got.Error != "terminal_unavailable" || got.ProcessID != "" {
-		t.Fatal(got)
+	if got := s.task("builder", elsewhere, false); got.Error != "terminal_unavailable" || got.ProcessID != "" || started() != before {
+		t.Fatal(got, started())
 	}
 	red, blue := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	capture := fmt.Sprintf(`{"version":1,"request_id":"build","project":"app","workspace_id":%q,"capture_changes":true,"input":{"prompt":"handoff fixture"}}`, red)

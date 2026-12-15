@@ -2,8 +2,11 @@ package driver
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"manager/agent"
@@ -125,5 +128,61 @@ connections:
 				t.Errorf("%s edit: binding of %s kept %t", change, g.actor, !kept)
 			}
 		}
+	}
+}
+
+// A path granted to commands never meets a login folder or the Manager
+// home: equal to one, inside one or holding one, it refuses the connection.
+// Verifies: F1.8.
+func TestGrantsApart(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, login, work, exe := filepath.Join(base, "home"), filepath.Join(base, "login"), filepath.Join(base, "work"), filepath.Join(base, "docker-agent")
+	for _, dir := range []string{home, login, work} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(login, alias); err != nil {
+		t.Fatal(err)
+	}
+	check := func(grants, want string) {
+		t.Helper()
+		body := fmt.Sprintf("version: 2\naccounts:\n  main: {driver: docker-agent, executable: %q, config_dir: %q}\n"+
+			"connections:\n  one: {actor: one, identity: team, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}]%s}\n", exe, login, grants)
+		if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := load(home, "one", builder("one")); fmt.Sprint(err) != want && !(want == "" && err == nil) {
+			t.Errorf("%s: want %q, got %v", grants, want, err)
+		}
+	}
+	for root, want := range map[string]string{
+		work: "", login: "connection_unsafe", filepath.Join(login, "later"): "connection_unsafe", base: "connection_unsafe",
+		filepath.Join(home, "workspaces"): "connection_unsafe", filepath.Join(alias, "later"): "connection_unsafe",
+	} {
+		check(fmt.Sprintf(", volumes: {docs: {root: %q, files: [README.md]}}", root), want)
+	}
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	listener, err := net.Listen("unix", filepath.Join(base, "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	shell := fmt.Sprintf(", mcp: {manager: [shell]}, shell: {persist: true, executable: %q, socket: %q, image: \"sha256:%s\"}", exe, filepath.Join(base, "s"), strings.Repeat("a", 64))
+	for checkout, want := range map[string]string{
+		fmt.Sprintf("{root: %q, branch: main}", work):                "",
+		fmt.Sprintf("{root: %q, branch: main}", home):                "connection_unsafe",
+		fmt.Sprintf("{root: %q, branch: main, go: %q}", work, login): "connection_unsafe",
+	} {
+		check(shell+", development: {app: "+checkout+"}", want)
 	}
 }
