@@ -24,6 +24,10 @@ const toolFailures = 128
 func (m messenger) observe(o services.Observation) {
 	_ = m.host.locked(func(r *Registry) error {
 		p := r.live(m.name, m.id)
+		if p != nil && p.Status == "running" && o.Copy != nil {
+			p.Copy = o.Copy
+			return m.host.save(r)
+		}
 		if p == nil || p.Status != "running" || p.Usage == nil {
 			return nil
 		}

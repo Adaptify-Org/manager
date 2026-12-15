@@ -98,10 +98,13 @@ type TaskResponse struct {
 	Result     json.RawMessage `json:"result,omitempty"`
 	Error      string          `json:"error,omitempty"`
 	Cause      *driver.Cause   `json:"cause,omitempty"`
+	// Copy is present only when the task's first shell command kept its
+	// regular development copy behind the granted branch.
+	Copy *services.Copy `json:"copy,omitempty"`
 }
 
 func (res *TaskResponse) bind(p Process) {
-	res.Account, res.Model = p.Account, p.Model
+	res.Account, res.Model, res.Copy = p.Account, p.Model, p.Copy
 	res.InstanceID = p.InstanceID
 	res.ProcessID, res.BackendID, res.Status = p.ID, p.BackendID, p.Status
 }

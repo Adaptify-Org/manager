@@ -82,6 +82,9 @@ func printNode(n *stats.Node, indent, branch string) {
 	if n.Checks != "" {
 		fmt.Print(" checks=", n.Checks)
 	}
+	if n.Copy != nil {
+		fmt.Print(" copy=", n.Copy.Kept)
+	}
 	if n.DurationMS != nil {
 		fmt.Print(" duration=", *n.DurationMS, "ms")
 	}

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"manager/internal/project"
+	"manager/internal/services"
 )
 
 // Checkout is a private connection grant. It selects a committed branch,
@@ -571,6 +572,7 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	}
 	parent := ctx
 	root := config.store + ".dev"
+	head, kept := "", ""
 	if s.lock == nil {
 		s.config = config
 		if err := s.acquire(); err != nil {
@@ -580,7 +582,7 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		// apart from those of the Process this session serves.
 		s.clean(outputs(root))
 		// Before the deadline starts, so the command keeps all of it.
-		s.pull(parent, config)
+		head, kept = s.pull(parent, config)
 	}
 	ctx, cancel := s.commandContext(parent, developDeadline)
 	defer cancel()
@@ -603,8 +605,21 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	if !config.review {
 		cmd.Env = append(cmd.Env, recordEnv+"="+records(root))
 	}
-	if base, ok := config.base(ctx); ok {
+	base, known := config.base(ctx)
+	if known {
 		cmd.Env = append(cmd.Env, baseEnv+"="+base)
+	}
+	// A copy that its first command found behind its branch, and that is
+	// still behind once any move is done, is said, to the agent after this
+	// answer and to the application through Behind. A copy Manager has no
+	// record of has no commit to name, so it says nothing.
+	note := ""
+	if head != "" && known && base != head {
+		if kept == "" {
+			kept = keptUnproven
+		}
+		s.behind.Store(&services.Copy{Base: base, Head: head, Kept: kept})
+		note = behindNote(base, config.Checkout.Branch, head, kept)
 	}
 	out := &output{cancel: cancel, marker: true, keep: true, shown: s.call.Shown, path: filepath.Join(outputs(root), s.outputName())}
 	cmd.Stdout = out
@@ -622,6 +637,12 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	answer, ok := out.result(err, ctx, parent, cmd.ProcessState.ExitCode(), s.deadline(developDeadline))
 	if !ok {
 		return "", errors.New("development shell stopped or command limit exceeded")
+	}
+	if note != "" {
+		if !strings.HasSuffix(answer, "\n") {
+			answer += "\n"
+		}
+		answer += note
 	}
 	return answer, nil
 }

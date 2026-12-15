@@ -329,6 +329,11 @@ func (m messenger) Shell(ctx context.Context, command string, wait time.Duration
 		return "", unavailable
 	}
 	answer, err = m.scratch.Call(ctx, config, command, shell.Call{Wait: wait, Shown: m.output})
+	// The application learns that the copy stays behind its branch, even
+	// when the command itself failed.
+	if behind := m.scratch.Behind(); behind != nil {
+		m.observe(services.Observation{Copy: behind})
+	}
 	// The application sees how large a saved workspace grows.
 	if n := m.scratch.Saved(); n > 0 {
 		m.observe(services.Observation{Workspace: &n})
