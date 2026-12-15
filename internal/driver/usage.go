@@ -107,6 +107,37 @@ type Tokens struct {
 	Reasoning  *int64 `json:"reasoning,omitempty"`
 }
 
+// clone copies tokens that a run's model calls go on adding to.
+func (t *Tokens) clone() *Tokens {
+	if t == nil {
+		return nil
+	}
+	c := *t
+	for _, n := range []**int64{&c.CacheRead, &c.CacheWrite, &c.Reasoning} {
+		if *n != nil {
+			v := **n
+			*n = &v
+		}
+	}
+	return &c
+}
+
+// plus adds a run's own tokens to those of the earlier runs, as a new
+// value. A part either leaves unknown stays unknown.
+func (t *Tokens) plus(run *Tokens) *Tokens {
+	if t == nil || run == nil {
+		return run
+	}
+	add := func(a, b *int64) *int64 {
+		if a == nil || b == nil {
+			return nil
+		}
+		n := *a + *b
+		return &n
+	}
+	return &Tokens{t.Input + run.Input, t.Output + run.Output, add(t.CacheRead, run.CacheRead), add(t.CacheWrite, run.CacheWrite), add(t.Reasoning, run.Reasoning)}
+}
+
 // Total returns only measured tokens. Input includes cache activity and
 // output includes reasoning. A nil total means the measurement is missing.
 func (u *Usage) Total() *int64 {

@@ -1139,8 +1139,10 @@ the deadline and the daily limits cover the whole chain. Usage adds up
 across the runs, and `stats --details` and `trace` show `model_runs`.
 Manager checks the daily limits again before each new run, and a task has
 at most 8 runs. Docker Agent's automatic session compaction is off for
-these Actors, so nothing summarises their context behind their back. An
-online Agent restarts once to pick that up.
+these Actors, and an online Agent restarts once to pick that up. On a
+Claude account each run is a fresh CLI process, which gets
+`DISABLE_AUTO_COMPACT=1` to turn off the CLI's own automatic compaction.
+Either way nothing summarises their context behind their back.
 
 Manager keeps a private, unencrypted snapshot under `workspaces/` beside
 `connections.yaml`. The container never mounts that directory. Keep secrets
@@ -1718,9 +1720,11 @@ executable's folder, `/usr/bin` and `/bin`), your account's `HOME` and
 `TMPDIR`, two switches that turn off tool search and self-update, and
 the CLI's MCP timeouts: `MCP_TOOL_TIMEOUT=2147483647` (milliseconds, the
 longest a Node timer waits) so the CLI never cuts a long Manager command
-first, and `MCP_TIMEOUT=60000` for the tool server's start. No API key or
+first, and `MCP_TIMEOUT=60000` for the tool server's start. An Actor
+offered `continue`, and only such an Actor, also gets
+`DISABLE_AUTO_COMPACT=1`. No API key or
 `CLAUDE_CODE_*` variable is passed. Each task
-runs one CLI process, in its own process group, in an empty temporary
+runs one CLI process, a fresh one for each run after `continue`, in its own process group, in an empty temporary
 folder with `--model` set to the name after `anthropic/`, `--restricted`,
 built-in tools off and denied by name, no user, project or local settings,
 no slash commands, no Chrome, no permission prompts, no stored session and

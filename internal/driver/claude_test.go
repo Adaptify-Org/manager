@@ -13,7 +13,7 @@ import (
 func claudeRun(tools ...string) (*claudeEvents, *bool) {
 	stopped := new(bool)
 	t := &Task{BackendID: "abc", MCP: MCP{Tools: tools}, Usage: &Usage{}, profile: connection{Model: "anthropic/claude-test"}}
-	return &claudeEvents{task: t, stop: func() { *stopped = true }, pending: map[string]bool{}, calls: map[string]bool{}}, stopped
+	return &claudeEvents{task: t, stop: func() { *stopped = true }, pending: map[string]string{}, calls: map[string]bool{}}, stopped
 }
 
 const claudeStart = `{"type":"system","subtype":"init","session_id":"abc","tools":["mcp__manager__list"],` +

@@ -165,13 +165,13 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 				if err != nil {
 					return nil, errors.New("invalid_input")
 				}
-				if t.profile.Driver == "claude" {
-					return t.runClaude(ctx, lease, body, schema)
-				}
 				var out json.RawMessage
-				if t.ResidentDir != "" {
+				switch {
+				case t.profile.Driver == "claude":
+					out, err = t.runClaude(ctx, lease, body, schema)
+				case t.ResidentDir != "":
 					out, err = t.runResident(ctx, body, schema)
-				} else {
+				default:
 					out, err = t.runAgent(ctx, lease, body, schema)
 				}
 				if !errors.Is(err, errContinued) {

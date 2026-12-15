@@ -43,7 +43,7 @@ type server struct {
 // claude reads the flags Manager gives the Claude CLI: one Manager server in
 // --mcp-config and its tools after --allowedTools. It returns the CLI's
 // stream-json lines: the first event lists exactly those tools.
-func claude(args []string) (sets []server, start, call, answered string, finish func(string)) {
+func claude(args []string) (sets []server, start, call, answered, say string, finish func(string)) {
 	flag := func(name string) string {
 		i := slices.Index(args, name)
 		if i < 0 || i+1 >= len(args) {
@@ -73,6 +73,7 @@ func claude(args []string) (sets []server, start, call, answered string, finish 
 	return sets, string(first),
 		`{"type":"assistant","session_id":"` + session + `","message":{"id":"m1","content":[{"type":"tool_use","id":"a","name":"mcp__manager__%s","input":{}}]}}`,
 		`{"type":"user","session_id":"` + session + `","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"private"}]}}`,
+		`{"type":"stream_event","session_id":"` + session + `","event":{"delta":{"type":"text_delta","text":%q}}}`,
 		func(answer string) {
 			fmt.Printf(`{"type":"result","subtype":"success","session_id":%q,"result":%q,"usage":{"input_tokens":11,"output_tokens":4}}`+"\n", session, answer)
 		}
@@ -105,6 +106,7 @@ func main() {
 	start, call, answered := `{"type":"stream_started","session_id":"01234567-abcd-1234-dead-0123456789ab"}`,
 		`{"type":"tool_call","tool_call":{"id":"a","function":{"name":"%s"}}}`,
 		`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`
+	say := `{"type":"agent_choice","content":%q}`
 	finish := func(answer string) {
 		fmt.Printf(`{"type":"agent_choice","content":%q}`+"\n", answer)
 		fmt.Println(`{"type":"token_usage","usage":{"last_message":{"input_tokens":11,"output_tokens":4}}}`)
@@ -113,9 +115,13 @@ func main() {
 	var sets []server
 	var allow []string
 	if args[0] == "-p" {
-		sets, start, call, answered, finish = claude(args)
+		sets, start, call, answered, say, finish = claude(args)
 		if len(sets) == 1 {
 			allow = sets[0].Tools
+		}
+		// The CLI's own compaction is off exactly where continue is offered.
+		if (os.Getenv("DISABLE_AUTO_COMPACT") == "1") != slices.Contains(allow, "continue") {
+			os.Exit(24)
 		}
 	} else {
 		cfg, err := os.ReadFile(args[len(args)-2])
@@ -148,7 +154,7 @@ func main() {
 	s := sets[0]
 	if tool == "continue" {
 		// Text before a continue call stays a preview.
-		fmt.Println(`{"type":"agent_choice","content":"Saving notes. "}`)
+		fmt.Printf(say+"\n", "Saving notes. ")
 	}
 	fmt.Printf(call+"\n", tool)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -192,7 +198,11 @@ func main() {
 			os.Exit(22)
 		}
 		cs.Close()
-		fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
+		fmt.Println(answered)
+		if args[0] == "-p" {
+			// The CLI streams the reply before its result.
+			fmt.Printf(say+"\n", answer)
+		}
 		finish(answer)
 		return
 	}
