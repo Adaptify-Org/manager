@@ -53,7 +53,7 @@ func TestWorkspaceLease(t *testing.T) {
 // Verifies: F1.20, S1.19.1.
 func TestWorkspaceResume(t *testing.T) {
 	c := Config{Executable: os.Getenv("MANAGER_TEST_DOCKER"), Socket: os.Getenv("MANAGER_TEST_SOCKET"), Image: os.Getenv("MANAGER_TEST_IMAGE")}
-	if c == (Config{}) {
+	if c.Equal(Config{}) {
 		t.Skip("set MANAGER_TEST_DOCKER, MANAGER_TEST_SOCKET and MANAGER_TEST_IMAGE")
 	}
 	c.Persist = true

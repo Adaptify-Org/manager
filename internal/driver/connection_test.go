@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -189,6 +190,73 @@ func TestGrantsApart(t *testing.T) {
 	}
 }
 
+// A read folder is absolute, plain, not / and holds no colon or line
+// break, and one grant names at most 8. None is, holds or lies inside a
+// login folder, the Manager home, any project in it or a repository root.
+// A folder that is missing still loads.
+// Verifies: S1.21.3, F1.8.
+func TestReadFoldersApart(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("development checkouts need macOS")
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := filepath.Join(base, "manager")
+	home, other := filepath.Join(manager, "p-0123456789abcdef"), filepath.Join(manager, "p-fedcba9876543210")
+	login, work, exe := filepath.Join(base, "login"), filepath.Join(base, "work"), filepath.Join(base, "docker-agent")
+	for _, dir := range []string{home, other, login, work} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", filepath.Join(base, "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	check := func(read []string, want string) {
+		t.Helper()
+		var quoted []string
+		for _, path := range read {
+			quoted = append(quoted, fmt.Sprintf("%q", path))
+		}
+		body := fmt.Sprintf("version: 2\naccounts:\n  main: {driver: docker-agent, executable: %q, config_dir: %q}\n"+
+			"connections:\n  one: {actor: one, identity: team, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}], "+
+			"mcp: {manager: [shell]}, shell: {persist: true, executable: %q, socket: %q, image: \"sha256:%s\"}, "+
+			"development: {app: {root: %q, branch: main, read: [%s]}}}\n",
+			exe, login, exe, filepath.Join(base, "s"), strings.Repeat("a", 64), work, strings.Join(quoted, ", "))
+		if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := load(home, "one", builder("one")); fmt.Sprint(err) != want && !(want == "" && err == nil) {
+			t.Errorf("%q: want %q, got %v", read, want, err)
+		}
+	}
+	skills := filepath.Join(base, "skills")
+	for path, want := range map[string]string{
+		skills: "", filepath.Join(base, "missing", "skills"): "",
+		login: "connection_unsafe", filepath.Join(login, "skills"): "connection_unsafe", base: "connection_unsafe",
+		manager: "connection_unsafe", home: "connection_unsafe", filepath.Join(home, "workspaces"): "connection_unsafe",
+		filepath.Join(other, "skills"): "connection_unsafe",
+		work:                           "connection_unsafe", filepath.Join(work, "skills"): "connection_unsafe",
+		"skills": "connection_invalid", "/": "connection_invalid", skills + "/": "connection_invalid",
+		filepath.Join(base, "x") + "/../skills": "connection_invalid", skills + ":x": "connection_invalid", skills + "\nx": "connection_invalid",
+	} {
+		check([]string{path}, want)
+	}
+	var eight []string
+	for i := range 8 {
+		eight = append(eight, filepath.Join(skills, fmt.Sprint(i)))
+	}
+	check(eight, "")
+	check(append(eight, skills), "connection_invalid")
+}
+
 // One connection may list a provider on a Docker Agent account and one on a
 // Claude CLI account. A turn runs on its provider's account alone, every
 // account keeps to its own engine's rules, both providers find the same
@@ -252,14 +320,15 @@ connections:
 		set(providers)
 		shared, ok := Shell(home, "builder", "app", "", a)
 		runner, scoped := Shell(home, "builder", "app", strings.Repeat("a", 64), a)
-		if !ok || !scoped || !shared.Persist || shared == runner {
+		if !ok || !scoped || !shared.Persist || shared.Equal(runner) {
 			t.Fatal("missing persistent workspace", providers)
 		}
 		return [2]shell.Config{shared, runner}
 	}
 	saved := workspace(both, a)
-	if workspace("[{name: codex, account: main, model: openai/gpt-5}]", a) != saved ||
-		workspace("[{name: claude, account: cli, model: anthropic/claude-test}]", actor("anthropic/claude-test")) != saved {
+	codex := workspace("[{name: codex, account: main, model: openai/gpt-5}]", a)
+	claude := workspace("[{name: claude, account: cli, model: anthropic/claude-test}]", actor("anthropic/claude-test"))
+	if !slices.EqualFunc(codex[:], saved[:], shell.Config.Equal) || !slices.EqualFunc(claude[:], saved[:], shell.Config.Equal) {
 		t.Fatal("the account moved the saved workspace")
 	}
 

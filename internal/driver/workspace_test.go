@@ -71,7 +71,7 @@ func TestWorkspaceScope(t *testing.T) {
 			t.Fatal("missing persistent workspace binding")
 		}
 		runner, ok := Shell(registry, profile.Actor, project, strings.Repeat("a", 64), a)
-		if !ok || runner == config {
+		if !ok || runner.Equal(config) {
 			t.Fatal("runner inherited the shared workspace")
 		}
 		return config
@@ -80,7 +80,7 @@ func TestWorkspaceScope(t *testing.T) {
 	original := resolve(home, "app", model, "primary", c)
 	dual := c
 	dual.Providers = []Provider{{Name: "codex", Account: "main", Model: model}, {Name: "claude", Account: "main", Model: "anthropic/claude-test"}}
-	if resolve(home, "app", model, "primary", dual) != original {
+	if !resolve(home, "app", model, "primary", dual).Equal(original) {
 		t.Fatal("adding the engine reset existing files")
 	}
 	builder := agent.Actor{Identity: c.Identity, Role: c.Role, Connection: "primary",
@@ -94,10 +94,10 @@ func TestWorkspaceScope(t *testing.T) {
 		t.Fatal("approved engine unavailable", err)
 	}
 	dual.Providers[1].Model = "anthropic/claude-other"
-	if resolve(home, "app", model, "primary", dual) != original || EnginePermitted(home, c.Actor, builder, "claude", key) {
+	if !resolve(home, "app", model, "primary", dual).Equal(original) || EnginePermitted(home, c.Actor, builder, "claude", key) {
 		t.Fatal("a stale login kept access or the original workspace moved")
 	}
-	if resolve(home, "app", model, "primary", c) != original || EnginePermitted(home, c.Actor, builder, "claude", key) {
+	if !resolve(home, "app", model, "primary", c).Equal(original) || EnginePermitted(home, c.Actor, builder, "claude", key) {
 		t.Fatal("revocation failed")
 	}
 	base := resolve(home, "app", "openai/model", "primary", c)
@@ -117,7 +117,7 @@ func TestWorkspaceScope(t *testing.T) {
 			t.Fatal("wrong project or workspace scope")
 		}
 	}
-	if base != resolve(home, "app", "openai/model", "primary", c) {
+	if !base.Equal(resolve(home, "app", "openai/model", "primary", c)) {
 		t.Fatal("same binding cannot resume")
 	}
 	actor, identity, role, login := c, c, c, c
@@ -139,7 +139,7 @@ func TestWorkspaceScope(t *testing.T) {
 		"login": resolve(home, "app", "openai/model", "primary", login),
 		"model": resolve(home, "app", "openai/other", "primary", c),
 	} {
-		if same != base {
+		if !same.Equal(base) {
 			t.Errorf("workspace did not follow the Actor to another %s", key)
 		}
 	}
@@ -148,8 +148,8 @@ func TestWorkspaceScope(t *testing.T) {
 func store(c shell.Config) string { return reflect.ValueOf(c).FieldByName("store").String() }
 
 // Each grant and checkout is part of the saved-workspace key on every
-// platform, and the account and model are not.
-// Verifies: F1.20, F1.21.
+// platform, and the account, the model and a read folder are not.
+// Verifies: F1.20, F1.21, S1.21.3.
 func TestWorkspaceKeyGrants(t *testing.T) {
 	key := func(change func(*connection)) [sha256.Size]byte {
 		t.Helper()
@@ -185,6 +185,11 @@ func TestWorkspaceKeyGrants(t *testing.T) {
 		c.Driver, c.Executable, c.ConfigDir, c.Model = "claude", "/bin/claude", "/other", "anthropic/claude-test"
 	}) != base {
 		t.Error("the account or model moved the workspace")
+	}
+	if key(func(c *connection) {
+		c.Development["app"] = shell.Checkout{Root: "/repo", Branch: "feature/example", Read: []string{"/skills", "/guides"}}
+	}) != base {
+		t.Error("a read folder moved the workspace")
 	}
 }
 
@@ -254,7 +259,7 @@ func TestWorkspaceKeyPinned(t *testing.T) {
 			}
 			config, ok := Shell(home, "builder", "app", scope, a)
 			pinned := shell.Config{Persist: true, Executable: "/bin/sh", Socket: dir + "/docker.sock", Image: "sha256:" + strings.Repeat("a", 64)}
-			if !ok || config != pinned.Bind(home, before(key)) {
+			if !ok || !config.Equal(pinned.Bind(home, before(key))) {
 				t.Fatalf("workspace key moved: %+v", config)
 			}
 		}
@@ -302,8 +307,9 @@ connections:
 
 // A connection with a development checkout and no read folders keeps the
 // workspace key, the inbox queue, the read-approval pin and the tool
-// binding that master gave it.
-// Verifies: F1.20, F1.21, S1.7.2.
+// binding that master gave it. Adding a read folder, even a missing one,
+// moves the tool binding alone, and removing it brings that back.
+// Verifies: F1.20, F1.21, S1.7.2, S1.21.3.
 func TestDevelopmentKeysPinned(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("development checkouts need macOS")
@@ -353,5 +359,23 @@ func TestDevelopmentKeysPinned(t *testing.T) {
 	}
 	if profile, err := load(home, "builder", a); err != nil || profile.binding() != binding {
 		t.Fatal("tool binding moved", err)
+	}
+	pinnedDevelopment(t, dir, home, ", read: ["+dir+"/skills]")
+	if config, ok := Shell(home, "builder", "app", strings.Repeat("a", 64), a); !ok || store(config) != filepath.Join(home, "workspaces", hex.EncodeToString(work[:])) ||
+		len(config.Checkout.Read) != 1 {
+		t.Fatal("a read folder moved the workspace")
+	}
+	if InboxBinding(home, "builder", a) != hex.EncodeToString(inbox[:]) {
+		t.Fatal("a read folder moved the inbox queue")
+	}
+	if pin, ok := Storage(home, "builder", a, "docs"); !ok || pin.Profiles != storage {
+		t.Fatal("a read folder moved the read-approval pin")
+	}
+	if profile, err := load(home, "builder", a); err != nil || profile.binding() == binding || profile.binding() == "" {
+		t.Fatal("a read folder kept the tool binding", err)
+	}
+	pinnedDevelopment(t, dir, home, "")
+	if profile, err := load(home, "builder", a); err != nil || profile.binding() != binding {
+		t.Fatal("removing the read folder left the tool binding moved", err)
 	}
 }

@@ -51,7 +51,11 @@ func TestDevelopment(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { dropTemp(testRoot) })
-	if data, err := d.command(t.Context(), testRoot, "echo started").CombinedOutput(); err != nil || string(data) != ".started\n" {
+	cmd, err := d.command(t.Context(), testRoot, "echo started")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := cmd.CombinedOutput(); err != nil || string(data) != ".started\n" {
 		t.Fatalf("startup %v %q", err, data)
 	}
 	c := Config{Persist: true, Checkout: d}.Bind(tmp, [32]byte{1})
@@ -501,6 +505,182 @@ done`, outside, name, other.Name())
 	tempLinks = filepath.Join(tmp, "missing")
 	if got := develop(`printf %s "$TMPDIR"`); got != "exit=0\n"+dir {
 		t.Fatal(got)
+	}
+}
+
+// A development or review copy reads each read folder at its own path, and
+// can neither write, remove, rename nor replace anything in it. A folder
+// beside it that the grant does not name stays unreadable. A link in the
+// folder that leads to another place inside it reads, so the application
+// can swap it in one step, and one that leads outside stays refused. A
+// folder that is missing, a link or not a folder refuses the command alone,
+// with its own error, and capture and review go on.
+// Verifies: S1.21.3.
+func TestDevelopmentRead(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires macOS")
+	}
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(tmp, "source")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--allow-empty", "-m", "fixture"}} {
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = source
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + tmp, "GIT_CONFIG_NOSYSTEM=1"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	// The folders lie apart from the copy, as the Manager home does.
+	apart, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, second, beside := filepath.Join(apart, "shared"), filepath.Join(apart, "second"), filepath.Join(apart, "beside")
+	files := map[string]string{
+		"shared/SKILL.md": "skill\n", "shared/v1/guide.md": "one\n", "shared/v2/guide.md": "two\n",
+		"second/notes.md": "second\n", "beside/secret.md": "secret\n",
+	}
+	for name, text := range files {
+		path := filepath.Join(apart, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0700), os.WriteFile(path, []byte(text), 0600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"shared/current": "v1", "shared/escape": "../beside"} {
+		if err := os.Symlink(target, filepath.Join(apart, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := Checkout{Root: source, Branch: "main", Read: []string{shared, second}}
+	c := Config{Persist: true, Checkout: d}.Bind(tmp, [32]byte{8})
+	t.Cleanup(func() { dropTemp(c.store + ".dev") })
+	var s Session
+	defer s.Close()
+	develop := func(s *Session, c Config, code string) string {
+		t.Helper()
+		got, err := s.develop(t.Context(), c, code)
+		if err != nil {
+			t.Fatal(code, err)
+		}
+		return got
+	}
+	read := fmt.Sprintf(`cat %[1]s/SKILL.md %[2]s/notes.md %[1]s/current/guide.md
+cd %[1]s && ls -d current/ && cd v1 && pwd -P`, shared, second)
+	if got := develop(&s, c, read); got != "exit=0\nskill\nsecond\none\ncurrent/\n"+shared+"/v1\n" {
+		t.Fatal(got)
+	}
+	// Nothing in a read folder changes, and nothing beside it is read.
+	try := fmt.Sprintf(`S=%[1]s B=%[2]s
+echo copy >copy
+for try in "touch $S/new" "mkdir $S/dir" "echo x >>$S/SKILL.md" ": >$S/SKILL.md" "rm -f $S/SKILL.md" "rm -rf $S/v1" "mv $S/SKILL.md $S/moved" "mv $S/SKILL.md moved" "mv $S/v1 $S/v3" "mv $S ../moved" "mv copy $S/SKILL.md" "cp copy $S/SKILL.md" "ln -sfn v2 $S/current" "ln -s v2 $S/next" "ln $S/SKILL.md $S/hard" "ln $S/SKILL.md hard" "chmod 0644 $S/SKILL.md" "touch $S/SKILL.md" "cat $B/secret.md" "ls $B" "cat $S/escape/secret.md" "ls $S/escape/" "ls $S/.."; do
+	if (eval "$try") >/dev/null 2>&1; then echo "allowed: $try"; fi
+done`, shared, beside)
+	if got := develop(&s, c, try); got != "exit=0\n" {
+		t.Fatal(got)
+	}
+	for name, text := range files {
+		if data, err := os.ReadFile(filepath.Join(apart, name)); err != nil || string(data) != text {
+			t.Fatal("a command changed", name, err)
+		}
+	}
+	if entries, err := os.ReadDir(shared); err != nil || len(entries) != 5 {
+		t.Fatal("a command changed the folder", entries, err)
+	}
+	// The application swaps the link in one step, and the next command
+	// reads the new place.
+	if err := errors.Join(os.Symlink("v2", shared+"/next"), os.Rename(shared+"/next", shared+"/current")); err != nil {
+		t.Fatal(err)
+	}
+	if got := develop(&s, c, "cat "+shared+"/current/guide.md"); got != "exit=0\ntwo\n" {
+		t.Fatal(got)
+	}
+	// A folder that is missing, a link or not a folder refuses the command,
+	// which never runs, and the same session goes on once it is back.
+	ran := c.store + ".dev/repo/ran"
+	moved := filepath.Join(apart, "moved")
+	for _, change := range []func() error{
+		func() error { return os.Rename(second, moved) },
+		func() error { return errors.Join(os.Rename(second, moved), os.Symlink(moved, second)) },
+		func() error { return errors.Join(os.Rename(second, moved), os.WriteFile(second, nil, 0600)) },
+	} {
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.develop(t.Context(), c, "touch ran"); err != readUnavailable || got != "" || err.Error() != "read folder unavailable" {
+			t.Fatal(got, err)
+		}
+		if _, err := os.Lstat(ran); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("ran without the folder")
+		}
+		if !c.Checkout.Valid() {
+			t.Fatal("a missing folder made the grant invalid")
+		}
+		if err := errors.Join(os.Remove(second), os.Rename(moved, second)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(second); err != nil {
+			if err := os.Rename(moved, second); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := develop(&s, c, "cat "+second+"/notes.md"); got != "exit=0\nsecond\n" {
+			t.Fatal(got)
+		}
+	}
+	// Capture and review go on while a folder is missing. The review copy
+	// reads the folders once they are back, and cannot change them either.
+	develop(&s, c, "echo change >note && git add note")
+	s.Close()
+	if err := os.Rename(second, moved); err != nil {
+		t.Fatal(err)
+	}
+	change, err := c.Capture(t.Context())
+	if err != nil || len(change.ID) != 64 {
+		t.Fatal("capture", err)
+	}
+	target := c.Bind(tmp, [32]byte{9}).Review("read")
+	cleanup, err := target.Stage(t.Context(), change)
+	if err != nil {
+		t.Fatal("stage", err)
+	}
+	defer cleanup()
+	var review Session
+	defer review.Close()
+	if _, err := review.develop(t.Context(), target, "true"); err != readUnavailable {
+		t.Fatal(err)
+	}
+	if err := os.Rename(moved, second); err != nil {
+		t.Fatal(err)
+	}
+	if got := develop(&review, target, "cat note "+second+"/notes.md "+shared+"/current/guide.md; touch "+shared+"/new || echo refused"); !strings.HasPrefix(got, "exit=0\nchange\nsecond\ntwo\n") || !strings.HasSuffix(got, "refused\n") {
+		t.Fatal(got)
+	}
+	if _, err := os.Lstat(shared + "/new"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a review command wrote in a read folder")
+	}
+}
+
+// Equal compares every field of a grant, read folders in order, and takes
+// an empty list as none. Config.Equal compares its grant the same way.
+// Verifies: S1.21.3.
+func TestCheckoutEqual(t *testing.T) {
+	d := Checkout{Root: "/repo", Branch: "main", Read: []string{"/a", "/b"}}
+	same := Checkout{Root: "/repo", Branch: "main", Read: []string{"/a", "/b"}}
+	if !d.Equal(same) || !(Checkout{Read: []string{}}).Equal(Checkout{}) ||
+		d.Equal(Checkout{Root: "/repo", Branch: "main", Read: []string{"/b", "/a"}}) ||
+		d.Equal(Checkout{Root: "/repo", Branch: "main"}) || d.Equal(Checkout{Root: "/repo", Branch: "other", Read: d.Read}) {
+		t.Fatal("Checkout.Equal")
+	}
+	c := Config{Persist: true, Checkout: d}
+	if !c.Equal(Config{Persist: true, Checkout: same}) || c.Equal(Config{Checkout: same}) ||
+		c.Equal(Config{Persist: true, Checkout: Checkout{Root: "/repo", Branch: "main"}}) || c.Equal(c.Review("x")) {
+		t.Fatal("Config.Equal")
 	}
 }
 

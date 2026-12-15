@@ -21,6 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"manager/agent"
+	"manager/internal/project"
 	"manager/internal/shell"
 	"manager/internal/volume"
 )
@@ -170,8 +171,11 @@ func load(home, name string, a agent.Actor) (connection, error) {
 
 // apart refuses a path granted to commands, as a volume, development copy,
 // toolchain or terminal checkout, that is, holds or lies inside an
-// account's login folder or the Manager home, before anything starts.
-// Satisfies: F1.8.
+// account's login folder or the project's folder, before anything starts.
+// A read folder also stays apart from the whole Manager home, whose
+// projects hold copies agents write, and from each repository root, which
+// holds files outside the granted branch.
+// Satisfies: F1.8, S1.21.3.
 func (c connection) apart(home string, accounts map[string]account) error {
 	var granted []string
 	for _, storage := range c.Volumes {
@@ -193,17 +197,32 @@ func (c connection) apart(home string, accounts map[string]account) error {
 		}
 	}
 	for _, path := range granted {
-		if path == "" {
-			continue
+		if path != "" && meets(canonical(path), private) {
+			return errors.New("connection_unsafe")
 		}
-		path = canonical(path)
-		for _, p := range private {
-			if path == p || within(path, p) || within(p, path) {
+	}
+	private = append(private, canonical(project.HomeOf(home)))
+	for _, d := range c.Development {
+		private = append(private, canonical(d.Root))
+	}
+	for _, d := range c.Development {
+		for _, path := range d.Read {
+			if meets(canonical(path), private) {
 				return errors.New("connection_unsafe")
 			}
 		}
 	}
 	return nil
+}
+
+// meets reports whether path is, holds or lies inside one of dirs.
+func meets(path string, dirs []string) bool {
+	for _, dir := range dirs {
+		if path == dir || within(path, dir) || within(dir, path) {
+			return true
+		}
+	}
+	return false
 }
 
 // canonical resolves the longest existing part of a path through its links.
@@ -288,7 +307,7 @@ type firstGrant struct {
 }
 
 func (c connection) firstForm() firstForm {
-	f := firstForm{Terminals: c.Terminals, Development: c.Development, Shell: c.Shell, Volumes: c.Volumes, Name: c.Name,
+	f := firstForm{Terminals: c.Terminals, Development: withoutRead(c.Development), Shell: c.Shell, Volumes: c.Volumes, Name: c.Name,
 		Networks: c.Networks, MCP: c.MCP, Driver: c.Driver, Actor: c.Actor, Identity: c.Identity, Role: c.Role,
 		Executable: c.Executable, ConfigDir: c.ConfigDir, Model: c.Model, Socket: c.Socket, AnswerReader: c.AnswerReader}
 	if len(c.Providers) > 1 {
@@ -489,6 +508,9 @@ func (c connection) workspaceKey(project, scope string, terminal shell.Terminal)
 	c.Providers = nil
 	// Adding a terminal to one project must not orphan other workspaces.
 	c.Terminals = nil
+	// A read folder is checked on every command and exposes no earlier
+	// data, so adding or removing one keeps the copy.
+	c.Development = withoutRead(c.Development)
 	// The workspace belongs to the Actor, so whichever model and account
 	// run it find the same files. The Actor's name keeps Actors apart.
 	c.Driver, c.Executable, c.ConfigDir, c.Model = "", "", "", ""
@@ -526,8 +548,21 @@ func Storage(home, name string, a agent.Actor, source string) (BoundStorage, boo
 		return BoundStorage{}, false
 	}
 	profile.Volumes = nil
+	profile.Development = withoutRead(profile.Development)
 	data, err := json.Marshal(profile)
 	return BoundStorage{Storage: v, Profiles: sha256.Sum256(data)}, err == nil
+}
+
+// withoutRead is a copy of a development map without read folders. They
+// stay out of the workspace key, the inbox queue name and the read-approval
+// pin, and only the tool binding follows them.
+func withoutRead(development map[string]shell.Checkout) map[string]shell.Checkout {
+	development = maps.Clone(development)
+	for name, d := range development {
+		d.Read = nil
+		development[name] = d
+	}
+	return development
 }
 
 // Callers cannot inject additional execution options.

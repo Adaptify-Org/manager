@@ -34,6 +34,6 @@ func (o options) shell() error {
 	defer cancel()
 	return config.Open(ctx, func() bool {
 		current, ok := resolve()
-		return ok && current == config
+		return ok && current.Equal(config)
 	})
 }
