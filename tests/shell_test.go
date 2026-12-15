@@ -19,18 +19,23 @@ import (
 // Verifies: F1.19, F1.20, S1.20.1, S2.6.1, S1.9.2.
 func TestShellProvider(t *testing.T) {
 	docker, socket, image := os.Getenv("MANAGER_TEST_DOCKER"), os.Getenv("MANAGER_TEST_SOCKET"), os.Getenv("MANAGER_TEST_IMAGE")
-	if docker == "" && socket == "" && image == "" {
-		t.Skip("set MANAGER_TEST_DOCKER, MANAGER_TEST_SOCKET and MANAGER_TEST_IMAGE")
-	}
+	// Without the three, each account's run skips itself, so the run
+	// reports each account's case as skipped, not as unrun.
+	unset := docker == "" && socket == "" && image == ""
 	dir := t.TempDir()
 	provider := filepath.Join(dir, "provider")
-	if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
-		t.Fatal(err, string(out))
+	if !unset {
+		if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
 	}
 	// The last runs through the Claude CLI engine of a claude account.
 	for _, account := range []string{"docker-agent openai/gpt-5", "docker-agent anthropic/claude-sonnet-4-5", "claude anthropic/claude-sonnet-4-5"} {
 		engine, model, _ := strings.Cut(account, " ")
 		t.Run(account, func(t *testing.T) {
+			if unset {
+				t.Skip("set MANAGER_TEST_DOCKER, MANAGER_TEST_SOCKET and MANAGER_TEST_IMAGE")
+			}
 			s := newSandbox(t)
 			s.dir = filepath.Join(dir, engine+"-"+filepath.Base(model))
 			if err := os.CopyFS(s.dir, os.DirFS("../examples/shell")); err != nil {
