@@ -20,7 +20,7 @@ import (
 	"manager/runtime"
 )
 
-// Verifies: S1.21.1, S1.21.2, S1.7.1, F1.21, F2.15, S1.9.2, S1.19.2.
+// Verifies: S1.21.1, S1.21.2, S1.21.3, S1.7.1, F1.21, F2.15, S1.9.2, S1.19.2.
 // Two distinct runners exercise the real CLI, provider adapter, MCP server
 // and private shells. No real Docker or provider account is used. The
 // application names its project and reaches the handoff through run and api,
@@ -127,11 +127,12 @@ connections:
 			Handoff     bool     `json:"supports_review_handoff"`
 			Handover    bool     `json:"supports_candidate_handover"`
 			Capture     bool     `json:"supports_session_capture"`
+			Read        bool     `json:"supports_read_folders"`
 		}
 		raw := s.run(append([]string{"inspect", "builder"}, check...)...)
 		if json.Unmarshal([]byte(raw), &report) != nil || report.Project != "cortexos" || report.Actor.Role != "builder" || report.Activity.Role != "builder" ||
 			strings.Join(report.Engines, ",") != "codex" || len(report.Terminals) != 1 || report.Terminals["scratch"].Live ||
-			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff || !report.Handover || !report.Capture ||
+			report.Workspace != "persistent" || strings.Join(report.Development, ",") != "app,other" || !report.Handoff || !report.Handover || !report.Capture || !report.Read ||
 			strings.Contains(raw, root) {
 			t.Fatal(raw)
 		}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
@@ -19,8 +20,9 @@ import (
 )
 
 // Checkout is a private connection grant. It selects a committed branch,
-// optional read-only toolchains and their installed dependencies.
-// Satisfies: F1.21.
+// optional read-only toolchains and their installed dependencies, and
+// folders its commands may read.
+// Satisfies: F1.21, S1.21.3.
 type Checkout struct {
 	Root         string `yaml:"root"`
 	Branch       string `yaml:"branch"`
@@ -28,7 +30,27 @@ type Checkout struct {
 	Modules      string `yaml:"modules,omitempty"`
 	Node         string `yaml:"node,omitempty"`
 	Dependencies string `yaml:"dependencies,omitempty"`
+
+	// Read names folders that commands in a development or review copy
+	// may read at their own paths and never change. Manager knows nothing
+	// of what they hold. Without it, every hash of the grant stays as it was.
+	Read []string `yaml:"read,omitempty" json:",omitempty"`
 }
+
+// Equal reports whether two grants are the same, read folders in order.
+// A grant with a list cannot be compared with ==.
+func (d Checkout) Equal(o Checkout) bool {
+	if len(d.Read) == 0 && len(o.Read) == 0 {
+		d.Read, o.Read = nil, nil
+	}
+	return reflect.DeepEqual(d, o)
+}
+
+// readFolders bounds the folders one grant may name.
+const readFolders = 8
+
+// readUnavailable refuses one command whose read folder is not in place.
+var readUnavailable = errors.New("read folder unavailable")
 
 //go:embed development.sb
 var wall string
@@ -54,7 +76,44 @@ func (d Checkout) Valid() bool {
 			return false
 		}
 	}
+	// A read folder may be missing for a moment, so only its form is
+	// checked here. Each command checks that it is in place.
+	if len(d.Read) > readFolders {
+		return false
+	}
+	for _, path := range d.Read {
+		if !filepath.IsAbs(path) || path == "/" || path != filepath.Clean(path) || strings.ContainsAny(path, ":\r\n\x00") {
+			return false
+		}
+		// A read folder is never a second way into a folder the grant
+		// already gives its own rules, such as the module cache without
+		// its cache/vcs. Folders on macOS usually ignore case.
+		for _, granted := range []string{d.Go, d.Node, d.Modules, d.Dependencies} {
+			if granted != "" && overlaps(strings.ToLower(path), strings.ToLower(granted)) {
+				return false
+			}
+		}
+	}
 	return true
+}
+
+// overlaps reports whether the clean path a is b, holds it or lies inside it.
+func overlaps(a, b string) bool {
+	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
+}
+
+// readable checks each read folder before a command: a folder at its own
+// path, reached through no link. Without it the agent would fall back to
+// files it can edit, so the command does not run.
+func (d Checkout) readable() error {
+	for _, dir := range d.Read {
+		real, err := filepath.EvalSymlinks(dir)
+		info, statErr := os.Lstat(dir)
+		if err != nil || real != dir || statErr != nil || !info.IsDir() {
+			return readUnavailable
+		}
+	}
+	return nil
 }
 
 // Prepare an independent shallow Git repository. The host only invokes Git
@@ -135,8 +194,11 @@ func (d Checkout) prepareAt(ctx context.Context, root, base string) error {
 	return os.Rename(tmp, root)
 }
 
-func (d Checkout) command(ctx context.Context, root, script string) *exec.Cmd {
-	return d.sandbox(ctx, root, script, wall)
+func (d Checkout) command(ctx context.Context, root, script string) (*exec.Cmd, error) {
+	if err := d.readable(); err != nil {
+		return nil, err
+	}
+	return d.sandbox(ctx, root, script, wall), nil
 }
 
 // outputs names the folder beside a copy that holds the full output of
@@ -208,6 +270,15 @@ func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *ex
 		}
 		args = append(args, "-D", key+"="+path)
 	}
+	// A command may read each read folder and see that the folders above
+	// it exist. Nothing makes it writable. A link in it leads only to a
+	// place the profile already allows.
+	for i, dir := range d.Read {
+		key := fmt.Sprintf("READ%d", i)
+		args = append(args, "-D", key+"="+dir)
+		profile += "\n(allow file-read* (subpath (param \"" + key + "\")))"
+		paths = append(paths, dir)
+	}
 	// sh checks the metadata of each ancestor during a logical cd, and
 	// realpath and mkdir -p do the same. A command may see that the
 	// folders above the copy and its link exist, never what they hold.
@@ -277,7 +348,10 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	if err != nil || real != root {
 		return "", unavailable
 	}
-	cmd := config.Checkout.command(ctx, root, script)
+	cmd, err := config.Checkout.command(ctx, root, script)
+	if err != nil {
+		return "", err
+	}
 	out := &output{cancel: cancel, marker: true, keep: true, path: filepath.Join(outputs(root), fmt.Sprintf("%d.txt", s.commands))}
 	cmd.Stdout = out
 	if cmd.Start() != nil {

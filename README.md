@@ -861,6 +861,44 @@ development:
     branch: main
 ```
 
+A grant may also list up to 8 folders under `read`. Commands in its
+development and review copies may read each one at its own path and never
+change anything in it, for example instruction files that the application
+keeps from its merged branch:
+
+```yaml
+development:
+  app:
+    root: /absolute/path/to/repo
+    branch: main
+    read: [/absolute/path/to/instructions]
+```
+
+Manager knows nothing of what these folders hold, and the shell tool does
+not name them, so the application tells its agents the paths. Write each
+folder as an absolute, canonical path with no link in it. A link inside a
+folder may lead to another place inside it, so the application can switch
+what the agents read by replacing that link in one step. A link that leads
+outside stays unreadable, as does any folder the grant does not list. A
+folder the grant names under `/usr/local`, which commands otherwise cannot
+read, is readable as named.
+Manager refuses the connection with `connection_invalid` for a relative or
+unclean path, `/`, a colon or line break, more than 8 folders, or a folder
+that is, holds or lies inside the grant's own `go`, `node`, `modules` or
+`dependencies` folder, which keep their own rules, and with
+`connection_unsafe` for a folder that is, holds or lies inside an account's
+`config_dir`, the Manager home or a repository root. Before each command
+Manager checks that every folder is there as a real folder. If one is
+missing, a link or a file, the command does not run and the shell tool
+answers the error `read folder unavailable`, a Manager tool error on which
+both engines end the run. Loading the connection, admission, capture and review
+go on without the folder. Capture, staging and the checks of a review read
+no read folder. Adding or removing a folder keeps the copy, its notes and
+its files, so files an agent copied from a removed folder stay in the copy.
+Like any change of the connection, it ends the tool access of running
+tasks. `inspect ACTOR --json` reports `supports_read_folders` with
+`development_projects`.
+
 `inspect ACTOR --json` lists `development_projects`. The first shell command
 creates a shallow Git copy on a separate runner branch under the registry's
 `workspaces` directory. Each command starts in that copy, with a private home.
@@ -1752,9 +1790,9 @@ this entry to its `connections` map. An account holds the `driver`,
 the account it runs on, and the providers of one connection may name
 different accounts. Several connections may share an account. Use a dedicated private
 directory for each account. Before anything starts, Manager refuses with
-`connection_unsafe` a connection whose volume, development copy, toolchain
-or terminal checkout is, holds or lies inside any account's `config_dir`
-or the Manager home.
+`connection_unsafe` a connection whose volume, development copy, toolchain,
+read folder or terminal checkout is, holds or lies inside any account's
+`config_dir` or the Manager home.
 
 ```yaml
 version: 2

@@ -179,6 +179,7 @@ func (o options) inspect() error {
 			}
 			if names := driver.DevelopmentProjects(p.Dir, name, a); len(names) != 0 && workspace == "persistent" {
 				report["development_projects"] = names
+				report["supports_read_folders"] = true
 				if a.RunnerInstances {
 					report["supports_review_handoff"] = true
 					report["supports_checked_candidate"] = true

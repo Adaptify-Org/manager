@@ -15,6 +15,16 @@ import (
 
 var projectID = regexp.MustCompile("^p-[0-9a-f]{16}$")
 
+// HomeOf names the Manager home that holds the project folder dir: the
+// folder above a scoped project, or dir itself for the original unscoped
+// registry.
+func HomeOf(dir string) string {
+	if projectID.MatchString(filepath.Base(dir)) {
+		return filepath.Dir(dir)
+	}
+	return dir
+}
+
 // RememberName caches just the display name when opening a writable project.
 // A missing label is harmless. It never selects a registry or gates a stop.
 func (p Project) RememberName() {

@@ -57,7 +57,11 @@ func (c Config) transfer(ctx context.Context, script string) ([]byte, error) {
 	if !c.review {
 		profile += "\n(deny file-write* (subpath (param \"WORK\")))\n(allow file-write* (subpath (string-append (param \"WORK\") \"/tmp\")))"
 	}
-	cmd := c.Checkout.sandbox(ctx, root, script, profile)
+	// Capture, staging and the fixed checks need no read folder, so a
+	// folder missing for a moment never fails them.
+	d := c.Checkout
+	d.Read = nil
+	cmd := d.sandbox(ctx, root, script, profile)
 	var buf bytes.Buffer
 	cmd.Stdout = &archiveWriter{dest: &buf, cancel: cancel}
 	if cmd.Start() != nil {

@@ -72,7 +72,7 @@ func (s *Session) RunMounted(ctx context.Context, c Config, alias string, a Atta
 		return "", busyWorkspace
 	}
 	defer s.mu.Unlock()
-	if s.closed || !volume.ValidName(alias) || !a.Valid(c.Terminal) || s.owner != nil && c != s.config {
+	if s.closed || !volume.ValidName(alias) || !a.Valid(c.Terminal) || s.owner != nil && !c.Equal(s.config) {
 		return "", unavailable
 	}
 	child := NewSession(s.unlimited)
