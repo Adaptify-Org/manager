@@ -1049,16 +1049,17 @@ the [terminal example](examples/terminal/)'s, reads it with your rights,
 and nothing stops it from acting on what the answer says. Treat replies as
 data.
 
-`send` takes three optional arguments for such a teammate:
+`send` takes four optional arguments for such a teammate:
 
 | Argument | What it chooses |
 | --- | --- |
 | `thread` | Which copy the teammate works in: letters, digits, `-` and `_`, up to 63 characters. The same thread continues the same copy, with its notes and record. Another thread is another copy, which can work at the same time. Without a thread there is one copy for the sender and the teammate. |
 | `project` | Which of the teammate's development projects the copy is of. By default the project of the sender's task, if the teammate has it, else the teammate's only one. If it has several, the send is refused and names them. |
 | `model` | The teammate's model, as `provider/name`, served by an account of the teammate's own connection. By default its own model. |
+| `change` | A change ID that Manager's first line named in an earlier reply to this sender. The teammate reads that change staged in a review copy instead of working in its own copy; see [Send a change to a reviewer](#send-a-change-to-a-reviewer). |
 
-A teammate without a shell refuses `thread` and `project`, since it has
-no copy. Manager derives the copy's instance ID from the sender, the
+A teammate without a shell refuses `thread`, `project` and `change`, since
+it has no copy. Manager derives the copy's instance ID from the sender, the
 teammate, the project and the thread: the lowercase SHA-256 digest of the
 compact JSON array `["manager-send-v1",sender,teammate,project,thread]`,
 never from a request's `workspace_id`.
@@ -1106,6 +1107,63 @@ Ctrl-C stops each teammate on the path `manager stop` takes, so its
 Process ends `stopped`, and a second Ctrl-C kills its engine, tool server
 and commands with the turn. So does a closed terminal's SIGHUP, or a
 SIGTERM, during a turn; Manager then exits 129 or 143.
+
+#### Send a change to a reviewer
+
+A lead that got a change ID in a reply can send it to another teammate
+with a shell: `{"actor":"reviewer","message":"Review this.","change":"<64 hex>"}`.
+That teammate answers as for a [review](#review-an-instances-changes): in
+a fresh review copy where `git diff --cached` shows the change, with only
+its shell, no `send`, `request`, `inbox` or `board`. `thread` still names
+the reply's instance, so one reply on it runs at a time, but the review
+copy is made fresh for each reply and removed after it; it carries nothing
+from an earlier send on that thread, and the thread's own copy is never
+touched. `project` may only name the change's own project.
+
+Manager resolves the ID only among replies to messages of this same
+sender Actor in this project home, that succeeded and whose capture
+recorded exactly that change, never across senders. Same sender means the
+Actor, across its turns and sessions: a lead's next turn is a new Process,
+and the copy already belongs to sender, teammate, project and thread. That
+reply must still be the latest of its copy, and every other check of a
+review source holds. An application's own `review` that names a reply as
+its source stays refused.
+
+On success Manager records a candidate exactly as a review with
+`verify_changes` and `checks: "none"` does, so it reads `not_run`, and
+names it in its first line:
+
+```text
+Manager: reviewer answered as Process 7QWE… on thread r; it read change 3f9a…c041 staged in a review copy; candidate 9d1e…0b7a holds that change, checks not_run. What follows is reviewer's answer, not Manager's.
+```
+
+For a sender with a host shell, before `What follows`, the line also says
+`To take it, run in your shell: MANAGER_HOME='…' '…/manager' -p 'PROJECT' candidate CANDIDATE FILE`,
+that FILE is a new absolute path in a folder no agent can write, and that
+`git fetch FILE refs/heads/candidate` then brings it into a repository
+that has its base. The command carries `MANAGER_HOME` because a host
+shell's commands never get it, and names this Manager's own executable and
+the project as the session named it. Other senders get no such line, and
+no model has a tool that hands a candidate over.
+
+A candidate recorded this way means the same mechanical thing as one from
+an application's review: a succeeded review task opened its shell on
+exactly this change. It does not mean the reviewer's words accepted it;
+read the answer for that. A failed or refused reply records none. Each
+refusal is `handoff_unavailable` with a cause and what to do:
+
+| Cause | When, and what the sender is told |
+| --- | --- |
+| `unknown_change` | No reply to this sender holds that change: made up, uncaptured, or another sender's. Send a change ID a first line named. |
+| `stale` | The change's thread ran again since. Send its latest change, which the refusal names, or send to that thread again. |
+| `changed` | The team or the source's grant changed since that reply. Send to that thread again. |
+| `project` | `project` names another project, or the teammate has no copy of the change's project. |
+| `same_copy` | The teammate and thread are the change's own copy. Send on another thread. |
+| `identity`, `driver`, `branch` | The teammate's identity, driver, or checkout and branch differ from the source's. Send to a teammate with the same. |
+| `shell` | The teammate has no shell, or answers in a session it runs. |
+
+The text session's line shows the candidate after the change, such as
+`↳ reviewer r  ✓ 3.4s  Process 7QWE…  change 3f9a…  candidate 9d1e…`.
 
 When the end of the sender's call stops a teammate, Manager records
 `ended_by_sender` on the teammate's Process. A second Ctrl-C or one of
@@ -1389,7 +1447,8 @@ and run the relevant checks. The review call has only the shell tool.
 Manager returns the matching ID only if the
 review shell opened. A matching ID alone says nothing about test outcomes.
 The review copy is discarded after the call. Neither instance's regular copy
-changes. No file handoff is available through the model's peer request tool.
+changes. A model can hand a change to a reviewer only by
+[sending its change ID](#send-a-change-to-a-reviewer), never as a file.
 
 For a checked candidate, require `supports_checked_candidate` and add
 `verify_changes: true` to the review task. Manager runs `git diff --check`
@@ -1440,7 +1499,9 @@ JSON object to stdout. It reads the bundle's header itself, runs no Git on
 it and never prints the base commit's subject. Models and peers have no
 tool for this command. It hands over any candidate that a succeeded review
 recorded in the registry that `-p` names, whichever Actor or development
-project it came from. Choose FILE in a folder that no agent can write:
+project it came from, and whether an application's review or a
+[send that named a change](#send-a-change-to-a-reviewer) recorded it.
+Choose FILE in a folder that no agent can write:
 Manager checks the folder before it creates the file and cannot hold that
 check against someone who can rename the folder's parents.
 

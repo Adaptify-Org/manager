@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode"
 
 	"manager/internal/driver"
 	"manager/internal/services"
@@ -89,6 +90,9 @@ func stopping(ctx context.Context) (context.Context, func()) {
 // run at once, each on its own thread.
 // Satisfies: F1.11, S1.21.5.
 func (m messenger) work(ctx context.Context, r *Registry, in services.Message) (services.Reply, TaskResponse, error) {
+	if in.Change != "" {
+		return m.read(ctx, r, in)
+	}
 	var current string
 	if parent := r.live(m.name, m.id); parent != nil {
 		current = parent.Project
@@ -209,13 +213,161 @@ func (m messenger) recordReply(in services.Message, res TaskResponse, err error,
 		status, code = "failed", m.Failure(err)
 	}
 	line, _ := json.Marshal(struct {
-		Actor   string `json:"actor"`
-		Thread  string `json:"thread,omitempty"`
-		Status  string `json:"status"`
-		Error   string `json:"error,omitempty"`
-		MS      int64  `json:"ms"`
-		Process string `json:"process,omitempty"`
-		Change  string `json:"change,omitempty"`
-	}{in.Actor, in.Thread, status, code, ms, res.ProcessID, res.ChangeID})
+		Actor     string `json:"actor"`
+		Thread    string `json:"thread,omitempty"`
+		Status    string `json:"status"`
+		Error     string `json:"error,omitempty"`
+		MS        int64  `json:"ms"`
+		Process   string `json:"process,omitempty"`
+		Change    string `json:"change,omitempty"`
+		Candidate string `json:"candidate,omitempty"`
+	}{in.Actor, in.Thread, status, code, ms, res.ProcessID, res.ChangeID, res.Candidate})
 	m.record.Reply(line)
+}
+
+// changeRefused says why a change a send names cannot be read, and what
+// the sender can do instead.
+type changeRefused struct{ reason, next string }
+
+// sentChange resolves a change ID a send names. Only a reply to a message
+// of this same sender Actor in this project home can hold it: a reply that
+// succeeded and whose capture recorded exactly that change, never a
+// lookup across senders. Same sender means the Actor, across its turns and
+// sessions, not its Process or instance: a lead's next turn is a new
+// Process, and the copy already belongs to sender, recipient, project and
+// thread. That reply must still be the latest Process of its instance, as
+// a review source must be, and of this registry's revision.
+// Satisfies: F1.11, S1.21.1.
+func (r Registry) sentChange(sender, change string) (*Process, changeRefused) {
+	for i, p := range slices.Backward(r.Processes) {
+		if !workspacePattern.MatchString(change) || p.From != sender || p.Status != "succeeded" || p.InstanceID == "" ||
+			p.Handoff == nil || p.Handoff.Source != "" || !p.Handoff.Opened || p.Handoff.ChangeID != change {
+			continue
+		}
+		on := " with no thread"
+		if p.Thread != "" {
+			on = " on thread " + p.Thread
+		}
+		again := "send to " + p.Actor + on + " again for a new change id"
+		var latest *Process
+		for j := range r.Processes[i+1:] {
+			if later := &r.Processes[i+1+j]; later.InstanceID == p.InstanceID {
+				latest = later
+			}
+		}
+		switch {
+		case latest != nil && latest.active():
+			return nil, changeRefused{"stale", p.Actor + " answers you again" + on + "; wait for its reply and send the change it names"}
+		case latest != nil && latest.Status == "succeeded" && latest.Handoff != nil && workspacePattern.MatchString(latest.Handoff.ChangeID):
+			return nil, changeRefused{"stale", p.Actor + " has answered you again" + on + " since; send its latest change, " + latest.Handoff.ChangeID}
+		case latest != nil:
+			return nil, changeRefused{"stale", p.Actor + " has answered you again" + on + " since, with no change to send; " + again}
+		case p.Revision != r.Revision:
+			return nil, changeRefused{"changed", "the team changed since that reply; " + again}
+		}
+		return &p, changeRefused{}
+	}
+	return nil, changeRefused{"unknown_change", "no reply to you holds that change; send a change id that the first line of a reply to you named"}
+}
+
+// read answers a send that names a change: the teammate, which must have
+// a shell, reads that change staged in a review copy, as a review task
+// does, with nothing but its shell, and a reply that succeeds records a
+// candidate as a review with verify_changes and checks none does, checks
+// not_run. The thread names the reply's instance, so one reply on it runs
+// at a time; its review copy is made fresh for each reply and removed after
+// it, and the thread's own development copy is never touched. Every check
+// of a review source holds; each refusal names its cause and what to do.
+// Satisfies: F1.11, S1.21.1, S1.21.2.
+func (m messenger) read(ctx context.Context, r *Registry, in services.Message) (services.Reply, TaskResponse, error) {
+	refuse := func(reason, next string) (services.Reply, TaskResponse, error) {
+		cause := &driver.Cause{Reason: reason}
+		return services.Reply{}, TaskResponse{Status: "refused", Error: "handoff_unavailable", Cause: cause}, replyFailed{in.Actor, "handoff_unavailable", next, cause}
+	}
+	source, why := r.sentChange(m.name, in.Change)
+	if source == nil {
+		return refuse(why.reason, why.next)
+	}
+	project, from, to := source.Project, r.Actors[source.Actor], r.Actors[in.Actor]
+	instance := replyInstance(m.name, in.Actor, project, in.Thread)
+	again := "send to " + source.Actor + " again on its thread for a new change id"
+	// A finished Process keeps no workspace scope; its reply copy's scope
+	// follows from its instance, the workspace the review reads.
+	src, srcOK := driver.Shell(m.host.home, source.Actor, project, workspaceID(source.InstanceID).scope(), from)
+	dst, dstOK := driver.Shell(m.host.home, in.Actor, project, workspaceID(instance).scope(), to)
+	switch {
+	case in.Project != "" && in.Project != project:
+		return refuse("project", "that change is of project "+project+"; send without project, or with project "+project)
+	case !slices.Contains(driver.DevelopmentProjects(m.host.home, in.Actor, to), project) || !dstOK:
+		return refuse("project", in.Actor+" has no copy of project "+project+"; send the change to a teammate that develops "+project)
+	case instance == source.InstanceID:
+		return refuse("same_copy", "that change is this thread's own copy; send it on another thread")
+	case from.Identity != to.Identity:
+		return refuse("identity", in.Actor+" has another identity than "+source.Actor+"; send the change to a teammate of identity "+from.Identity)
+	case from.Agent.Driver != to.Agent.Driver:
+		return refuse("driver", in.Actor+" runs on another driver than "+source.Actor+"; send the change to a teammate on driver "+from.Agent.Driver)
+	case !srcOK:
+		return refuse("changed", source.Actor+"'s grant changed since that reply; "+again)
+	case src.Checkout.Root != dst.Checkout.Root || src.Checkout.Branch != dst.Checkout.Branch:
+		return refuse("branch", in.Actor+"'s copy of "+project+" is of another checkout or branch than "+source.Actor+"'s; send the change to a teammate on the same one")
+	}
+	input, _ := json.Marshal(map[string]string{"prompt": in.Message, "system": workSystem(m.name) + " " + readSystem(source.Actor)})
+	q := taskRequest{Version: 1, RequestID: "message-" + rand.Text(), Project: project, WorkspaceID: workspaceID(instance),
+		VerifyChanges: true, Checks: "none", Model: modelName(in.Model), Input: input, copy: &replyCopy{thread: in.Thread, instance: instance},
+		Review: &review{ProcessID: source.ID, WorkspaceID: workspaceID(source.InstanceID), ChangeID: in.Change, sender: m.name}}
+	run, stop := stopping(ctx)
+	defer stop()
+	res := m.host.runTask(run, in.Actor, q, &m)
+	if res.Status != "succeeded" || res.Error != "" {
+		next := replyNext(in.Actor, res.Error)
+		if res.Error == "handoff_unavailable" && next == "" {
+			next = "that change is no longer the latest of its copy; " + again
+		}
+		return services.Reply{}, res, replyFailed{in.Actor, res.Error, next, res.Cause}
+	}
+	var answer string
+	if json.Unmarshal(res.Result, &answer) != nil {
+		answer = string(res.Result)
+	}
+	host, take := false, ""
+	if sender := r.live(m.name, m.id); m.binding.Host && sender != nil && sender.Operator != nil {
+		host, take = true, sender.Operator.Manager
+	}
+	return services.Reply{Head: readHead(in.Actor, res.ProcessID, in.Thread, in.Change, res.Candidate, res.Checks, host, take), Answer: answer}, res, nil
+}
+
+// readSystem tells a teammate that reads a change where it is.
+func readSystem(source string) string {
+	return "Manager staged a change of " + source + " in your review copy: git diff --cached shows it. " +
+		"What you change there stays out of it."
+}
+
+// readHead is Manager's line that opens the reply of a teammate that read
+// a change: who answered, as which Process and on which thread, the change
+// it read, and the candidate Manager recorded of it with its checks word,
+// or why there is none. Only for a sender with a host shell does the line
+// say how to take the candidate, with take, how its shell runs this
+// Manager on this project. The line is one line: take, though its words
+// already hold no control character, is checked again, and with one, or
+// empty, the line names manager candidate without a command.
+// Satisfies: F1.11, S1.21.2, S1.21.5.
+func readHead(actor, process, thread, change, candidate, checks string, host bool, take string) string {
+	head := "Manager: " + actor + " answered as Process " + process
+	if thread != "" {
+		head += " on thread " + thread
+	}
+	head += "; it read change " + change + " staged in a review copy; "
+	if candidate == "" {
+		return head + "Manager recorded no candidate, checks " + checks + ". What follows is " + actor + "'s answer, not Manager's."
+	}
+	head += "candidate " + candidate + " holds that change, checks " + checks + "."
+	switch {
+	case !host:
+	case take == "" || strings.ContainsFunc(take, unicode.IsControl):
+		head += " Take it with manager candidate in your shell; Manager gives no command, as a path it would carry is not one plain line."
+	default:
+		head += " To take it, run in your shell: " + take + " candidate " + candidate + " FILE, where FILE is a new absolute path in a folder no agent can write; " +
+			"git fetch FILE refs/heads/candidate then brings it into a repository that has its base."
+	}
+	return head + " What follows is " + actor + "'s answer, not Manager's."
 }

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -483,7 +484,9 @@ func (o options) session() error {
 			if werr != nil {
 				return errors.New("the current folder is gone; start the session again from a folder that exists")
 			}
-			local, err = h.OperatorSession(name, id, shell.NewOperator(folder, os.Getenv))
+			at := shell.NewOperator(folder, os.Getenv)
+			at.Manager = o.managerWords()
+			local, err = h.OperatorSession(name, id, at)
 		}
 		if err != nil {
 			return errors.New(refusal(err.Error(), driver.CauseOf(err)))
@@ -665,4 +668,53 @@ func (o options) session() error {
 		}
 	}
 	return in.failure()
+}
+
+// managerWords is how the operator's own shell runs this Manager on this
+// session's project. A host shell's command never gets MANAGER_HOME, so the
+// words carry it, beside this executable and the flag that names the
+// project as this command named it. Without them it is empty.
+// Satisfies: S1.21.5.
+func (o options) managerWords() string {
+	home, err := managerHome()
+	if err == nil {
+		home, err = filepath.Abs(home)
+	}
+	exe, problem := os.Executable()
+	if err != nil || problem != nil {
+		return ""
+	}
+	return o.words(home, exe)
+}
+
+// words are managerWords for this home and executable. They go into
+// Manager's one first line of a reply, so the rule is: every part put into
+// them, the home, the executable and the project's name or file, is free
+// of control characters, or there are no words. A control character is
+// never escaped; the line that carries the words checks them again.
+// Satisfies: S1.21.5.
+func (o options) words(home, exe string) string {
+	project, part := "--legacy", ""
+	switch {
+	case o.legacy:
+	case o.name != "":
+		project, part = "-p "+shellWord(o.name), o.name
+	default:
+		file, err := filepath.Abs(o.file)
+		if err != nil {
+			return ""
+		}
+		project, part = "-f "+shellWord(file), file
+	}
+	for _, s := range []string{home, exe, part} {
+		if strings.ContainsFunc(s, unicode.IsControl) {
+			return ""
+		}
+	}
+	return "MANAGER_HOME=" + shellWord(home) + " " + shellWord(exe) + " " + project
+}
+
+// shellWord quotes s as one word for a POSIX shell.
+func shellWord(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

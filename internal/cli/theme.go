@@ -389,15 +389,17 @@ func (t *theme) finish(status string) {
 // sentReply is one manager.send call as the run's record keeps it when
 // the call ends: the teammate, the thread, the status and code its reply
 // ended with, the milliseconds it took, and the Process that answered and
-// the change in its copy. Manager wrote each, never the teammate.
+// the change in its copy, or the change it read and the candidate Manager
+// recorded of it. Manager wrote each, never the teammate.
 type sentReply struct {
-	Actor   string `json:"actor"`
-	Thread  string `json:"thread"`
-	Status  string `json:"status"`
-	Error   string `json:"error"`
-	MS      int64  `json:"ms"`
-	Process string `json:"process"`
-	Change  string `json:"change"`
+	Actor     string `json:"actor"`
+	Thread    string `json:"thread"`
+	Status    string `json:"status"`
+	Error     string `json:"error"`
+	MS        int64  `json:"ms"`
+	Process   string `json:"process"`
+	Change    string `json:"change"`
+	Candidate string `json:"candidate"`
 }
 
 func readReply(body string) (sentReply, bool) {
@@ -431,9 +433,11 @@ func (c sentReply) line() string {
 	return "↳ " + visible(c.Actor) + c.thread(visible(c.Thread)) + "  " + mark + visible(text) + c.ids(false)
 }
 
-// ids is the Process that answered and what changed in its copy, each
-// after two spaces, or nothing for a send no task answered. short gives a
-// change by its first 12 digits, as the theme shows it.
+// ids is the Process that answered, what changed in its copy and the
+// candidate recorded of a change it read, each after two spaces, or
+// nothing for a send no task answered. short gives a change and a
+// candidate by their first 12 digits, as the theme shows them.
+// Satisfies: S1.13.1.
 func (c sentReply) ids(short bool) string {
 	if c.Process == "" {
 		return ""
@@ -449,6 +453,13 @@ func (c sentReply) ids(short bool) string {
 		text += "  change " + change[:12] + "…"
 	default:
 		text += "  change " + change
+	}
+	switch candidate := visible(c.Candidate); {
+	case candidate == "":
+	case short && len(candidate) > 12:
+		text += "  candidate " + candidate[:12] + "…"
+	default:
+		text += "  candidate " + candidate
 	}
 	return text
 }

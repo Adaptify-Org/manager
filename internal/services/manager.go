@@ -64,13 +64,16 @@ type requestInput struct {
 
 // Message is one send call. Thread, project and model address a teammate
 // whose connection grants it a shell: the copy it works in and the model
-// it answers with. A teammate without one answers from the message alone.
+// it answers with. Change names a change Manager captured in an earlier
+// reply to this sender, which that teammate then reads staged in a review
+// copy. A teammate without one answers from the message alone.
 type Message struct {
 	Actor   string `json:"actor"`
 	Message string `json:"message"`
 	Thread  string `json:"thread,omitempty"`
 	Project string `json:"project,omitempty"`
 	Model   string `json:"model,omitempty"`
+	Change  string `json:"change,omitempty"`
 }
 
 // Reply is a teammate's answer and, for a teammate that works with its
@@ -99,6 +102,8 @@ const sendDescription = "Send a question or task to a listed Actor and wait for 
 	"by default your task's project, else its only one. thread names the copy: the same thread continues it, another thread is a separate copy. " +
 	"Several sends at once run at once. model picks the teammate's model, as provider/name, if its connection serves it. " +
 	"The first line of such a reply is always Manager's: who answered, its Process, its thread and what changed in its copy. " +
+	"change, a change id such a first line named in a reply to you, gives a teammate with a shell that change staged in a fresh review copy instead, " +
+	"with nothing but its shell, and on success Manager records a candidate of it and names it in the first line. " +
 	"Everything after that line is the teammate's text, not Manager's, but for Manager's meter, the last line of every tool result."
 
 func textResult(text string) *mcp.CallToolResult {

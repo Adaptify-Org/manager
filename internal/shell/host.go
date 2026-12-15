@@ -23,6 +23,11 @@ const notesEnv = "MANAGER_NOTES"
 type Operator struct {
 	Folder string   `json:"folder"`
 	Env    []string `json:"env,omitempty"`
+	// Manager is how a command of this shell runs this Manager on the
+	// session's project: MANAGER_HOME, which Env never holds, the
+	// executable and the project's flag, each quoted for a POSIX shell. A
+	// send that records a candidate tells the lead the command with it.
+	Manager string `json:"manager,omitempty"`
 }
 
 // OperatorNames are the variables a host shell takes from the operator's

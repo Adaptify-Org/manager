@@ -108,28 +108,35 @@ func TestThemeFailedCommand(t *testing.T) {
 // arrow, the teammate, its thread dim if it named one, then a green check
 // with the time it took or a red cross with stopped or the code. A long
 // thread is cut to the width, the outcome never. Plain output shows the
-// same line unstyled.
+// same line unstyled. A reply that read a change shows its candidate after
+// the change, by 12 digits as the change.
 // Verifies: S1.13.1.
 func TestThemeReply(t *testing.T) {
 	th, out, err, _ := testTheme()
 	const process, change = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	// A candidate is a Git commit, 40 hex digits.
+	const candidate = "fedcba9876543210fedcba9876543210fedcba98"
 	reply := func(actor, thread, status, code string, ms int64, ids ...string) sessionEvent {
 		c := sentReply{Actor: actor, Thread: thread, Status: status, Error: code, MS: ms}
-		if len(ids) == 2 {
+		if len(ids) >= 2 {
 			c.Process, c.Change = ids[0], ids[1]
+		}
+		if len(ids) == 3 {
+			c.Candidate = ids[2]
 		}
 		data, _ := json.Marshal(c)
 		return sessionEvent{Type: "reply", Text: string(data)}
 	}
 	for _, e := range []sessionEvent{{Type: "record"}, {Type: "tool", Tool: "manager.send"}, reply("coder", "one", "succeeded", "", 2100, process, change),
 		reply("coder", "two", "stopped", "", 900, process, ""), reply("coder", "", "refused", "message_denied", 0),
-		reply("coder", "a-very-long-thread-for-the-copy", "failed", "driver_failed", 0), answered("")} {
+		reply("coder", "a-very-long-thread-for-the-copy", "failed", "driver_failed", 0), reply("reviewer", "r", "succeeded", "", 1000, process, change, candidate), answered("")} {
 		th.event(e)
 	}
 	if got, want := err.String(), "\x1b[35m↳\x1b[0m coder \x1b[2mone\x1b[0m  \x1b[32m✓\x1b[0m \x1b[2m2.1s\x1b[0m\x1b[2m  Process "+process+"  change 0123456789ab…\x1b[0m\n"+
 		"\x1b[35m↳\x1b[0m coder \x1b[2mtwo\x1b[0m  \x1b[31m✗ stopped\x1b[0m\x1b[2m  Process "+process+"\x1b[0m\n"+
 		"\x1b[35m↳\x1b[0m coder  \x1b[31m✗ message_denied\x1b[0m\n"+
-		"\x1b[35m↳\x1b[0m coder \x1b[2ma-very-long-th…\x1b[0m  \x1b[31m✗ driver_failed\x1b[0m\n\n"; got != want {
+		"\x1b[35m↳\x1b[0m coder \x1b[2ma-very-long-th…\x1b[0m  \x1b[31m✗ driver_failed\x1b[0m\n"+
+		"\x1b[35m↳\x1b[0m reviewer \x1b[2mr\x1b[0m  \x1b[32m✓\x1b[0m \x1b[2m1.0s\x1b[0m\x1b[2m  Process "+process+"  change 0123456789ab…  candidate fedcba987654…\x1b[0m\n\n"; got != want {
 		t.Errorf("stderr:\n got %q\nwant %q", got, want)
 	}
 	if out.Len() != 0 {
@@ -143,6 +150,7 @@ func TestThemeReply(t *testing.T) {
 		{reply("coder", "one", "succeeded", "", 12000, process, "none"), "↳ coder one  ✓ 12s  Process " + process + "  no change"},
 		{reply("coder", "one", "succeeded", "", 12000, process, "unavailable"), "↳ coder one  ✓ 12s  Process " + process + "  change not captured"},
 		{reply("coder", "", "succeeded", "", 12000), "↳ coder  ✓ 12s"},
+		{reply("reviewer", "r", "succeeded", "", 12000, process, change, candidate), "↳ reviewer r  ✓ 12s  Process " + process + "  change " + change + "  candidate " + candidate},
 	} {
 		if got, ok := readReply(c.event.Text); !ok || got.line() != c.want {
 			t.Errorf("plain line %q, want %q", got.line(), c.want)

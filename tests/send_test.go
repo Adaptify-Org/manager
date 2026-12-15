@@ -633,3 +633,175 @@ func TestSendPermission(t *testing.T) {
 		t.Fatal(err, out.String())
 	}
 }
+
+// reviewSandbox is sendSandbox with a reviewer: an Actor like the coder,
+// of the same identity and driver, whose connection is a copy of the
+// coder's, so it develops the same checkout and branch. It also returns
+// that checkout.
+func reviewSandbox(t *testing.T) (s sandbox, path, login, folder string, env []string, repo string) {
+	t.Helper()
+	s, path, login, folder, env = sendSandbox(t, "[shell, send]")
+	compose := read(t, filepath.Join(s.dir, "compose.yaml"))
+	write(t, filepath.Join(s.dir, "compose.yaml"), strings.Replace(compose, "  terminal:\n    identity: operator", "  reviewer:\n    identity: operator\n    role: coder\n    agentfile: Coder\n    connection: reviewer\n    networks: [local]\n  terminal:\n    identity: operator", 1))
+	s.run("compose", "apply")
+	connections := read(t, path)
+	start, end := strings.Index(connections, "  coder:\n    actor: coder\n"), strings.Index(connections, "  helper:\n")
+	app := regexp.MustCompile(`(?m)^      app: \{root: (\S+), branch: main\}$`).FindStringSubmatch(connections)
+	if start < 0 || end < start || app == nil {
+		t.Fatal(connections)
+	}
+	write(t, path, connections+strings.Replace(connections[start:end], "  coder:\n    actor: coder\n", "  reviewer:\n    actor: reviewer\n", 1))
+	return s, path, login, folder, env, app[1]
+}
+
+// readPattern matches Manager's line that opens the reply of a reviewer
+// that read change on thread r, for a lead with a host shell: its Process,
+// the candidate, the words that run Manager on the project and the
+// candidate again in the command that takes it. A Process ID is 26 base32
+// digits and a candidate a Git commit, 40 hex digits.
+func readPattern(change string) *regexp.Regexp {
+	return regexp.MustCompile(`^Manager: reviewer answered as Process ([A-Z2-7]{26}) on thread r; it read change ` + change +
+		` staged in a review copy; candidate ([0-9a-f]{40}) holds that change, checks not_run\. To take it, run in your shell: (MANAGER_HOME=.+) candidate ([0-9a-f]{40}) FILE, ` +
+		`where FILE is a new absolute path in a folder no agent can write; git fetch FILE refs/heads/candidate then brings it into a repository that has its base\. What follows is reviewer's answer, not Manager's\.$`)
+}
+
+// A lead sends a coder a task, then sends a reviewer the change Manager
+// named in the coder's reply. The reviewer has only its shell, and git diff
+// --cached in its review copy shows that change. Manager's line names the
+// candidate it recorded, checks not_run, and the command that takes it,
+// which runs from a shell without MANAGER_HOME; git fetch brings the
+// candidate into a repository at the base. The file the reviewer wrote and
+// staged in its review copy is not in the candidate. The session's line
+// shows the candidate.
+// Verifies: F1.11, S1.21.1, S1.21.2, S1.21.5, S1.13.1.
+func TestSendChange(t *testing.T) {
+	s, _, login, folder, env, repo := reviewSandbox(t)
+	out, results := leadTurn(t, s, folder, env, "send fixture coder:~:one:write")
+	first := head("one").FindStringSubmatch(results[0].Head)
+	if len(results) != 1 || first == nil || first[3] == "" {
+		t.Fatal(out)
+	}
+	change := first[3]
+	out, results = leadTurn(t, s, folder, env, "send fixture reviewer:~:r:diff:~:"+change)
+	if len(results) != 1 || results[0].Answer != "staged one.txt" || results[0].Error != "" {
+		t.Fatal(out)
+	}
+	got := readPattern(change).FindStringSubmatch(results[0].Head)
+	if got == nil || got[2] != got[4] || !strings.HasPrefix(got[3], "MANAGER_HOME='"+s.home+"' '") || !strings.HasSuffix(got[3], "' -p 'terminal'") {
+		t.Fatal(out)
+	}
+	candidate := got[2]
+	inOrder(t, out, `^↳ reviewer r  ✓ \d+\.\ds  Process `+got[1]+`  change `+change+`  candidate `+candidate+`$`)
+	if tools := read(t, filepath.Join(login, "tools-r")); tools != "shell" {
+		t.Fatal("the reviewer got", tools)
+	}
+	if p := process(t, s, got[1]); p.Actor != "reviewer" || p.From != "terminal" || p.Thread != "r" || p.Status != "succeeded" ||
+		p.Handoff == nil || p.Handoff.Candidate != candidate || p.Handoff.Checks != "not_run" || p.Handoff.Source != first[1] {
+		t.Fatalf("%+v", p)
+	}
+	// The lead's shell has none of Manager's variables: the command
+	// carries them.
+	bundle := filepath.Join(realDir(t), "candidate.bundle")
+	take := exec.Command("/bin/sh", "-c", got[3]+" candidate "+candidate+" '"+bundle+"'")
+	take.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + realDir(t)}
+	raw, err := take.Output()
+	var handed runtime.CandidateResponse
+	if err != nil || json.Unmarshal(raw, &handed) != nil || handed.Status != "succeeded" || handed.Candidate != candidate {
+		t.Fatal(string(raw), err)
+	}
+	scratch := realDir(t)
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = scratch
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + scratch, "GIT_CONFIG_NOSYSTEM=1"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatal(string(out), err)
+		}
+		return string(out)
+	}
+	git("init", "-q", "-b", "scratch")
+	git("fetch", "-q", repo, "main")
+	base := git("rev-parse", "FETCH_HEAD")
+	git("fetch", "-q", bundle, "refs/heads/candidate")
+	if files := git("diff-tree", "--no-commit-id", "--name-only", "-r", candidate); files != "one.txt\n" {
+		t.Fatal("the candidate holds", files)
+	}
+	if parent := git("rev-parse", candidate+"^"); parent != handed.Base+"\n" || parent != base {
+		t.Fatal(parent, handed.Base)
+	}
+}
+
+// Each send of a change that cannot be read answers its code, its cause
+// and what to do, and runs nothing: a made-up change, another project, the
+// coder's own copy, a teammate without a shell, a change of another
+// sender, and a stale one whose thread ran again since, which names the
+// newer change. A reply that fails records no candidate.
+// Verifies: F1.11, S1.21.1, S1.21.2.
+func TestSendChangeRefusals(t *testing.T) {
+	s, path, _, folder, env, _ := reviewSandbox(t)
+	// A second lead with a host shell of its own sends too.
+	compose := read(t, filepath.Join(s.dir, "compose.yaml"))
+	write(t, filepath.Join(s.dir, "compose.yaml"), strings.Replace(compose, "  terminal:\n    identity: operator", "  twin:\n    identity: operator\n    role: terminal\n    agentfile: Agentfile\n    connection: twin\n    networks: [local]\n  terminal:\n    identity: operator", 1))
+	s.run("compose", "apply")
+	write(t, path, read(t, path)+"  twin:\n    actor: twin\n    identity: operator\n    role: terminal\n    accounts: [claude-login]\n    networks: [local]\n    mcp: {manager: [shell, send]}\n    host_shell: true\n")
+	_, results := leadTurn(t, s, folder, env, "send fixture coder:~:one:write")
+	first := head("one").FindStringSubmatch(results[0].Head)
+	if len(results) != 1 || first == nil || first[3] == "" {
+		t.Fatal(results)
+	}
+	older := first[3]
+	const unknown = "reviewer did not answer: handoff_unavailable cause=unknown_change. no reply to you holds that change; send a change id that the first line of a reply to you named"
+	// The twin never got the coder's reply, so the change is not its own.
+	// Its turn gets leadTurn's 60 seconds, far more than a refusal takes.
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	var twin bytes.Buffer
+	cmd := s.command(ctx, "session", "twin")
+	cmd.Dir, cmd.Env = folder, append(cmd.Env, env...)
+	cmd.Stdout, cmd.Stderr, cmd.Stdin = &twin, &twin, strings.NewReader("send fixture reviewer:~:r:diff:~:"+older+"\n")
+	if err := cmd.Run(); err != nil || !strings.Contains(twin.String(), `{"to":"reviewer","error":`+strconv.Quote(unknown)+`}`) {
+		t.Fatal(err, twin.String())
+	}
+	// The coder answers again on thread one with another change.
+	_, results = leadTurn(t, s, folder, env, "send fixture coder:~:one:add")
+	again := head("one").FindStringSubmatch(results[0].Head)
+	if len(results) != 1 || again == nil || again[3] == "" || again[3] == older {
+		t.Fatal(results)
+	}
+	newer := again[3]
+	// A made-up change has the form of one: 64 hex digits.
+	out, results := leadTurn(t, s, folder, env, "send fixture reviewer:~:r:diff:~:"+strings.Repeat("a", 64)+" reviewer:web:r:diff:~:"+newer+
+		" coder:~:one:diff:~:"+newer+" helper:~:~:plain:~:"+newer+" reviewer:~:r:diff:~:"+older)
+	want := []string{
+		unknown,
+		"reviewer did not answer: handoff_unavailable cause=project. that change is of project app; send without project, or with project app",
+		"coder did not answer: handoff_unavailable cause=same_copy. that change is this thread's own copy; send it on another thread",
+		"helper did not answer: handoff_unavailable cause=shell. helper has no shell of its own to read a change in; send the change to a teammate with a shell, or send without change",
+		"reviewer did not answer: handoff_unavailable cause=stale. coder has answered you again on thread one since; send its latest change, " + newer,
+	}
+	if len(results) != len(want) {
+		t.Fatal(out)
+	}
+	for i, w := range want {
+		if res := results[i]; res.Error != w || res.Answer != "" || res.Head != "" {
+			t.Errorf("%d: %+v", i, res)
+		}
+	}
+	contains(t, out, "\n↳ reviewer r  ✗ handoff_unavailable\n", "\n↳ helper  ✗ handoff_unavailable\n")
+	// A reply that fails records no candidate.
+	out, results = leadTurn(t, s, folder, env, "send fixture reviewer:~:r:fail:~:"+newer)
+	if len(results) != 1 || !strings.HasPrefix(results[0].Error, "reviewer did not answer: ") || results[0].Head != "" {
+		t.Fatal(out)
+	}
+	var ran []runtime.Process
+	for _, p := range s.registry().Processes {
+		if p.Actor == "reviewer" || p.Actor == "helper" || p.Actor == "coder" && p.Status != "succeeded" {
+			ran = append(ran, p)
+		}
+	}
+	if len(ran) != 1 || ran[0].Actor != "reviewer" || ran[0].Status != "failed" || ran[0].Handoff == nil || ran[0].Handoff.Candidate != "" {
+		t.Fatalf("%+v", ran)
+	}
+}

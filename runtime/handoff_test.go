@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"manager/agent"
 )
 
 // A copy's candidates are those that succeeded reviews recorded for changes
@@ -37,5 +39,29 @@ func TestMergedCandidates(t *testing.T) {
 	p.InstanceID = ""
 	if got := r.merged(p); got != nil {
 		t.Fatal(got)
+	}
+}
+
+// A reply to a message is a review source only for a send of its own
+// sender that names its change, at the reply's own instance; an
+// application's review that names the reply stays refused as before, and
+// so does another sender's.
+// Verifies: S1.21.1, F1.11.
+func TestReplySource(t *testing.T) {
+	change, instance := strings.Repeat("c", 64), strings.Repeat("1", 64)
+	coder := agent.Actor{Identity: "operator", Role: "coder", Agent: agent.Agentfile{Driver: "docker-agent"}}
+	r := Registry{Revision: 2, Processes: []Process{{
+		ID: "AAAAAAAAAAAAAAAAAAAAAAAAAA", Actor: "coder", From: "lead", Status: "succeeded", Revision: 2, Project: "app", InstanceID: instance,
+		Handoff: &handoff{Binding: "b", ChangeID: change, Opened: true},
+	}}}
+	r.Actors = map[string]agent.Actor{"coder": coder, "reviewer": coder}
+	for _, c := range []struct {
+		sender, workspace string
+		found             bool
+	}{{"lead", instance, true}, {"", instance, false}, {"other", instance, false}, {"lead", strings.Repeat("2", 64), false}} {
+		q := taskRequest{Project: "app", Review: &review{ProcessID: "AAAAAAAAAAAAAAAAAAAAAAAAAA", WorkspaceID: workspaceID(c.workspace), ChangeID: change, sender: c.sender}}
+		if got := q.source(r, "reviewer"); (got != nil) != c.found {
+			t.Errorf("%+v: %v", c, got)
+		}
 	}
 }

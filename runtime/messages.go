@@ -191,7 +191,16 @@ func (m messenger) send(ctx context.Context, in services.Message) (services.Repl
 	if err != nil || !m.allowed(&r, in.Actor) {
 		return services.Reply{}, TaskResponse{}, unavailable
 	}
-	if target := r.Live(in.Actor); target != nil && target.RequestID == "" && !target.Resident() {
+	target := r.Live(in.Actor)
+	session := target != nil && target.RequestID == "" && !target.Resident()
+	if in.Change != "" && (session || !r.works(in.Actor)) {
+		// Only a teammate with a shell, answering in a task of its own,
+		// can read a change in a review copy.
+		code, cause := "handoff_unavailable", &driver.Cause{Reason: "shell"}
+		next := in.Actor + " has no shell of its own to read a change in; send the change to a teammate with a shell, or send without change"
+		return services.Reply{}, TaskResponse{Status: "refused", Error: code, Cause: cause}, replyFailed{in.Actor, code, next, cause}
+	}
+	if session {
 		if in.Thread != "" || in.Project != "" || in.Model != "" {
 			return services.Reply{}, TaskResponse{}, fmt.Errorf("%s answers in the session it runs; send without thread, project or model", in.Actor)
 		}

@@ -256,9 +256,9 @@ func main() {
 	record := strings.Contains(string(data), "record fixture")
 	hostShell := strings.Contains(string(data), "host fixture")
 	// A lead's turn names each message it sends as
-	// actor:project:thread:mode[:model], ~ for an argument it leaves out, and
-	// a teammate's message names its mode and a name for its notes.
-	sends := regexp.MustCompile(`send fixture((?: [A-Za-z0-9_~-]+:[A-Za-z0-9_.~-]+:[A-Za-z0-9_.~-]+:[a-z]+(?::[A-Za-z0-9_./-]+)?)+)`).FindStringSubmatch(string(data))
+	// actor:project:thread:mode[:model[:change]], ~ for an argument it leaves
+	// out, and a teammate's message names its mode and a name for its notes.
+	sends := regexp.MustCompile(`send fixture((?: [A-Za-z0-9_~-]+:[A-Za-z0-9_.~-]+:[A-Za-z0-9_.~-]+:[a-z]+(?::[A-Za-z0-9_./~-]+){0,2})+)`).FindStringSubmatch(string(data))
 	child := regexp.MustCompile(`reply fixture ([a-z]+) ([A-Za-z0-9_-]+)`).FindStringSubmatch(string(data))
 	if sends != nil {
 		tool = "send"
@@ -828,7 +828,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 }
 
 // lead stands for a lead's turn that sends teammates messages with
-// manager.send, each spec actor:project:thread:mode[:model] at once, and
+// manager.send, each spec actor:project:thread:mode[:model[:change]] at once, and
 // answers what each call returned on its own line, in order. A turn that
 // sends a kill message notes its own SIGTERM and waits on, so only a kill
 // ends it.
@@ -866,7 +866,7 @@ func lead(ctx context.Context, cs *mcp.ClientSession, specs []string, answered s
 			message = "plain reply fixture"
 		}
 		arguments := map[string]string{"actor": part[0], "message": message}
-		for at, key := range []string{"", "project", "thread", "", "model"} {
+		for at, key := range []string{"", "project", "thread", "", "model", "change"} {
 			if key != "" && at < len(part) && part[at] != "~" {
 				arguments[key] = part[at]
 			}
@@ -936,7 +936,9 @@ func lead(ctx context.Context, cs *mcp.ClientSession, specs []string, answered s
 // like Manager's, secret writes a file capture refuses to take, read reads
 // a volume's file, hold runs a
 // command that only a stop ends, and kill does what host fixture kill
-// does, so only a kill ends it before its grace period is over.
+// does, so only a kill ends it before its grace period is over. add writes
+// more.txt, diff answers what git diff --cached names, then writes and
+// stages a file of its own, and fail runs a command, then fails.
 func started(ctx context.Context, cs *mcp.ClientSession, server *exec.Cmd, mode, label, answered string, finish func(string)) {
 	login := os.Getenv("DOCKER_AGENT_DATA_DIR") + os.Getenv("CLAUDE_CONFIG_DIR")
 	listed, err := cs.ListTools(ctx, nil)
@@ -978,6 +980,21 @@ func started(ctx context.Context, cs *mcp.ClientSession, server *exec.Cmd, mode,
 		}
 	case "look":
 		answer = "looked " + strings.TrimSpace(run("true"))
+	case "add":
+		if run("printf 'more\\n' >more.txt") != "exit=0\n" {
+			os.Exit(48)
+		}
+		answer = "added"
+	case "diff":
+		staged := run("/usr/bin/git diff --cached --name-only | tr '\\n' ' '")
+		if run("printf 'mine\\n' >review.txt && /usr/bin/git add review.txt") != "exit=0\n" {
+			os.Exit(48)
+		}
+		answer = "staged " + strings.TrimSpace(strings.TrimPrefix(staged, "exit=0\n"))
+	case "fail":
+		// An exit code no other mode uses, after the review copy opened.
+		run("true")
+		os.Exit(56)
 	case "overlap":
 		if os.WriteFile(filepath.Join(login, "overlap-"+label), nil, 0600) != nil {
 			os.Exit(49)

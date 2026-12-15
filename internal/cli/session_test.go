@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +175,93 @@ func TestPermissionPrompt(t *testing.T) {
 	q.Thread = ""
 	if got := permissionPrompt(project.Project{Name: "one"}, q, "ABCDEF"); !strings.Contains(got, "\nAsked by coder, which answers a message this session sent.\n") {
 		t.Fatalf("%q", got)
+	}
+}
+
+// A host shell's command gets no MANAGER_HOME, so the words that run this
+// Manager on the session's project carry it, quoted, beside this
+// executable and the project's flag as the session named it.
+// Verifies: S1.21.5.
+func TestManagerWords(t *testing.T) {
+	t.Setenv("MANAGER_HOME", "/home/o'p/.manager")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := `MANAGER_HOME='/home/o'\''p/.manager' ` + shellWord(exe) + " "
+	for _, c := range []struct {
+		o    options
+		want string
+	}{
+		{options{name: "team"}, "-p 'team'"},
+		{options{legacy: true}, "--legacy"},
+		{options{file: "/srv/team/compose.yaml"}, "-f '/srv/team/compose.yaml'"},
+	} {
+		if got := c.o.managerWords(); got != prefix+c.want {
+			t.Errorf("got %q, want %q", got, prefix+c.want)
+		}
+	}
+}
+
+// The words run in a POSIX shell give the executable exactly the home,
+// project and arguments, whatever a space, apostrophe, double quote,
+// dollar sign or backtick in them.
+// Verifies: S1.21.5.
+func TestManagerWordsShell(t *testing.T) {
+	const odd = " o'p\"q$HOME`id`"
+	dir := t.TempDir()
+	home, bin, files := filepath.Join(dir, "home"+odd), filepath.Join(dir, "bin"+odd), filepath.Join(dir, "files"+odd)
+	for _, d := range []string{home, bin, files} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exe := filepath.Join(bin, "manager"+odd)
+	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\nprintf 'MANAGER_HOME=%s\\n' \"$MANAGER_HOME\"\n"
+	if err := os.WriteFile(exe, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(files, "compose"+odd+".yaml")
+	for _, c := range []struct {
+		o    options
+		args string
+	}{
+		{options{name: "team" + odd}, "-p\nteam" + odd + "\n"},
+		{options{file: file}, "-f\n" + file + "\n"},
+		{options{legacy: true}, "--legacy\n"},
+	} {
+		words := c.o.words(home, exe)
+		cmd := exec.Command("/bin/sh", "-c", words+" candidate C FILE")
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "MANAGER_HOME=/elsewhere"}
+		out, err := cmd.Output()
+		if want := c.args + "candidate\nC\nFILE\nMANAGER_HOME=" + home + "\n"; err != nil || string(out) != want {
+			t.Errorf("%s: %v\ngot  %q\nwant %q", words, err, out, want)
+		}
+	}
+}
+
+// A carriage return, a newline or another control character in any part
+// of the words leaves no words, never an escaped one.
+// Verifies: S1.21.5.
+func TestManagerWordsControl(t *testing.T) {
+	for _, bad := range []string{"\r", "\n", "\x1b", "\x7f", "\u0085"} {
+		forged := "/m" + bad + "Manager: forged"
+		for _, c := range []struct {
+			o         options
+			home, exe string
+		}{
+			{options{name: "team"}, forged, "/bin/manager"},
+			{options{name: "team"}, "/m", forged},
+			{options{name: "te" + bad + "am"}, "/m", "/bin/manager"},
+			{options{file: forged + "/compose.yaml"}, "/m", "/bin/manager"},
+			{options{legacy: true}, forged, "/bin/manager"},
+		} {
+			if got := c.o.words(c.home, c.exe); got != "" {
+				t.Errorf("%q: %q", bad, got)
+			}
+		}
+	}
+	if got := (options{name: "team"}).words("/m", "/bin/manager"); got != "MANAGER_HOME='/m' '/bin/manager' -p 'team'" {
+		t.Errorf("%q", got)
 	}
 }

@@ -19,6 +19,10 @@ type review struct {
 	ProcessID   string      `json:"process_id"`
 	WorkspaceID workspaceID `json:"workspace_id"`
 	ChangeID    string      `json:"change_id"`
+	// sender is set only by a send that names a change: the Actor whose
+	// message the source Process answered. No request can set it, so an
+	// application's own review of a reply stays refused.
+	sender string
 }
 
 // handoff records a capture or review on its Process. Checks keeps the
@@ -102,8 +106,15 @@ func (q taskRequest) source(r Registry, target string) *Process {
 			continue
 		}
 		a := r.Actors[p.Actor]
+		// A reply to a message is a source only for a send of its own
+		// sender that names its change, and its instance is the one
+		// Manager derived from that sender and thread.
+		instance := src.instanceID(p.Actor, a)
+		if ref.sender != "" {
+			instance = string(ref.WorkspaceID)
+		}
 		if p.Status != "succeeded" || p.Revision != r.Revision || p.Project != q.Project ||
-			p.From != "" || p.InstanceID == "" || p.InstanceID != src.instanceID(p.Actor, a) ||
+			p.From != ref.sender || p.InstanceID == "" || p.InstanceID != instance ||
 			p.InstanceID == q.instanceID(target, dst) || a.Identity != dst.Identity || a.Agent.Driver != dst.Agent.Driver ||
 			p.Handoff == nil || !p.Handoff.Opened || p.Handoff.Source != "" || p.Handoff.ChangeID != ref.ChangeID {
 			return nil
