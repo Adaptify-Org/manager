@@ -207,3 +207,52 @@ func TestSpared(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A server entry that names an id KillGroup spares, here the test's own
+// process, gets no signal from KillListed, even while it is locked and its
+// start time is that process's own: the server reads as still running.
+// Verifies: S1.13.1.
+func TestListedServerSpared(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "groups")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := listEntry(t, dir, "server-", os.Getpid(), started(t, os.Getpid()), 0600)
+	held, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if err := syscall.Flock(int(held.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if servers, groups, running := KillListed(dir); servers != 0 || groups != 0 || running != 1 {
+		t.Fatal(servers, groups, running)
+	}
+}
+
+// On Linux a process's start time and state come from its line in
+// /proc/PID/stat, counted from the last parenthesis: the command's name
+// may hold spaces and parentheses, even ones that look like fields.
+// Verifies: S1.13.1.
+func TestProcStat(t *testing.T) {
+	// Fields 4 to 24, with 98765 as the start time, field 22.
+	const rest = " 1 4242 4242 0 -1 4194560 120 0 0 0 1 0 0 0 20 0 1 0 98765 8392704 200"
+	for _, tc := range []struct {
+		line, start string
+		ended, ok   bool
+	}{
+		{"4242 (sleep) S" + rest + "\n", "98765", false, true},
+		{"4242 (my (odd) name) R" + rest, "98765", false, true},
+		{"4242 (x) Z 1 2) S" + rest, "98765", false, true},
+		{"4242 (a b) Z" + rest, "98765", true, true},
+		{"4242 (gone) X" + rest, "98765", true, true},
+		{"4242 (short) S 1 4242 4242", "", false, false},
+		{"4242 sleep S" + rest, "", false, false},
+		{"", "", false, false},
+	} {
+		if start, ended, ok := procStat([]byte(tc.line)); start != tc.start || ended != tc.ended || ok != tc.ok {
+			t.Errorf("%q: got %q %v %v", tc.line, start, ended, ok)
+		}
+	}
+}

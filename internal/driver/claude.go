@@ -202,13 +202,15 @@ func (t *Task) claudeModel() string {
 	return strings.TrimPrefix(t.Model(), "anthropic/")
 }
 
-// claudeInstruction asks a run with a schema to answer through the CLI's
-// StructuredOutput tool at once, not first in text the CLI sends back.
-func claudeInstruction(schema json.RawMessage) string {
+// claudeInstruction is the connection's run instruction, and asks a run
+// with a schema to answer through the CLI's StructuredOutput tool at once,
+// not first in text the CLI sends back.
+func (c connection) claudeInstruction(schema json.RawMessage) string {
+	text := c.runInstruction()
 	if len(schema) == 0 {
-		return instruction
+		return text
 	}
-	return strings.Replace(instruction, "If request.schema is present return only matching JSON, without Markdown.",
+	return strings.Replace(text, "If request.schema is present return only matching JSON, without Markdown.",
 		"Give the result only by calling "+claudeShape+" with an object matching request.schema, never as text.", 1)
 }
 
@@ -225,7 +227,7 @@ func (t *Task) claudeArgs(session string, schema json.RawMessage) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"-p", "--model", t.claudeModel(), "--system-prompt", claudeInstruction(schema),
+	args := []string{"-p", "--model", t.claudeModel(), "--system-prompt", t.profile.claudeInstruction(schema),
 		"--restricted", "--tools", "", "--disallowedTools", claudeDenied, "--disable-slash-commands", "--no-chrome",
 		"--strict-mcp-config", "--mcp-config", string(config), "--setting-sources", "", "--no-session-persistence",
 		"--session-id", session, "--permission-mode", "dontAsk", "--permission-prompts", "none",
@@ -288,7 +290,7 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 		cmd.Env = append(cmd.Env, "DISABLE_AUTO_COMPACT=1")
 	}
 	body = claudeInput(body)
-	t.Usage.frame(len(claudeInstruction(envelope.Request.Schema)) + len(body))
+	t.Usage.frame(len(t.profile.claudeInstruction(envelope.Request.Schema)) + len(body))
 	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]string), calls: make(map[string]bool), shaped: schema != nil}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
 	stderr := captureStderr(cmd)

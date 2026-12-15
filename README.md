@@ -503,7 +503,10 @@ that ignores SIGTERM, says what it killed and ends Manager at once with
 status 130. No signal reaches a command inside a container, which ends
 when its tool server does, or a process that left its command's group,
 and the message says so. Whenever a run ends, Manager also kills the
-group of any command its tool server left running. With `--resume` the
+group of any command its tool server left running. One process escapes
+that: after the tool server died, a process that outlives its command's
+group leader is not killed, because once the leader has ended Manager
+can no longer prove the group is still that command's. With `--resume` the
 turn runs in the detached session's own process: Ctrl-C closes the
 connection, the session ends the turn, and Manager says so and names
 `manager stop` with the turn's Process ID; it kills nothing. A line
@@ -575,7 +578,8 @@ names, as on a development copy. The Actor's notes, output files and run
 record stay under the Manager home, keyed by the Actor, whichever folder
 you talk from. `$MANAGER_NOTES` names the notes file, which Manager shows
 at the start of each run as untrusted notes, and `$MANAGER_RECORD` the
-record. Capture, review, candidates, `$MANAGER_BASE` and moving a copy do
+record. Everything such a run is sent, on either engine, names the notes
+that way, never `$HOME/MEMORY.md`: there `HOME` is your own home. Capture, review, candidates, `$MANAGER_BASE` and moving a copy do
 not apply.
 
 Only a foreground `manager session` in text mode runs such an Actor, one
@@ -1053,7 +1057,8 @@ agent cannot interrupt one; any longer time it asks for is bounded only by
 the time its task has left. A stopped or timed-out task ends a
 running command and everything it started before the copy is released,
 whether the provider exits or Manager's tool server gets SIGTERM, SIGINT
-or SIGHUP. A command may hold up to 1 MiB, the bound of any one request
+or SIGHUP, and the engine's own process group, Docker Agent's or the
+Claude CLI's, ends whole too. A command may hold up to 1 MiB, the bound of any one request
 into Manager. An answer shows up to 16 KiB of output, or the
 `output_bytes` the Agentfile sets, up to 1 MiB. Longer output does not
 stop a command: the tool answers
@@ -2108,7 +2113,11 @@ sources are authorized for the Actor.
 
 Manager gives each Docker Agent instance a temporary home. A resident
 Agent keeps that home between tasks and uses a separate working directory
-for each restricted session. The caller's API keys and CLI logins stay
+for each restricted session. A task that runs Docker Agent on its own
+runs it in a process group of its own, as the Claude CLI runs: at a stop,
+a timeout, Ctrl-C in a session and every other end of the run, Manager
+sends SIGTERM to that whole group, waits up to 3 seconds, then sends
+SIGKILL to what is left, so nothing the engine started outlives its run. The caller's API keys and CLI logins stay
 out of the environment. The private profile can optionally allow
 [model selection per turn](#choose-a-model-per-turn).
 `manager -p support connection check chat` checks the private binding and
@@ -2267,7 +2276,8 @@ heartbeat every 30 seconds of a long tool call passes when it names an
 open call and that call's tool, and `auth_status` and
 `tool_use_summary` events are ignored. The run's total output is bounded only by its
 deadline, as the CLI's stream repeats each tool result. To stop the CLI,
-for a stop, a timeout or a failure, Manager sends SIGTERM to its process
+for a stop, a timeout, Ctrl-C in a session or a failure, and once it has
+exited, Manager sends SIGTERM to its process
 group, waits up to 3 seconds while Manager's tool server ends any running
 command and releases its workspace, then sends SIGKILL to what is left.
 
