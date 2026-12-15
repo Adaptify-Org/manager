@@ -83,10 +83,6 @@ func TestResidentEndpoint(t *testing.T) {
 			answer = residentMeter(r.Context(), w, teams, workdir.Load().(string))
 		} else if strings.Contains(data.Messages[0].Content, "continue fixture") {
 			answer = residentContinue(r.Context(), teams, r.PathValue("team"), workdir.Load().(string), data.Messages[0].Content)
-			if answer == "discarded-reply-8812" {
-				fmt.Fprint(w, "data: {\"type\":\"tool_call\",\"tool_call\":{\"id\":\"c\",\"function\":{\"name\":\"continue\"}}}\n\n")
-				fmt.Fprint(w, "data: {\"type\":\"tool_call_response\",\"tool_call_id\":\"c\",\"result\":{}}\n\n")
-			}
 		}
 		content, _ := json.Marshal(answer)
 		fmt.Fprintf(w, "data: {\"type\":\"agent_choice\",\"content\":%s}\n\n", content)

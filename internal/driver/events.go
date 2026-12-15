@@ -27,11 +27,9 @@ type agentEvents struct {
 	stopped  bool
 	failure  error
 
-	// continued marks a run that called continue. ended marks one whose
-	// call Manager recorded: its later text is dropped unread, so it is
-	// never streamed.
-	continued bool
-	ended     bool
+	// ended marks a run whose continue call Manager recorded: its later
+	// text is dropped unread, so it is never streamed.
+	ended bool
 }
 
 func (w *agentEvents) Write(p []byte) (int, error) {
@@ -131,7 +129,6 @@ func (w *agentEvents) consume(line []byte) {
 			return
 		}
 		w.pending[e.Call.ID] = name
-		w.continued = w.continued || name == "continue"
 		w.answer.Reset()
 		t.Usage.call(name)
 		if t.stream != nil {
@@ -167,9 +164,8 @@ func (w *agentEvents) result(schema *jsonschema.Resolved) (json.RawMessage, erro
 	if w.failure != nil {
 		return nil, w.failure
 	}
-	// A run that recorded continue ends here. Its reply is never read. Only
-	// a run that called continue asks the registry.
-	if c := w.task.Chain; w.stopped && w.continued && c != nil {
+	// A run that recorded continue ends here. Its reply is never read.
+	if c := w.task.Chain; w.stopped && c != nil {
 		if more, err := c.Next(); err != nil || more {
 			return nil, cmp.Or(err, errContinued)
 		}

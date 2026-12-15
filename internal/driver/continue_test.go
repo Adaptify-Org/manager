@@ -60,10 +60,9 @@ func continueTask(t *testing.T) (*Task, string, func() []string) {
 }
 
 // A fresh run of a task that continued gets the same role and request
-// without the inbox, and a line with its number. It counts once it starts,
-// and only a run that called continue asks the registry. Only the last
-// reply counts; usage and the bytes sent add up while the context is the
-// last run's.
+// without the inbox, and a line with its number. It counts once it starts.
+// Only the last reply counts; usage and the bytes sent add up while the
+// context is the last run's.
 // Verifies: F1.24.
 func TestContinuedRun(t *testing.T) {
 	task, _, seen := continueTask(t)
@@ -72,7 +71,7 @@ func TestContinuedRun(t *testing.T) {
 	var calls []string
 	task.Chain = &Chain{
 		Recorded: func() bool { calls = append(calls, "recorded"); return true },
-		Next:     func() (bool, error) { calls = append(calls, "next"); return true, nil },
+		Next:     func() (bool, error) { calls = append(calls, "next"); return len(seen()) == 1, nil },
 		Started: func(run int) error {
 			calls = append(calls, fmt.Sprintf("run %d after %d", run, len(seen())))
 			return nil
@@ -82,7 +81,7 @@ func TestContinuedRun(t *testing.T) {
 	runs := seen()
 	if err != nil || string(out) != `"reply"` || len(runs) != 2 || !strings.Contains(runs[0], "private-inbox") ||
 		runs[1] != `{"role":"brief","request":{"prompt":"go"},"continued":"This is run 2 of the same task, started fresh after continue. Only memory carries over from the earlier runs."}` ||
-		!slices.Equal(calls, []string{"recorded", "next", "run 2 after 1"}) {
+		!slices.Equal(calls, []string{"recorded", "next", "run 2 after 1", "next"}) {
 		t.Fatal(string(out), err, runs, calls)
 	}
 	u := task.Usage
