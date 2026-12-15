@@ -141,7 +141,9 @@ func (s *Session) save(ctx context.Context) error {
 
 // Save checkpoints /work now, even after a failed command, and starts the
 // container from the last save when no command has run yet. A failed save
-// keeps the previous one and leaves the session open.
+// keeps the previous one and leaves the session open. A development copy
+// is already written in place, so its save does nothing: no container, no
+// second lock.
 func (s *Session) Save(ctx context.Context, config Config) error {
 	if !s.mu.TryLock() {
 		return errors.New("isolated shell busy")
@@ -149,6 +151,9 @@ func (s *Session) Save(ctx context.Context, config Config) error {
 	defer s.mu.Unlock()
 	if s.closed || ctx.Err() != nil || !config.Valid() || !config.Notebook() || (s.owner != nil || s.lock != nil) && config != s.config {
 		return unavailable
+	}
+	if config.Checkout != (Checkout{}) {
+		return nil
 	}
 	ctx, cancel := s.commandContext(ctx, 20*time.Second)
 	defer cancel()

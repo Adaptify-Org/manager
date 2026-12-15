@@ -117,7 +117,7 @@ Project names separate registries. They provide no OS isolation.
 | S1.20.3 | [Choose an approved model per turn](../README.md#choose-a-model-per-turn) within the same private Docker Agent profile. Keep the runner and files while separating approvals. | [Runner selection](../tests/selection_engine_test.go), [team generation](../internal/driver/engine_test.go), [binding](../internal/driver/workspace_test.go), [API](../tests/api_test.go) |
 | F1.21, S1.21.1, S1.21.2 | Isolate a development copy, prepare a review handoff and check a candidate. | [Development](../internal/shell/development_test.go), [handoff](../tests/handoff_test.go) |
 | F1.22 | End each Manager tool result a model task receives with its own model calls, context, tokens, cost and time left. | [Meter](../tests/meter_test.go), [format](../runtime/observations_test.go) |
-| F1.23 | Start each model run on the Actor's own untrusted notes from `MEMORY.md` in its saved workspace, or a line saying why none are shown. | [Notes](../tests/notes_test.go), [reading](../internal/shell/notes_test.go) |
+| F1.23 | Start each model run on the Actor's own untrusted notes from `$HOME/MEMORY.md` in its saved workspace or development copy, or a line saying why none are shown. | [Notes](../tests/notes_test.go), [reading](../internal/shell/notes_test.go) |
 
 ### First adapters
 

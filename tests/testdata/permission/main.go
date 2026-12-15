@@ -151,6 +151,10 @@ func main() {
 			os.Exit(2)
 		}
 		sets, allow = doc.Agents["root"].Toolsets, doc.Permissions.Allow
+		// Docker Agent's compaction is off exactly where continue is offered.
+		if strings.Contains(string(cfg), `"session_compaction":false`) != slices.Contains(allow, "continue") {
+			os.Exit(24)
+		}
 	}
 	fmt.Println(start)
 	if strings.Contains(string(data), "skip handoff fixture") {
@@ -205,17 +209,22 @@ func main() {
 			time.Sleep(time.Minute)
 			os.Exit(23)
 		case strings.Contains(string(data), "continue fixture forever"):
-			call("shell", "echo forever >MEMORY.md")
+			call("shell", "echo forever >$HOME/MEMORY.md")
 			answer = call("continue", "")
 		case !strings.Contains(string(data), "This is run 2 of the same task"):
-			if call("shell", "rm -f MEMORY.md") != "exit=0\n" || !strings.HasPrefix(call("continue", ""), "Not continued: the save holds no") ||
-				call("shell", "printf private-notes-5150 >MEMORY.md; exit 3") != "exit=3\n" ||
-				!strings.HasPrefix(call("continue", ""), "Saved /work") || !strings.HasPrefix(call("shell", "echo late"), "Refused: this run is ending") {
+			if call("shell", "rm -f $HOME/MEMORY.md") != "exit=0\n" || !strings.HasPrefix(call("continue", ""), "Not continued: Manager found no") ||
+				call("shell", "printf private-notes-5150 >$HOME/MEMORY.md; exit 3") != "exit=3\n" ||
+				!strings.HasPrefix(call("continue", ""), "Kept your workspace and notes.") || !strings.HasPrefix(call("shell", "echo late"), "Refused: this run is ending") {
 				os.Exit(21)
 			}
 			answer = "discarded-reply-8812"
 		case !strings.Contains(string(data), "private-notes-5150"):
 			os.Exit(22)
+		default:
+			// The fresh run works on in the same workspace.
+			if call("shell", "echo run-2 >chained") != "exit=0\n" {
+				os.Exit(26)
+			}
 		}
 		cs.Close()
 		if args[0] == "-p" {
@@ -340,6 +349,12 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			!handoff && strings.Contains(list.Tools[len(list.Tools)-1].Description, "untrusted handoff notes") != persist ||
 			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Each command starts at the repository root; there is no /work.") ||
 			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "is stopped and its output cut; the run continues.") {
+			os.Exit(8)
+		}
+		// A development copy starts on its notes and offers continue; a
+		// review copy has neither.
+		review := strings.Contains(string(data), "git diff --cached")
+		if handoff && (review == (len(list.Tools) == 2) || review == strings.Contains(string(data), `"memory":`)) {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"

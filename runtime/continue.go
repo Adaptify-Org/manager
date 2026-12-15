@@ -10,7 +10,8 @@ import (
 	"manager/internal/services"
 )
 
-// Continue saves /work now and confirms that the save holds notes before it
+// Continue saves /work now, which a development copy written in place
+// does not need, and confirms that the workspace holds notes before it
 // records that the task goes on in a fresh run. A refusal records nothing.
 // Satisfies: F1.24.
 func (m messenger) Continue(ctx context.Context) error {

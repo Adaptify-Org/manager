@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -19,7 +20,8 @@ import (
 )
 
 // continueDocker keeps one container's /work in a host directory and runs
-// its commands there, as Docker would inside the container.
+// its commands there with HOME set to it, as Docker would inside the
+// container.
 const continueDocker = `W=%q
 shift 4
 case "$*" in
@@ -28,7 +30,7 @@ image*) for last; do :; done; echo "$last ok linux";;
 *"test -x /bin/tar") ;;
 *"/bin/tar -xf -") tar -xf - -C "$W";;
 *"/bin/tar -cf - .") cd "$W"; COPYFILE_DISABLE=1 tar -cf - .;;
-*"/bin/sh -s 2>&1") cd "$W"; printf .; exec /bin/sh -s 2>&1;;
+*"/bin/sh -s 2>&1") cd "$W"; HOME="$W"; export HOME; printf .; exec /bin/sh -s 2>&1;;
 *) exit 9;;
 esac
 `
@@ -222,6 +224,97 @@ connections:
 	}
 }
 
+// An Actor in a development copy ends a run on its notes in $HOME/MEMORY.md,
+// outside the repository, and the same task goes on in a fresh run of the
+// same Process that starts on them, through the real sandbox, the Docker
+// Agent and Claude CLI paths alike, with no container or snapshot. Empty
+// notes refuse continue. A task that captures its changes captures once,
+// after the last run, so the change holds every run's work.
+// Verifies: F1.24, F1.23.
+func TestDevelopmentContinues(t *testing.T) {
+	if goruntime.GOOS != "darwin" {
+		t.Skip("macOS development sandbox")
+	}
+	for _, account := range []string{"docker-agent", "claude"} {
+		t.Run(account, func(t *testing.T) { developmentContinues(t, account) })
+	}
+}
+
+func developmentContinues(t *testing.T, account string) {
+	s := newSandbox(t)
+	parent, err := filepath.EvalSymlinks(filepath.Dir(s.home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.home = filepath.Join(parent, "state")
+	root, dir := realDir(t), realDir(t)
+	for _, args := range [][]string{{"init", "-b", "feature/example"}, {"-c", "user.name=Tester", "-c", "user.email=t@localhost", "commit", "--allow-empty", "-m", "example"}} {
+		cmd := exec.Command("/usr/bin/git", args...)
+		cmd.Dir = root
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + root, "GIT_CONFIG_NOSYSTEM=1"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(string(out), err)
+		}
+	}
+	exe := filepath.Join(dir, "provider")
+	if out, err := exec.Command("go", "build", "-o", exe, "./testdata/permission").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	listener, err := net.Listen("unix", s.exe+".sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	model := "openai/gpt-5"
+	if account == "claude" {
+		model = "anthropic/claude-sonnet-4-5"
+	}
+	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
+identities: {app: {}}
+roles: {builder: {brief: Registered instructions., permissions: [mcp.call]}}
+assignments: {app: [builder]}
+networks: {local: {services: [manager]}}
+actors:
+  builder: {identity: app, role: builder, connection: approved, agentfile: Agentfile, networks: [local], runner_instances: true}
+`)
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+	s.run("compose", "apply")
+	path := s.run("connection", "path")
+	// Any Docker call fails, so a save that started a container would refuse continue.
+	write(t, path, fmt.Sprintf(`version: 2
+accounts:
+  main: {driver: %s, executable: %q, config_dir: %q}
+connections:
+  approved: {actor: builder, identity: app, role: builder, providers: [{name: codex, account: main, model: %s}], networks: [local], mcp: {manager: [shell]}, shell: {persist: true, executable: /usr/bin/false, socket: %q, image: "sha256:%s"}, development: {app: {root: %q, branch: feature/example}}}
+`, account, exe, dir, model, s.exe+".sock", strings.Repeat("a", 64), root))
+	request := `{"version":1,"request_id":%q,"project":"app","workspace_id":"` + strings.Repeat("b", 64) + `","capture_changes":true%s,"input":{"prompt":%q}}`
+	res := s.task("builder", fmt.Sprintf(request, "chain", "", "continue fixture"), true)
+	var chain []runtime.Process
+	for _, p := range s.registry().Processes {
+		if p.RequestID == "chain" {
+			chain = append(chain, p)
+		}
+	}
+	if string(res.Result) != `"final reply"` || len(chain) != 1 || chain[0].Usage.ModelRuns != 2 || chain[0].Usage.Tools["manager.continue"] != 2 || len(res.ChangeID) != 64 {
+		t.Fatal(res, chain)
+	}
+	workspaces := filepath.Join(filepath.Dir(path), "workspaces")
+	notes, _ := filepath.Glob(filepath.Join(workspaces, "*.dev", "home", "MEMORY.md"))
+	inRepo, _ := filepath.Glob(filepath.Join(workspaces, "*.dev", "repo", "MEMORY.md"))
+	snapshots, _ := filepath.Glob(filepath.Join(workspaces, "*.snapshot"))
+	if len(notes) != 1 || len(inRepo) != 0 || len(snapshots) != 0 {
+		t.Fatal("notes outside $HOME or a snapshot", notes, inRepo, snapshots)
+	}
+	if data, err := os.ReadFile(notes[0]); err != nil || string(data) != "private-notes-5150" {
+		t.Fatal("notes", string(data), err)
+	}
+	// The copy still holds the captured change, so it was taken after the
+	// fresh run's work.
+	if next := s.task("builder", fmt.Sprintf(request, "next", `,"previous_change":"`+res.ChangeID+`"`, "skip handoff fixture"), true); next.Status != "succeeded" {
+		t.Fatal("the change missed a run's work", next)
+	}
+}
+
 // residentContinue stands in for an online Docker Agent: its first run ends
 // on its notes through the session's own Manager tools, its next replies.
 func residentContinue(ctx context.Context, teams, team, wd, content string) string {
@@ -247,9 +340,9 @@ func residentContinue(ctx context.Context, teams, team, wd, content string) stri
 		return "no connection"
 	}
 	defer cs.Close()
-	cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "printf private-notes-5150 >MEMORY.md"}})
+	cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": "printf private-notes-5150 >$HOME/MEMORY.md"}})
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "continue", Arguments: map[string]string{}})
-	if err != nil || res.IsError || !strings.HasPrefix(res.Content[0].(*mcp.TextContent).Text, "Saved /work") {
+	if err != nil || res.IsError || !strings.HasPrefix(res.Content[0].(*mcp.TextContent).Text, "Kept your workspace and notes.") {
 		return "not continued"
 	}
 	return "discarded-reply-8812"
