@@ -283,10 +283,15 @@ func main() {
 	}
 	var sets []server
 	var allow []string
+	// The instruction this run got, as each engine gets it.
+	var instruction string
 	notes := strings.Contains(string(data), `"memory":`)
 	if args[0] == "-p" {
 		var persist bool
 		sets, start, call, answered, finish, persist = claude(args, string(data))
+		if i := slices.Index(args, "--system-prompt"); i >= 0 && i+1 < len(args) {
+			instruction = args[i+1]
+		}
 		if len(sets) == 1 {
 			allow = sets[0].Tools
 		}
@@ -298,13 +303,16 @@ func main() {
 	} else {
 		cfg, err := os.ReadFile(args[len(args)-2])
 		var doc struct {
-			Agents      map[string]struct{ Toolsets []server }
+			Agents map[string]struct {
+				Toolsets    []server
+				Instruction string
+			}
 			Permissions struct{ Allow []string }
 		}
 		if err != nil || json.Unmarshal(cfg, &doc) != nil {
 			os.Exit(2)
 		}
-		sets, allow = doc.Agents["root"].Toolsets, doc.Permissions.Allow
+		sets, allow, instruction = doc.Agents["root"].Toolsets, doc.Permissions.Allow, doc.Agents["root"].Instruction
 		// Docker Agent's compaction is off exactly where the run starts on notes.
 		if strings.Contains(string(cfg), `"session_compaction":false`) != notes {
 			os.Exit(24)
@@ -473,6 +481,21 @@ func main() {
 		if err != nil || !described {
 			os.Exit(35)
 		}
+		// Everything this run was sent, for the test to read: the
+		// instruction, the envelope, the tool server's instructions and each
+		// tool's description.
+		sent := []string{instruction, string(data), cs.InitializeResult().Instructions}
+		for _, t := range listed.Tools {
+			sent = append(sent, t.Description)
+		}
+		login := os.Getenv("DOCKER_AGENT_DATA_DIR") + os.Getenv("CLAUDE_CONFIG_DIR")
+		if f, err := os.OpenFile(filepath.Join(login, "sent"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600); err != nil || func() error {
+			defer f.Close()
+			_, err := fmt.Fprintln(f, strings.Join(sent, "\n"))
+			return err
+		}() != nil {
+			os.Exit(43)
+		}
 		run := func(command string) string {
 			res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: map[string]string{"command": command}})
 			answer, ok := served(res)
@@ -514,6 +537,10 @@ func main() {
 			// turns the CLI holds of it.
 			answer = fmt.Sprintf("turn memory=%t record=%t replay=%t", notes, strings.Contains(string(data), `"record":`),
 				strings.Contains(string(data), "Earlier turns"))
+		case strings.Contains(string(data), "host fixture names"):
+			// The record the record line names, and notes where the
+			// instruction says they go.
+			answer = run(`ls "$MANAGER_RECORD"; printf 'named\n' >"$MANAGER_NOTES"`)
 		case strings.Contains(string(data), "host fixture notes"):
 			// The notes an earlier run wrote come back at this start.
 			if !strings.Contains(string(data), "host-note-marker") {

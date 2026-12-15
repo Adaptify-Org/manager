@@ -186,7 +186,7 @@ func TestClaudeCommand(t *testing.T) {
 	}
 	// With tools a schema adds no turn limit.
 	shaped = append(slices.Clone(want[:len(want)-2]), "--json-schema", shape, "--allowedTools", "mcp__manager__list")
-	shaped[4] = claudeInstruction(json.RawMessage(shape))
+	shaped[4] = task.profile.claudeInstruction(json.RawMessage(shape))
 	if args, err := task.claudeArgs("abc", json.RawMessage(shape)); err != nil || !slices.Equal(args, shaped) {
 		t.Fatal(args, err)
 	}

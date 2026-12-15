@@ -36,6 +36,15 @@ const (
 	notesHidden = "[Manager could not show $HOME/MEMORY.md. Read it with the shell before writing it.]"
 )
 
+// HostNotes is a text that names the notes $HOME/MEMORY.md as an Actor
+// with a host shell must read it. Its HOME is the operator's own, so its
+// notes are the file $MANAGER_NOTES names, and the text names that.
+// Every text Manager gives such an Actor about its notes goes through it.
+// Satisfies: S1.21.5.
+func HostNotes(text string) string {
+	return strings.ReplaceAll(text, "$HOME/MEMORY.md", "$"+notesEnv)
+}
+
 // errUnusable stands for notes that exist but must not be shown.
 var errUnusable = errors.New("notes cannot be shown")
 
@@ -65,7 +74,7 @@ func (c Config) Notes() (string, bool) {
 	}
 	say := func(text string) string {
 		if c.Host {
-			return strings.ReplaceAll(text, "$HOME/MEMORY.md", "$"+notesEnv)
+			return HostNotes(text)
 		}
 		return text
 	}

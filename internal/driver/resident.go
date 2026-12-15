@@ -101,7 +101,7 @@ func (t *Task) Binding() string { return t.profile.binding() }
 // does compaction, which is off for a task that starts on its notes.
 // Tools are the Agent's granted Manager tools, as it starts with them.
 func (c connection) agentBinding(tools []string) string {
-	policy := instruction
+	policy := c.runInstruction()
 	if c.keepsNotes(tools) {
 		policy += "\nsession_compaction: false"
 	}

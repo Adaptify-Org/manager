@@ -453,9 +453,12 @@ func KillListed(dir string) (servers, groups, running int) {
 // empty. A server still running takes off its own entry. A group gets the
 // signal only while its leader is still the process its entry names by
 // start time, and never one that KillGroup spares. Any other group entry,
-// stale or not a private regular file, is taken off and kills nothing. A
-// dir that is a link, or that others may enter, is left as it is. It
-// counts the groups that got the signal.
+// stale or not a private regular file, is taken off and kills nothing. So
+// a process that outlives its command's leader after the tool server died
+// gets no signal: once the leader has ended and been reaped, nothing
+// proves the group is still that command's. A dir that is a link, or that
+// others may enter, is left as it is. It counts the groups that got the
+// signal.
 // Satisfies: S1.13.1.
 func EndListed(dir string) int {
 	if !ownFolder(dir) {

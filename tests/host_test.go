@@ -74,6 +74,44 @@ func inOrder(t *testing.T, out string, patterns ...string) {
 // protocol fixture, which reports 15 tokens and no cost.
 const meterPattern = `^Manager meter: 1 model call, 15 tokens, .*\d+s elapsed$`
 
+// Everything a run of an Actor with a host shell is sent, on either
+// engine, names its notes $MANAGER_NOTES: the instruction, the envelope
+// with its notes and record lines, the tool server's instructions and each
+// tool's description. None names $HOME/MEMORY.md, which is the operator's
+// own home there, or /work, a container's. Notes written where the
+// instruction says come back at the next run, and $MANAGER_RECORD, which
+// the record line names, holds the Actor's record in its shell.
+// Verifies: S1.21.5.
+func TestHostShellNames(t *testing.T) {
+	for _, engine := range []string{"claude", "docker-agent"} {
+		t.Run(engine, func(t *testing.T) {
+			s, path, login, folder, env := hostSandbox(t)
+			write(t, path, strings.Replace(read(t, path), "driver: claude", "driver: "+engine, 1))
+			var out bytes.Buffer
+			// Each turn is the first of its own session: on a Claude CLI
+			// account a later turn of one session continues the CLI's
+			// conversation, which already holds the notes and record line.
+			for _, line := range []string{"host fixture names\n", "host fixture names again\n"} {
+				cmd := talk(t.Context(), s, folder, env, &out)
+				cmd.Stdin = strings.NewReader(line)
+				if err := cmd.Run(); err != nil {
+					t.Fatal(err, out.String())
+				}
+			}
+			record := `^\d{8}T\d{6}\.\d{3}Z-[0-9A-Z]+\.txt$`
+			inOrder(t, out.String(), `^exit=0$`, record, meterPattern, `^exit=0$`, record, record, meterPattern)
+			sent := read(t, filepath.Join(login, "sent"))
+			if strings.Contains(sent, "MEMORY.md") || regexp.MustCompile(`/work\b`).MatchString(sent) ||
+				strings.Count(sent, "Memory, when present, is $MANAGER_NOTES as this run started") != 2 ||
+				!strings.Contains(sent, `"memory":"[No notes yet: there is no $MANAGER_NOTES.]"`) || !strings.Contains(sent, `"memory":"named\n"`) ||
+				!strings.Contains(sent, `"record":"$MANAGER_RECORD in your shell holds Manager's record of your earlier runs`) ||
+				!strings.Contains(sent, "Manager shows you the file $MANAGER_NOTES names") {
+				t.Fatal(sent)
+			}
+		})
+	}
+}
+
 // An Actor with a host shell works in the folder of the operator's own
 // session, through the operator's login shell. Text mode shows each command
 // as it starts, with control characters as escapes, and its exit, and a
