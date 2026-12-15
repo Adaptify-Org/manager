@@ -17,9 +17,12 @@ import (
 
 	"manager/agent"
 	"manager/internal/driver"
+	"manager/internal/services"
 	"manager/internal/volume"
 )
 
+// A request ID is the application's key for a retry; 128 characters hold
+// a UUID or any composite key.
 var requestID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var workspacePattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
@@ -117,7 +120,7 @@ func UniqueFields(data []byte) bool {
 }
 
 func readTask(src io.Reader) (taskRequest, bool) {
-	const limit = 1 << 20
+	const limit = services.RequestLimit
 	data, err := io.ReadAll(io.LimitReader(src, limit+1))
 	var q taskRequest
 	if err != nil || len(data) > limit || !utf8.Valid(data) || !UniqueFields(data) {

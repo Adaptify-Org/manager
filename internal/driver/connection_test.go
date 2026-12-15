@@ -44,6 +44,10 @@ func TestConnectionForm(t *testing.T) {
 		{"connection_denied", one("two", ", providers: [{name: codex, account: missing, model: openai/gpt-5}]")},
 		{"connection_denied", one("two", ", providers: [{name: codex, account: main, model: openai/gpt-5}, {name: claude, account: other, model: anthropic/claude-test}]")},
 		{"connection_denied", one("two", "")},
+		// The file may take connectionsLimit, padded here by a comment,
+		// and no more.
+		{"", padded(one("one", ", providers: [{name: codex, account: main, model: openai/gpt-5}]"), connectionsLimit)},
+		{"connection_too_large", padded(one("one", ", providers: [{name: codex, account: main, model: openai/gpt-5}]"), connectionsLimit+1)},
 	} {
 		code, body := test.code, test.body
 		if err := os.WriteFile(filepath.Join(home, "connections.yaml"), []byte(body), 0600); err != nil {
@@ -54,6 +58,11 @@ func TestConnectionForm(t *testing.T) {
 			t.Errorf("want %q, got %v", code, err)
 		}
 	}
+}
+
+// padded ends a connections file with a comment so it takes size bytes.
+func padded(body string, size int) string {
+	return body + "#" + strings.Repeat("x", size-len(body)-2) + "\n"
 }
 
 // Editing an account's executable, login folder or env file ends the
@@ -251,12 +260,12 @@ func TestReadFoldersApart(t *testing.T) {
 	} {
 		check([]string{path}, want)
 	}
-	var eight []string
-	for i := range 8 {
-		eight = append(eight, filepath.Join(skills, fmt.Sprint(i)))
+	// No count bounds the folders a grant names.
+	var many []string
+	for i := range 40 {
+		many = append(many, filepath.Join(skills, fmt.Sprint(i)))
 	}
-	check(eight, "")
-	check(append(eight, skills), "connection_invalid")
+	check(many, "")
 	// Nor is one, holds one or lies inside one of the grant's own
 	// toolchain and dependency folders, in any case.
 	tools, goRoot, modules := filepath.Join(base, "tools"), filepath.Join(base, "tools", "go"), filepath.Join(base, "tools", "mod")

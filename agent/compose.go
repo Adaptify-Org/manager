@@ -48,6 +48,8 @@ func readYAML(root *os.Root, path string, out any) error {
 	if err != nil {
 		return err
 	}
+	// Manager reads a project file whole; 1 MiB is far above any real one
+	// and keeps a wrong path, such as a log, from filling memory.
 	if !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return fmt.Errorf("%s must be a regular file up to 1 MiB", path)
 	}
@@ -130,6 +132,8 @@ func Load(path string) (Compose, error) {
 			}
 			return nil
 		}
+		// Includes may branch; 128 files is far above a real project and
+		// ends a generated chain that never repeats a file.
 		if len(seen) >= 128 {
 			return errors.New("too many Compose files")
 		}

@@ -302,6 +302,10 @@ func main() {
 		if strings.Contains(string(data), `"record":"$MANAGER_RECORD in your shell holds Manager's record of your earlier runs`) == strings.Contains(string(data), "record fixture first") {
 			os.Exit(29)
 		}
+		// A run that removed earlier runs' files says how many, and only then.
+		if strings.Contains(string(data), "Manager removed the files of 1 earlier run, oldest first, to keep this record within 1 GiB.\"") != strings.Contains(string(data), "record fixture pruned") {
+			os.Exit(33)
+		}
 		// A session turn reads its earlier turns from the record, not a replay.
 		if strings.Contains(string(data), "Earlier turns") {
 			os.Exit(32)
@@ -436,7 +440,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "shell" ||
 			!handoff && strings.Contains(list.Tools[0].Description, "untrusted notes from your earlier runs") != persist ||
 			handoff != strings.Contains(list.Tools[0].Description, "Each command starts at the repository root; there is no /work.") ||
-			handoff != strings.Contains(list.Tools[0].Description, "Longer output shows its start and end and names a file holding all of it, to read in parts. A command past its deadline or 8 MiB of output is stopped; the run continues.") {
+			handoff != strings.Contains(list.Tools[0].Description, "Longer output shows its start and end and names a file holding all of it, or its first 8 MiB, to read in parts. A command past its deadline is stopped; the run continues.") {
 			os.Exit(8)
 		}
 		// A development copy starts on its notes; a review copy does not.

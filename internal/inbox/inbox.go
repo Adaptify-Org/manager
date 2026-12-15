@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,12 +17,24 @@ import (
 	"manager/internal/board"
 )
 
+// A queue lives in the registry, which Manager rewrites under its lock on
+// every update, and a ready batch goes whole into the model's request. So
+// a queue holds at most maxMessages messages and maxBytes of their JSON; a
+// sender past either gets inbox_full and keeps its message to send again.
+// A single message may take all of maxBytes; one that alone passes it
+// gets message_too_large, since no wait would make room for it.
 const (
 	maxMessages = 64
 	maxBytes    = 8192
-	recentIDs   = 128
 )
 
+// recentIDs is how many delivered message IDs a queue remembers, so a
+// sender's retry of a delivered message is answered as a duplicate. It
+// keeps the registry small; a retry older than that reads as new.
+const recentIDs = 128
+
+// label bounds an ID, key or topic to 128 characters, enough for a UUID or
+// a path-like name, so a label never takes the room of a message.
 var label = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`)
 
 // Message is one version of an update. Only a trusted application can
@@ -83,12 +96,14 @@ type Queue struct {
 func (m Message) valid() bool {
 	return label.MatchString(m.ID) && (m.Key == "" || label.MatchString(m.Key)) &&
 		(m.Topic == "" || label.MatchString(m.Topic)) && (m.Mode == "now" || m.Mode == "later") &&
-		len(m.Body) <= 1024 && utf8.ValidString(m.Body) && strings.TrimSpace(m.Body) != ""
+		utf8.ValidString(m.Body) && strings.TrimSpace(m.Body) != ""
 }
 
 // SetWatch replaces both thresholds, including when resetting to manual.
+// A count above maxMessages could never be reached, and a wait must fit a
+// Go duration; any other wait is the application's choice.
 func (q *Queue) SetWatch(w Watch) error {
-	if w.Count < 0 || w.Count > maxMessages || w.AfterSeconds < 0 || w.AfterSeconds > 7*24*60*60 ||
+	if w.Count < 0 || w.Count > maxMessages || w.AfterSeconds < 0 || int64(w.AfterSeconds) > math.MaxInt64/int64(time.Second) ||
 		w.Topic != "" && !label.MatchString(w.Topic) {
 		return errors.New("invalid_watch")
 	}
@@ -109,6 +124,9 @@ func (q *Queue) Notify(m Message, now time.Time) (bool, error) {
 	}
 	if !m.valid() {
 		return false, errors.New("invalid_notification")
+	}
+	if !fits([]entry{{Update: m}}) {
+		return false, errors.New("message_too_large")
 	}
 	data, _ := json.Marshal(m)
 	token := receipt{ID: digest([]byte(m.ID)), Hash: digest(data)}

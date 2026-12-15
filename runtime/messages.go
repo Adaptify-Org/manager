@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"manager/agent"
 	"manager/internal/driver"
@@ -29,6 +31,9 @@ type messenger struct {
 	record     shell.Record
 	review     bool
 	unlimited  bool
+	// output is the most of a command's output an answer shows, from the
+	// Agentfile, or zero for the default.
+	output int
 	// merged holds the candidates recorded for this instance's changes.
 	merged []string
 }
@@ -148,8 +153,8 @@ func (m messenger) allowed(r *Registry, actor string) bool {
 }
 
 func (m messenger) Send(ctx context.Context, actor, message string) (string, error) {
-	if len(message) > 65536 || strings.TrimSpace(message) == "" || ctx.Err() != nil {
-		return "", errors.New("expected a message of 1 to 65536 bytes")
+	if len(message) > services.RequestLimit || strings.TrimSpace(message) == "" || ctx.Err() != nil {
+		return "", fmt.Errorf("expected a message of 1 to %d bytes", services.RequestLimit)
 	}
 	r, err := m.host.Snapshot()
 	if err != nil || !m.allowed(&r, actor) {
@@ -202,7 +207,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 	if p == nil || (id == "" && p.RequestID != "") {
 		return messenger{}, nil, unavailable
 	}
-	m := messenger{host: h, name: name, id: p.ID}
+	m := messenger{host: h, name: name, id: p.ID, output: p.Definition.Agent.Output}
 	if m.sender(&r) == nil {
 		return messenger{}, nil, unavailable
 	}
@@ -228,6 +233,10 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 func (m messenger) PersistentShell() bool { return m.binding.Persist }
 func (m messenger) UnlimitedShell() bool  { return m.unlimited }
 
+// ShellShown is the most of a command's output an answer shows, as the
+// Agentfile sets it, or zero for the default.
+func (m messenger) ShellShown() int { return m.output }
+
 // DevelopmentShell identifies an authorized, scoped working copy.
 // Satisfies: F1.21.
 func (m messenger) DevelopmentShell() bool { return m.binding.Checkout.Root != "" }
@@ -243,7 +252,7 @@ func (m messenger) TerminalShell() (live, network bool) {
 // Recheck grants before each command, even in an existing workspace. Calls
 // sent at once take turns, and each checks once its turn has come.
 // Satisfies: F1.19.
-func (m messenger) Shell(ctx context.Context, command string) (answer string, err error) {
+func (m messenger) Shell(ctx context.Context, command string, wait time.Duration) (answer string, err error) {
 	if m.scratch == nil {
 		return "", unavailable
 	}
@@ -267,7 +276,11 @@ func (m messenger) Shell(ctx context.Context, command string) (answer string, er
 	if !ok || !config.Equal(m.binding) || m.unlimited != (r.Timeout(m.name) == 0) {
 		return "", unavailable
 	}
-	answer, err = m.scratch.Run(ctx, config, command)
+	answer, err = m.scratch.Call(ctx, config, command, shell.Call{Wait: wait, Shown: m.output})
+	// The application sees how large a saved workspace grows.
+	if n := m.scratch.Saved(); n > 0 {
+		m.observe(services.Observation{Workspace: &n})
+	}
 	if err == nil && p.Handoff != nil && !p.Handoff.Opened {
 		err = m.markOpened()
 	}

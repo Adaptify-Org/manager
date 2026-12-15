@@ -42,7 +42,9 @@ func Call(service, tool, input string) (string, error) {
 	mcp.AddTool(server, &mcp.Tool{Name: tool}, func(_ context.Context, _ *mcp.CallToolRequest, in textInput) (*mcp.CallToolResult, any, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fn(in.Text)}}}, nil, nil
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// The provider is an in-memory function that answers at once; the bound
+	// only ends one that hangs, with room for a busy machine.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return call(ctx, server, tool, textInput{input})
 }

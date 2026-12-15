@@ -36,6 +36,13 @@ type Resident struct {
 
 var unavailable = errors.New("agent_unavailable")
 
+// LocalWait bounds one call that makes the resident engine start, open or
+// close a session. Each is local work that a healthy engine ends in well
+// under a second, but a busy machine can delay it by seconds, and a failed
+// close marks the engine failed until it restarts. So the bound is long:
+// it only ends a call to an engine that hangs.
+const LocalWait = 30 * time.Second
+
 // Bind the endpoint to the approved profile. Detect executable replacement or
 // env-file rotation without reading provider secrets into Manager. The
 // account of a provider on another account is bound the same way, so an
@@ -246,7 +253,9 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 		_ = cmd.Wait()
 		close(done)
 	}()
-	start, stop := context.WithTimeout(ctx, 3*time.Second)
+	// A healthy engine on a busy machine can take seconds to load its
+	// teams. The wait ends at once if the engine exits.
+	start, stop := context.WithTimeout(ctx, LocalWait)
 	defer stop()
 	for {
 		var agents []struct{ Name string }
@@ -284,7 +293,9 @@ func (s *Resident) Healthy() bool {
 	if s.failed.Load() {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	// A busy machine can delay a healthy answer by seconds. An engine read
+	// as unhealthy is restarted, so this errs long.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var result struct{ Status string }
 	return localJSON(ctx, s.Dir, http.MethodGet, "/health", nil, &result) == nil && result.Status == "ok"
@@ -293,6 +304,9 @@ func (s *Resident) Healthy() bool {
 func localClient(dir string) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
+			// The engine's own headers are small: the bound keeps a broken
+			// engine from filling memory. A unix socket connects at once,
+			// whatever the load, so a second only catches a missing one.
 			DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 16 << 10,
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", filepath.Join(dir, "agent.sock"))

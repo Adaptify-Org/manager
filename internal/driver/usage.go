@@ -43,6 +43,9 @@ type MCPUsage struct {
 	DefinitionsBytes  *int `json:"definitions_bytes,omitempty"`
 	ResultBytes       int  `json:"result_bytes"`
 	Results           int  `json:"results"`
+	// WorkspaceBytes is the size of the last save of the shell's
+	// workspace, which has no size bound of its own.
+	WorkspaceBytes *int64 `json:"workspace_bytes,omitempty"`
 }
 
 // Count the policy, separators and serialization overhead once per request.
@@ -119,6 +122,8 @@ func (u *Usage) report(raw json.RawMessage) bool {
 	if u.Tools == nil {
 		u.Tools = make(map[string]int)
 	}
+	// No real call counts a trillion tokens; a count past 1<<40 is a broken
+	// engine report, and marking it invalid keeps budgets from overflowing.
 	for _, n := range []*int64{m.Input, m.Output, m.Read, m.Write, m.Reasoning} {
 		if n != nil && (*n < 0 || *n > 1<<40) {
 			u.InvalidCounters = true

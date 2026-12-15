@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Verifies: S1.21.2.
@@ -45,6 +46,18 @@ git add bad.sh
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Manager's own Git work ends at gitWait. A fixed check runs on, as
+	// only the task's time bounds it.
+	bound := gitWait
+	defer func() { gitWait = bound }()
+	gitWait = 200 * time.Millisecond
+	if _, err := c.transfer(t.Context(), "sleep 1"); err == nil {
+		t.Fatal("Git work ran past gitWait")
+	}
+	if _, err := c.sandboxed(t.Context(), "sleep 1"); err != nil {
+		t.Fatal("a check stopped at gitWait", err)
+	}
+	gitWait = bound
 	cmds, _ = candidateChecks([]byte("bad.sh\x00"))
 	if id, status := c.bundle(t.Context(), cmds); id != "" || status != "checks_failed" {
 		t.Fatal(id, status, strings.Join(cmds, ","))

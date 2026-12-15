@@ -38,6 +38,8 @@ func (c connection) review(ctx context.Context, lease *os.File, id, prompt strin
 			return "", errors.New("driver_unavailable")
 		}
 		defer resp.Body.Close()
+		// CortexOS answers a review with a short verdict. 4 KiB holds it and
+		// keeps a broken service from filling memory.
 		data, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
 		switch {
 		case err != nil:

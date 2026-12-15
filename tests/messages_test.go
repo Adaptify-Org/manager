@@ -86,7 +86,9 @@ func TestActorMessaging(t *testing.T) {
 	for _, name := range []string{"builder", "hidden", "blocked", "observer", "dormant", "unknown"} {
 		call("send", map[string]string{"actor": name, "message": "secret"}, "")
 	}
-	call("send", map[string]string{"actor": "reviewer", "message": strings.Repeat("x", 65537)}, "")
+	// A message has the bound of any request, 1 MiB.
+	call("send", map[string]string{"actor": "reviewer", "message": strings.Repeat("x", 65537)}, strings.Repeat("x", 65537))
+	call("send", map[string]string{"actor": "reviewer", "message": strings.Repeat("x", 1<<20+1)}, "")
 	if got := s.run("call", "builder", "manager.list", "{}"); got != directory {
 		t.Fatal(got)
 	}

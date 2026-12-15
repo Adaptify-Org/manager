@@ -10,34 +10,39 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"manager/internal/services"
 )
 
 // Permission records one bounded operation. The message stays on the
 // waiting MCP call. Only the operator can decide a pending request.
 // Satisfies: F1.16, F2.18.
 type Permission struct {
-	Project   string     `json:"source_project,omitempty"`
-	Mode      string     `json:"mode,omitempty"`
-	Engine    string     `json:"engine,omitempty"`
-	Model     string     `json:"model,omitempty"`
-	RunnerID  string     `json:"runner_id,omitempty"`
-	Mount     string     `json:"mount,omitempty"`
-	Saved     []string   `json:"saved_volumes,omitempty"`
-	Volume    string     `json:"volume,omitempty"`
-	ID        string     `json:"id"`
-	Process   string     `json:"process"`
-	RequestID string     `json:"request_id,omitempty"`
-	Actor     string     `json:"actor"`
-	Target    string     `json:"target"`
-	Tool      string     `json:"tool"`
-	Reason    string     `json:"reason"`
-	State     string     `json:"state"`
-	Scope     string     `json:"scope,omitempty"`
-	Created   time.Time  `json:"created"`
-	Deadline  time.Time  `json:"deadline"`
-	Decided   *time.Time `json:"decided,omitempty"`
-	Closed    *time.Time `json:"closed,omitempty"`
-	Binding   string     `json:"binding"`
+	Project   string    `json:"source_project,omitempty"`
+	Mode      string    `json:"mode,omitempty"`
+	Engine    string    `json:"engine,omitempty"`
+	Model     string    `json:"model,omitempty"`
+	RunnerID  string    `json:"runner_id,omitempty"`
+	Mount     string    `json:"mount,omitempty"`
+	Saved     []string  `json:"saved_volumes,omitempty"`
+	Volume    string    `json:"volume,omitempty"`
+	ID        string    `json:"id"`
+	Process   string    `json:"process"`
+	RequestID string    `json:"request_id,omitempty"`
+	Actor     string    `json:"actor"`
+	Target    string    `json:"target"`
+	Tool      string    `json:"tool"`
+	Reason    string    `json:"reason"`
+	State     string    `json:"state"`
+	Scope     string    `json:"scope,omitempty"`
+	Created   time.Time `json:"created"`
+	// Deadline is the task's own deadline: a request waits as long as its
+	// task may run. A task without one leaves it zero, and the request
+	// waits until the task ends.
+	Deadline time.Time  `json:"deadline,omitzero"`
+	Decided  *time.Time `json:"decided,omitempty"`
+	Closed   *time.Time `json:"closed,omitempty"`
+	Binding  string     `json:"binding"`
 }
 
 func (q *Permission) close(state string, now time.Time) {
@@ -47,7 +52,7 @@ func (q *Permission) close(state string, now time.Time) {
 func (p *Process) expirePermissions(now time.Time) {
 	for i := range p.Permissions {
 		q := &p.Permissions[i]
-		if q.State == "pending" && !now.Before(q.Deadline) {
+		if q.State == "pending" && !q.Deadline.IsZero() && !now.Before(q.Deadline) {
 			q.close("expired", q.Deadline)
 		} else if !p.active() && (q.State == "pending" || q.State == "approved" && q.Scope != "always") {
 			q.close("expired", now)
@@ -177,7 +182,10 @@ func (m messenger) beginRequest(want Permission) (Permission, error) {
 		request = want
 		request.Engine, request.Model = p.Engine, p.EngineModel
 		request.ID, request.Actor, request.Process, request.RequestID = rand.Text(), p.Actor, p.ID, p.RequestID
-		request.State, request.Created, request.Deadline = "pending", now, now.Add(90*time.Second)
+		request.State, request.Created = "pending", now
+		if p.Deadline != nil {
+			request.Deadline = p.Deadline.UTC()
+		}
 		p.Permissions = append(p.Permissions, request)
 		return m.host.save(r)
 	})
@@ -188,8 +196,8 @@ func (m messenger) beginRequest(want Permission) (Permission, error) {
 // ordinary tool result so the agent can continue without calling its peer.
 func (m messenger) Request(ctx context.Context, actor, reason, message string) (string, error) {
 	if !slices.Contains([]string{"review", "clarification", "assistance"}, reason) ||
-		len(message) > 65536 || strings.TrimSpace(message) == "" || ctx.Err() != nil {
-		return "", errors.New("expected a teammate, review, clarification or assistance, and a message up to 64 KiB")
+		len(message) > services.RequestLimit || strings.TrimSpace(message) == "" || ctx.Err() != nil {
+		return "", fmt.Errorf("expected a teammate, review, clarification or assistance, and a message up to %d bytes", services.RequestLimit)
 	}
 	return m.authorize(ctx, Permission{Tool: "manager.send", Target: actor, Reason: reason}, func(m messenger) (string, error) { return m.Send(ctx, actor, message) })
 }

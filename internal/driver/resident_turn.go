@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -78,7 +77,7 @@ func (s *Resident) OpenTurn(process string) (*Turn, error) {
 		Safety   string `json:"safety_policy"`
 		Approved bool   `json:"tools_approved"`
 	}
-	start, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	start, cancel := context.WithTimeout(context.Background(), LocalWait)
 	defer cancel()
 	template := map[string]string{"title": "Manager", "working_dir": wd, "safety_policy": "restricted"}
 	if localJSON(start, s.Dir, http.MethodPost, "/api/sessions", template, &session) != nil || !sessionID.MatchString(session.ID) {
@@ -87,10 +86,11 @@ func (s *Resident) OpenTurn(process string) (*Turn, error) {
 	}
 	turn := &Turn{ID: session.ID, stderr: &s.stderr, Close: func() error {
 		defer os.RemoveAll(wd)
-		stop, release := context.WithTimeout(context.Background(), 3*time.Second)
+		stop, release := context.WithTimeout(context.Background(), LocalWait)
 		defer release()
 		var reply struct{ Message string }
-		path := "/api/sessions/" + session.ID + "?wait=true&timeout=2s"
+		// The engine waits for the session to stop, inside LocalWait.
+		path := "/api/sessions/" + session.ID + "?wait=true&timeout=20s"
 		if localJSON(stop, s.Dir, http.MethodDelete, path, nil, &reply) != nil {
 			// A 202 response leaves execution uncertain. Refuse further
 			// turns until restart without interrupting sibling sessions.

@@ -511,7 +511,8 @@ until it returns.
 
 Add a top-level `limits` block to a project's `compose.yaml`. All fields
 are optional. This example allows three concurrent provider tasks across
-the team. It limits each task to ten minutes and sets daily budgets.
+the team. It limits each task to ten minutes and sets daily budgets. Any
+positive duration can be set; Manager sets no ceiling.
 
 ```yaml
 limits:
@@ -543,7 +544,7 @@ and leaves all task slots available.
 
 Actor limits also accept `tokens`, `cost` and `duration`. Both budgets apply.
 The shortest explicit duration or Agentfile `timeout_seconds` wins,
-up to ten minutes. With neither set, the default is two minutes.
+however long. With neither set, the default is two minutes.
 Set `limits: {duration: unlimited}` on the team or Actor to remove the
 default task and shell command deadlines. Any explicit finite team, Actor
 or Agentfile timeout still wins. Stop and cancellation still apply.
@@ -837,7 +838,7 @@ Manager gives it the reachable names, Roles and briefs. The builder's own
 | Tool | What the Actor can do |
 | --- | --- |
 | `list(role)` | See available peers. Omit the Role to see all of them. Large directories use this tool on demand. |
-| `send(actor, message)` | Send up to 64 KiB to one teammate and wait for one reply. |
+| `send(actor, message)` | Send up to 1 MiB, the bound of any request, to one teammate and wait for one reply. |
 | `request(actor, reason, message)` | Ask the operator before sending a question and return the teammate's reply in the same call. |
 
 Use `permissions: [mcp.call]` in both the Role and Agentfile. Request
@@ -869,7 +870,7 @@ development:
     branch: main
 ```
 
-A grant may also list up to 8 folders under `read`. Commands in its
+A grant may also list folders under `read`, as many as it needs. Commands in its
 development and review copies may read each one at its own path and never
 change anything in it, for example instruction files that the application
 keeps from its merged branch:
@@ -891,7 +892,7 @@ outside stays unreadable, as does any folder the grant does not list. A
 folder the grant names under `/usr/local`, which commands otherwise cannot
 read, is readable as named.
 Manager refuses the connection with `connection_invalid` for a relative or
-unclean path, `/`, a colon or line break, more than 8 folders, or a folder
+unclean path, `/`, a colon or line break, or a folder
 that is, holds or lies inside the grant's own `go`, `node`, `modules` or
 `dependencies` folder, which keep their own rules, and with
 `connection_unsafe` for a folder that is, holds or lies inside an account's
@@ -942,12 +943,17 @@ stays. A review copy never moves, a later command of the same
 task never moves its copy, and there is no command to move one.
 
 The macOS sandbox restricts writes to the copy and its private files,
-with no external networking. Commands have a 90-second deadline unless
-the effective duration is unlimited. A stopped or timed-out task ends a
+with no external networking. Each command has 90 seconds unless the
+model sets `timeout_seconds` on that shell call, or the effective duration
+is unlimited. The default is there so a hung command still ends, as the
+agent cannot interrupt one; any longer time it asks for is bounded only by
+the time its task has left. A stopped or timed-out task ends a
 running command and everything it started before the copy is released,
 whether the provider exits or Manager's tool server gets SIGTERM, SIGINT
-or SIGHUP. Input is limited to 16 KiB, and so is the output an
-answer shows. Output past 16 KiB does not stop a command: the tool answers
+or SIGHUP. A command may hold up to 1 MiB, the bound of any one request
+into Manager. An answer shows up to 16 KiB of output, or the
+`output_bytes` the Agentfile sets, up to 1 MiB. Longer output does not
+stop a command: the tool answers
 with its real exit status, the start and the end of the output, one line
 naming the lines and bytes left out, in the line numbers `sed -n` uses,
 and the full size. Manager saves all of that output to a file in a private
@@ -956,10 +962,18 @@ Process ID, and the answer says it is kept until the next task. Later
 commands of the same run can read it in parts, never change it. The next
 session of the copy removes the files of other tasks, and the end of a
 review removes them all. If the
-file cannot be written, the answer says so and the run goes on. A command that passes its deadline or 8 MiB of output
+file cannot be written, the answer says so and the run goes on. Past
+8 MiB of output a command runs on: its file keeps the first 8 MiB, and
+the answer says how many bytes were not saved. The file lasts on the
+host's disk until the next task; the command's deadline still ends one
+that never stops writing. A copy's files of full output stay within
+1 GiB together, as its record does, so a long run cannot fill the host's
+disk. Past it a command still runs on, its output is not saved, and the
+answer says why. A command that passes its deadline
 is stopped with everything it started, and the tool still answers:
 `exit=stopped`, its output in that form and a closing note, so the run
-goes on in the same copy. Removing the private grant stops development access on the
+goes on in the same copy. The note on a deadline says to run the command
+again with a larger `timeout_seconds`. Removing the private grant stops development access on the
 next call. Saved changes stay on disk. A project without a grant or a task
 without a workspace ID gets only the existing Docker shell.
 
@@ -997,9 +1011,11 @@ record and cannot read this one. Once the folder exists, each run's
 envelope carries one fixed line after `memory` that names it as
 untrusted data about the Actor's own earlier runs; `trace` counts that
 line as `framing`. A run's file stops at 8 MiB with an entry saying so,
-and only its end follows. When a run opens the copy's first shell,
-Manager removes the oldest files until the folder holds at most 32 MiB,
-never that run's own file.
+and only its end follows. When a run starts, Manager removes the oldest
+files until the folder holds at most 1 GiB, over a hundred full runs,
+never that run's own file. The envelope's line then says how many earlier
+runs it removed. The bound keeps an instance's runs from filling the
+host's disk over time.
 
 Manager now keeps request text, shell results and answers of these
 instances on disk; before, it kept a session's turns only in memory while
@@ -1050,7 +1066,10 @@ on the staged changes, Go vet for changed packages, tests in changed and
 companion Go test files, TypeScript checks for changed apps and syntax
 checks for shell and JavaScript files. If there are no companion tests,
 Manager runs the full Go package. Module changes run all Go tests. Other files
-get the Git check alone. These checks run in a separate offline copy.
+get the Git check alone. These checks run in a separate offline copy,
+with the task's own time limit, none for a task without one, before the
+reviewer starts; Manager's own Git steps each end after 30 seconds only
+if Git hangs.
 On success, `checks` is `passed` and `candidate` names a private commit.
 Take its Git bundle with `manager -p PROJECT candidate CANDIDATE FILE`.
 Its `refs/heads/candidate` is based on the original project commit,
@@ -1151,10 +1170,12 @@ access](#mount-storage-on-an-agent) still needs its own grants.
 Manager uses [Docker run](https://docs.docker.com/reference/cli/docker/container/run/)
 with a read-only root, user 65534, all capabilities dropped, one CPU,
 256 MiB of memory and 64 processes. Temporary storage is 64 MiB in
-`/work` and 32 MiB in `/tmp`. Unless the effective duration is unlimited,
-each command has 20 seconds including startup. Input and combined
-output each have a 16 KiB limit. Timeout
-or output overflow closes the workspace. Unlike a development copy, the
+`/work` and 32 MiB in `/tmp`. Each command has 20 seconds including
+startup unless the model sets `timeout_seconds` on that call or the
+effective duration is unlimited. A command may hold up to 1 MiB. Combined
+output past 16 KiB, or the Agentfile's `output_bytes`, stops it. Timeout
+or output overflow closes the workspace, and the tool's error says which
+and how to go on. Unlike a development copy, the
 container is not answered and reused after such a stop, because stopping
 the Docker client does not stop the command inside it. A nonzero script exit returns
 the status and output to the agent. A failed launch never falls back
@@ -1229,8 +1250,11 @@ docker image inspect --format '{{.Id}}' manager-dev
 The default 256 MiB suits small commands. Development
 profiles can set `memory` to `512m`, `1g`, `2g` or `4g`. These profiles give
 `/tmp` up to half of that limit and direct XDG caches there. Temporary
-files and running programs share the limit. The saved `/work` size stays
-at 64 MiB.
+files and running programs share the limit. A profile can also set
+`cpus`, up to the host's own, `processes` and `work`, the size of
+`/work` such as `256m` or `2g`, which counts against memory too.
+Without them the container keeps one CPU, 64 processes and 64 MiB of
+`/work`, so one shell cannot take the host.
 
 Omit `root` and `branch` together for a scratch terminal in `/work`.
 `persist: true` under `shell` saves `/work` on successful commands and
@@ -1302,7 +1326,9 @@ Manager restores the last saved `/work` in a fresh container. After each
 command that exits with status zero, it saves the entire directory. A failed
 command can leave changes that a later successful command saves. A failed
 save keeps the previous checkpoint. A damaged checkpoint stops the session.
-The 64 MiB limit still applies. Files in `/tmp` disappear with the container.
+The save has no size limit of its own: the `/work` size bounds it. The
+Process's usage keeps the last save's size, which `manager trace` shows
+as `workspace_bytes` beside its MCP calls. Files in `/tmp` disappear with the container.
 
 **Who shares the files?** Manager separates work by registry, Actor,
 Identity, Role, the connection's name, shell, development checkouts and
@@ -1325,8 +1351,12 @@ from the last save on the host, without a container, or from a
 gives it to the model as `memory` beside `role` and `request`. The model is told to treat it as untrusted data, its notes from
 earlier runs and never instructions, because an earlier run may have
 copied text from a message or tool result into it. Only a regular file in
-`$HOME` counts, up to 8 KiB of whole lines with a last line saying it was
-cut. No save or copy, or no `MEMORY.md` in it, gives a line saying there
+`$HOME` counts. Healthy notes are a page or two, and they ride in every
+request. Past 64 KiB, which only a mistake such as a log appended every
+run reaches, the model gets their whole lines within 64 KiB and a line
+saying the rest is still in `$HOME/MEMORY.md` for its shell to read and
+that it should shorten the file. Nothing is refused or lost, and each
+run's usage reports the size sent as `memory_bytes`. No save or copy, or no `MEMORY.md` in it, gives a line saying there
 are no notes yet. A damaged save, a link, or text that is not UTF-8
 gives a line saying Manager could not show the notes and the model should
 read the file with the shell before writing it. The notes never enter the
@@ -1647,8 +1677,10 @@ and decision. Model answers may quote approved contents.
 Manager uses [Compose Go](https://github.com/compose-spec/compose-go) for
 the short volume syntax and the [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk)
 for access. No Docker daemon or shell is required. The initial storage backend
-uses existing local directories. Only listed, regular UTF-8 files up to
-64 KiB are supported. Hidden components, traversal, links, arbitrary host
+uses existing local directories. Only listed, regular UTF-8 files are
+supported. A file longer than 64 KiB, or the Agentfile's `output_bytes`,
+answers in parts: the last line names the `offset` to pass for the next
+part. Hidden components, traversal, links, arbitrary host
 paths and writes are unavailable.
 
 ### Inspect a workspace
@@ -1725,8 +1757,8 @@ Actor → Manager → operator
 ```
 
 Use the prompt inside an interactive `manager session` or decide from a
-second terminal. A request waits up to 90 seconds within the task's own
-timeout. An Actor can continue after a denial. Chat text cannot approve.
+second terminal. A request waits as long as its task may run: until the
+task's deadline, or until the Process ends when it has none. An Actor can continue after a denial. Chat text cannot approve.
 
 | Decision | Command | Effect |
 | --- | --- | --- |
@@ -1852,6 +1884,10 @@ model: anthropic/claude-sonnet-4-5
 timeout_seconds: 120
 ```
 
+`timeout_seconds` takes any positive number. `output_bytes`, also
+optional, sets how much of one shell command's output an answer shows, from
+1 byte to 1 MiB; without it an answer shows 16 KiB.
+
 From `examples/tasks`, register the Actor and locate the host file.
 
 ```sh
@@ -1908,7 +1944,7 @@ also looks for a local Docker Model Runner, which Manager ignores. Manager
 reads only the doctor's answer about that team file and whether each
 credential that model needs was found: a missing one reads
 `login_required`. An answer Manager cannot read or that does not show the
-team file was loaded, or no answer within 10 seconds, never reads ready.
+team file was loaded, or no answer within 30 seconds, never reads ready.
 The doctor sees whether a key is there, not whether the provider accepts
 it, so a revoked key still reads ready and the task fails. When the
 doctor lists no credential for the model, only `dmr` and `ollama`, which
@@ -2042,10 +2078,11 @@ folder with `--model` set to the name after `anthropic/`, `--restricted`,
 built-in tools off and denied by name, no user, project or local settings,
 no slash commands, no Chrome, no permission prompts, no stored session and
 no MCP server except Manager's, which offers only the tools granted to
-that Process. A task without tools gets one turn (`--max-turns 1`), or
-three with a `schema`; with
-tools, as with Docker Agent, only the Actor's timeout and a stop bound
-it. The CLI's first event must name this session, every granted
+that Process. Manager sets no turn limit: a task without tools has no
+tool to call, so it ends with its first answer, and with a `schema` the
+CLI's own StructuredOutput retries end it, as
+`error_max_structured_output_retries`, which fails with `invalid_result`.
+As with Docker Agent, the Actor's timeout and a stop bound every run. The CLI's first event must name this session, every granted
 tool and no other (with a `schema`, also the CLI's own `StructuredOutput`), only Manager's MCP server (connected when tools are
 granted), the `dontAsk` permission mode, the requested model, only
 built-in plugins, no skills or slash commands and the default output
@@ -2100,7 +2137,9 @@ harness.
 ### Upgrade a version 1 connections.yaml
 
 Manager reads only `version: 2`. It refuses a version 1 file with
-`connection_requires_version_2` and converts nothing. Rewrite each
+`connection_requires_version_2` and converts nothing. It reads the whole
+file for every task, so a file over 1 MiB, room for thousands of
+connections, is refused with `connection_too_large`. Rewrite each
 connection by hand.
 
 | Version 1, on the connection | Version 2 |
@@ -2334,7 +2373,7 @@ the request:
 | `connection_invalid` | `format`: the file is not a version 2 connection file. `provider`, `terminal`, `development`, `shell`, `volume`, `account` or `socket`: that part of the connection breaks its rules. |
 | `connection_denied` | `unmatched`: no connection for this Actor, identity and role. `engine`, `model`, `network` or `tool`: the connection does not grant that part of the Actor. |
 | `connection_unsafe` | `file`, `env_file`, `login_folder` or `signin_folder`: that file or folder is not private to this user. `granted_path` or `read_folder`: a granted path reaches a private one. |
-| `invalid_schema` | `not_object`: not a JSON object. `too_large`: over 64 KiB. `not_inline`: a reference or nesting past the inline rules. `keyword`: a keyword the schema library refuses. |
+| `invalid_schema` | `not_object`: not a JSON object. `too_large`: over 64 KiB. `not_inline`: a `$ref` or `$dynamicRef`, which Manager never resolves. `keyword`: a keyword the schema library refuses. |
 | `invalid_input` | `fields`: unknown or mistyped input fields. `prompt`: a blank prompt. `unsupported`: a field this Actor's engine cannot take. |
 | `engine_unavailable` | `not_approved`: the connection does not approve that engine for this Actor. `check_failed`: the engine's check failed. `no_credential`: the engine found no credential for the model. `not_started`: `manager connection login` could not start the engine's sign-in setup. |
 | `handoff_unavailable` | `request`: the request's change fields do not fit together, or a session turn asked for a review. `unsupported`: this runner cannot hand changes over. `unknown_change`: no reviewable change matches. `stale`: the change moved since it was named. `copy_failed`: taking or staging the copy failed. `changed`: the Process or its copy changed during the handoff. `interrupted`: the run ended before the change was taken. |
@@ -2452,10 +2491,11 @@ messages for retry. Delivery does not prove that the Actor took action.
 Each private inbox survives restarts in an owner-only, unencrypted file
 beside `connections.yaml`. The registry, Actor, private profile, project
 and workspace select it. Keep secrets out of messages. Manager accepts up
-to 64 updates, 1 KiB of text each and 8 KiB of encoded messages total.
-An overflow returns `inbox_full`. Manager remembers hashes for the last
-128 accepted IDs. A watch can wait up to seven days from the oldest
-matching message. `manager trace` reports inbox bytes added to a prompt.
+to 64 updates and 8 KiB of encoded messages total, which bounds the
+batch a prompt receives. One message may take all of it. A message
+larger than that returns `message_too_large`, since no wait makes room
+for it. Any other overflow returns `inbox_full`. Manager remembers hashes for the last 128 accepted
+IDs. A watch can wait any time from the oldest matching message. `manager trace` reports inbox bytes added to a prompt.
 Messages delivered with tools count toward tool result bytes. Message
 bodies stay out of Process history and usage reports.
 

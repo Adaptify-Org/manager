@@ -46,16 +46,16 @@ func (d Checkout) Equal(o Checkout) bool {
 	return reflect.DeepEqual(d, o)
 }
 
-// readFolders bounds the folders one grant may name.
-const readFolders = 8
-
 // readUnavailable refuses one command whose read folder is not in place.
 var readUnavailable = errors.New("read folder unavailable")
 
 //go:embed development.sb
 var wall string
 
-var branchName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,180}$`)
+// branchName lets an operator's branch start only with a letter or digit
+// and hold only characters no shell or Git option reads specially. Its
+// length is Git's to bound: a name Git cannot store fails as Git fails.
+var branchName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./-]*$`)
 
 // Valid accepts only canonical, operator-selected directories. Never
 // derive a path or a branch name from task input or the source checkout.
@@ -78,9 +78,6 @@ func (d Checkout) Valid() bool {
 	}
 	// A read folder may be missing for a moment, so only its form is
 	// checked here. Each command checks that it is in place.
-	if len(d.Read) > readFolders {
-		return false
-	}
 	for _, path := range d.Read {
 		if !filepath.IsAbs(path) || path == "/" || path != filepath.Clean(path) || strings.ContainsAny(path, ":\r\n\x00") {
 			return false
@@ -334,8 +331,9 @@ func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *ex
 	return cmd
 }
 
-// developDeadline bounds each development command unless the effective
-// duration is unlimited.
+// developDeadline is a development command's default time, unless the
+// model asks for another or the task has no duration limit, so a hung
+// command still ends.
 var developDeadline = 90 * time.Second
 
 func (s *Session) develop(ctx context.Context, config Config, script string) (string, error) {
@@ -352,7 +350,6 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		// Files of an earlier session go once it has released the copy,
 		// apart from those of the Process this session serves.
 		s.clean(outputs(root))
-		prune(records(root), s.record.name)
 		// Before the deadline starts, so the command keeps all of it.
 		s.pull(parent, config)
 	}
@@ -377,7 +374,7 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	if !config.review {
 		cmd.Env = append(cmd.Env, recordEnv+"="+records(root))
 	}
-	out := &output{cancel: cancel, marker: true, keep: true, path: filepath.Join(outputs(root), s.outputName())}
+	out := &output{cancel: cancel, marker: true, keep: true, shown: s.call.Shown, path: filepath.Join(outputs(root), s.outputName())}
 	cmd.Stdout = out
 	if cmd.Start() != nil {
 		return "", unavailable
@@ -387,7 +384,7 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 	// Output past the limit is shortened, saved whole to its file and the
 	// command runs on. Past its own deadline or outputCap it is stopped
 	// with an answer, so the run goes on. Any other stop fails as before.
-	answer, ok := out.result(err, ctx, parent, cmd.ProcessState.ExitCode(), developDeadline)
+	answer, ok := out.result(err, ctx, parent, cmd.ProcessState.ExitCode(), s.deadline(developDeadline))
 	if !ok {
 		return "", errors.New("development shell stopped or command limit exceeded")
 	}

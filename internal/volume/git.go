@@ -22,6 +22,8 @@ type gitView struct {
 
 type gitOutput struct{ data bytes.Buffer }
 
+// Git lists at most inspectFiles files here, a few KiB; 256 KiB keeps a
+// damaged repository from filling memory.
 func (w *gitOutput) Write(p []byte) (int, error) {
 	if w.data.Len()+len(p) > 256<<10 {
 		return 0, unavailable
@@ -38,7 +40,9 @@ func (v Storage) gitView(ctx context.Context, files []string) (gitView, error) {
 	if err != nil || !(meta.Mode().IsRegular() || meta.IsDir()) {
 		return gitView{}, unavailable
 	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	// Listing a large repository on a busy machine can take seconds. The
+	// bound only ends a Git that hangs, as the inspection fails without it.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	head, err := gitObjects(ctx, root, files, "ls-tree", "-z", "HEAD")
 	if err != nil {

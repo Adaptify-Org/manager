@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"manager/internal/services"
 )
 
 // Invalid input and an unbound engine fail before invoking any host command.
@@ -20,7 +22,7 @@ import (
 func TestClosedByDefault(t *testing.T) {
 	var s Session
 	defer s.Close()
-	for _, in := range []string{"", " ", "echo a\x00b", strings.Repeat("x", limit+1), "exit 0"} {
+	for _, in := range []string{"", " ", "echo a\x00b", strings.Repeat("x", services.RequestLimit+1), "exit 0"} {
 		if _, err := s.Run(t.Context(), Config{}, in); err == nil {
 			t.Fatal("accepted unbound shell")
 		}
@@ -254,7 +256,7 @@ func TestDevelopmentOutput(t *testing.T) {
 	deadline, cancel := context.WithTimeout(parent, time.Nanosecond)
 	defer cancel()
 	<-deadline.Done()
-	note := "[Manager stopped this command at its 90-second deadline. Split long work into shorter commands.]"
+	note := "[Manager stopped this command at its 90-second deadline. Run it again with a larger timeout_seconds, up to the time your task has left, or split it into shorter commands.]"
 	if got, ok := run("early").result(&exec.ExitError{}, deadline, parent, -1, 90*time.Second); !ok || got != "exit=stopped\nearly\n"+note {
 		t.Fatal(got)
 	}
@@ -266,22 +268,22 @@ func TestDevelopmentOutput(t *testing.T) {
 	if _, _, notes := shortened(t, got, "exit=stopped\n", whole); notes != unsaved(len(whole), "4210 lines")+"\n"+note {
 		t.Fatal(notes)
 	}
-	// Output past outputCap stops the command there.
+	// Output past outputCap is only counted: the command runs on.
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	b = &output{cancel: cancel, keep: true}
 	chunk := []byte(strings.Repeat("z", 1<<20-1) + "\n")
-	for b.size < outputCap {
+	for b.size <= outputCap {
 		if _, err := b.Write(chunk); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n, err := b.Write([]byte("more")); err == nil || n != 0 || ctx.Err() == nil || !b.capped || b.size != outputCap {
-		t.Fatal("output cap not enforced", b.size)
+	if ctx.Err() != nil || b.size != outputCap+len(chunk) {
+		t.Fatal("output past outputCap stopped the command", b.size)
 	}
-	got, ok = b.result(context.Canceled, ctx, parent, -1, time.Minute)
-	if !ok || !strings.HasPrefix(got, "exit=stopped\nzzz") || len(got) > limit ||
-		!strings.HasSuffix(got, unsaved(outputCap, "8 lines")+"\n"+capCut) {
+	got, ok = b.result(nil, ctx, parent, 0, time.Minute)
+	if !ok || !strings.HasPrefix(got, "exit=0\nzzz") || len(got) > limit ||
+		!strings.HasSuffix(got, unsaved(outputCap+len(chunk), "9 lines")) {
 		t.Fatal(got[len(got)-300:])
 	}
 	if _, ok := (&output{cancel: cancel, marker: true, keep: true}).result(nil, parent, parent, 0, time.Minute); ok {
@@ -299,8 +301,9 @@ func TestDevelopmentOutput(t *testing.T) {
 }
 
 // Output past the limit is saved whole to a new private file named in the
-// answer. A folder or file Manager cannot make its own, or a write that
-// fails, leaves the output unsaved and the answer whole otherwise.
+// answer. A folder or file Manager cannot make its own, a write that
+// fails, or a folder of full output at its bound leaves the output unsaved
+// and the answer whole otherwise.
 // Verifies: F1.21.
 func TestOutputFile(t *testing.T) {
 	dir := t.TempDir()
@@ -377,20 +380,52 @@ func TestOutputFile(t *testing.T) {
 	if _, _, notes := shortened(t, answer(b), "exit=0\n", whole); notes != unsaved(len(whole), "3000 lines") {
 		t.Fatal(notes)
 	}
-	// Past outputCap the file holds what was written up to then.
+	// Past outputCap the file stops taking output and the command runs on.
+	// The answer says how much the file holds and how much it left out.
 	path = filepath.Join(dir, "out", "4.txt")
-	b = write(path)
+	b = write(path, "a\n")
 	chunk := []byte(strings.Repeat("z", 1<<20-1) + "\n")
 	for b.size < outputCap {
-		b.Write(chunk)
+		if _, err := b.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := b.Write(chunk); err == nil || !b.capped {
-		t.Fatal("output cap not enforced")
+	// The file ends inside the last line, which it counts.
+	if !b.capped || b.filed != 9 {
+		t.Fatal("output cap not kept", b.filed)
 	}
-	got, ok := b.result(context.Canceled, t.Context(), t.Context(), -1, time.Minute)
-	if info, err := os.Lstat(path); err != nil || info.Size() != outputCap || !ok || !strings.HasPrefix(got, "exit=stopped\nzzz") ||
-		!strings.HasSuffix(got, " "+quote(path)+"]\n"+capSaved) || len(got) > limit {
-		t.Fatal(err, got[max(0, len(got)-300):])
+	got, ok := b.result(nil, t.Context(), t.Context(), 0, time.Minute)
+	held := fmt.Sprintf("[Full output: %d bytes, 9 lines. Its first %d bytes, 9 lines, are in %s, kept until your next task; the other 2 bytes were not saved. Read parts of it, for example: sed -n '", outputCap+2, outputCap, path)
+	if info, err := os.Lstat(path); err != nil || info.Size() != outputCap || !ok || !strings.HasPrefix(got, "exit=0\na\nzzz") ||
+		!strings.Contains(got, held) || !strings.HasSuffix(got, " "+quote(path)+"]") || len(got) > limit {
+		t.Fatal(err, got[max(0, len(got)-400):])
+	}
+	// A copy's files of full output stay within outputFolder: a new file
+	// starts only while a whole one fits. Past that the output is not
+	// saved, the answer says why, and the command runs on.
+	full := filepath.Join(dir, "full")
+	if os.Mkdir(full, 0700) != nil {
+		t.Fatal("fixture")
+	}
+	earlier := filepath.Join(full, "earlier.txt")
+	for size, saved := range map[int64]bool{outputFolder - outputCap: true, outputFolder - outputCap + 1: false} {
+		if err := os.WriteFile(earlier, nil, 0600); err != nil || os.Truncate(earlier, size) != nil {
+			t.Fatal("fixture", err)
+		}
+		path := filepath.Join(full, fmt.Sprint(size, ".txt"))
+		b := write(path, whole)
+		_, _, notes := shortened(t, answer(b), "exit=0\n", whole)
+		_, err := os.Lstat(path)
+		if saved {
+			if err != nil || b.full {
+				t.Fatal("refused a file that fits", err)
+			}
+			os.Remove(path)
+			continue
+		}
+		if want := fmt.Sprintf("[Full output not saved: %d bytes, 3000 lines. This run's files of full output already hold the 1 GiB a copy keeps until your next task. Narrow the command, or send its output to a file and read parts of it.]", len(whole)); notes != want || !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("saved past the folder's bound", notes, err)
+		}
 	}
 }
 
@@ -457,5 +492,30 @@ cat marker`, "exit=0\ncalled\n")
 	defer cancel()
 	if _, err := other.Run(ctx, c, "sleep 10"); err == nil {
 		t.Fatal("ignored cancellation")
+	}
+}
+
+// The application's output_bytes sets how much of a command's output an
+// answer shows, start and end with the rest in its file, in place of the
+// default.
+// Verifies: F1.21.
+func TestShownOutput(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	b := &output{cancel: cancel, keep: true, shown: 2048}
+	text := strings.Repeat("line of output\n", 1000)
+	if _, err := b.Write([]byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := b.result(nil, ctx, t.Context(), 0, developDeadline)
+	if !ok || len(got) > 2048 || !strings.HasPrefix(got, "exit=0\nline of output\n") || !strings.Contains(got, "omitted]") {
+		t.Fatal(len(got), got)
+	}
+	whole := &output{cancel: cancel, keep: true, shown: 64 << 10}
+	if _, err := whole.Write([]byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := whole.result(nil, ctx, t.Context(), 0, developDeadline); !ok || got != "exit=0\n"+text {
+		t.Fatal("cut output within the shown size")
 	}
 }

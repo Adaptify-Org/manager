@@ -348,7 +348,7 @@ connections:
 		t.Fatal(session)
 	}
 	args := claudeArgs(t, dir)
-	if after(args, "--json-schema") != schema || after(args, "--max-turns") != "3" || !strings.Contains(after(args, "--system-prompt"), "calling StructuredOutput") {
+	if after(args, "--json-schema") != schema || slices.Contains(args, "--max-turns") || !strings.Contains(after(args, "--system-prompt"), "calling StructuredOutput") {
 		t.Fatal(args)
 	}
 	for i, prompt := range []string{"shaped absent", "shaped retries", "shaped mismatch"} {

@@ -43,10 +43,25 @@ func (c Config) Review(id string) Config {
 	return c
 }
 
+// gitWait bounds Manager's own Git work in a copy: export, staging, the
+// bundle and a move. Git on a large repository on a busy machine can take
+// seconds, so the bound is long and only ends a Git that hangs, which
+// fails that step as it would without the bound. The fixed checks of a
+// review run a project's tests, so they get the task's own time instead.
+var gitWait = 30 * time.Second
+
 // Git in either copy always runs under the development sandbox. Bound the
 // transfer independently of interactive shell output and reject truncation.
 func (c Config) transfer(ctx context.Context, script string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, gitWait)
+	defer cancel()
+	return c.sandboxed(ctx, script)
+}
+
+// sandboxed runs a script in the copy under the development sandbox until
+// it ends or ctx does.
+func (c Config) sandboxed(ctx context.Context, script string) ([]byte, error) {
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	root := c.store + ".dev"
 	real, err := filepath.EvalSymlinks(root)
