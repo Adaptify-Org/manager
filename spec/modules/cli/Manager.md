@@ -75,8 +75,8 @@ Ensures:
 - Plain manager ps lists Actors across unarchived projects in the Manager home. An explicit project or manager compose ps limits the report to that team (AC-0006)
 - Reports model Actor state separately from task activity. An online Agent with no tasks is idle and occupies no task slots (AC-0007)
 - Live stats show a running task's tokens, estimated cost, model calls, context size and limit, and deadline as partial. Totals, averages and peaks count only final counts, and a task that ended without them reports its tokens as missing (AC-0010)
-- Inspect names the Claude CLI engine when an Actor's private profile selects it, without the profile's paths
-- Inspect lists a model Actor's accounts by name and provider in the operator's order, each with its readiness under --check, and stats group runs by account and model, without private paths. The Actor's readiness reads the account of its own model, so another signed-out account never blocks it
+- Inspect names the Claude CLI engine when an Actor's private profile selects it, without the profile's paths. Under --check, inspect and ps follow connection_requires_version_3 with what to do
+- Inspect lists a model Actor's accounts by name and provider in the operator's order, each with its readiness under --check, and stats group runs by account and model, without private paths. The Actor's readiness reads the account of its own model, so another signed-out account never blocks it.
 - Inspect reports supports_candidate_handover for an Actor with separate instances, a persistent shell and a development project, and supports_session_capture when that Actor is also a model Actor (AC-0015)
 
 Stamp: 44c64720f705
@@ -94,9 +94,9 @@ Ensures:
 - In text mode a second Ctrl-C during a turn kills the engine's process group, Manager's tool server and each command group the server lists, says only what it killed and what no signal reaches, and exits 130. A run's end kills any command group its tool server left
 - In text mode shows on standard error each shell command a recorded run starts, its exit, and one meter line after every turn that ran. A JSON client's events stay as before, and standard output too unless a terminal without NO_COLOR, TERM=dumb or --plain shows the theme
 - In text mode shows every field of a permission prompt, and unthemed commands and exits, with each control character as an escape and a backslash doubled; the theme uses caret notation. A line answers a prompt only if it arrives while the prompt is on screen, and no prompt starts for a cancelled turn
-- In text mode --model and --account choose the model and the account of every turn
+- In text mode --model and --account choose the model and the account of every turn. Each message a turn sends shows as one line with the teammate, thread and how its reply ended, and that teammate's permission requests prompt in the session, naming who asks
 - Runs an Actor whose private connection grants host_shell only in the operator's foreground text session: each shell command runs as the operator through the operator's login shell, in the folder the session started in, with its run record and notes under the Manager home
-- Refuses such an Actor on every application route with host_shell_refused and a reason before anything starts, and a text session says what to do instead. It does not check that a person is typing
+- Refuses such an Actor on every application route with host_shell_refused and a reason before anything starts, and a text session says what to do instead, as after connection_requires_version_3. It does not check that a person is typing
 
 Stamp: 6e9672ac0836
 
@@ -113,5 +113,6 @@ Ensures:
 - Cleans the subfolder before and after the setup as before an engine start, and refuses with login_folder_unclean or connection_unsafe as such a start would
 - Answers account_unknown for an account the project's connections do not define, and connection_invalid for one that is not a Docker Agent account of provider chatgpt, running nothing
 - Answers login_required when the setup ends without a sign-in, login_failed when it exits non-zero, keeping an earlier sign-in, and engine_unavailable when the engine cannot start
+- Follows connection_requires_version_3 with what to do, as connection check does: rewrite the private connections file in the version 3 form the README shows
 
 Stamp: f1ebcf0624a0

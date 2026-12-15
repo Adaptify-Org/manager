@@ -28,4 +28,4 @@ Decisions:
 - chose counting a reply cut short by its sender's end at its measured usage over a gap that refuses its Actor for the day because the sender chose when it ended, not the teammate.
 - chose listing a reply's engine with its sender's tool server only when that server lists itself over always because an echo worker or an external client lists nothing, and an engine that cannot be listed is killed at once.
 - chose the meter line counting the sender's own task only over adding its teammates' usage because that was left out of scope, and trace shows the tree.
-Meaning: Manager.session.
+Meaning: Manager.login, Manager.session, Manager.show.
