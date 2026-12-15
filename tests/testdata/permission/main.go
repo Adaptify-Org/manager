@@ -185,8 +185,9 @@ func main() {
 	}
 	if tool == "continue" {
 		// Run 1 ends on its notes and run 2 replies from them. Forever
-		// continues until Manager refuses. Only the prompt asks for it,
-		// since the notes it leaves reach later tasks' input too.
+		// continues until Manager ends the chain, or until run 10 when held,
+		// which waits there. Only the prompt asks for it, since the notes it
+		// leaves reach later tasks' input too.
 		call := func(name, command string) string {
 			args := map[string]string{}
 			if name == "shell" {
@@ -200,6 +201,9 @@ func main() {
 		}
 		answer := "final reply"
 		switch {
+		case strings.Contains(string(data), "held in run 10") && strings.Contains(string(data), "This is run 10 of the same task"):
+			time.Sleep(time.Minute)
+			os.Exit(23)
 		case strings.Contains(string(data), "continue fixture forever"):
 			call("shell", "echo forever >MEMORY.md")
 			answer = call("continue", "")
@@ -210,9 +214,6 @@ func main() {
 				os.Exit(21)
 			}
 			answer = "discarded-reply-8812"
-		case strings.Contains(string(data), "stopped in run 2"):
-			time.Sleep(time.Minute)
-			os.Exit(23)
 		case !strings.Contains(string(data), "private-notes-5150"):
 			os.Exit(22)
 		}

@@ -3,3 +3,21 @@
 - F2.17 Validation, Tuan, 2026-12-14: met: confirmed the new wording (op:11661).
   - Characteristic: S3.95.8
   - Judge: person
+- F1.10 Validation, Tuan, 2026-12-15: met: confirmed that each turn runs on its provider's own account and that an Actor with several accounts never stays online (op:11703).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F1.20 Validation, Tuan, 2026-12-15: met: confirmed that the model and account no longer choose the saved workspace (op:11710).
+  - Characteristic: S3.95.8
+  - Judge: person
+- S1.20.3 Validation, Tuan, 2026-12-15: met: confirmed several accounts on one Actor, each turn on its own account's engine, ready only when every account is ready (op:11703).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F1.9 Validation, Tuan, 2026-12-15: met: confirmed the Claude CLI as an engine for an anthropic/ Actor (op:11712).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F2.8 Validation, Tuan, 2026-12-15: met: confirmed usage grouped by account and model (op:11720).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F1.22 Validation, Tuan, 2026-12-15: met: confirmed the meter line counting as served result bytes (op:11720).
+  - Characteristic: S3.95.8
+  - Judge: person

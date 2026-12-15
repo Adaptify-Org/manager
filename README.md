@@ -1178,12 +1178,14 @@ then fails the task with `workspace_failed`. Only `/work` and its
 replies. The request keeps one Process, one reply and one deadline, so
 the deadline and the daily limits cover the whole chain. Usage adds up
 across the runs, and `stats --details` and `trace` show `model_runs`.
-Manager checks the daily limits again before each new run, and a task has
-at most 8 runs. Docker Agent's automatic session compaction is off for
-these Actors, and an online Agent restarts once to pick that up. On a
-Claude account each run is a fresh CLI process, which gets
-`DISABLE_AUTO_COMPACT=1` to turn off the CLI's own automatic compaction.
-Either way nothing summarises their context behind their back.
+Manager checks the daily limits again before each new run. They count only
+tasks that began on the current UTC day, so a chain that began on an
+earlier day is not held by them. There is no cap on the number of runs.
+Docker Agent's automatic session compaction is off for these Actors, and
+an online Agent restarts once to pick that up. On a Claude account each
+run is a fresh CLI process, which gets `DISABLE_AUTO_COMPACT=1` to turn
+off the CLI's own automatic compaction. Either way nothing summarises
+their context behind their back.
 
 Manager keeps a private, unencrypted snapshot under `workspaces/` beside
 `connections.yaml`. The container never mounts that directory. Keep secrets

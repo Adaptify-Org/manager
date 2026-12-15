@@ -36,8 +36,8 @@ esac
 // An Actor with a saved workspace ends a run on its notes and the same task
 // goes on in a fresh run, through Docker Agent or a fresh Claude CLI
 // process: one Process, one reply, usage summed. Only the
-// last reply counts, the stream keeps its shape, and the daily limits and
-// the run cap end the chain.
+// last reply counts, the stream keeps its shape, and a chain past 8 runs
+// still ends at a daily limit, the deadline or a stop.
 // Verifies: F1.24.
 func TestActorContinues(t *testing.T) {
 	dir := t.TempDir()
@@ -73,8 +73,7 @@ actors:
 		}
 		return found
 	}
-	// chain runs a task that continues once and one that reaches the cap
-	// through the given engine.
+	// chain runs a task that continues once through the given engine.
 	chain := func(t *testing.T, account, model string) sandbox {
 		s := newSandbox(t)
 		write(t, filepath.Join(s.dir, "compose.yaml"), compose)
@@ -118,10 +117,6 @@ connections:
 			}
 			return err
 		})
-		res = s.task("builder", `{"version":1,"request_id":"cap","input":{"prompt":"continue fixture forever"}}`, true)
-		if !strings.Contains(string(res.Result), "has had its 8 runs") || process(s, "cap")[0].Usage.ModelRuns != 8 {
-			t.Fatal("no cap", res)
-		}
 		return s
 	}
 	// A claude account runs each run as a fresh Claude CLI process. With a
@@ -165,39 +160,40 @@ connections:
 			t.Fatal(res, runs)
 		}
 	})
-	// A limit reached by the first run fails the task and keeps its usage.
+	// A daily limit reached between runs ends a chain past 8 runs, which
+	// fails and keeps its usage. Each run spends 15 tokens.
 	var used int64
 	for _, p := range s.registry().Processes {
 		used += p.Usage.Tokens.Input + p.Usage.Tokens.Output
 	}
-	write(t, filepath.Join(s.dir, "compose.yaml"), fmt.Sprintf("limits: {tokens: %d}\n", used+10)+compose)
+	write(t, filepath.Join(s.dir, "compose.yaml"), fmt.Sprintf("limits: {tokens: %d}\n", used+150)+compose)
 	s.run("compose", "apply")
-	res := s.task("builder", `{"version":1,"request_id":"over","input":{"prompt":"continue fixture"}}`, false)
-	if over := process(s, "over"); res.Error != "token_limit" || len(over) != 1 || over[0].Usage.Tokens.Input != 11 || over[0].Usage.ModelRuns > 1 {
-		t.Fatal("limit between runs", res)
+	res := s.task("builder", `{"version":1,"request_id":"over","input":{"prompt":"continue fixture forever"}}`, false)
+	if over := process(s, "over"); res.Error != "token_limit" || len(over) != 1 || over[0].Usage.ModelRuns != 10 || over[0].Usage.Tokens.Input != 110 {
+		t.Fatal("limit between runs", res, over)
 	}
-	// A stop in the middle of a chain ends the whole task, and its tool
+	// A stop in a chain past 8 runs ends the whole task, and its tool
 	// server lets go of the workspace.
 	write(t, filepath.Join(s.dir, "compose.yaml"), fmt.Sprintf("limits: {tokens: %d}\n", used+1000)+compose)
 	s.run("compose", "apply")
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	run := s.command(ctx, "run", "builder", "--json")
-	run.Stdin = strings.NewReader(`{"version":1,"request_id":"halt","input":{"prompt":"continue fixture, stopped in run 2"}}`)
+	run.Stdin = strings.NewReader(`{"version":1,"request_id":"halt","input":{"prompt":"continue fixture forever, held in run 10"}}`)
 	var out strings.Builder
 	run.Stdout = &out
 	if err := run.Start(); err != nil {
 		t.Fatal(err)
 	}
-	for p := s.registry().Live("builder"); p == nil || p.Usage == nil || p.Usage.ModelRuns != 2; p = s.registry().Live("builder") {
+	for p := s.registry().Live("builder"); p == nil || p.Usage == nil || p.Usage.ModelRuns != 10; p = s.registry().Live("builder") {
 		if ctx.Err() != nil {
-			t.Fatal("no second run", out.String())
+			t.Fatal("no tenth run", out.String())
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	contains(t, s.run("stop", s.registry().Live("builder").ID, "--request-id", "halt", "--json"), "stopped")
 	_ = run.Wait()
-	if halt := process(s, "halt"); len(halt) != 1 || halt[0].Status != "stopped" || halt[0].Failure != "interrupted" || halt[0].Usage.ModelRuns != 2 {
+	if halt := process(s, "halt"); len(halt) != 1 || halt[0].Status != "stopped" || halt[0].Failure != "interrupted" || halt[0].Usage.ModelRuns != 10 {
 		t.Fatal("stop in a chain", halt)
 	}
 	locks, _ := filepath.Glob(filepath.Join(filepath.Dir(s.run("connection", "path")), "workspaces", "*.lock"))
@@ -216,6 +212,13 @@ connections:
 	}
 	if len(locks) != 1 {
 		t.Fatal("workspace locks", locks)
+	}
+	// The deadline ends a chain past 8 runs.
+	write(t, filepath.Join(s.dir, "compose.yaml"), fmt.Sprintf("limits: {tokens: %d, duration: 10s}\n", used+1000)+compose)
+	s.run("compose", "apply")
+	res = s.task("builder", `{"version":1,"request_id":"late","input":{"prompt":"continue fixture forever, held in run 10"}}`, false)
+	if late := process(s, "late"); res.Error != "timeout" || len(late) != 1 || late[0].Usage.ModelRuns != 10 {
+		t.Fatal("deadline in a chain", res, late)
 	}
 }
 
