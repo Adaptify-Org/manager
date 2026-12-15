@@ -8,5 +8,5 @@ checked_by: test
 tests:
   - tests/continue_test.go
 given: The builder Actor's private connection saves its shell workspace through a local Docker stand-in.
-when: The application runs a task that calls continue before and after notes written by a failing command, a session turn of it, a task that always continues, and one more under a token limit. An online Agent runs one.
-then: Continue refuses without notes and saves after the failure. Each task keeps one Process and its last reply, sums usage and traces model_runs=2. Streams keep their event types, no file holds a dropped reply, and caps hold.
+when: The application runs a task that calls continue before and after notes written by a failing command, a session turn of it, and tasks that always continue past 8 runs until a token limit, a stop or the deadline. An online Agent runs one.
+then: Continue refuses without notes and saves after the failure. Each task keeps one Process and its last reply, sums usage and traces model_runs=2. Streams keep their event types, no file holds a dropped reply, and the limit, the stop and the deadline each end a chain at its tenth run.

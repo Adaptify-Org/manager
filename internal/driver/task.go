@@ -159,7 +159,8 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			}{Role: brief, Request: q}
 			for {
 				// Read the Actor's notes under the lease, from the save its shell
-				// restores. Only the model receives them.
+				// restores or the development copy as it is. Only the model
+				// receives them.
 				envelope.Memory = nil
 				if notes, ok := t.Workspace.Notes(); ok {
 					envelope.Memory = &notes

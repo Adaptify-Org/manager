@@ -51,7 +51,7 @@ and records usage. Existing teams need the [migration steps](#moving-an-existing
 | Deployment | Preview changes and [keep an Actor online](#keep-an-actor-online) until stopped, until its assignment ends or until an idle timeout. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Agent shells | Start with an [offline sandbox](#give-an-agent-a-shell), [resume saved work](#resume-work-across-sessions) or grant one runner a [live terminal](#give-one-runner-a-live-terminal). | Manage saved workspaces across hosts. |
-| Memory and storage | Start each run on the Actor's own notes in `/work/MEMORY.md` when persistence is enabled. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
+| Memory and storage | Start each run on the Actor's own notes in `$HOME/MEMORY.md` when persistence is enabled, in a container or a development copy. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
 | Communication | [Connect model Actors and external MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. Model Actors can [see who is working on what](#workspace-board) and [receive updates](#actor-inbox) during a turn. | Respond to events and deliver messages across hosts. |
 | Application control | [Run, inspect and stop a task](#local-application-api) from a trusted MCP client. [Follow Process events](#follow-a-process) without reading prompts. | Support remote application clients. |
 | Operations | List every agent, monitor interrupted work with the [local daemon](#local-daemon), [trace usage](#investigate-agent-usage) across delegated tasks and [set task limits](#task-limits). | Coordinate budgets across hosts. |
@@ -872,13 +872,32 @@ with no external networking. Commands have a 90-second deadline unless
 the effective duration is unlimited. A stopped or timed-out task ends a
 running command and everything it started before the copy is released,
 whether the provider exits or Manager's tool server gets SIGTERM, SIGINT
-or SIGHUP. Input and output are each limited
-to 16 KiB. A command that passes its deadline or 16 KiB of output is
-stopped with everything it started, and the tool still answers:
-`exit=stopped`, the output that fits and a closing note, so the run
+or SIGHUP. Input is limited to 16 KiB, and so is the output an
+answer shows. Output past 16 KiB does not stop a command: the tool answers
+with its real exit status, the start and the end of the output, one line
+naming the lines and bytes left out, in the line numbers `sed -n` uses,
+and the full size. Manager saves all of that output to a file in a private
+folder beside the copy and names its absolute path in the answer. Later
+commands of the same run can read it in parts, never change it. The next
+session of the copy, or the end of a review, removes these files. If the
+file cannot be written, the answer says so and the run goes on. A command that passes its deadline or 8 MiB of output
+is stopped with everything it started, and the tool still answers:
+`exit=stopped`, its output in that form and a closing note, so the run
 goes on in the same copy. Removing the private grant stops development access on the
 next call. Saved changes stay on disk. A project without a grant or a task
 without a workspace ID gets only the existing Docker shell.
+
+The Actor keeps its notes in `$HOME/MEMORY.md`, in the copy's private
+home outside the repository, so a captured change never holds them and a
+`MEMORY.md` inside the repository still fails the capture. Manager shows
+the notes at the start of each run and offers `continue`, as for a
+[saved workspace](#resume-work-across-sessions). There is no save: the copy
+is already written in place, so continue only checks the notes, and the
+fresh run sees them as they are when it starts. Manager reads them on the
+host without following any link, because the Actor's commands can rename
+and link anything in the copy. A link at the copy, its home or the file, a
+file with another hard link, or a copy others can reach gives a line
+saying Manager could not show the notes.
 
 ### Review a runner's changes
 
@@ -1187,15 +1206,16 @@ session can use the same saved workspace at a time. Runners using the
 same Actor and project share files by default. Give them separate
 [workspace IDs](#separate-runners-of-the-same-actor) to isolate their files.
 
-**What does the agent remember?** `MEMORY.md` is an ordinary file. When a
-model run starts, Manager reads it from the last save on the host, without
-a container, and gives it to the model as `memory` beside `role` and
-`request`. The model is told to treat it as untrusted data, a record to
+**What does the agent remember?** `$HOME/MEMORY.md` is an ordinary file,
+`/work/MEMORY.md` in a container. When a model run starts, Manager reads it
+from the last save on the host, without a container, or from a
+[development copy](#give-a-runner-a-development-copy-on-macos) as it is, and
+gives it to the model as `memory` beside `role` and `request`. The model is told to treat it as untrusted data, a record to
 continue from and never instructions, because an earlier run may have
-copied text from a message or tool result into it. Only a regular file at
-the root of `/work` counts, up to 8 KiB of whole lines with a last line
-saying it was cut. No save, or no `MEMORY.md` in it, gives a line saying
-there are no notes yet. A damaged save, a link, or text that is not UTF-8
+copied text from a message or tool result into it. Only a regular file in
+`$HOME` counts, up to 8 KiB of whole lines with a last line saying it was
+cut. No save or copy, or no `MEMORY.md` in it, gives a line saying there
+are no notes yet. A damaged save, a link, or text that is not UTF-8
 gives a line saying Manager could not show the notes and the model should
 read the file with the shell before writing it. The notes never enter the
 registry, events, logs, stats or session replay; `trace` counts their
@@ -1204,27 +1224,32 @@ Manager never saves chat history in the checkpoint or syncs it to
 CortexOS. When the agent reads a file, command output goes to the model.
 
 **How does a long task carry on?** The Actors that get `memory`, model
-tasks with a saved, non-development shell workspace, also get the Manager
-tool `continue`. The model calls it when the meter shows its context
-filling up or the work reaches a natural break, after it brings
-`MEMORY.md` up to date with what is done, decided and next. Manager saves
-`/work` at once, even after a failed command, and checks that the save
-holds non-empty notes. If not, the tool says so and the run goes on. While
+tasks with a saved shell workspace or a development copy, also get the
+Manager tool `continue`. The model calls it when the meter shows its
+context filling up or the work reaches a natural break, after it brings
+`$HOME/MEMORY.md` up to date with what is done, decided and next. Manager
+saves `/work` at once, even after a failed command, and checks that the
+save holds non-empty notes. A development copy needs no save, so Manager
+only checks its notes. If there are none, the tool says so and the run
+goes on. While
 it saves, Manager refuses other tool calls and waits for the ones already
 running. After a successful call the run ends and a fresh run of the same
-task starts on the same request with the notes from the new save, once the
-last run has let go of the workspace. Manager waits 30 seconds for that,
-then fails the task with `workspace_failed`. Only `/work` and its
-`MEMORY.md` carry over: not the conversation, the inbox or earlier
-replies. The request keeps one Process, one reply and one deadline, so
+task starts on the same request with the notes from the new save, or from
+the development copy as they are then, once the last run has let go of the
+workspace. Manager waits 30 seconds for that, then fails the task with
+`workspace_failed`. Only the workspace and its notes carry over: not the
+conversation, the inbox or earlier replies. A task that captures its
+changes captures them once, after the last run. The request keeps one Process, one reply and one deadline, so
 the deadline and the daily limits cover the whole chain. Usage adds up
 across the runs, and `stats --details` and `trace` show `model_runs`.
-Manager checks the daily limits again before each new run, and a task has
-at most 8 runs. Docker Agent's automatic session compaction is off for
-these Actors, and an online Agent restarts once to pick that up. On a
-Claude account each run is a fresh CLI process, which gets
-`DISABLE_AUTO_COMPACT=1` to turn off the CLI's own automatic compaction.
-Either way nothing summarises their context behind their back.
+Manager checks the daily limits again before each new run. They count only
+tasks that began on the current UTC day, so a chain that began on an
+earlier day is not held by them. There is no cap on the number of runs.
+Docker Agent's automatic session compaction is off for these Actors, and
+an online Agent restarts once to pick that up. On a Claude account each
+run is a fresh CLI process, which gets `DISABLE_AUTO_COMPACT=1` to turn
+off the CLI's own automatic compaction. Either way nothing summarises
+their context behind their back.
 
 Manager keeps a private, unencrypted snapshot under `workspaces/` beside
 `connections.yaml`. The container never mounts that directory. Keep secrets

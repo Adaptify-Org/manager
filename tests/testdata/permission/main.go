@@ -173,6 +173,10 @@ func main() {
 			os.Exit(2)
 		}
 		sets, allow = doc.Agents["root"].Toolsets, doc.Permissions.Allow
+		// Docker Agent's compaction is off exactly where continue is offered.
+		if strings.Contains(string(cfg), `"session_compaction":false`) != slices.Contains(allow, "continue") {
+			os.Exit(24)
+		}
 	}
 	fmt.Println(start)
 	if strings.Contains(string(data), "skip handoff fixture") {
@@ -207,8 +211,9 @@ func main() {
 	}
 	if tool == "continue" {
 		// Run 1 ends on its notes and run 2 replies from them. Forever
-		// continues until Manager refuses. Only the prompt asks for it,
-		// since the notes it leaves reach later tasks' input too.
+		// continues until Manager ends the chain, or until run 10 when held,
+		// which waits there. Only the prompt asks for it, since the notes it
+		// leaves reach later tasks' input too.
 		call := func(name, command string) string {
 			args := map[string]string{}
 			if name == "shell" {
@@ -222,21 +227,26 @@ func main() {
 		}
 		answer := "final reply"
 		switch {
+		case strings.Contains(string(data), "held in run 10") && strings.Contains(string(data), "This is run 10 of the same task"):
+			time.Sleep(time.Minute)
+			os.Exit(23)
 		case strings.Contains(string(data), "continue fixture forever"):
-			call("shell", "echo forever >MEMORY.md")
+			call("shell", "echo forever >$HOME/MEMORY.md")
 			answer = call("continue", "")
 		case !strings.Contains(string(data), "This is run 2 of the same task"):
-			if call("shell", "rm -f MEMORY.md") != "exit=0\n" || !strings.HasPrefix(call("continue", ""), "Not continued: the save holds no") ||
-				call("shell", "printf private-notes-5150 >MEMORY.md; exit 3") != "exit=3\n" ||
-				!strings.HasPrefix(call("continue", ""), "Saved /work") || !strings.HasPrefix(call("shell", "echo late"), "Refused: this run is ending") {
+			if call("shell", "rm -f $HOME/MEMORY.md") != "exit=0\n" || !strings.HasPrefix(call("continue", ""), "Not continued: Manager found no") ||
+				call("shell", "printf private-notes-5150 >$HOME/MEMORY.md; exit 3") != "exit=3\n" ||
+				!strings.HasPrefix(call("continue", ""), "Kept your workspace and notes.") || !strings.HasPrefix(call("shell", "echo late"), "Refused: this run is ending") {
 				os.Exit(21)
 			}
 			answer = "discarded-reply-8812"
-		case strings.Contains(string(data), "stopped in run 2"):
-			time.Sleep(time.Minute)
-			os.Exit(23)
 		case !strings.Contains(string(data), "private-notes-5150"):
 			os.Exit(22)
+		default:
+			// The fresh run works on in the same workspace.
+			if call("shell", "echo run-2 >chained") != "exit=0\n" {
+				os.Exit(26)
+			}
 		}
 		cs.Close()
 		if args[0] == "-p" {
@@ -360,7 +370,13 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			list.Tools[len(list.Tools)-1].Name != "shell" ||
 			!handoff && strings.Contains(list.Tools[len(list.Tools)-1].Description, "untrusted handoff notes") != persist ||
 			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Each command starts at the repository root; there is no /work.") ||
-			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "is stopped and its output cut; the run continues.") {
+			handoff != strings.Contains(list.Tools[len(list.Tools)-1].Description, "Longer output shows its start and end and names a file holding all of it, to read in parts. A command past its deadline or 8 MiB of output is stopped; the run continues.") {
+			os.Exit(8)
+		}
+		// A development copy starts on its notes and offers continue; a
+		// review copy has neither.
+		review := strings.Contains(string(data), "git diff --cached")
+		if handoff && (review == (len(list.Tools) == 2) || review == strings.Contains(string(data), `"memory":`)) {
 			os.Exit(8)
 		}
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
@@ -393,10 +409,18 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			os.Exit(7)
 		}
 		if handoff {
-			// Output past 16 KiB is cut and answered, and the copy goes on.
+			// Output past 16 KiB answers with its start and end and a file that
+			// the next command can read but not change, and the copy goes on.
 			long, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{"command": "head -c 17000 /dev/zero | tr '\\0' x"}})
-			if answer, ok := served(long); err != nil || !ok || !strings.HasPrefix(answer, "exit=stopped\nxxx") || !strings.HasSuffix(answer, "read parts of it.]") || len(answer) > 16<<10 {
+			answer, ok := served(long)
+			_, note, _ := strings.Cut(answer, "x\n[Full output: ")
+			path, _, found := strings.Cut(note, ", 17000 bytes, 1 line. Read parts of it")
+			if err != nil || !ok || !strings.HasPrefix(answer, "exit=0\nxxx") || !strings.Contains(answer, "x\n[line 1, ") || !found || len(answer) > 16<<10 {
 				os.Exit(25)
+			}
+			read, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{"command": "test \"$(wc -c <'" + path + "')\" -eq 17000 && ! (echo x >>'" + path + "') 2>/dev/null"}})
+			if answer, ok := served(read); err != nil || !ok || answer != "exit=0\n" {
+				os.Exit(26)
 			}
 		}
 		input = map[string]string{"command": "cat note"}

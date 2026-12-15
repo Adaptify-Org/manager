@@ -1,6 +1,7 @@
 (version 1)
 ; Private development copy, system toolchain and explicitly selected
 ; read-only dependencies. No home directory, control sockets or internet.
+; OUTPUT, the full output of earlier commands beside the copy, is read-only.
 (deny default)
 (allow process-exec)
 (allow process-fork)
@@ -10,6 +11,7 @@
   (literal "/")
   (literal "/private/var/select/sh")
   (subpath (param "WORK"))
+  (subpath (param "OUTPUT"))
   (subpath (param "GO"))
   (subpath (param "NODE"))
   (subpath (param "MODULES"))

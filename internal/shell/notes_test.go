@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -44,8 +45,7 @@ func saved(t *testing.T, c Config, entries ...entry) string {
 // Only a regular MEMORY.md at the root of the last save becomes notes. No
 // save, or the name only elsewhere, says there are none yet. A link, device or
 // directory under that name, or a linked save or workspace directory, says
-// they could not be shown. Development, review and temporary shells read
-// nothing.
+// they could not be shown. Review and temporary shells read nothing.
 // Verifies: F1.23.
 func TestNotesRegularFileOnly(t *testing.T) {
 	home := t.TempDir()
@@ -72,9 +72,9 @@ func TestNotesRegularFileOnly(t *testing.T) {
 		}
 	}
 	path := saved(t, c, notes)
-	dev, temporary := c, c
-	dev.Checkout.Root, temporary.Persist = home, false
-	for _, other := range []Config{dev, temporary, c.Review("process")} {
+	temporary := c
+	temporary.Persist = false
+	for _, other := range []Config{temporary, c.Review("process")} {
 		if got, ok := other.Notes(); ok || got != "" {
 			t.Fatal("read notes outside a persistent workspace")
 		}
@@ -89,6 +89,85 @@ func TestNotesRegularFileOnly(t *testing.T) {
 		if got, ok := linked.Notes(); !ok || got != notesHidden {
 			t.Fatal("followed a symlink", got)
 		}
+	}
+}
+
+// In a development copy the notes are $HOME/MEMORY.md, outside the
+// repository, read as they are with nothing created. No copy, home or file
+// says there are no notes yet. A link at the workspaces directory, the
+// copy, home or the file, a hard link, a file that is not regular or a copy
+// others can reach says they could not be shown, never what a link
+// reaches. A review copy reads nothing.
+// Verifies: F1.23.
+func TestNotesDevelopmentCopy(t *testing.T) {
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret")
+	if os.WriteFile(secret, []byte("host-secret\n"), 0600) != nil || os.MkdirAll(filepath.Join(outside, "home"), 0700) != nil ||
+		os.WriteFile(filepath.Join(outside, "home", "MEMORY.md"), []byte("host-secret\n"), 0600) != nil {
+		t.Fatal("cannot write outside")
+	}
+	for i, test := range []struct {
+		change func(root, home string) error
+		want   string
+	}{
+		{nil, notesNone},
+		{func(root, home string) error { return os.RemoveAll(root) }, notesNone},
+		{func(root, home string) error { return os.Remove(home) }, notesNone},
+		{func(root, home string) error { return nil }, notesNone},
+		{func(root, home string) error {
+			return os.WriteFile(filepath.Join(home, "MEMORY.md"), []byte("continue\n"), 0600)
+		}, "continue\n"},
+		{func(root, home string) error {
+			return os.WriteFile(filepath.Join(root, "repo", "MEMORY.md"), []byte("in the repo\n"), 0600)
+		}, notesNone},
+		{func(root, home string) error { return os.Symlink(secret, filepath.Join(home, "MEMORY.md")) }, notesHidden},
+		{func(root, home string) error { return os.Link(secret, filepath.Join(home, "MEMORY.md")) }, notesHidden},
+		{func(root, home string) error { return syscall.Mkfifo(filepath.Join(home, "MEMORY.md"), 0600) }, notesHidden},
+		{func(root, home string) error { return os.Mkdir(filepath.Join(home, "MEMORY.md"), 0700) }, notesHidden},
+		{func(root, home string) error {
+			return errors.Join(os.Remove(home), os.Symlink(filepath.Join(outside, "home"), home))
+		}, notesHidden},
+		{func(root, home string) error {
+			return errors.Join(os.Remove(home), os.WriteFile(home, []byte("host-secret\n"), 0600))
+		}, notesHidden},
+		{func(root, home string) error { return errors.Join(os.RemoveAll(root), os.Symlink(outside, root)) }, notesHidden},
+		{func(root, home string) error {
+			return errors.Join(os.WriteFile(filepath.Join(home, "MEMORY.md"), []byte("continue\n"), 0600), os.Chmod(root, 0755))
+		}, notesHidden},
+	} {
+		dir := t.TempDir()
+		c := Config{Persist: true, Checkout: Checkout{Root: dir, Branch: "main"}}.Bind(dir, sha256.Sum256([]byte("notes")))
+		root := c.store + ".dev"
+		home := filepath.Join(root, "home")
+		if test.change != nil {
+			for _, sub := range []string{"repo", "home", "tmp"} {
+				if os.MkdirAll(filepath.Join(root, sub), 0700) != nil {
+					t.Fatal("cannot make the copy")
+				}
+			}
+			if err := test.change(root, home); err != nil {
+				t.Fatal(i, err)
+			}
+		}
+		if got, ok := c.Notes(); !ok || got != test.want || c.HasNotes() != (got == "continue\n") {
+			t.Errorf("case %d: got %q", i, got)
+		}
+		if _, err := os.Lstat(filepath.Dir(c.store)); test.change == nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("reading the notes created the workspaces")
+		}
+	}
+	// A linked workspaces directory is refused like the container's.
+	dir, redirect := t.TempDir(), t.TempDir()
+	c := Config{Persist: true, Checkout: Checkout{Root: dir, Branch: "main"}}.Bind(dir, sha256.Sum256([]byte("notes")))
+	if os.MkdirAll(filepath.Join(c.store+".dev", "home"), 0700) != nil || os.WriteFile(filepath.Join(c.store+".dev", "home", "MEMORY.md"), []byte("continue\n"), 0600) != nil ||
+		os.Symlink(filepath.Dir(c.store), filepath.Join(redirect, "workspaces")) != nil {
+		t.Fatal("cannot link")
+	}
+	if got, ok := c.Bind(redirect, sha256.Sum256([]byte("notes"))).Notes(); !ok || got != notesHidden {
+		t.Fatal("followed a linked workspaces directory", got)
+	}
+	if got, ok := c.Review("process").Notes(); ok || got != "" {
+		t.Fatal("a review copy read notes")
 	}
 }
 
