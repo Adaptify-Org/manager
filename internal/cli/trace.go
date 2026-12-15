@@ -79,6 +79,9 @@ func printNode(n *stats.Node, indent, branch string) {
 	if n.Failure != "" {
 		fmt.Print(" error=", n.Failure, n.Cause.Text())
 	}
+	if n.Engine != "" {
+		fmt.Print(" engine_output=", n.Engine)
+	}
 	fmt.Println()
 	printAccounting(os.Stdout, n.Run, indent+"    ", true)
 	for i, child := range n.Children {

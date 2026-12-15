@@ -24,10 +24,11 @@ type agentEvents struct {
 	answer   strings.Builder
 	stopped  bool
 	failure  error
-	// seen marks a reply with at least one event, and overflow one past
-	// the size limit.
+	// seen marks a reply with at least one event, overflow one past the
+	// size limit, and reported one with an error event.
 	seen     bool
 	overflow bool
+	reported bool
 }
 
 func (w *agentEvents) Write(p []byte) (int, error) {
@@ -69,6 +70,9 @@ func (w *agentEvents) consume(line []byte) {
 		Result *struct {
 			Error bool `json:"isError"`
 		}
+		// An error event's message, a string or an object, is the
+		// engine's words: it goes only to the operator's private file.
+		Error json.RawMessage
 	}
 	t := w.task
 	w.seen = true
@@ -111,7 +115,12 @@ func (w *agentEvents) consume(line []byte) {
 		}
 		return
 	case "error":
-		w.failure = fail("driver_failed", "engine_error")
+		w.failure, w.reported = fail("driver_failed", "engine_error"), true
+		var text string
+		if json.Unmarshal(e.Error, &text) != nil {
+			text = string(e.Error)
+		}
+		t.words.keep(text)
 		return
 	}
 	if t.BackendID == "" {
@@ -171,6 +180,23 @@ func (w *agentEvents) consume(line []byte) {
 	default:
 		invalid("unknown_event")
 	}
+}
+
+// exited names how the reply of an engine that exited with an error
+// ended: past the size limit, with an error event, part way through its
+// stream, or with no word of its own about the failure.
+func (w *agentEvents) exited() error {
+	switch {
+	case w.overflow:
+		// The one-shot reply has always failed as driver_failed past the
+		// size limit; its cause says so.
+		return fail("driver_failed", "too_large")
+	case w.reported:
+		return fail("driver_failed", "engine_error")
+	case w.seen && !w.stopped:
+		return fail("driver_failed", "no_result")
+	}
+	return fail("driver_failed", "exit")
 }
 
 func (w *agentEvents) result(schema *jsonschema.Resolved) (json.RawMessage, error) {

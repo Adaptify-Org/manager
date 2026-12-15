@@ -248,7 +248,9 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	t.Usage.frame(len(claudeInstruction(envelope.Request.Schema)) + len(body))
 	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]string), calls: make(map[string]bool), shaped: schema != nil}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
+	stderr := captureStderr(cmd)
 	err = cmd.Run()
+	t.words.stderr = stderr()
 	// What the CLI left running, its tool server included, gets the grace
 	// period to finish, so no command outlives the task.
 	if cmd.Process != nil {
@@ -260,6 +262,10 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 		t.Usage.Partial = true
 	}
 	if err != nil && events.failure == nil {
+		// A stream that began ends without its result when the CLI exits.
+		if events.started && !events.done {
+			return nil, fail("driver_failed", "no_result")
+		}
 		return nil, fail("driver_failed", "exit")
 	}
 	return events.result(schema)
@@ -334,6 +340,7 @@ type claudeEvent struct {
 	Error          string
 	Failed         bool `json:"is_error"`
 	Result         string
+	Errors         json.RawMessage
 	Structured     json.RawMessage `json:"structured_output"`
 	Usage          json.RawMessage
 	Cost           float64 `json:"total_cost_usd"`
@@ -541,8 +548,11 @@ func (w *claudeEvents) consume(line []byte) {
 		retried := w.shaped && e.Subtype == "error_max_structured_output_retries"
 		if (e.Failed || e.Subtype != "success") && !retried {
 			w.failure = fail("driver_failed", "engine_error")
+			// The CLI's own account of the error goes only to the
+			// operator's private file.
+			t.words.keep(e.Subtype, e.Result, string(e.Errors))
 			// A signed-out CLI reports success with an error and only this
-			// fixed text. The text itself is never kept.
+			// fixed text. The text itself never reaches the result.
 			if e.Failed && strings.HasPrefix(e.Result, "Not logged in") {
 				w.failure = errLogin
 			}

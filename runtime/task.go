@@ -475,6 +475,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	} else if runErr == nil {
 		task.Remember(result)
 	}
+	if res.Status == "failed" {
+		h.keepEngineWords(res.ProcessID, task.EngineWords())
+	}
 	if res.Status == "succeeded" {
 		task.Record.Answer(result)
 	}

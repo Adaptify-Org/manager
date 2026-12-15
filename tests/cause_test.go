@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -40,7 +42,10 @@ func TestFailureCause(t *testing.T) {
 		data, _ := json.Marshal(map[string]string{"type": "agent_choice", "content": text})
 		return string(data) + "\n"
 	}
-	docker := map[string]string{"empty": "", "cut": start + choice("secret-marker"), "unknown": start + `{"type":"secret-marker"}` + "\n" + choice("x") + stop}
+	// An engine that exits with an error: after an error event, before any
+	// event, or part way through its stream.
+	docker := map[string]string{"empty": "", "cut": start + choice("secret-marker"), "unknown": start + `{"type":"secret-marker"}` + "\n" + choice("x") + stop,
+		"event": start + `{"type":"error","error":"engine-words in its error event"}` + "\n", "broke": "", "half": start + choice("x")}
 	for name, text := range answers {
 		docker[name] = start + choice(text) + stop
 	}
@@ -59,6 +64,8 @@ func TestFailureCause(t *testing.T) {
 		"empty": "", "cut": begin + said("secret-marker"), "unknown": begin + `{"type":"secret-marker","session_id":"SESSION"}` + "\n" + result(`{"verdict":"pass"}`),
 		"missing": begin + result(answers["missing"]), "type": begin + result(answers["type"]), "extra": begin + result(answers["extra"]),
 		"text": begin + said("secret-marker") + result(""), "large": begin + said(answers["large"]),
+		"event": begin + `{"type":"result","subtype":"error_during_execution","session_id":"SESSION","is_error":true,"result":"engine-words in its error event"}` + "\n",
+		"broke": "", "half": begin + said("x"),
 	}
 	missing := failure{"invalid_result", driver.Cause{Reason: "missing", Path: "/verdict"}}
 	common := map[string]failure{
@@ -67,6 +74,9 @@ func TestFailureCause(t *testing.T) {
 		"extra":   {"invalid_result", driver.Cause{Reason: "unexpected", Path: "/"}},
 		"cut":     {"invalid_response", driver.Cause{Reason: "cut_off"}},
 		"unknown": {"invalid_response", driver.Cause{Reason: "unknown_event"}},
+		"event":   {"driver_failed", driver.Cause{Reason: "engine_error"}},
+		"broke":   {"driver_failed", driver.Cause{Reason: "exit"}},
+		"half":    {"driver_failed", driver.Cause{Reason: "no_result"}},
 	}
 	with := func(more map[string]failure) map[string]failure {
 		for name, f := range common {
@@ -74,8 +84,13 @@ func TestFailureCause(t *testing.T) {
 		}
 		return more
 	}
-	pick := `for name in missing type extra text large empty cut unknown; do
-  case "$input" in *"\"prompt\":\"$name\""*) exec sed "s/SESSION/$session/g" "$folder/$name";; esac
+	pick := `for name in missing type extra text large empty cut unknown event broke half; do
+  case "$input" in *"\"prompt\":\"$name\""*)
+    echo "engine-words on stderr for $name" >&2
+    sed "s/SESSION/$session/g" "$folder/$name"
+    case $name in event|broke|half) exit 3;; esac
+    exit;;
+  esac
 done
 exit 9
 `
@@ -156,8 +171,38 @@ connections:
 				t.Fatal(engine.driver, "answer text in", out)
 			}
 		}
+		// What the engine said about its failure reaches only the
+		// operator's file that trace names, never an application.
+		contains(t, s.engineOutput("event"), "engine-words in its error event", "engine-words on stderr for event")
+		contains(t, s.engineOutput("broke"), "engine-words on stderr for broke")
+		for _, out := range append(outputs, s.run("trace", "event", "--json")) {
+			if strings.Contains(out, "engine-words") {
+				t.Fatal(engine.driver, "engine words in", out)
+			}
+		}
 		s.checkPrivate()
 	}
+}
+
+// engineOutput reads the private file that manager trace names for a
+// failed request: the engine's own words, kept in the Manager home.
+func (s sandbox) engineOutput(request string) string {
+	s.t.Helper()
+	m := regexp.MustCompile(`engine_output=(\S+)`).FindStringSubmatch(s.run("trace", request))
+	if m == nil {
+		s.t.Fatal("trace names no engine output for", request)
+	}
+	home, err := filepath.EvalSymlinks(s.home)
+	path, problem := filepath.EvalSymlinks(m[1])
+	info, issue := os.Lstat(m[1])
+	if err != nil || problem != nil || issue != nil || !strings.HasPrefix(path, home+"/") || info.Mode().Perm() != 0600 {
+		s.t.Fatal("engine output is not private to the Manager home", m[1], err, problem, issue)
+	}
+	data, err := os.ReadFile(m[1])
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return string(data)
 }
 
 // A call that Manager's tool server fails names the tool and Manager's own

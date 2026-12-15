@@ -58,8 +58,9 @@ func localJSON(ctx context.Context, dir, method, path string, in, out any) error
 // when the caller disappears. A fixed title prevents a model-generated title.
 // Satisfies: F1.9, S1.3.2.
 type Turn struct {
-	ID    string
-	Close func() error
+	ID     string
+	Close  func() error
+	stderr *tail
 }
 
 var errCleanup = errors.New("session_cleanup_failed")
@@ -84,7 +85,7 @@ func (s *Resident) OpenTurn(process string) (*Turn, error) {
 		_ = os.RemoveAll(wd)
 		return nil, unavailable
 	}
-	turn := &Turn{ID: session.ID, Close: func() error {
+	turn := &Turn{ID: session.ID, stderr: &s.stderr, Close: func() error {
 		defer os.RemoveAll(wd)
 		stop, release := context.WithTimeout(context.Background(), 3*time.Second)
 		defer release()
@@ -111,6 +112,9 @@ func (t *Task) runResident(ctx context.Context, body []byte, schema *jsonschema.
 		return nil, unavailable
 	}
 	defer func() {
+		if err != nil {
+			t.words.stderr = turn.stderr.bytes()
+		}
 		if turn.Close() != nil {
 			result, err = nil, errCleanup
 		}

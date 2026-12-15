@@ -2203,7 +2203,7 @@ prompt or a credential.
 | `invalid_response` | `empty`: no output. `unreadable`: a line that is not an event. `unknown_event`: an event type Manager does not know. `out_of_order`: an event where none can come. `other_session`: an event of another session. `cut_off`: the reply ended before its end. `unfinished`: the engine stopped early or with a call open. `no_answer`: a blank answer. |
 | `tool_failed` | `invalid_arguments`: the arguments did not fit the tool. `interrupted`: the call ended with its task. `unavailable`: the teammate, inbox, board or grant it needs is gone or changed. `failed`: any other error. `unreported`: the engine reported a failure Manager's tool server did not, such as a call the engine refused itself. `tool` names the tool. |
 | `unexpected_tool` | `not_granted`: a tool the run was not granted. `wrong_toolset`: the engine loaded another set of tools. |
-| `driver_failed` | `exit`: the engine exited with an error. `engine_error`: the engine reported an error. `too_large`: a Docker Agent one-shot reply past 2 MiB, which keeps this code where other replies answer `response_too_large`. `disconnected`: the stream broke. `setup`: Manager could not prepare the call. |
+| `driver_failed` | `exit`: the engine exited with an error and no event of its own about it. `engine_error`: the engine reported an error in its stream. `no_result`: the engine exited with an error part way through its stream. `too_large`: a Docker Agent one-shot reply past 2 MiB, which keeps this code where other replies answer `response_too_large`. `disconnected`: the stream broke. `setup`: Manager could not prepare the call. |
 | `response_too_large` | `too_large`. |
 | `init_missing` | `empty`: no output. `out_of_order`: the first event was not the start. |
 
@@ -2211,6 +2211,18 @@ prompt or a credential.
 stands for any array item or any property the schema does not name, and
 a forbidden property points at its object, so a name only the answer holds
 never appears. A path over 512 bytes is left out and the reason stays.
+
+#### What the engine said
+
+When an engine run fails, Manager keeps what the engine itself said about
+it: the end of its stderr and the message of its error event, at most
+16 KiB of each, since only the end explains an error. These words may
+quote a provider's reply or name the account, so they stay in a file of
+mode 0600 beside the Process in the Manager home, and no result, event,
+history or record holds them. `manager trace ID` names the file after the
+failed Process's error, as `engine_output=PATH`. A resident Docker Agent
+server writes one stderr for all its turns, so its file holds the end of
+that stderr at the time of the failure.
 
 ### Local application API
 

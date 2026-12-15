@@ -29,6 +29,9 @@ type Resident struct {
 	Done    <-chan struct{}
 	cancel  context.CancelFunc
 	failed  atomic.Bool
+	// stderr keeps the end of the server's stderr, which a failed turn
+	// copies for the operator. The server's turns share it.
+	stderr tail
 }
 
 var unavailable = errors.New("agent_unavailable")
@@ -225,6 +228,7 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 		args = append(args, "--env-from-file", env)
 	}
 	cmd := c.engine(ctx, dir, append(args, teams)...)
+	cmd.Stderr = &server.stderr
 	if cmd.Start() != nil {
 		return nil, unavailable
 	}

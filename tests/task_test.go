@@ -39,8 +39,16 @@ func (s sandbox) checkPrivate() {
 		if err != nil || !d.Type().IsRegular() {
 			return err
 		}
+		// What an engine said about a failed run stays in its own private
+		// file, which may hold any of it.
+		if strings.HasSuffix(path, ".engine") {
+			if info, err := d.Info(); err != nil || info.Mode().Perm() != 0600 {
+				s.t.Errorf("engine output %s is not private", path)
+			}
+			return nil
+		}
 		b, err := os.ReadFile(path)
-		if bytes.Contains(b, []byte("secret")) || bytes.Contains(b, []byte("private-error")) {
+		if bytes.Contains(b, []byte("secret")) || bytes.Contains(b, []byte("private-error")) || bytes.Contains(b, []byte("engine-words")) {
 			s.t.Errorf("task content leaked to %s", path)
 		}
 		return err
@@ -245,9 +253,11 @@ func TestEngineConnection(t *testing.T) {
 	if r := s.task("chat", chatRequest("bad", "bad"), false); r.Error != "invalid_result" {
 		t.Fatal(r)
 	}
-	if r := s.task("chat", chatRequest("fail", "fail"), false); r.Error != "driver_failed" {
+	// The engine's own words stay in the operator's private file.
+	if r := s.task("chat", chatRequest("fail", "fail"), false); r.Error != "driver_failed" || r.Cause == nil || r.Cause.Reason != "no_result" {
 		t.Fatal(r)
 	}
+	contains(t, s.engineOutput("fail"), "secret-private-error")
 	if r := s.task("chat", body, false); r.Error != "duplicate_request" {
 		t.Fatal(r)
 	}

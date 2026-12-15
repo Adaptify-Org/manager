@@ -2,6 +2,7 @@ package usage
 
 import (
 	"errors"
+	"os"
 
 	"manager/internal/project"
 	"manager/runtime"
@@ -20,6 +21,9 @@ type Trace struct {
 type Node struct {
 	Run
 	Children []*Node `json:"children,omitempty"`
+	// Engine names the private file that keeps the engine's own words
+	// about a failed run. Only the operator's terminal shows it.
+	Engine string `json:"-"`
 }
 
 type lineage map[string]*runtime.Process
@@ -127,6 +131,11 @@ func FindTrace(project project.Project, r runtime.Registry, id string) (*Trace, 
 	var walk func(*runtime.Process) *Node
 	walk = func(p *runtime.Process) *Node {
 		node := &Node{Run: describe(project, *p)}
+		if path := runtime.EnginePath(project.Dir, p.ID); p.Status == "failed" && path != "" {
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+				node.Engine = path
+			}
+		}
 		trace.Totals.count(*p, node.Tokens)
 		for _, child := range children[p.ID] {
 			if child.From != p.Actor {

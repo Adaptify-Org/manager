@@ -37,6 +37,7 @@ type Task struct {
 	profile      connection
 	timeout      time.Duration
 	run          func(context.Context, *os.File) (json.RawMessage, error)
+	words        engineWords
 
 	// notesTeam marks an online Agent team written for tasks that start on
 	// the Actor's notes.
