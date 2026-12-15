@@ -106,7 +106,7 @@ Project names separate registries. They provide no OS isolation.
 | F1.10 | Bind one host-approved profile and reject alternative logins or obsolete drivers. | [Profile tests](../tests/connections_test.go) |
 | F1.11 | Expose reachable peers and one-hop messaging over MCP. Bind the caller to a live Process and check the network and tool grants on each call. | [MCP tests](../tests/messages_test.go) |
 | F1.12 | Route questions between Docker Agent Actors with independent profiles. Allow other clients to attach over stdio for the lifetime of their session. | [Delegation tests](../tests/messages_test.go), [external client checks](../tests/client_test.go), [live team](../examples/providers/) |
-| F1.13 | Stream turns and reconnect to an in-memory conversation. Bind retained context to the original team and selected provider profile. | [Interactive clients](../tests/session_test.go) |
+| F1.13 | Stream turns and reconnect to an in-memory conversation. Bind retained context to the original team and private connection. | [Interactive clients](../tests/session_test.go) |
 | F1.14 | Apply daily token and cost budgets and concurrency limits. A finite task deadline wins over unlimited duration. Agent idle expiry never cuts a task short. | [Task limits](../tests/limits_test.go), [shell timeouts](../internal/shell/duration_test.go), [daily accounting](../runtime/limits_test.go) |
 | F1.15 | Use one task slot per Actor by default. Allow bounded parallel work when configured. | [Parallel tasks](../tests/concurrency_test.go) |
 | F1.16 | Request a message to one teammate and check host policy and approval again at delivery. | [Host checks](../tests/approval_test.go), [expiry](../runtime/permissions_test.go) |
@@ -114,7 +114,7 @@ Project names separate registries. They provide no OS isolation.
 | F1.19, S1.19.1 | Run commands and scripts in the offline shell with bounded output. | [Shell](../tests/shell_test.go), [scripts](../internal/shell/checkpoint_test.go) |
 | S1.19.2, S1.19.3 | Give a runner a live Docker terminal and ask before attaching an additional checkout. | [Profiles and approvals](../tests/terminal_test.go), [Docker Agent](../tests/terminal_engine_test.go) |
 | F1.20, S1.20.1, S1.20.2 | Persist workspace files by runner, isolate concurrent projects and enforce a single writer per runner. | [Workspace](../tests/runner_test.go), [instances](../tests/instances_test.go) |
-| S1.20.3 | [Choose an approved model per turn](../README.md#choose-a-model-per-turn) within the same private Docker Agent profile. Keep the runner and files while separating approvals. | [Runner selection](../tests/selection_engine_test.go), [team generation](../internal/driver/engine_test.go), [binding](../internal/driver/workspace_test.go), [API](../tests/api_test.go) |
+| S1.20.3 | [Choose a model per turn](../README.md#choose-a-model-per-turn) on the approved accounts of one private connection. Keep the runner and files while separating approvals by account and model. | [Runner selection](../tests/selection_engine_test.go), [team generation](../internal/driver/engine_test.go), [binding](../internal/driver/workspace_test.go), [API](../tests/api_test.go) |
 | F1.21, S1.21.1, S1.21.2 | Isolate a development copy, prepare a review handoff and check a candidate. | [Development](../internal/shell/development_test.go), [handoff](../tests/handoff_test.go) |
 | F1.22 | End each Manager tool result a model task receives with its own model calls, context, tokens, cost and time left. | [Meter](../tests/meter_test.go), [format](../runtime/observations_test.go) |
 | F1.23 | Start each model run on the Actor's own untrusted notes from `$HOME/MEMORY.md` in its saved workspace or development copy, or a line saying why none are shown. | [Notes](../tests/notes_test.go), [reading](../internal/shell/notes_test.go) |
@@ -136,10 +136,10 @@ of the migrated application profiles remain open.
 The review Actor uses Role `goldfish` and an Agentfile with `version: 1`
 and `driver: cortexos`. The private file at `manager -p cortexos connection path`
 binds its connection to the operator socket and an application-owned reader.
-This connection lists no providers: a socket makes it a CortexOS binding.
+This connection lists no accounts: a socket makes it a CortexOS binding.
 
 ```yaml
-version: 2
+version: 3
 connections:
   reviews:
     actor: goldfish

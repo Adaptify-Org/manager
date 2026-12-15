@@ -1,9 +1,10 @@
 # Copy to the path printed by manager connection path for this project.
 # Use mode 0600. Replace both placeholders with absolute paths on the host.
 # Supply credentials in the private Docker Agent profile only.
-version: 2
+version: 3
 accounts:
   main:
+    provider: anthropic
     driver: docker-agent
     executable: /absolute/path/to/docker-agent
     config_dir: /absolute/path/to/anthropic-profile
@@ -12,5 +13,4 @@ connections:
     actor: chat
     identity: assistant
     role: chat
-    providers:
-      - {name: claude, account: main, model: anthropic/claude-sonnet-4-5}
+    accounts: [main]

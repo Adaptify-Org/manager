@@ -10,12 +10,14 @@ Use a separate `MANAGER_HOME` for the new build and its clients, then
 register the converted teams. Old connection lists and driver definitions
 are incompatible. Saved workspaces and approvals stay in the old home.
 
-**Upgrading from a version 1 `connections.yaml`**: Manager reads only
-`version: 2` and refuses the old form with `connection_requires_version_2`.
+**Upgrading from a version 1 or 2 `connections.yaml`**: Manager reads only
+`version: 3` and refuses the old forms with `connection_requires_version_3`.
 Nothing is converted. Rewrite the file by hand as the README section
-"Upgrade a version 1 connections.yaml" shows. Saved workspaces and queued
-inbox messages keep their keys, with the exception that section names.
-Restart online Agents and approve remembered requests again.
+"Upgrade to a version 3 connections.yaml" shows. Saved workspaces keep
+their keys; queued inbox messages start a new queue. The connection no
+longer lists models, which was the spend control on a pay-per-token
+account: a request may choose any model of an approved account's
+provider. Restart online Agents and approve remembered requests again.
 
 ```sh
 mkdir -p "$HOME/.local/bin"
@@ -86,8 +88,9 @@ Use `manager -p support connection path` to locate the private host file.
 Use `connections.example.yaml` as its template and set mode `0600`.
 Under `accounts`, set `executable` to the absolute path of `docker-agent`
 and choose a dedicated private directory for `config_dir`. Use
-`driver: docker-agent` in the Agentfile and the account, and the
-Agentfile's `model: provider/model` as the first provider's model.
+`driver: docker-agent` in the Agentfile and the account, and set the
+account's `provider` to the part of the Agentfile's `model: provider/model`
+before the slash.
 If using an API key, put its assignment in `agent.env` there with mode
 `0600`. Manager passes this file to Docker Agent, which can also consult
 its own credential sources. Each Docker Agent instance gets a temporary
@@ -119,22 +122,34 @@ offline. The registration and persistent workspace remain available.
 
 ### Allow model selection
 
-The private `company-chat` connection can list more providers, on the
-same account or on another, such as a `claude` account. Each turn runs on
-its own provider's account. Only add one if it may
-use the runner's conversation, working files and permitted tools.
-Replace the connection's `providers` list in the private file.
+The private `company-chat` connection can list more accounts, one per
+provider login, such as an `openai` account or a `claude` account. Each
+turn runs on an account of its model's provider. Only add one if it may
+use the runner's conversation, working files and permitted tools, and
+if any of its provider's models may run there: the connection names no
+models. Add the account under `accounts` and to the connection's list.
 
 ```yaml
-providers:
-  - {name: claude, account: main, model: anthropic/claude-sonnet-4-5}
-  - {name: codex, account: main, model: openai/gpt-5}
+accounts:
+  main:
+    provider: anthropic
+    # driver, executable and config_dir as before
+  openai:
+    provider: openai
+    driver: docker-agent
+    executable: /absolute/path/to/docker-agent
+    config_dir: /absolute/path/to/openai-profile
+connections:
+  company-chat:
+    # actor, identity and role as before
+    accounts: [main, openai]
 ```
 
-Keep the Agentfile's model first: it is the default. Restart an online Agent
+The Agentfile's model stays the default. Restart an online Agent
 after changing the binding. Check `manager -p support inspect chat --check --json`.
-Choose a provider by name with a top-level `engine` field in a JSON
-request. Omit it for the default. A failed turn never switches providers.
+Choose a model with a top-level `"model": "openai/gpt-5"` in a JSON
+request, and an `account` only to choose among accounts of one provider.
+Omit both for the default. A failed turn never switches accounts.
 
 ## Attach a read-only volume
 

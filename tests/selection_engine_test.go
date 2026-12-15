@@ -54,7 +54,7 @@ func onAccount(turn, account string) string {
 	return strings.Replace(turn, `"input":`, fmt.Sprintf(`"account":%q,"input":`, account), 1)
 }
 
-// AC-0008 keeps a stable runner while a new Process uses another model. A
+// AC-0017 keeps a stable runner while a new Process uses another model. A
 // model runs on the first account of its provider in the operator's order,
 // or on the one the request names, and the old engine field is refused.
 // Verifies: F1.13, S1.20.2, S1.20.3, F1.10.
