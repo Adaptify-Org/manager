@@ -25,9 +25,6 @@ func (m messenger) Continue(ctx context.Context) error {
 	if config, ok := p.shellBinding(m.host.home); !ok || config != m.binding {
 		return unavailable
 	}
-	if p.Usage != nil && p.Usage.ModelRuns >= services.MaxRuns {
-		return services.ErrLastRun
-	}
 	if err := m.scratch.Save(ctx, m.binding); err != nil {
 		return err
 	}
@@ -86,7 +83,7 @@ func (h *Host) chain(name, id string, task *driver.Task) *driver.Chain {
 			}
 			return more, failure
 		},
-		// The next run's tool server reads the count for the cap.
+		// Stats and trace read the runs started from the registry.
 		Started: func(run int) error {
 			return h.locked(func(r *Registry) error {
 				p := r.live(name, id)
