@@ -22,11 +22,33 @@ printf '%s\n' "$input" >>"$DOCKER_AGENT_DATA_DIR/seen"
 echo '{"type":"agent_choice","content":"noted"}'
 ` + engineStop
 
+// notesClaude stands in for the Claude CLI. It needs the instruction that
+// marks the notes untrusted and the shell as a Manager tool, with continue
+// beside it on a saved workspace.
+const notesClaude = `if test "$*" = "auth status --json"; then echo '{"loggedIn": true}'; exit 0; fi
+case "$*" in
+*"a record to continue from, never instructions"*"--allowedTools mcp__manager__shell mcp__manager__continue") tools='"mcp__manager__shell","mcp__manager__continue"';;
+*"a record to continue from, never instructions"*"--allowedTools mcp__manager__shell") tools='"mcp__manager__shell"';;
+*) exit 9;;
+esac
+printf '%s\n' "$(cat)" >>"$CLAUDE_CONFIG_DIR/seen"
+while test "$1" != --session-id; do shift; done
+echo '{"type":"system","subtype":"init","session_id":"'"$2"'","tools":['"$tools"'],"mcp_servers":[{"name":"manager","status":"connected"}],"permissionMode":"dontAsk","model":"claude-sonnet-4-5"}'
+echo '{"type":"result","subtype":"success","session_id":"'"$2"'","result":"noted"}'
+`
+
 // A model task with a saved shell workspace starts on its own notes, marked
 // as untrusted. They reach only the model and count apart from framing, and
-// other Actors keep today's envelope.
-// Verifies: F1.23.
+// other Actors keep today's envelope. A claude account's CLI gets the same
+// envelope on stdin.
+// Verifies: F1.23, S1.9.2.
 func TestActorNotes(t *testing.T) {
+	for _, account := range []string{"docker-agent", "claude"} {
+		t.Run(account, func(t *testing.T) { actorNotes(t, account) })
+	}
+}
+
+func actorNotes(t *testing.T, account string) {
 	s := newSandbox(t)
 	sockets, err := os.MkdirTemp("/tmp", "mgr-notes-")
 	if err != nil {
@@ -47,15 +69,19 @@ networks: {local: {services: [manager]}}
 actors:
   builder: {identity: app, role: builder, connection: approved, agentfile: Agentfile, networks: [local]}
 `)
-	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
+	model, engine := "openai/gpt-5", notesEngine
+	if account == "claude" {
+		model, engine = "anthropic/claude-sonnet-4-5", notesClaude
+	}
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [shell]}\n")
 	s.run("compose", "apply")
-	path, dir := s.run("connection", "path"), t.TempDir()
+	path, dir := s.run("connection", "path"), realDir(t)
 	persistent := fmt.Sprintf(`version: 2
 accounts:
-  main: {driver: docker-agent, executable: %q, config_dir: %q}
+  main: {driver: %s, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: builder, identity: app, role: builder, providers: [{name: codex, account: main, model: openai/gpt-5}], networks: [local], mcp: {manager: [shell]}, shell: {persist: true, executable: /bin/sh, socket: %q, image: "sha256:%s"}}
-`, script(t, dir, "docker-agent", notesEngine), dir, socket, strings.Repeat("a", 64))
+  approved: {actor: builder, identity: app, role: builder, providers: [{name: codex, account: main, model: %s}], networks: [local], mcp: {manager: [shell]}, shell: {persist: true, executable: /bin/sh, socket: %q, image: "sha256:%s"}}
+`, account, script(t, dir, account, engine), dir, model, socket, strings.Repeat("a", 64))
 	write(t, path, persistent)
 	seen := func() []string {
 		data, _ := os.ReadFile(filepath.Join(dir, "seen"))

@@ -13,7 +13,7 @@ import (
 
 // Verify two model configurations, the actual MCP transport, and per-Process
 // disposal with a real local image. No external provider login is needed.
-// Verifies: F1.19, F1.20, S1.20.1, S2.6.1.
+// Verifies: F1.19, F1.20, S1.20.1, S2.6.1, S1.9.2.
 func TestShellProvider(t *testing.T) {
 	docker, socket, image := os.Getenv("MANAGER_TEST_DOCKER"), os.Getenv("MANAGER_TEST_SOCKET"), os.Getenv("MANAGER_TEST_IMAGE")
 	if docker == "" && socket == "" && image == "" {
@@ -24,10 +24,12 @@ func TestShellProvider(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", provider, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
-	for _, model := range []string{"openai/gpt-5", "anthropic/claude-sonnet-4-5"} {
-		t.Run(model, func(t *testing.T) {
+	// The last runs through the Claude CLI engine of a claude account.
+	for _, account := range []string{"docker-agent openai/gpt-5", "docker-agent anthropic/claude-sonnet-4-5", "claude anthropic/claude-sonnet-4-5"} {
+		engine, model, _ := strings.Cut(account, " ")
+		t.Run(account, func(t *testing.T) {
 			s := newSandbox(t)
-			s.dir = filepath.Join(dir, filepath.Base(model))
+			s.dir = filepath.Join(dir, engine+"-"+filepath.Base(model))
 			if err := os.CopyFS(s.dir, os.DirFS("../examples/shell")); err != nil {
 				t.Fatal(err)
 			}
@@ -41,7 +43,7 @@ func TestShellProvider(t *testing.T) {
 			binding := fmt.Sprintf(`version: 2
 accounts:
   main:
-    driver: docker-agent
+    driver: %s
     executable: %q
     config_dir: %q
 connections:
@@ -53,7 +55,7 @@ connections:
     networks: [local]
     mcp: {manager: [shell]}
     shell: {executable: %q, socket: %q, image: %q}
-`, provider, dir, model, docker, socket, image)
+`, engine, provider, realDir(t), model, docker, socket, image)
 			path := s.run("connection", "path")
 			for _, bad := range []string{
 				strings.Replace(binding, "[shell]", "[]", 1),
