@@ -103,15 +103,17 @@ func TestThemeFailedCommand(t *testing.T) {
 }
 
 // A refusal shows its first line red and what to do instead in the
-// default face.
+// default face. A notice that the conversation was lost shows amber.
 // Verifies: S1.13.1.
 func TestThemeRefusal(t *testing.T) {
 	th, _, err, _ := testTheme()
 	th.event(sessionEvent{Type: "result", TaskResponse: runtime.TaskResponse{Status: "refused", Error: "host_shell_refused", Cause: &driver.Cause{Reason: "foreground"}}})
-	th.event(sessionEvent{Type: "result", TaskResponse: runtime.TaskResponse{Status: "failed", Error: "provider_failed"}})
+	th.event(sessionEvent{Type: "notice", Text: "conversation lost: the Claude CLI could not continue it\x1b[2K"})
+	th.event(sessionEvent{Type: "result", TaskResponse: runtime.TaskResponse{Status: "failed", Error: "driver_failed"}})
 	if got, want := err.String(), "\x1b[31m✗ host_shell_refused cause=foreground\x1b[0m\n"+
 		"talk to it in manager session ACTOR on your own terminal, without --json, --detach or --resume\n\n"+
-		"\x1b[31m✗ provider_failed\x1b[0m\n\n"; got != want {
+		"\x1b[33mconversation lost: the Claude CLI could not continue it\\x1b[2K\x1b[0m\n"+
+		"\x1b[31m✗ driver_failed\x1b[0m\n\n"; got != want {
 		t.Errorf("stderr:\n got %q\nwant %q", got, want)
 	}
 }

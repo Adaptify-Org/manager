@@ -88,10 +88,15 @@ func TestHostShellNames(t *testing.T) {
 			s, path, login, folder, env := hostSandbox(t)
 			write(t, path, strings.Replace(read(t, path), "driver: claude", "driver: "+engine, 1))
 			var out bytes.Buffer
-			cmd := talk(t.Context(), s, folder, env, &out)
-			cmd.Stdin = strings.NewReader("host fixture names\nhost fixture names again\n")
-			if err := cmd.Run(); err != nil {
-				t.Fatal(err, out.String())
+			// Each turn is the first of its own session: on a Claude CLI
+			// account a later turn of one session continues the CLI's
+			// conversation, which already holds the notes and record line.
+			for _, line := range []string{"host fixture names\n", "host fixture names again\n"} {
+				cmd := talk(t.Context(), s, folder, env, &out)
+				cmd.Stdin = strings.NewReader(line)
+				if err := cmd.Run(); err != nil {
+					t.Fatal(err, out.String())
+				}
 			}
 			record := `^\d{8}T\d{6}\.\d{3}Z-[0-9A-Z]+\.txt$`
 			inOrder(t, out.String(), `^exit=0$`, record, meterPattern, `^exit=0$`, record, record, meterPattern)

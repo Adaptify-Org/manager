@@ -42,14 +42,26 @@ func (h *Host) Session(name, id string) (*Session, error) {
 // OperatorSession opens a conversation the operator holds in the
 // foreground of a terminal, in text mode, started in the folder at names.
 // Only manager session without --json, --detach or --resume calls it, and
-// it is the one way in for an Actor with a host shell.
-// Satisfies: S1.21.5.
+// it is the one way in for an Actor with a host shell. On a Claude CLI
+// account the CLI keeps this conversation between turns, until End.
+// Satisfies: S1.21.5, F1.13.
 func (h *Host) OperatorSession(name, id string, at shell.Operator) (*Session, error) {
 	s, err := h.session(name, id, true)
 	if err == nil {
 		s.operator = &at
+		s.stream.Conversation = true
 	}
 	return s, err
+}
+
+// End removes what the Claude CLI stored of the session's conversation,
+// once no turn runs. The caller calls it when the session ends, for any
+// reason. It says what it could not remove and why.
+// Satisfies: F1.13.
+func (s *Session) End() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stream.End()
 }
 
 func (h *Host) session(name, id string, foreground bool) (*Session, error) {

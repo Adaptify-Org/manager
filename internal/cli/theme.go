@@ -71,8 +71,8 @@ func terminalWidth() int {
 
 // theme draws a text session on a terminal: the answer after an accent
 // bullet in the default face, with the Markdown models write rendered a
-// line at a time, each tool call as one dim line with its outcome, a dim
-// footer of what the turn cost, and one status line, redrawn in place
+// line at a time, each tool call as one dim line with its outcome, a
+// notice amber, a dim footer of what the turn cost, and one status line, redrawn in place
 // while the turn works and cleared before anything else is printed. Text
 // from a model or a run goes through visible first, so the theme's own
 // escapes are the only ones on screen. A nil theme draws nothing.
@@ -245,6 +245,11 @@ func (t *theme) event(e sessionEvent) {
 	case "exit":
 		t.flush()
 		t.finish(e.Text)
+	case "notice":
+		// A warning: the conversation was lost or ended, and the next
+		// turn starts a new one.
+		t.flush()
+		t.toolLine(t.warn(visible(e.Text)))
 	case "delta":
 		t.preview.WriteString(e.Text)
 		t.partial += e.Text

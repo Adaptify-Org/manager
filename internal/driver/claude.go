@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"os/user"
@@ -216,8 +214,12 @@ func (c connection) claudeInstruction(schema json.RawMessage) string {
 
 // claudeArgs uses only Manager constants, the profile's model and the
 // Process grants, and the request's schema for the CLI's structured
-// output. Settings, slash commands, other MCP servers, Chrome, permission
-// prompts and session storage stay off with or without tools.
+// output. Settings, slash commands, other MCP servers, Chrome and
+// permission prompts stay off with or without tools. Session storage stays
+// off too, except in a conversation of the operator's text session: its
+// first turn stores the conversation under Manager's own id, and a later
+// turn resumes it by that id alone, with every other argument as before.
+// Satisfies: S1.9.2.
 func (t *Task) claudeArgs(session string, schema json.RawMessage) ([]string, error) {
 	servers := map[string]any{}
 	if m := t.MCP; len(m.Tools) > 0 {
@@ -227,11 +229,18 @@ func (t *Task) claudeArgs(session string, schema json.RawMessage) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"-p", "--model", t.claudeModel(), "--system-prompt", t.profile.claudeInstruction(schema),
+	stored := []string{"--no-session-persistence", "--session-id", session}
+	switch {
+	case t.conv != nil && t.resume:
+		stored = []string{"--resume", session}
+	case t.conv != nil:
+		stored = []string{"--session-id", session}
+	}
+	args := append([]string{"-p", "--model", t.claudeModel(), "--system-prompt", t.profile.claudeInstruction(schema),
 		"--restricted", "--tools", "", "--disallowedTools", claudeDenied, "--disable-slash-commands", "--no-chrome",
-		"--strict-mcp-config", "--mcp-config", string(config), "--setting-sources", "", "--no-session-persistence",
-		"--session-id", session, "--permission-mode", "dontAsk", "--permission-prompts", "none",
-		"--output-format", "stream-json", "--verbose", "--include-hook-events"}
+		"--strict-mcp-config", "--mcp-config", string(config), "--setting-sources", ""}, stored...)
+	args = append(args, "--permission-mode", "dontAsk", "--permission-prompts", "none",
+		"--output-format", "stream-json", "--verbose", "--include-hook-events")
 	if len(schema) > 0 {
 		args = append(args, "--json-schema", string(schema))
 	}
@@ -258,15 +267,20 @@ func claudeInput(body []byte) []byte {
 }
 
 func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schema *jsonschema.Resolved) (answer json.RawMessage, err error) {
-	dir, err := os.MkdirTemp("", "manager-task-")
-	if err != nil {
-		return nil, errors.New("workspace_failed")
+	// A conversation's runs share its id and working folder; any other run
+	// has its own.
+	parent, c := ctx, t.conv
+	defer func() { t.settle(parent.Err() != nil, err) }()
+	dir := ""
+	if c != nil {
+		dir, t.BackendID = c.dir, c.id
+	} else {
+		if dir, err = os.MkdirTemp("", "manager-task-"); err != nil {
+			return nil, errors.New("workspace_failed")
+		}
+		defer os.RemoveAll(dir)
+		t.BackendID = newSessionID()
 	}
-	defer os.RemoveAll(dir)
-	var id [16]byte
-	_, _ = rand.Read(id[:])
-	id[6], id[8] = id[6]&0x0f|0x40, id[8]&0x3f|0x80
-	t.BackendID = fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 	// The CLI gets the schema as the envelope carries it to the model.
 	var envelope struct {
 		Request struct{ Schema json.RawMessage }
@@ -284,14 +298,20 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	if err != nil {
 		return nil, err
 	}
-	// An Actor that starts on its notes keeps its own context, so the CLI's
-	// automatic compaction is off for it alone.
-	if t.onNotes() {
+	// A conversation goes into the Actor's own project folder, so one
+	// Actor's session can never continue another's, and the CLI's
+	// automatic compaction stays on: the conversation goes on past one
+	// context. A fresh run of an Actor that starts on its notes keeps its
+	// own context, so compaction is off for it alone.
+	if c != nil {
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_PROJECT_DIR_NAME="+c.folder)
+	} else if t.onNotes() {
 		cmd.Env = append(cmd.Env, "DISABLE_AUTO_COMPACT=1")
 	}
 	body = claudeInput(body)
 	t.Usage.frame(len(t.profile.claudeInstruction(envelope.Request.Schema)) + len(body))
-	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]string), calls: make(map[string]bool), shaped: schema != nil}
+	events := &claudeEvents{task: t, stop: stop, pending: make(map[string]string), calls: make(map[string]bool), shaped: schema != nil,
+		conversation: c != nil, resume: t.resume}
 	cmd.Stdin, cmd.Stdout, cmd.ExtraFiles = bytes.NewReader(body), events, []*os.File{lease}
 	stderr := captureStderr(cmd)
 	// Its words are read once the run's group has ended, below.
@@ -309,6 +329,13 @@ func (t *Task) runClaude(ctx context.Context, lease *os.File, body []byte, schem
 	// tokens and any cost, so it stays marked partial.
 	if !events.done && t.Usage != nil && t.Usage.ModelCalls > 0 {
 		t.Usage.Partial = true
+	}
+	// A CLI that cannot resume the conversation, such as one that no
+	// longer has it, exits by itself before its first event. A stop or a
+	// timeout that ends it first answers as it does for any run, and keeps
+	// the conversation.
+	if t.resume && !events.started && events.failure == nil && parent.Err() == nil {
+		return nil, fail("driver_failed", "conversation_lost")
 	}
 	if err != nil && events.failure == nil {
 		// A stream that began ends without its result when the CLI exits.
@@ -342,6 +369,9 @@ type claudeEvents struct {
 	// shaped marks a run with a schema: its answer is the CLI's structured
 	// output, never the model's text.
 	shaped bool
+	// conversation marks a run of a conversation the CLI stores, and
+	// resume one that continues it.
+	conversation, resume bool
 }
 
 func (w *claudeEvents) Write(p []byte) (int, error) {
@@ -489,15 +519,18 @@ func (w *claudeEvents) consume(line []byte) {
 	}
 	if !w.started {
 		w.started = true
-		if e.Type != "system" || e.Subtype != "init" {
+		switch {
+		case e.Type != "system" || e.Subtype != "init":
 			w.failure = fail("init_missing", "out_of_order")
-		} else {
+		case w.conversation && e.Session != t.BackendID:
+			w.other()
+		default:
 			w.failure = w.checkInit(e)
 		}
 		return
 	}
 	if e.Session != "" && e.Session != t.BackendID {
-		invalid("other_session")
+		w.other()
 		return
 	}
 	switch e.Type {
@@ -575,7 +608,7 @@ func (w *claudeEvents) consume(line []byte) {
 		}
 	case "result":
 		if e.Session != t.BackendID {
-			invalid("other_session")
+			w.other()
 			return
 		}
 		if len(w.pending) != 0 {
@@ -583,13 +616,18 @@ func (w *claudeEvents) consume(line []byte) {
 			return
 		}
 		w.done = true
-		// The cumulative total replaces the running sum of model calls.
+		// The run's total replaces the running sum of its model calls. A
+		// resumed run may report the conversation's total instead: it is
+		// this run's own only when its input is the sum of this run's
+		// calls, and otherwise those calls' sums stay.
 		if len(e.Usage) != 0 {
 			var total Usage
 			total.report(claudeReading(e.Usage, e.Cost, false))
-			t.Usage.Tokens, t.Usage.InvalidCounters = total.Tokens, total.InvalidCounters
+			if !w.resume || w.ownTotals(total.Tokens) {
+				t.Usage.Tokens, t.Usage.InvalidCounters = total.Tokens, total.InvalidCounters
+			}
 			if total.CostUSD != nil {
-				t.Usage.CostUSD = total.CostUSD
+				t.Usage.CostUSD = w.ownCost(*total.CostUSD)
 			}
 		}
 		// Past the CLI's own retries a shaped run has no answer, and fails
@@ -605,6 +643,11 @@ func (w *claudeEvents) consume(line []byte) {
 			if e.Failed && strings.HasPrefix(e.Result, "Not logged in") {
 				w.failure = errLogin
 			}
+			// A conversation past the model's context fails with this
+			// fixed text, and no later turn of it could succeed.
+			if w.conversation && strings.HasPrefix(e.Result, "Prompt is too long") {
+				w.failure = fail("driver_failed", "conversation_too_long")
+			}
 		}
 		w.answer = e.Result
 		if w.shaped {
@@ -616,6 +659,42 @@ func (w *claudeEvents) consume(line []byte) {
 	default:
 		invalid("unknown_event")
 	}
+}
+
+// other fails a run on an event of another session. In a conversation it
+// means the CLI did not continue Manager's own, which is lost.
+func (w *claudeEvents) other() {
+	if w.conversation {
+		w.failure = fail("driver_failed", "conversation_lost")
+	} else {
+		w.failure = fail("invalid_response", "other_session")
+	}
+}
+
+// ownTotals reports whether a resumed run's reported totals are its own:
+// their input, cache reads and writes included, is the sum of this run's
+// model calls.
+func (w *claudeEvents) ownTotals(total *Tokens) bool {
+	calls := w.task.Usage.Tokens
+	return total != nil && calls != nil && !w.task.Usage.InvalidCounters && total.Input == calls.Input
+}
+
+// ownCost is a run's own share of the total cost the CLI reports. A fresh
+// run's total is its own. A conversation's run takes the total less the
+// last total the CLI reported, never below zero: a smaller total is this
+// run's alone, as a CLI that restored no earlier cost reports it.
+// Satisfies: F1.14, S1.9.2.
+func (w *claudeEvents) ownCost(total float64) *float64 {
+	c := w.task.conv
+	if c == nil {
+		return &total
+	}
+	own := total
+	if total >= c.cost {
+		own = total - c.cost
+	}
+	c.cost = total
+	return &own
 }
 
 func (w *claudeEvents) result(schema *jsonschema.Resolved) (json.RawMessage, error) {
