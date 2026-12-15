@@ -318,6 +318,21 @@ connections:
 	if len(unchecked.Candidate) != 40 || unchecked.Checks != "not_run" || unchecked.ChangeID != broken.ChangeID || string(unchecked.Result) != `"isolated"` {
 		t.Fatal(unchecked)
 	}
+	// A path the fixed checks cannot check answers unsupported_path and no
+	// candidate by default. Asked for no checks, it gets one with not_run.
+	other := strings.Repeat("9", 64)
+	odd := s.task("builder", strings.NewReplacer(`"build"`, `"odd"`, red, other, "handoff fixture", "unsupported handoff fixture").Replace(capture), true)
+	if len(odd.ChangeID) != 64 {
+		t.Fatal(odd)
+	}
+	oddCheck := strings.NewReplacer(`"checked"`, `"odd-checked"`, first.ProcessID, odd.ProcessID, red, other, first.ChangeID, odd.ChangeID).Replace(verify)
+	if got := s.task("builder", oddCheck, true); got.Candidate != "" || got.Checks != "unsupported_path" || got.ChangeID != odd.ChangeID {
+		t.Fatal(got)
+	}
+	oddNone := strings.Replace(oddCheck, `"odd-checked"`, `"odd-unchecked","checks":"none"`, 1)
+	if got := s.task("builder", oddNone, true); len(got.Candidate) != 40 || got.Checks != "not_run" || got.ChangeID != odd.ChangeID {
+		t.Fatal(got)
+	}
 	type entry struct {
 		RequestID string `json:"request_id"`
 		Handoff   struct{ Candidate, Checks string }
@@ -326,14 +341,22 @@ connections:
 	if err := json.Unmarshal([]byte(s.run("history", "builder")), &history); err != nil {
 		t.Fatal(err)
 	}
-	if i := slices.IndexFunc(history, func(p entry) bool { return p.RequestID == "unchecked" }); i < 0 ||
-		history[i].Handoff.Candidate != unchecked.Candidate || history[i].Handoff.Checks != "not_run" {
+	if i := slices.IndexFunc(history, func(p entry) bool { return p.RequestID == "unchecked" }); i < 0 || history[i].Handoff.Candidate != unchecked.Candidate {
 		t.Fatal("history", history)
 	}
-	var traced struct{ Root struct{ Checks string } }
-	if err := json.Unmarshal([]byte(s.run("trace", "unchecked", "--json")), &traced); err != nil || traced.Root.Checks != "not_run" ||
-		!strings.Contains(s.run("trace", "unchecked"), " checks=not_run") {
-		t.Fatal("trace", traced, err)
+	// History and trace show the word each review that asked for a
+	// candidate answered, with Manager's fixed checks or without.
+	for request, word := range map[string]string{
+		"checked": "passed", "broken-checked": "checks_failed", "unchecked": "not_run", "odd-checked": "unsupported_path", "odd-unchecked": "not_run",
+	} {
+		if i := slices.IndexFunc(history, func(p entry) bool { return p.RequestID == request }); i < 0 || history[i].Handoff.Checks != word {
+			t.Fatal("history", request, history)
+		}
+		var traced struct{ Root struct{ Checks string } }
+		if err := json.Unmarshal([]byte(s.run("trace", request, "--json")), &traced); err != nil || traced.Root.Checks != word ||
+			!strings.Contains(s.run("trace", request), " checks="+word) {
+			t.Fatal("trace", request, traced, err)
+		}
 	}
 	if raw := s.run("candidate", unchecked.Candidate, filepath.Join(realDir(t), "unchecked.bundle")); !strings.Contains(raw, `"status":"succeeded"`) {
 		t.Fatal(raw)

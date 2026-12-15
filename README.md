@@ -1080,6 +1080,11 @@ with the task's own time limit, none for a task without one, before the
 reviewer starts; Manager's own Git steps each end after 30 seconds only
 if Git hangs.
 On success, `checks` is `passed` and `candidate` names a private commit.
+Otherwise `candidate` is empty and `checks` names what stopped it, such as
+`checks_failed` or `unsupported_path`, a changed path these checks cannot
+check; to take that change, ask again with `checks: "none"` below and check
+it yourself. `manager history` and `manager trace` show the `checks` word of
+every review that asked for a candidate and succeeded.
 Take its Git bundle with `manager -p PROJECT candidate CANDIDATE FILE`.
 Its `refs/heads/candidate` is based on the original project commit,
 which a repository fetching it must already have.
