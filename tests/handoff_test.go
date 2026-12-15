@@ -322,17 +322,20 @@ connections:
 		strings.Replace(check, red, blue, 1), strings.Replace(check, blue, red, 1),
 		strings.Replace(check, first.ChangeID, red, 1), strings.Replace(check, `"app"`, `"other"`, 1),
 	} {
+		// Another workspace, runner, change or project answers as an
+		// unknown change, so no refusal tells which exists.
 		got := s.task("builder", strings.Replace(bad, `"review","project"`, fmt.Sprintf(`"bad-%d","project"`, i), 1), false)
-		if got.Error != "handoff_unavailable" || got.ProcessID != "" {
-			t.Fatal(got)
+		if got.Error != "handoff_unavailable" || got.ProcessID != "" || got.Cause == nil || got.Cause.Reason != "unknown_change" {
+			t.Fatal(i, got, got.Cause)
 		}
 	}
 	// An unknown previous change is refused before admission. The refusal is
 	// no turn of the runner, so the source change stays reviewable.
 	processes := len(s.registry().Processes)
 	wrong := strings.Replace(capture, `"build"`, `"mismatch","previous_change":"`+red+`"`, 1)
-	if result := s.task("builder", wrong, false); result.Error != "handoff_unavailable" || result.Status != "refused" || result.ProcessID != "" {
-		t.Error("run admitted a wrong previous change", result)
+	if result := s.task("builder", wrong, false); result.Error != "handoff_unavailable" || result.Status != "refused" || result.ProcessID != "" ||
+		result.Cause == nil || result.Cause.Reason != "stale" {
+		t.Error("run admitted a wrong previous change", result, result.Cause)
 	}
 	if got := submit(strings.Replace(wrong, "mismatch", "api-mismatch", 1), ""); got.Error != "handoff_unavailable" || got.Status != "refused" || got.ProcessID != "" {
 		t.Error("api admitted a wrong previous change", got)
@@ -345,8 +348,9 @@ connections:
 	}
 	later := strings.Replace(capture, `"build"`, `"later","previous_change":"`+first.ChangeID+`"`, 1)
 	s.task("builder", strings.Replace(later, "handoff fixture", "skip handoff fixture", 1), true)
-	if got := s.task("builder", strings.Replace(check, `"review","project"`, `"stale","project"`, 1), false); got.Error != "handoff_unavailable" {
-		t.Fatal(got)
+	if got := s.task("builder", strings.Replace(check, `"review","project"`, `"stale","project"`, 1), false); got.Error != "handoff_unavailable" ||
+		got.Cause == nil || got.Cause.Reason != "unknown_change" {
+		t.Fatal(got, got.Cause)
 	}
 	// A session turn captures like a one-shot task, and a one-shot review
 	// takes its change. A session turn that asks for a review or checks,
@@ -380,8 +384,8 @@ connections:
 	verifyOnly := fmt.Sprintf(`{"version":1,"request_id":"chat-verify","verify_changes":true,"project":"app","workspace_id":%q,"input":{"prompt":"git diff --cached handoff fixture"}}`, blue)
 	reviewCapture := strings.Replace(chatReview, `"chat-review"`, `"chat-review-capture","capture_changes":true`, 1)
 	for _, got := range s.converse("builder", verifyOnly, reviewCapture, chatReview) {
-		if got.Error != "handoff_unavailable" || got.ProcessID != "" {
-			t.Fatal(got)
+		if got.Error != "handoff_unavailable" || got.ProcessID != "" || got.Cause == nil || got.Cause.Reason != "request" {
+			t.Fatal(got, got.Cause)
 		}
 	}
 	if got := s.task("builder", chatReview, true); got.ChangeID != turn.ChangeID || string(got.Result) != `"isolated"` {

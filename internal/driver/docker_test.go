@@ -56,7 +56,7 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 			c.Model = model
 		}
 		if err := c.ready(ctx); err != nil {
-			return err.Error()
+			return err.Error() + CauseOf(err).Text()
 		}
 		return "ready"
 	}
@@ -81,19 +81,19 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 		{"all found with exit 1", "", report(needs("true", "true"), elsewhere) + "; exit 1", "ready"},
 		{"mixed", "", report(needs("true", "false"), "") + "; exit 1", "login_required"},
 		{"needs none", "dmr/ai/qwen3", report("", elsewhere) + "; exit 1", "ready"},
-		{"nothing to find", "", report("", elsewhere) + "; exit 1", "engine_unavailable"},
-		{"unknown provider", "nosuch/model", report("", elsewhere) + "; exit 1", "engine_unavailable"},
-		{"unloadable file", "", "echo 'Error: reading config file' >&2; exit 1", "engine_unavailable"},
-		{"empty agent file", "", `echo '{"agent_file":{},"issues":["no usable model"]}'; exit 1`, "engine_unavailable"},
-		{"another file", "", `echo '{"agent_file":{"ref":"other.yaml"` + needs("true") + `}}'`, "engine_unavailable"},
-		{"tool error", "", report(needs("true")+`,"tool_check_error":"tool env preflight"`, ""), "engine_unavailable"},
-		{"issue on the file", "", report(needs("true"), `,"issues":["'"$team"' cannot run"]`) + "; exit 1", "engine_unavailable"},
-		{"unreadable", "", "echo secret-output", "engine_unavailable"},
-		{"partial", "", report(needs("true"), "") + " | head -c 80", "engine_unavailable"},
-		{"no agent file", "", `echo '{"providers":[]}'`, "engine_unavailable"},
-		{"no found flag", "", report(`,"requirements":[{"env_var":"X"}]`, ""), "engine_unavailable"},
-		{"crashed", "", report(needs("true"), "") + "; exit 2", "engine_unavailable"},
-		{"too large", "", "head -c 3000000 /dev/zero | tr '\\0' ' '; " + report(needs("true"), ""), "engine_unavailable"},
+		{"nothing to find", "", report("", elsewhere) + "; exit 1", "engine_unavailable cause=no_credential"},
+		{"unknown provider", "nosuch/model", report("", elsewhere) + "; exit 1", "engine_unavailable cause=no_credential"},
+		{"unloadable file", "", "echo 'Error: reading config file' >&2; exit 1", "engine_unavailable cause=check_failed"},
+		{"empty agent file", "", `echo '{"agent_file":{},"issues":["no usable model"]}'; exit 1`, "engine_unavailable cause=check_failed"},
+		{"another file", "", `echo '{"agent_file":{"ref":"other.yaml"` + needs("true") + `}}'`, "engine_unavailable cause=check_failed"},
+		{"tool error", "", report(needs("true")+`,"tool_check_error":"tool env preflight"`, ""), "engine_unavailable cause=check_failed"},
+		{"issue on the file", "", report(needs("true"), `,"issues":["'"$team"' cannot run"]`) + "; exit 1", "engine_unavailable cause=check_failed"},
+		{"unreadable", "", "echo secret-output", "engine_unavailable cause=check_failed"},
+		{"partial", "", report(needs("true"), "") + " | head -c 80", "engine_unavailable cause=check_failed"},
+		{"no agent file", "", `echo '{"providers":[]}'`, "engine_unavailable cause=check_failed"},
+		{"no found flag", "", report(`,"requirements":[{"env_var":"X"}]`, ""), "engine_unavailable cause=check_failed"},
+		{"crashed", "", report(needs("true"), "") + "; exit 2", "engine_unavailable cause=check_failed"},
+		{"too large", "", "head -c 3000000 /dev/zero | tr '\\0' ' '; " + report(needs("true"), ""), "engine_unavailable cause=check_failed"},
 		{"slow", "", "exec sleep 15", "check_interrupted"},
 	} {
 		wait := 5 * time.Second
@@ -145,7 +145,7 @@ env >"$DOCKER_AGENT_DATA_DIR/environment"
 	if err := os.Remove(filepath.Join(dir, "args")); err != nil {
 		t.Fatal(err)
 	}
-	if got := check("", report(needs("true"), ""), 5*time.Second); got != "engine_unavailable" {
+	if got := check("", report(needs("true"), ""), 5*time.Second); got != "engine_unavailable cause=check_failed" {
 		t.Fatal("unsafe agent.env", got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "args")); !os.IsNotExist(err) {

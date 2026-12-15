@@ -86,24 +86,35 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		System string          `json:"system,omitempty"`
 		Schema json.RawMessage `json:"schema,omitempty"`
 	}
-	if !decode(input, &q) || strings.TrimSpace(q.Prompt) == "" {
-		return nil, errors.New("invalid_input")
+	if !decode(input, &q) {
+		return nil, fail("invalid_input", "fields")
+	}
+	if strings.TrimSpace(q.Prompt) == "" {
+		return nil, fail("invalid_input", "prompt")
 	}
 	if a.Agent.Driver == "cortexos" && (q.System != "" || q.Schema != nil) {
-		return nil, errors.New("invalid_input")
+		return nil, fail("invalid_input", "unsupported")
 	}
 	var schema *jsonschema.Resolved
 	if q.Schema != nil {
 		var s jsonschema.Schema
 		var raw any
-		if q.Schema[0] != '{' || len(q.Schema) > 65536 || json.Unmarshal(q.Schema, &raw) != nil ||
-			!inlineSchema(raw, 0) || json.Unmarshal(q.Schema, &s) != nil {
-			return nil, errors.New("invalid_schema")
+		switch {
+		case q.Schema[0] != '{':
+			return nil, fail("invalid_schema", "not_object")
+		case len(q.Schema) > 65536:
+			return nil, fail("invalid_schema", "too_large")
+		case json.Unmarshal(q.Schema, &raw) != nil:
+			return nil, fail("invalid_schema", "not_object")
+		case !inlineSchema(raw, 0):
+			return nil, fail("invalid_schema", "not_inline")
+		case json.Unmarshal(q.Schema, &s) != nil:
+			return nil, fail("invalid_schema", "keyword")
 		}
 		var err error
 		schema, err = s.Resolve(nil)
 		if err != nil {
-			return nil, errors.New("invalid_schema")
+			return nil, fail("invalid_schema", "keyword")
 		}
 	}
 	approved, err := load(home, name, a)

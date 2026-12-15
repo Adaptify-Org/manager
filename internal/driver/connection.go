@@ -69,18 +69,18 @@ type account struct {
 func (c *connection) resolve(accounts map[string]account) error {
 	if len(c.Providers) == 0 {
 		if c.Socket == "" {
-			return errors.New("connection_invalid")
+			return fail("connection_invalid", "provider")
 		}
 		c.Driver = "cortexos"
 		return nil
 	}
 	if c.Socket != "" || c.AnswerReader != "" {
-		return errors.New("connection_invalid")
+		return fail("connection_invalid", "provider")
 	}
 	c.logins = make(map[string]account)
 	for _, p := range c.Providers {
 		if p.Model == "" {
-			return errors.New("connection_invalid")
+			return fail("connection_invalid", "provider")
 		}
 		login, ok := accounts[p.Account]
 		if !ok {
@@ -113,7 +113,7 @@ func readConnections(home string) (connectionsFile, error) {
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 ||
 		info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return file, errors.New("connection_unsafe")
+		return file, fail("connection_unsafe", "file")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 65537))
 	if err != nil {
@@ -129,7 +129,7 @@ func readConnections(home string) (connectionsFile, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if dec.Decode(&file) != nil || file.Version != 2 || dec.Decode(new(any)) != io.EOF {
-		return file, errors.New("connection_invalid")
+		return file, fail("connection_invalid", "format")
 	}
 	return file, nil
 }
@@ -141,10 +141,11 @@ func load(home, name string, a agent.Actor) (connection, error) {
 	}
 
 	// Resolve only the Actor's own connection, so that no refusal describes
-	// how another Actor's connection is set up.
+	// how another Actor's connection is set up. A missing connection and one
+	// for another Actor, identity or role answer alike.
 	c, ok := file.Connections[a.Connection]
 	if !ok || c.Actor != name || c.Identity != a.Identity || c.Role != a.Role {
-		return connection{}, errors.New("connection_denied")
+		return connection{}, fail("connection_denied", "unmatched")
 	}
 	if err := c.resolve(file.Accounts); err != nil {
 		return connection{}, err
@@ -154,24 +155,27 @@ func load(home, name string, a agent.Actor) (connection, error) {
 	engine := func(driver string) bool {
 		return driver == a.Agent.Driver || driver == "claude" && a.Agent.Driver == "docker-agent"
 	}
-	if !engine(c.Driver) || c.Model != a.Agent.Model {
-		return connection{}, errors.New("connection_denied")
+	if !engine(c.Driver) {
+		return connection{}, fail("connection_denied", "engine")
+	}
+	if c.Model != a.Agent.Model {
+		return connection{}, fail("connection_denied", "model")
 	}
 	for _, login := range c.logins {
 		if !engine(login.Driver) {
-			return connection{}, errors.New("connection_denied")
+			return connection{}, fail("connection_denied", "engine")
 		}
 	}
 	for _, network := range a.Networks {
 		if !slices.Contains(c.Networks, network) {
-			return connection{}, errors.New("connection_denied")
+			return connection{}, fail("connection_denied", "network")
 		}
 	}
 	// The host must approve each requested tool for this profile.
 	if len(a.Networks) != 0 {
 		for _, tool := range a.Agent.MCP["manager"] {
 			if !slices.Contains(c.MCP["manager"], tool) || tool == "shell" && c.Shell == nil {
-				return connection{}, errors.New("connection_denied")
+				return connection{}, fail("connection_denied", "tool")
 			}
 		}
 	}
@@ -212,7 +216,7 @@ func (c connection) apart(home string, accounts map[string]account) error {
 	}
 	for _, path := range granted {
 		if path != "" && meets(canonical(path), private) {
-			return errors.New("connection_unsafe")
+			return fail("connection_unsafe", "granted_path")
 		}
 	}
 	private = append(private, canonical(project.HomeOf(home)))
@@ -222,7 +226,7 @@ func (c connection) apart(home string, accounts map[string]account) error {
 	for _, d := range c.Development {
 		for _, path := range d.Read {
 			if meets(canonical(path), private) {
-				return errors.New("connection_unsafe")
+				return fail("connection_unsafe", "read_folder")
 			}
 		}
 	}
@@ -391,11 +395,11 @@ func (c connection) ready(ctx context.Context) error {
 		if check.Err() != nil {
 			return errors.New("check_interrupted")
 		}
-		if errors.Is(err, errLogin) || errors.Is(err, errUnsafe) {
+		if errors.Is(err, errLogin) || errors.Is(err, errUnsafe) || errors.Is(err, errNoCredential) {
 			return err
 		}
 		if err != nil {
-			return errors.New("engine_unavailable")
+			return errCheck
 		}
 	}
 	return nil
@@ -405,25 +409,25 @@ func (c connection) validate() error {
 	for project, terminal := range c.Terminals {
 		_, duplicate := c.Development[project]
 		if duplicate || !volume.ValidName(project) || !terminal.Valid() || c.Shell == nil || !slices.Contains(c.MCP["manager"], "shell") {
-			return errors.New("connection_invalid")
+			return fail("connection_invalid", "terminal")
 		}
 	}
 	if !c.validProviders() {
-		return errors.New("connection_invalid")
+		return fail("connection_invalid", "provider")
 	}
 	for project, checkout := range c.Development {
 		if !volume.ValidName(project) || c.Shell == nil || !c.Shell.Persist || !checkout.Valid() {
-			return errors.New("connection_invalid")
+			return fail("connection_invalid", "development")
 		}
 	}
 	// Manager's own tool server runs the shell, sandbox and approvals for
 	// either model engine, which reaches them only as Manager tools.
 	if c.Shell != nil && (c.Driver != "docker-agent" && c.Driver != "claude" || !c.Shell.Valid()) {
-		return errors.New("connection_invalid")
+		return fail("connection_invalid", "shell")
 	}
 	for name, storage := range c.Volumes {
 		if !volume.ValidName(name) || !storage.Valid() || storage.Project != "" && storage.Project != name {
-			return errors.New("connection_invalid")
+			return fail("connection_invalid", "volume")
 		}
 	}
 	if err := c.validLogin(); err != nil {
@@ -450,12 +454,12 @@ func (c connection) validLogin() error {
 		}
 		info, err := os.Stat(c.ConfigDir)
 		if c.Model == "" || !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
-			return errors.New("connection_invalid")
+			return fail("connection_invalid", "account")
 		}
 	case "claude":
 		info, err := os.Lstat(c.ConfigDir)
 		if !strings.HasPrefix(c.Model, "anthropic/") || !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || c.Socket != "" || c.AnswerReader != "" {
-			return errors.New("connection_invalid")
+			return fail("connection_invalid", "account")
 		}
 		// The login lives here, so it gets the rules of the private files:
 		// the user's own real directory, reached without a symlink, that no
@@ -463,16 +467,16 @@ func (c connection) validLogin() error {
 		real, err := filepath.EvalSymlinks(c.ConfigDir)
 		if err != nil || real != filepath.Clean(c.ConfigDir) || !info.IsDir() || info.Mode().Perm()&0022 != 0 ||
 			info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-			return errors.New("connection_unsafe")
+			return fail("connection_unsafe", "login_folder")
 		}
 	case "cortexos":
 		info, err := os.Lstat(c.Socket)
 		if c.Model != "" || !filepath.IsAbs(c.Socket) || err != nil || info.Mode()&os.ModeSocket == 0 ||
 			!executable(c.AnswerReader) || c.Executable != "" || c.ConfigDir != "" {
-			return errors.New("connection_invalid")
+			return fail("connection_invalid", "socket")
 		}
 	default:
-		return errors.New("connection_invalid")
+		return fail("connection_invalid", "account")
 	}
 	return nil
 }

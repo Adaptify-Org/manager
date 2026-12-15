@@ -37,7 +37,7 @@ var chatgptKept = []string{chatgptAuth, ".cagent_first_run", "user-uuid"}
 var chatgptRefresh = regexp.MustCompile(`^chatgpt-auth\.json[0-9]{1,10}$`)
 
 var (
-	errUnsafe  = errors.New("connection_unsafe")
+	errUnsafe  = fail("connection_unsafe", "signin_folder")
 	errUnclean = errors.New("login_folder_unclean")
 )
 

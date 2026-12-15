@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"manager/internal/driver"
 	"manager/runtime"
 )
 
@@ -194,29 +195,39 @@ func TestEngineConnection(t *testing.T) {
 	s := newSandbox(t)
 	dir, path, host := engineSetup(t, s, 30)
 	body := chatRequest("first", "secret-prompt")
-	for _, test := range []struct{ profile, code string }{
-		{"", "connection_unavailable"},
-		{strings.Replace(host, "identity: app", "identity: other", 1), "connection_denied"},
-		{strings.Replace(host, "actor: chat", "actor: other", 1), "connection_denied"},
-		{strings.Replace(host, "role: chat", "role: other", 1), "connection_denied"},
-		{strings.Replace(host, "driver: docker-agent", "driver: cortexos", 1), "connection_denied"},
-		{host + "    token: secret-value\n", "connection_invalid"},
-		{host, "engine_unavailable"},
+	// A refusal names the rule it broke with a fixed word. A missing
+	// connection and one for another Actor, identity or role answer alike.
+	for _, test := range []struct{ profile, code, reason string }{
+		{"", "connection_unavailable", ""},
+		{strings.Replace(host, "  approved:", "  renamed:", 1), "connection_denied", "unmatched"},
+		{strings.Replace(host, "identity: app", "identity: other", 1), "connection_denied", "unmatched"},
+		{strings.Replace(host, "actor: chat", "actor: other", 1), "connection_denied", "unmatched"},
+		{strings.Replace(host, "role: chat", "role: other", 1), "connection_denied", "unmatched"},
+		{strings.Replace(host, "driver: docker-agent", "driver: cortexos", 1), "connection_denied", "engine"},
+		{host + "    token: secret-value\n", "connection_invalid", "format"},
+		{host, "engine_unavailable", "check_failed"},
 	} {
 		if test.profile != "" {
 			write(t, path, test.profile)
 		}
 		contains(t, s.run("ps", "--check", "--json"), test.code)
-		if r := s.task("chat", body, false); r.Error != test.code || r.ProcessID != "" {
-			t.Fatalf("want %s, got %+v", test.code, r)
+		r := s.task("chat", body, false)
+		if r.Error != test.code || r.ProcessID != "" || (r.Cause == nil) != (test.reason == "") || r.Cause != nil && *r.Cause != (driver.Cause{Reason: test.reason}) {
+			t.Fatalf("want %s %s, got %+v", test.code, test.reason, r)
+		}
+		if test.reason != "" {
+			contains(t, s.run("ps", "--check", "--json"), `"cause": {`, `"reason": "`+test.reason+`"`)
 		}
 	}
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
 	contains(t, s.run("ps", "--check", "--json"), "connection_unsafe")
-	if r := s.task("chat", body, false); r.Error != "connection_unsafe" {
+	if r := s.task("chat", body, false); r.Error != "connection_unsafe" || r.Cause == nil || *r.Cause != (driver.Cause{Reason: "file"}) {
 		t.Fatal(r)
+	}
+	if out, err := s.command(t.Context(), "connection", "check", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "connection_unsafe cause=file") {
+		t.Fatal(string(out), err)
 	}
 	if err := os.Chmod(path, 0600); err != nil {
 		t.Fatal(err)
@@ -230,11 +241,17 @@ func TestEngineConnection(t *testing.T) {
 			t.Fatal(command, "started an engine without serve api support")
 		}
 	}
-	if r := s.task("chat", strings.Replace(body, `"prompt"`, `"tools":["shell"],"prompt"`, 1), false); r.Error != "invalid_input" {
-		t.Fatal(r)
-	}
-	if r := s.task("chat", strings.Replace(body, `"type":"object"`, `"$ref":"#"`, 1), false); r.Error != "invalid_schema" {
-		t.Fatal(r)
+	for _, test := range []struct{ request, code, reason string }{
+		{strings.Replace(body, `"prompt"`, `"tools":["shell"],"prompt"`, 1), "invalid_input", "fields"},
+		{strings.Replace(body, `"secret-prompt"`, `" "`, 1), "invalid_input", "prompt"},
+		{strings.Replace(body, `"type":"object"`, `"$ref":"#"`, 1), "invalid_schema", "not_inline"},
+		{strings.Replace(body, `"type":"object"`, `"type":7`, 1), "invalid_schema", "keyword"},
+		{strings.Replace(body, `"type":"object"`, `"title":"`+strings.Repeat("x", 65536)+`"`, 1), "invalid_schema", "too_large"},
+		{strings.Replace(body, `"schema":{"type":"object","properties":{"reply":{"type":"string"}},"required":["reply"]}`, `"schema":[1]`, 1), "invalid_schema", "not_object"},
+	} {
+		if r := s.task("chat", test.request, false); r.Error != test.code || r.Cause == nil || *r.Cause != (driver.Cause{Reason: test.reason}) {
+			t.Fatal(test.reason, r)
+		}
 	}
 	// Each explicit launch records its failure. Rejected tasks must add none.
 	history := s.registry().Processes

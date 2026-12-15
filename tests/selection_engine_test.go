@@ -52,8 +52,8 @@ func TestEngineSelection(t *testing.T) {
 		}
 	}
 	allow(false)
-	if got := s.task("chat", turn, false); got.Error != "engine_unavailable" || got.ProcessID != "" {
-		t.Fatal(got)
+	if got := s.task("chat", turn, false); got.Error != "engine_unavailable" || got.ProcessID != "" || got.Cause == nil || got.Cause.Reason != "not_approved" {
+		t.Fatal(got, got.Cause)
 	}
 	allow(true)
 	var report struct {
@@ -117,8 +117,9 @@ func TestEngineGrant(t *testing.T) {
 	}
 	// A docker-agent default whose model differs from the Agentfile.
 	write(t, path, strings.Replace(string(base), "{name: codex, account: main, model: openai/gpt-5}", "{name: codex, account: main, model: openai/different}", 1))
-	if got := s.task("chat", engineTurn("other-default", "one", "codex", "hi"), false); got.Error != "connection_denied" || got.ProcessID != "" {
-		t.Fatal("mismatched default accepted", got)
+	if got := s.task("chat", engineTurn("other-default", "one", "codex", "hi"), false); got.Error != "connection_denied" || got.ProcessID != "" ||
+		got.Cause == nil || got.Cause.Reason != "model" {
+		t.Fatal("mismatched default accepted", got, got.Cause)
 	}
 	if len(s.registry().Processes) != 0 {
 		t.Fatal("invalid grant created a Process")

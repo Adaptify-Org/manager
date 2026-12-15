@@ -56,6 +56,10 @@ func (f *failure) Error() string { return f.code }
 
 func fail(code, reason string) error { return &failure{code, Cause{Reason: reason}} }
 
+// Fail returns a safe error code with a fixed reason word beside it, for
+// a refusal Manager decides outside this package. Its Error is the code.
+func Fail(code, reason string) error { return fail(code, reason) }
+
 // toolFailed names the granted tool whose call failed. The runtime adds
 // the word Manager's tool server recorded for it.
 func toolFailed(tool string) error {

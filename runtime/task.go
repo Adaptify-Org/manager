@@ -260,9 +260,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		return res
 	}
 	a := before.Actors[name]
-	transfer, ok := h.authorizeHandoff(ctx, before, name, q, from)
-	if !ok {
-		res.Error = "handoff_unavailable"
+	transfer, err := h.authorizeHandoff(ctx, before, name, q, from)
+	if err != nil {
+		res.refuse(err)
 		return res
 	}
 	if q.Scope != "" && (from != nil || q.Review != nil || q.Project == "" || q.WorkspaceID == "" || !h.OpenInbox(&before, name).SupportsBoard()) {
@@ -286,7 +286,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	}
 	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name), string(q.Engine))
 	if err != nil {
-		res.Error = err.Error()
+		res.refuse(err)
 		return res
 	}
 	terminal, ok := task.TerminalBinding(q.Project, q.WorkspaceID.scope())
@@ -295,7 +295,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		return res
 	}
 	if err := task.Ready(ctx); err != nil {
-		res.Error = err.Error()
+		res.refuse(err)
 		return res
 	}
 	var lease *os.File
@@ -318,11 +318,11 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		if a.Agent.ModelTask() {
 			if task.Engine != "" && !driver.EnginePermitted(h.home, name, a, task.Engine, task.EngineBinding) {
-				res.Error = "engine_unavailable"
+				res.refuse(driver.Fail("engine_unavailable", "not_approved"))
 				return nil
 			}
 			if err := h.attachAgent(r, name, task); err != nil {
-				res.Error = err.Error()
+				res.refuse(err)
 				return nil
 			}
 		}
@@ -431,7 +431,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		p.BackendID, p.Connection = task.BackendID, task.Connection
 		if runErr == nil && q.Review != nil && q.source(*r, name) == nil {
-			runErr, result, res.ChangeID = handoffUnavailable, nil, ""
+			runErr, result, res.ChangeID = handoffFailed("changed"), nil, ""
 		}
 		if runErr != nil {
 			res.Candidate, res.Checks = "", ""

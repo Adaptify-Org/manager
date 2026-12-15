@@ -140,7 +140,7 @@ func (c connection) claudeLogin(ctx context.Context, dir string) error {
 		LoggedIn *bool `json:"loggedIn"`
 	}
 	if out.overflow || json.Unmarshal(out.buf.Bytes(), &status) != nil || status.LoggedIn == nil {
-		return errEngine
+		return errCheck
 	}
 	if !*status.LoggedIn {
 		return errLogin

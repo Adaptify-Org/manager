@@ -23,6 +23,25 @@ func (m messenger) Failure(err error) string {
 	return "failed"
 }
 
+// refuse answers a refusal with the error's code and the cause beside it,
+// when the code has several.
+func (res *TaskResponse) refuse(err error) {
+	res.Error, res.Cause = err.Error(), driver.CauseOf(err)
+}
+
+// handoffFailed refuses or fails a capture or review with one fixed word:
+// request when the request's handoff fields do not fit together,
+// unsupported when the Actor cannot hand over on this project, stale when
+// the copy has moved past the named change, unknown_change for a review
+// source Manager cannot use, copy_failed when a copy could not be read or
+// prepared, changed when the registry or the run changed meanwhile, and
+// interrupted when the task ended first. unknown_change is one word for an
+// unknown Process or change, another project's or copy's change, a run that
+// failed and one a later turn replaced, so no refusal tells which exist.
+func handoffFailed(reason string) error {
+	return driver.Fail("handoff_unavailable", reason)
+}
+
 // cause is the cause of a failed run. A failed tool call gets the word
 // Manager's tool server recorded for that tool in this run, or unreported
 // when the server recorded none, as for a call the engine itself refused.

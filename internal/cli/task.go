@@ -45,7 +45,7 @@ func (o options) task() error {
 			return nil
 		}
 		if err := h.CheckConnection(ctx, o.args[1]); err != nil {
-			return err
+			return errors.New(err.Error() + driver.CauseOf(err).Text())
 		}
 		fmt.Println("ready")
 		return nil

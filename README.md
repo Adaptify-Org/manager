@@ -2320,6 +2320,34 @@ stands for any array item or any property the schema does not name, and
 a forbidden property points at its object, so a name only the answer holds
 never appears. A path over 512 bytes is left out and the reason stays.
 
+A refused task carries a cause too, so the application or the operator
+knows which rule to fix. Its `reason` is one fixed word per rule, never a
+path, an account or model name, or a value from the connection file or
+the request:
+
+```json
+{"request_id":"review-10","status":"refused","error":"handoff_unavailable","cause":{"reason":"stale"}}
+```
+
+| Error | `reason` |
+| --- | --- |
+| `connection_invalid` | `format`: the file is not a version 2 connection file. `provider`, `terminal`, `development`, `shell`, `volume`, `account` or `socket`: that part of the connection breaks its rules. |
+| `connection_denied` | `unmatched`: no connection for this Actor, identity and role. `engine`, `model`, `network` or `tool`: the connection does not grant that part of the Actor. |
+| `connection_unsafe` | `file`, `env_file`, `login_folder` or `signin_folder`: that file or folder is not private to this user. `granted_path` or `read_folder`: a granted path reaches a private one. |
+| `invalid_schema` | `not_object`: not a JSON object. `too_large`: over 64 KiB. `not_inline`: a reference or nesting past the inline rules. `keyword`: a keyword the schema library refuses. |
+| `invalid_input` | `fields`: unknown or mistyped input fields. `prompt`: a blank prompt. `unsupported`: a field this Actor's engine cannot take. |
+| `engine_unavailable` | `not_approved`: the connection does not approve that engine for this Actor. `check_failed`: the engine's check failed. `no_credential`: the engine found no credential for the model. |
+| `handoff_unavailable` | `request`: the request's change fields do not fit together, or a session turn asked for a review. `unsupported`: this runner cannot hand changes over. `unknown_change`: no reviewable change matches. `stale`: the change moved since it was named. `copy_failed`: taking or staging the copy failed. `changed`: the Process or its copy changed during the handoff. `interrupted`: the run ended before the change was taken. |
+
+Some refusals must not tell whether something exists, so they share one
+word. `unmatched` covers a missing connection and one for another Actor,
+identity or role. `unknown_change` covers an unknown Process or change,
+another project's, runner's or checkout's change, a failed run and a run
+a later turn replaced. `not_approved` covers an engine the connection
+does not name, one it no longer approves and one asked for an Actor that
+runs no model. `connection_unavailable` and
+`connection_requires_version_2` have one cause each and carry none.
+
 #### What the engine said
 
 When an engine run fails, Manager keeps what the engine itself said about

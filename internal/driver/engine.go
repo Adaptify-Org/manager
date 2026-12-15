@@ -3,7 +3,6 @@ package driver
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"regexp"
 	"strings"
 
@@ -21,7 +20,14 @@ type Provider struct {
 	Model   string `yaml:"model" json:"model"`
 }
 
-var errEngine = errors.New("engine_unavailable")
+// A task's engine is refused for one of three reasons. not_approved is
+// one word for an engine the connection does not name and one it no longer
+// approves, so a request never learns what the private file holds.
+var (
+	errEngine       = fail("engine_unavailable", "not_approved")
+	errCheck        = fail("engine_unavailable", "check_failed")
+	errNoCredential = fail("engine_unavailable", "no_credential")
+)
 
 var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 

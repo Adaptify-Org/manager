@@ -92,7 +92,7 @@ func (c connection) agentLogin(ctx context.Context, dir string) error {
 	team, err := json.Marshal(map[string]any{"agents": map[string]any{"root": map[string]any{"model": c.Model}}})
 	path := filepath.Join(dir, "check.yaml")
 	if err != nil || os.WriteFile(path, team, 0600) != nil {
-		return errEngine
+		return errCheck
 	}
 	args := []string{"doctor", "--json"}
 	env, err := c.envFile()
@@ -122,11 +122,11 @@ func (c connection) agentLogin(ctx context.Context, dir string) error {
 	if ran != nil && (!errors.As(ran, &exit) || exit.ExitCode() != 1) || out.overflow ||
 		json.Unmarshal(out.buf.Bytes(), &report) != nil || report.AgentFile == nil ||
 		report.AgentFile.Ref != path || report.AgentFile.Error != "" {
-		return errEngine
+		return errCheck
 	}
 	for _, need := range report.AgentFile.Requirements {
 		if need.Found == nil {
-			return errEngine
+			return errCheck
 		}
 		if !*need.Found {
 			return errLogin
@@ -134,11 +134,11 @@ func (c connection) agentLogin(ctx context.Context, dir string) error {
 	}
 	provider, _, _ := strings.Cut(c.Model, "/")
 	if len(report.AgentFile.Requirements) == 0 && provider != "dmr" && provider != "ollama" {
-		return errEngine
+		return errNoCredential
 	}
 	for _, issue := range report.Issues {
 		if strings.Contains(issue, path) {
-			return errEngine
+			return errCheck
 		}
 	}
 	return nil
@@ -154,7 +154,7 @@ func (c connection) envFile() (string, error) {
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 ||
 		info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return "", errors.New("connection_unsafe")
+		return "", fail("connection_unsafe", "env_file")
 	}
 	return path, nil
 }

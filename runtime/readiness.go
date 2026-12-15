@@ -11,9 +11,10 @@ import (
 // neither reserve a task slot nor establish remaining subscription quota.
 // Satisfies: F2.14.
 type Readiness struct {
-	State      string `json:"state"`
-	Reason     string `json:"reason,omitempty"`
-	Connection string `json:"connection,omitempty"`
+	State      string        `json:"state"`
+	Reason     string        `json:"reason,omitempty"`
+	Cause      *driver.Cause `json:"cause,omitempty"`
+	Connection string        `json:"connection,omitempty"`
 }
 
 // ReadyLocally checks the saved policy and limits without probing a provider.
@@ -53,7 +54,7 @@ func (r Registry) CheckProvider(ctx context.Context, home, name, engine string) 
 	}
 	profile, err := driver.Probe(ctx, home, name, a, engine)
 	if err != nil {
-		return Readiness{State: "blocked", Reason: err.Error()}
+		return Readiness{State: "blocked", Reason: err.Error(), Cause: driver.CauseOf(err)}
 	}
 	state := "ready"
 	if a.Agent.Driver == "cortexos" {

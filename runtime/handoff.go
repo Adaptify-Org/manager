@@ -29,44 +29,56 @@ type handoff struct {
 	Opened    bool   `json:"opened,omitempty"`
 }
 
-var handoffUnavailable = errors.New("handoff_unavailable")
-
-func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q taskRequest, from *messenger) (*handoff, bool) {
+func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q taskRequest, from *messenger) (*handoff, error) {
 	if q.VerifyChanges && q.Review == nil {
-		return nil, false
+		return nil, handoffFailed("request")
 	}
 	if q.Previous != "" && (!q.CaptureChanges || !workspacePattern.MatchString(q.Previous)) {
-		return nil, false
+		return nil, handoffFailed("request")
 	}
 	if !q.CaptureChanges && q.Review == nil {
-		return nil, true
+		return nil, nil
 	}
 	a := r.Actors[name]
+	if from != nil || !a.RunnerInstances || !slices.Contains(r.AccessFor(name).MCP["manager"], "shell") {
+		return nil, handoffFailed("unsupported")
+	}
 	// A session turn captures like a one-shot task. It never reviews.
-	if from != nil || q.session != nil && q.Review != nil || q.Project == "" || q.WorkspaceID == "" || !a.RunnerInstances ||
-		!slices.Contains(r.AccessFor(name).MCP["manager"], "shell") {
-		return nil, false
+	if q.session != nil && q.Review != nil || q.Project == "" || q.WorkspaceID == "" || q.CaptureChanges && q.Review != nil {
+		return nil, handoffFailed("request")
 	}
 	c, ok := driver.Shell(h.home, name, q.Project, q.WorkspaceID.scope(), a)
 	if !ok || c.Binding() == "" {
-		return nil, false
+		return nil, handoffFailed("unsupported")
 	}
 	// Refuse a wrong previous change before reserving a Process: a failed
 	// turn would make the runner's last change stale for its reviewers.
 	// The new lease confirms the change again before the provider starts.
 	if q.Previous != "" {
-		if change, err := c.Capture(ctx); err != nil || change.ID != q.Previous {
-			return nil, false
+		if err := captured(ctx, c, q.Previous); err != nil {
+			return nil, err
 		}
 	}
 	state := &handoff{Binding: c.Binding()}
 	if q.Review != nil {
-		if q.CaptureChanges || q.source(r, name) == nil {
-			return nil, false
+		if q.source(r, name) == nil {
+			return nil, handoffFailed("unknown_change")
 		}
 		state.Source = q.Review.ProcessID
 	}
-	return state, true
+	return state, nil
+}
+
+// captured confirms that a copy's latest change is the one named.
+func captured(ctx context.Context, c shell.Config, id string) error {
+	change, err := c.Capture(ctx)
+	if err != nil {
+		return handoffFailed("copy_failed")
+	}
+	if change.ID != id {
+		return handoffFailed("stale")
+	}
+	return nil
 }
 
 // Only the latest process of the supplied runner can be the source.
@@ -139,24 +151,39 @@ func (m messenger) markOpened() error {
 
 func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest, res *TaskResponse) (func(), error) {
 	r, err := h.Snapshot()
-	p, source := r.live(name, id), q.source(r, name)
-	if err != nil || p == nil || source == nil || p.Revision != r.Revision {
-		return nil, handoffUnavailable
+	p := r.live(name, id)
+	if err != nil || p == nil || p.Revision != r.Revision {
+		return nil, handoffFailed("changed")
+	}
+	dst, ready := p.shellBinding(h.home)
+	if !ready {
+		return nil, handoffFailed("changed")
+	}
+	// Another project's or checkout's copy answers as an unknown source.
+	source := q.source(r, name)
+	if source == nil {
+		return nil, handoffFailed("unknown_change")
 	}
 	src, ok := driver.Shell(h.home, source.Actor, q.Project, q.Review.WorkspaceID.scope(), source.Definition)
-	dst, ready := p.shellBinding(h.home)
-	if !ok || !ready || !slices.Contains(r.AccessFor(source.Actor).MCP["manager"], "shell") ||
+	if !ok || !slices.Contains(r.AccessFor(source.Actor).MCP["manager"], "shell") ||
 		src.Checkout.Root != dst.Checkout.Root || src.Checkout.Branch != dst.Checkout.Branch {
-		return nil, handoffUnavailable
+		return nil, handoffFailed("unknown_change")
 	}
 	change, err := src.Capture(ctx)
-	if err != nil || change.ID != q.Review.ChangeID {
-		return nil, handoffUnavailable
+	if err != nil {
+		return nil, handoffFailed("copy_failed")
+	}
+	if change.ID != q.Review.ChangeID {
+		return nil, handoffFailed("stale")
 	}
 	if q.VerifyChanges {
 		res.Candidate, res.Checks = dst.Check(ctx, change)
 	}
-	return dst.Stage(ctx, change)
+	cleanup, err := dst.Stage(ctx, change)
+	if err != nil {
+		return nil, handoffFailed("copy_failed")
+	}
+	return cleanup, nil
 }
 
 // Do the filesystem work outside the registry lock and inside the process
@@ -168,18 +195,20 @@ func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, r
 		r, err := h.Snapshot()
 		p := r.live(name, res.ProcessID)
 		if err != nil || p == nil || p.Revision != r.Revision {
-			return nil, handoffUnavailable
+			return nil, handoffFailed("changed")
 		}
 		config, ok := p.shellBinding(h.home)
-		change, err := config.Capture(ctx)
-		if !ok || err != nil || change.ID != q.Previous {
-			return nil, handoffUnavailable
+		if !ok {
+			return nil, handoffFailed("changed")
+		}
+		if err := captured(ctx, config, q.Previous); err != nil {
+			return nil, err
 		}
 	}
 	if q.Review != nil {
 		cleanup, err := h.stageReview(ctx, name, res.ProcessID, q, res)
 		if err != nil {
-			return nil, handoffUnavailable
+			return nil, err
 		}
 		defer cleanup()
 	}
@@ -187,10 +216,13 @@ func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, r
 	if err != nil || !q.CaptureChanges && q.Review == nil {
 		return result, err
 	}
+	if ctx.Err() != nil {
+		return nil, handoffFailed("interrupted")
+	}
 	r, err := h.Snapshot()
 	p := r.live(name, res.ProcessID)
-	if err != nil || ctx.Err() != nil || p == nil || p.Revision != r.Revision || p.Handoff == nil {
-		return nil, handoffUnavailable
+	if err != nil || p == nil || p.Revision != r.Revision || p.Handoff == nil {
+		return nil, handoffFailed("changed")
 	}
 	config, ok := p.shellBinding(h.home)
 	if q.Review != nil {
