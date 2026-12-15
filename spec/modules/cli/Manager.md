@@ -38,14 +38,14 @@ Requires: none
 
 Ensures:
 - Manages registrations and Processes in one project. Stops, restarts and shutdown preserve registrations and history and leave other projects running (AC-0004)
-- A request chooses a model, and an account of its provider, for a new task on the same runner and workspace with a new Process ID. A model no approved account serves, or whose account is signed out, is refused with model_unavailable before a Process exists (AC-0017)
-- A runner can mount a second checkout only for commands covered by an operator decision for that runner, project, account, model, volume and access mode (AC-0009)
+- A request chooses a model, and an account of its provider, for a new task on the same instance and workspace with a new Process ID. A model no approved account serves, or whose account is signed out, is refused with model_unavailable before a Process exists (AC-0017)
+- An instance can mount a second checkout only for commands covered by an operator decision for that instance, project, account, model, volume and access mode (AC-0009)
 - A running model task sees its own measured usage and time left as the last item of each Manager tool result. External clients and manager call see none (AC-0011)
 - A model task with a saved shell workspace starts on the Actor's MEMORY.md notes, or a line saying there are none yet, as untrusted data only the model gets. On a development copy it leaves a record of its request, shell calls, answer and end that later runs of the instance read but cannot change (AC-0013, AC-0016)
 - A failed or refused task's result keeps its code and adds a cause: a fixed reason word, a place named only from the request's schema, the failed Manager tool or the account checked. A refusal that hides whether something exists shares one word. Events, history, stats and the run record show it
 - What an engine itself said about a failed run, the end of its stderr and its error message, stays in a private file in the project's folder that only the operator's trace names
 
-Stamp: 75fbdf0e11a7
+Stamp: 6ae8a2d5ef33
 
 ## candidate
 

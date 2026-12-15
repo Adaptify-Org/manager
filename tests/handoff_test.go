@@ -21,7 +21,7 @@ import (
 )
 
 // Verifies: S1.21.1, S1.21.2, S1.21.3, S1.21.4, S1.7.1, F1.21, F2.15, S1.9.2, S1.19.2.
-// Two distinct runners exercise the real CLI, provider adapter, MCP server
+// Two distinct instances exercise the real CLI, provider adapter, MCP server
 // and private shells. No real Docker or provider account is used. The
 // application names its project and reaches the handoff through run and api,
 // once through Docker Agent and once through a claude account's Claude CLI.
@@ -85,7 +85,7 @@ func reviewHandoff(t *testing.T, account string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, file, string(team)+"    runner_instances: true\n")
+	write(t, file, string(team)+"    instances: true\n")
 	model, agentfile := "openai/gpt-5", filepath.Join(s.dir, "Agentfile")
 	if account == "claude" {
 		model = "anthropic/claude-sonnet-4-5"
@@ -138,7 +138,7 @@ connections:
 			t.Fatal(raw)
 		}
 	}
-	// A terminal admits only its own runner, before any engine starts, even
+	// A terminal admits only its own instance, before any engine starts, even
 	// to check its version or login.
 	started := func() string {
 		data, _ := os.ReadFile(filepath.Join(login, "started"))
@@ -267,7 +267,7 @@ connections:
 	type lifecycle struct {
 		Actor, Process, Event string
 		RequestID             string `json:"request_id"`
-		RunnerID              string `json:"runner_id"`
+		InstanceID            string `json:"instance_id"`
 	}
 	var start lifecycle
 	for start.Event != "start" { // Notifications may be handled out of order.
@@ -282,7 +282,7 @@ connections:
 		}
 	}
 	if start.Actor != "builder" ||
-		start.Process != reply.ProcessID || start.RequestID != "api-checked" || start.RunnerID == "" || start.RunnerID != reply.RunnerID ||
+		start.Process != reply.ProcessID || start.RequestID != "api-checked" || start.InstanceID == "" || start.InstanceID != reply.InstanceID ||
 		reply.Status != "succeeded" || string(reply.Result) != `"isolated"` || reply.Error != "" || reply.ChangeID != first.ChangeID ||
 		len(reply.Candidate) != 40 || reply.Checks != "passed" || !backend(reply.BackendID) || reply.Account != "main" || reply.Model != model {
 		t.Fatal(start, reply)
@@ -290,6 +290,102 @@ connections:
 	bad := strings.Replace(capture, `"build"`, `"invalid","verify_changes":true`, 1)
 	if result := s.task("builder", bad, false); result.ProcessID != "" || result.Candidate != "" {
 		t.Fatal(result)
+	}
+	// checks belongs only to a request that asks for a candidate, and none
+	// is its one word.
+	for i, body := range []string{
+		strings.Replace(capture, `"build"`, `"checks-capture","checks":"none"`, 1),
+		strings.Replace(check, `"review","project"`, `"checks-review","checks":"none","project"`, 1),
+		strings.Replace(verify, `"checked"`, `"checks-all","checks":"all"`, 1),
+	} {
+		if got := s.task("builder", body, false); got.Error != "invalid_request" || got.ProcessID != "" {
+			t.Fatal(i, got)
+		}
+	}
+	// A change the fixed checks refuse gets no candidate by default. Asked
+	// for no checks, the review records the candidate with checks not_run,
+	// which history and trace show too, and it is handed over as any other.
+	green := strings.Repeat("f", 64)
+	broken := s.task("builder", strings.NewReplacer(`"build"`, `"broken"`, red, green, "handoff fixture", "broken handoff fixture").Replace(capture), true)
+	if len(broken.ChangeID) != 64 {
+		t.Fatal(broken)
+	}
+	refuse := strings.NewReplacer(`"checked"`, `"broken-checked"`, first.ProcessID, broken.ProcessID, red, green, first.ChangeID, broken.ChangeID).Replace(verify)
+	if got := s.task("builder", refuse, true); got.Candidate != "" || got.Checks != "checks_failed" || got.ChangeID != broken.ChangeID {
+		t.Fatal(got)
+	}
+	unchecked := s.task("builder", strings.Replace(refuse, `"broken-checked"`, `"unchecked","checks":"none"`, 1), true)
+	if len(unchecked.Candidate) != 40 || unchecked.Checks != "not_run" || unchecked.ChangeID != broken.ChangeID || string(unchecked.Result) != `"isolated"` {
+		t.Fatal(unchecked)
+	}
+	// A path the fixed checks cannot check answers unsupported_path and no
+	// candidate by default. Asked for no checks, it gets one with not_run.
+	other := strings.Repeat("9", 64)
+	odd := s.task("builder", strings.NewReplacer(`"build"`, `"odd"`, red, other, "handoff fixture", "unsupported handoff fixture").Replace(capture), true)
+	if len(odd.ChangeID) != 64 {
+		t.Fatal(odd)
+	}
+	oddCheck := strings.NewReplacer(`"checked"`, `"odd-checked"`, first.ProcessID, odd.ProcessID, red, other, first.ChangeID, odd.ChangeID).Replace(verify)
+	if got := s.task("builder", oddCheck, true); got.Candidate != "" || got.Checks != "unsupported_path" || got.ChangeID != odd.ChangeID {
+		t.Fatal(got)
+	}
+	oddNone := strings.Replace(oddCheck, `"odd-checked"`, `"odd-unchecked","checks":"none"`, 1)
+	if got := s.task("builder", oddNone, true); len(got.Candidate) != 40 || got.Checks != "not_run" || got.ChangeID != odd.ChangeID {
+		t.Fatal(got)
+	}
+	// Git's whitespace check is one of the fixed checks. Trailing whitespace
+	// answers diff_or_bundle_failed and no candidate by default. Asked for no
+	// checks, the change gets its candidate with not_run, whitespace and all.
+	loose := strings.Repeat("8", 64)
+	spaced := s.task("builder", strings.NewReplacer(`"build"`, `"spaced"`, red, loose, "handoff fixture", "spaced handoff fixture").Replace(capture), true)
+	if len(spaced.ChangeID) != 64 {
+		t.Fatal(spaced)
+	}
+	spacedCheck := strings.NewReplacer(`"checked"`, `"spaced-checked"`, first.ProcessID, spaced.ProcessID, red, loose,
+		first.ChangeID, spaced.ChangeID, "handoff fixture", "spaced handoff fixture").Replace(verify)
+	if got := s.task("builder", spacedCheck, true); got.Candidate != "" || got.Checks != "diff_or_bundle_failed" || got.ChangeID != spaced.ChangeID {
+		t.Fatal(got)
+	}
+	spacedNone := s.task("builder", strings.Replace(spacedCheck, `"spaced-checked"`, `"spaced-unchecked","checks":"none"`, 1), true)
+	if len(spacedNone.Candidate) != 40 || spacedNone.Checks != "not_run" || spacedNone.ChangeID != spaced.ChangeID {
+		t.Fatal(spacedNone)
+	}
+	taken := filepath.Join(realDir(t), "spaced.bundle")
+	if raw := s.run("candidate", spacedNone.Candidate, taken); !strings.Contains(raw, `"status":"succeeded"`) {
+		t.Fatal(raw)
+	}
+	gitIn(scratch, "fetch", "-q", taken, "refs/heads/candidate")
+	if kept := gitIn(scratch, "show", spacedNone.Candidate+":spaced.txt"); kept != "spaced \n" {
+		t.Fatalf("candidate lost the whitespace: %q", kept)
+	}
+	type entry struct {
+		RequestID string `json:"request_id"`
+		Handoff   struct{ Candidate, Checks string }
+	}
+	var history []entry
+	if err := json.Unmarshal([]byte(s.run("history", "builder")), &history); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(history, func(p entry) bool { return p.RequestID == "unchecked" }); i < 0 || history[i].Handoff.Candidate != unchecked.Candidate {
+		t.Fatal("history", history)
+	}
+	// History and trace show the word each review that asked for a
+	// candidate answered, with Manager's fixed checks or without.
+	for request, word := range map[string]string{
+		"checked": "passed", "broken-checked": "checks_failed", "unchecked": "not_run", "odd-checked": "unsupported_path", "odd-unchecked": "not_run",
+		"spaced-checked": "diff_or_bundle_failed", "spaced-unchecked": "not_run",
+	} {
+		if i := slices.IndexFunc(history, func(p entry) bool { return p.RequestID == request }); i < 0 || history[i].Handoff.Checks != word {
+			t.Fatal("history", request, history)
+		}
+		var traced struct{ Root struct{ Checks string } }
+		if err := json.Unmarshal([]byte(s.run("trace", request, "--json")), &traced); err != nil || traced.Root.Checks != word ||
+			!strings.Contains(s.run("trace", request), " checks="+word) {
+			t.Fatal("trace", request, traced, err)
+		}
+	}
+	if raw := s.run("candidate", unchecked.Candidate, filepath.Join(realDir(t), "unchecked.bundle")); !strings.Contains(raw, `"status":"succeeded"`) {
+		t.Fatal(raw)
 	}
 	if got := s.task("builder", strings.ReplaceAll(strings.Replace(check, `"review","project"`, `"skipped","project"`, 1), "git diff --cached", "skip"), false); got.Error != "review_incomplete" {
 		t.Fatal(got)
@@ -323,7 +419,7 @@ connections:
 		strings.Replace(check, red, blue, 1), strings.Replace(check, blue, red, 1),
 		strings.Replace(check, first.ChangeID, red, 1), strings.Replace(check, `"app"`, `"other"`, 1),
 	} {
-		// Another workspace, runner, change or project answers as an
+		// Another workspace, instance, change or project answers as an
 		// unknown change, so no refusal tells which exists.
 		got := s.task("builder", strings.Replace(bad, `"review","project"`, fmt.Sprintf(`"bad-%d","project"`, i), 1), false)
 		if got.Error != "handoff_unavailable" || got.ProcessID != "" || got.Cause == nil || got.Cause.Reason != "unknown_change" {
@@ -331,7 +427,7 @@ connections:
 		}
 	}
 	// An unknown previous change is refused before admission. The refusal is
-	// no turn of the runner, so the source change stays reviewable.
+	// no turn of the instance, so the source change stays reviewable.
 	processes := len(s.registry().Processes)
 	wrong := strings.Replace(capture, `"build"`, `"mismatch","previous_change":"`+red+`"`, 1)
 	if result := s.task("builder", wrong, false); result.Error != "handoff_unavailable" || result.Status != "refused" || result.ProcessID != "" ||
@@ -356,7 +452,7 @@ connections:
 	// A session turn captures like a one-shot task, and a one-shot review
 	// takes its change. A session turn that asks for a review or checks,
 	// with or without capture, is refused before admission, so it is no
-	// turn of either runner.
+	// turn of either instance.
 	// The application merges the checked candidate as a merge commit. Red's
 	// copy holds exactly that candidate, so its next task starts on the
 	// merge, keeps its notes and record, and its change holds only new work.

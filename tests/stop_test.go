@@ -64,7 +64,7 @@ func TestStopDevelopment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(s.dir, "compose.yaml"), string(team)+"    runner_instances: true\n")
+	write(t, filepath.Join(s.dir, "compose.yaml"), string(team)+"    instances: true\n")
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
 	agentLogin := realDir(t)

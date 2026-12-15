@@ -49,7 +49,7 @@ roles: {builder: {brief: Build., permissions: [mcp.call]}}
 assignments: {team: [builder]}
 networks: {local: {services: [manager]}}
 actors:
-  builder: {identity: team, role: builder, agentfile: Agentfile, connection: work, networks: [local], runner_instances: true}
+  builder: {identity: team, role: builder, agentfile: Agentfile, connection: work, networks: [local], instances: true}
 `)
 	s.run("compose", "apply")
 	id := strings.Repeat("a", 64)
@@ -161,7 +161,7 @@ func checkAdditional(t *testing.T, s sandbox, path, profile, root, id string) {
 		}
 		if decision != "" {
 			q := pending(t, s)
-			if q.Tool != "manager.shell" || q.Volume != "sdk" || q.Project != "red" || q.Mode != mode || q.RunnerID == "" || q.Target != "/mnt/sdk" || strings.Contains(q.Preview.Content, dir) {
+			if q.Tool != "manager.shell" || q.Volume != "sdk" || q.Project != "red" || q.Mode != mode || q.InstanceID == "" || q.Target != "/mnt/sdk" || strings.Contains(q.Preview.Content, dir) {
 				t.Fatal("bad decision", q)
 			}
 			if decision == "deny" {

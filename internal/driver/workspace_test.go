@@ -69,9 +69,9 @@ func TestWorkspaceScope(t *testing.T) {
 		if !ok || !config.Persist {
 			t.Fatal("missing persistent workspace binding")
 		}
-		runner, ok := Shell(registry, profile.Actor, project, strings.Repeat("a", 64), a)
-		if !ok || runner.Equal(config) {
-			t.Fatal("runner inherited the shared workspace")
+		instance, ok := Shell(registry, profile.Actor, project, strings.Repeat("a", 64), a)
+		if !ok || instance.Equal(config) {
+			t.Fatal("instance inherited the shared workspace")
 		}
 		return config
 	}

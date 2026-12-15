@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Terminal is an operator grant for exactly one runner. The network is
+// Terminal is an operator grant for exactly one instance. The network is
 // independent of the optional standalone working checkout.
 // Satisfies: S1.19.2.
 type Terminal struct {
@@ -32,7 +32,7 @@ type Terminal struct {
 	Work      string `yaml:"work,omitempty" json:",omitempty"`
 }
 
-var runnerKey = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var instanceKey = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Valid checks the actual branch without executing Git in an untrusted
 // directory. A linked checkout could refer to another repository's data.
@@ -43,7 +43,7 @@ func (t Terminal) Valid() bool {
 	if _, _, _, ok := t.limits(); !ok {
 		return false
 	}
-	if !runnerKey.MatchString(t.Workspace) {
+	if !instanceKey.MatchString(t.Workspace) {
 		return false
 	}
 	if t.Root == "" {

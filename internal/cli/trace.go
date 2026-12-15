@@ -76,6 +76,9 @@ func printNode(n *stats.Node, indent, branch string) {
 	if n.Connection != "" {
 		fmt.Print(" connection=", n.Connection)
 	}
+	if n.Checks != "" {
+		fmt.Print(" checks=", n.Checks)
+	}
 	if n.DurationMS != nil {
 		fmt.Print(" duration=", *n.DurationMS, "ms")
 	}

@@ -92,6 +92,7 @@ func TestBadInput(t *testing.T) {
 		{"escape", "include: [../outside]", ""},
 		{"symlink", "include: [link]", ""},
 		{"schema", "roless: {}", "roless"},
+		{"renamed", "actors: {dev: {agentfile: Agentfile, runner_instances: true}}", "runner_instances is now instances"},
 		{"multidoc", "---\nversion: 1", "one YAML"},
 		{"assignment", "assignments: {bob: [reader]}", "unknown identity"},
 		{"start", "start: [missing]", "unknown actor"},

@@ -14,7 +14,7 @@ import (
 
 // Session retains bounded conversation context while the client is alive.
 // Every turn goes through normal admission, leases, MCP checks and accounting.
-// The first valid request fixes the runner, even if its provider call fails.
+// The first valid request fixes the instance, even if its provider call fails.
 // A turn shows the commands of its run as they start and a meter line.
 // Satisfies: F1.13, S1.13.1, S1.20.1.
 type Session struct {
@@ -25,7 +25,7 @@ type Session struct {
 	mu        sync.Mutex
 	stream    driver.Stream
 	project   *string
-	runner    *workspaceID
+	instance  *workspaceID
 	instances bool
 	// operator is set only for a conversation the operator holds in the
 	// foreground of a terminal, in text mode.
@@ -64,7 +64,7 @@ func (h *Host) session(name, id string, foreground bool) (*Session, error) {
 	if !foreground && driver.HostShell(h.home, name, a) {
 		return nil, driver.Fail("host_shell_refused", "foreground")
 	}
-	return &Session{host: h, name: name, id: id, revision: r.Revision, instances: a.RunnerInstances}, nil
+	return &Session{host: h, name: name, id: id, revision: r.Revision, instances: a.Instances}, nil
 }
 
 // Turn accepts the same request as RunTask. Preview events are for display.
@@ -76,18 +76,18 @@ func (s *Session) Turn(ctx context.Context, src io.Reader, emit func(string, str
 	if !valid {
 		return TaskResponse{Status: "refused", Error: "invalid_request"}
 	}
-	if s.runner == nil {
+	if s.instance == nil {
 		if s.instances && q.WorkspaceID == "" {
 			return TaskResponse{Status: "refused", Error: "workspace_required", RequestID: q.RequestID}
 		}
 		id := q.WorkspaceID
-		s.runner = &id
+		s.instance = &id
 		if s.instances {
 			project := q.Project
 			s.project = &project
 		}
 	}
-	if *s.runner != q.WorkspaceID || s.project != nil && *s.project != q.Project {
+	if *s.instance != q.WorkspaceID || s.project != nil && *s.project != q.Project {
 		return TaskResponse{Status: "refused", Error: "session_changed", RequestID: q.RequestID}
 	}
 	if emit == nil {

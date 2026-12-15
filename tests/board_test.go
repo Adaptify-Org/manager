@@ -22,9 +22,9 @@ roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}
 assignments: {app: [chat]}
 networks: {team: {services: [manager]}, extra: {services: [manager]}}
 actors:
-  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], runner_instances: true}
-  peer: {identity: app, role: chat, connection: peer, agentfile: Agentfile, networks: [team], runner_instances: true}
-  reviewer: {identity: app, role: chat, connection: reviewer, agentfile: Reviewer, networks: [team], runner_instances: true}
+  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], instances: true}
+  peer: {identity: app, role: chat, connection: peer, agentfile: Agentfile, networks: [team], instances: true}
+  reviewer: {identity: app, role: chat, connection: reviewer, agentfile: Reviewer, networks: [team], instances: true}
   bridge: {identity: app, role: chat, connection: bridge, agentfile: Agentfile, networks: [extra, team]}
 `)
 	binding = strings.ReplaceAll(binding, "[list, inbox]", "[list, inbox, board]")
@@ -89,7 +89,7 @@ func TestBoardSharedWorkspace(t *testing.T) {
 	actor := inboxClient(t, s, "__mcp", filepath.Dir(path), "chat", first.ID)
 	reader := inboxClient(t, s, "__mcp", filepath.Dir(path), "peer", second.ID)
 	contains(t, s.run("board", "peer", "demo", id), "2 active claims", "runtime/claims", "chat", "peer", first.ID, second.ID)
-	contains(t, call("board", ""), first.RunnerID, second.RunnerID)
+	contains(t, call("board", ""), first.InstanceID, second.InstanceID)
 	contains(t, call("inbox", ""), `"pending":1`, `"ready":0`, "claim runtime/claims chat")
 	contains(t, s.run("board", "bridge", "demo", id, "--json"), `"claims": []`)
 	for _, addr := range []string{strings.Replace(inboxAddress, "demo", "other", 1), strings.Replace(inboxAddress, "aaaa", "bbbb", 1)} {

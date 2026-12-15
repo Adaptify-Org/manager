@@ -574,7 +574,7 @@ func (c connection) workspaceKey(project, scope string, terminal shell.Terminal)
 	if terminal.Workspace != "" {
 		key = append(key, terminal)
 	}
-	// A runner scope is added only where it applies.
+	// An instance scope is added only where it applies.
 	if scope != "" {
 		key = append(key, scope)
 	}

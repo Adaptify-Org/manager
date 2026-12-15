@@ -109,7 +109,7 @@ func TestRunRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(s.dir, "compose.yaml"), string(team)+"    runner_instances: true\n")
+	write(t, filepath.Join(s.dir, "compose.yaml"), string(team)+"    instances: true\n")
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
 	write(t, path, fmt.Sprintf(`version: 3
@@ -208,7 +208,7 @@ connections:
 			t.Fatal("replayed a recorded session", p.RequestID, p.Usage)
 		}
 	}
-	write(t, filepath.Join(s.dir, "compose.yaml"), strings.Replace(string(team), "permissions: [mcp.call]", "permissions: []", 1)+"    runner_instances: true\n")
+	write(t, filepath.Join(s.dir, "compose.yaml"), strings.Replace(string(team), "permissions: [mcp.call]", "permissions: []", 1)+"    instances: true\n")
 	s.run("compose", "apply")
 	plain := s.converse("builder", fmt.Sprintf(body, "plain-1", "check direct review once"), fmt.Sprintf(body, "plain-2", "check direct review again"))
 	for _, turn := range plain {

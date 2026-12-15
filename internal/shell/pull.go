@@ -24,7 +24,7 @@ import (
 // Pull lets this session move its regular development copy to the
 // branch's latest commit as it first takes the copy, before the first
 // shell call of the Process its record names. The candidates are those
-// succeeded reviews recorded for changes of the same runner. Without Pull a
+// succeeded reviews recorded for changes of the same instance. Without Pull a
 // session never moves a copy.
 func (s *Session) Pull(candidates []string) {
 	s.pulls, s.merged = true, slices.Clone(candidates)
@@ -123,7 +123,7 @@ func (d Checkout) move(ctx context.Context, store, head string) {
 			return
 		}
 	}
-	if d.build(ctx, dir, "runner/"+filepath.Base(root)[:16], "refs/heads/"+d.Branch) != nil {
+	if d.build(ctx, dir, "instance/"+filepath.Base(root)[:16], "refs/heads/"+d.Branch) != nil {
 		return
 	}
 	// Fetch the branch by name, as when the copy was made, so the next

@@ -101,9 +101,9 @@ func (o options) show() error {
 // credentials and tool arguments are never logged.
 // Satisfies: F2.6, F2.17, S2.6.1.
 type event struct {
-	RunnerID  string `json:"runner_id,omitempty"`
-	Project   string `json:"project,omitempty"`
-	ProjectID string `json:"project_id,omitempty"`
+	InstanceID string `json:"instance_id,omitempty"`
+	Project    string `json:"project,omitempty"`
+	ProjectID  string `json:"project_id,omitempty"`
 
 	At     time.Time `json:"at"`
 	Actor  string    `json:"actor"`

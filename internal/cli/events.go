@@ -86,7 +86,7 @@ func (seen eventCursor) next(p *runtime.Process, permissionTargets bool) []event
 		return nil
 	}
 	var events []event
-	e := event{At: p.Started, Actor: p.Actor, ID: p.ID, Action: "start", RequestID: p.RequestID, RunnerID: p.RunnerID, Account: p.Account, Model: p.Model}
+	e := event{At: p.Started, Actor: p.Actor, ID: p.ID, Action: "start", RequestID: p.RequestID, InstanceID: p.InstanceID, Account: p.Account, Model: p.Model}
 	if seen[p.ID] == 0 {
 		e.From, e.ParentID = p.From, p.ParentID
 		events = append(events, e)

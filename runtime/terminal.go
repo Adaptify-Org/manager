@@ -14,7 +14,7 @@ import (
 	"manager/internal/volume"
 )
 
-// TerminalVolumes advertises only the private aliases of this live runner.
+// TerminalVolumes advertises only the private aliases of this live instance.
 // Satisfies: S1.19.3.
 func (m messenger) TerminalVolumes() string {
 	if m.binding.Terminal.Root == "" {
@@ -25,7 +25,7 @@ func (m messenger) TerminalVolumes() string {
 		return ""
 	}
 	p := m.sender(&r)
-	if p == nil || p.RunnerID == "" || p.Handoff != nil || p.TerminalBinding != m.binding.TerminalKey {
+	if p == nil || p.InstanceID == "" || p.Handoff != nil || p.TerminalBinding != m.binding.TerminalKey {
 		return ""
 	}
 	return driver.VolumeChoices(driver.TerminalVolumes(m.host.home, m.name, p.Project, p.TerminalBinding, p.Definition))
@@ -42,10 +42,10 @@ func (m messenger) attachment(p *Process, q *Permission) (shell.Attachment, bool
 }
 
 // Derive the target, project, operation and binding on the host. A read
-// grant cannot authorize a write, even on the same runner and checkout.
+// grant cannot authorize a write, even on the same instance and checkout.
 func (m messenger) resolveTerminal(r *Registry, q *Permission) (*Process, string) {
 	p := m.sender(r)
-	if p == nil || p.RunnerID == "" || p.RequestID == "" || p.Project == "" || p.Handoff != nil ||
+	if p == nil || p.InstanceID == "" || p.RequestID == "" || p.Project == "" || p.Handoff != nil ||
 		!slices.Contains(p.Access.MCP["manager"], "shell") || !volume.ValidName(q.Volume) {
 		return nil, ""
 	}
@@ -64,9 +64,9 @@ func (m messenger) resolveTerminal(r *Registry, q *Permission) (*Process, string
 		return nil, ""
 	}
 	q.Target, q.Project, q.Reason = target, p.Project, reason
-	data, _ := json.Marshal([]any{"terminal-v1", p.Actor, p.Definition, p.Access, p.Brief, p.Project,
+	data, _ := json.Marshal([]any{"terminal-v1", p.Actor, p.Definition.Bound(), p.Access, p.Brief, p.Project,
 		p.TerminalBinding, p.WorkspaceScope, q.Volume, q.Mode})
-	return p, p.bindRunner(fmt.Sprintf("%x", sha256.Sum256(data)))
+	return p, p.bindInstance(fmt.Sprintf("%x", sha256.Sum256(data)))
 }
 
 // MountedShell holds the original MCP call while waiting. The command

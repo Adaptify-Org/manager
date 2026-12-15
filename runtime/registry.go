@@ -81,6 +81,55 @@ func (r Registry) nextSlot(name string) (int, bool) {
 	return slot, slot < r.Actors[name].Capacity()
 }
 
+// earlier holds the names a registry an earlier build wrote, before a
+// runner became an instance. Each is read only where its new name is
+// unset, and the next save writes the new name, so the old one goes.
+// The old names are read here, not by methods on Actor, Process or
+// Permission, because a method that decodes JSON passes to any struct
+// that embeds its type and would hide that struct's other fields.
+type earlier struct {
+	Actors map[string]struct {
+		Instances bool `json:"runner_instances"`
+	} `json:"actors"`
+	Processes []struct {
+		InstanceID string `json:"runner_id"`
+		Definition struct {
+			Instances bool `json:"runner_instances"`
+		} `json:"definition"`
+		Permissions []struct {
+			InstanceID string `json:"runner_id"`
+		} `json:"permissions"`
+	} `json:"processes"`
+}
+
+// readEarlier fills each new name from its old one in the same data. Both
+// decodes read the same lists, so their entries pair by index.
+func (r *Registry) readEarlier(data []byte) error {
+	var old earlier
+	if err := json.Unmarshal(data, &old); err != nil {
+		return err
+	}
+	for name, o := range old.Actors {
+		if a, ok := r.Actors[name]; ok && o.Instances {
+			a.Instances = true
+			r.Actors[name] = a
+		}
+	}
+	for i, o := range old.Processes {
+		p := &r.Processes[i]
+		if p.InstanceID == "" {
+			p.InstanceID = o.InstanceID
+		}
+		p.Definition.Instances = p.Definition.Instances || o.Definition.Instances
+		for j, q := range o.Permissions {
+			if p.Permissions[j].InstanceID == "" {
+				p.Permissions[j].InstanceID = q.InstanceID
+			}
+		}
+	}
+	return nil
+}
+
 func (h *Host) read() (*Registry, error) {
 	data, err := os.ReadFile(filepath.Join(h.home, "registry.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -93,6 +142,9 @@ func (h *Host) read() (*Registry, error) {
 	if err := json.Unmarshal(data, r); err != nil {
 		return nil, fmt.Errorf("read registry: %w", err)
 	}
+	if err := r.readEarlier(data); err != nil {
+		return nil, fmt.Errorf("read registry: %w", err)
+	}
 	if r.Actors == nil || r.Roles == nil || r.Identities == nil || r.Assignments == nil || r.Networks == nil || r.Processes == nil {
 		return nil, errors.New("incomplete registry")
 	}
@@ -100,7 +152,7 @@ func (h *Host) read() (*Registry, error) {
 		return nil, fmt.Errorf("invalid registry: %w", err)
 	}
 	active := make(map[string]bool)
-	runners := make(map[string]bool)
+	instances := make(map[string]bool)
 	requests := make(map[string]bool)
 	for _, p := range r.Processes {
 		if p.RequestID != "" {
@@ -114,11 +166,11 @@ func (h *Host) read() (*Registry, error) {
 		}
 		switch p.Status {
 		case "starting", "running":
-			if p.RunnerID != "" {
-				if runners[p.RunnerID] || !workspacePattern.MatchString(p.RunnerID) || p.RequestID == "" {
-					return nil, errors.New("invalid or duplicate runner")
+			if p.InstanceID != "" {
+				if instances[p.InstanceID] || !workspacePattern.MatchString(p.InstanceID) || p.RequestID == "" {
+					return nil, errors.New("invalid or duplicate instance")
 				}
-				runners[p.RunnerID] = true
+				instances[p.InstanceID] = true
 			}
 			if p.Slot < 0 || p.Slot >= r.Actors[p.Actor].Capacity() || (p.Slot > 0 && p.RequestID == "") {
 				return nil, fmt.Errorf("invalid slot for %s", p.Actor)

@@ -39,9 +39,9 @@ type Network struct {
 }
 
 type Actor struct {
-	Strategy        string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
-	Timeout         string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
-	RunnerInstances bool   `yaml:"runner_instances,omitempty" json:"runner_instances,omitempty"`
+	Strategy  string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
+	Timeout   string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	Instances bool   `yaml:"instances,omitempty" json:"instances,omitempty"`
 
 	Volumes    []string  `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 	Limits     *Limits   `yaml:"limits,omitempty" json:"limits,omitempty"`
@@ -53,6 +53,30 @@ type Actor struct {
 	Networks   []string  `yaml:"networks" json:"networks,omitempty"`
 	Agent      Agentfile `yaml:"-" json:"agent"`
 }
+
+// boundActor is the form in which approval keys hash an Actor: the names
+// an Actor had when approvals were first remembered. It keeps
+// runner_instances, because hashing the new name would change every key
+// and lose each remembered approval. Go converts an Actor to it only while
+// both list the same fields, so a field added to Actor must be added here.
+type boundActor struct {
+	Strategy  string `json:"strategy,omitempty"`
+	Timeout   string `json:"timeout,omitempty"`
+	Instances bool   `json:"runner_instances,omitempty"`
+
+	Volumes    []string  `json:"volumes,omitempty"`
+	Limits     *Limits   `json:"limits,omitempty"`
+	Identity   string    `json:"identity"`
+	Role       string    `json:"role"`
+	Connection string    `json:"connection,omitempty"`
+	Agentfile  string    `json:"agentfile,omitempty"`
+	Driver     string    `json:"driver,omitempty"`
+	Networks   []string  `json:"networks,omitempty"`
+	Agent      Agentfile `json:"agent"`
+}
+
+// Bound answers the Actor in the form approval keys hash.
+func (a Actor) Bound() any { return boundActor(a) }
 
 // Lifetime governs an attached Docker Agent between requests. The Agentfile
 // and limits independently control the duration of a request.
@@ -243,8 +267,8 @@ func (c Compose) Validate() error {
 		if err := a.validateLifetime(); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}
-		if a.RunnerInstances && !a.Agent.ModelTask() {
-			return fmt.Errorf("actor %s: runner_instances requires a model driver", name)
+		if a.Instances && !a.Agent.ModelTask() {
+			return fmt.Errorf("actor %s: instances requires a model driver", name)
 		}
 		if err := a.Limits.validate(); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)

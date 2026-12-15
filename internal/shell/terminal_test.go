@@ -102,7 +102,7 @@ func TestTerminalBranches(t *testing.T) {
 	}
 	profile.Workspace = strings.Repeat("A", 64)
 	if profile.Valid() {
-		t.Fatal("invalid runner")
+		t.Fatal("invalid instance")
 	}
 	profile.Workspace = strings.Repeat("a", 64)
 	profile.Root = filepath.Join(t.TempDir(), "alias")

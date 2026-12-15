@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -61,6 +62,11 @@ func readYAML(root *os.Root, path string, out any) error {
 	dec := yaml.NewDecoder(io.LimitReader(f, 1<<20))
 	dec.KnownFields(true)
 	if err := dec.Decode(out); err != nil {
+		// An Actor key earlier builds read is refused like any unknown
+		// field; the refusal names its new name so the file can be fixed.
+		if strings.Contains(err.Error(), "field runner_instances not found") {
+			return fmt.Errorf("%s: %w; runner_instances is now instances", path, err)
+		}
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
