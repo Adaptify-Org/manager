@@ -58,6 +58,10 @@ func (s *Session) acquire() error {
 		}
 		return unavailable
 	}
+	if err := s.adopt(); err != nil {
+		lock.Close()
+		return err
+	}
 	s.lock = lock
 	return nil
 }

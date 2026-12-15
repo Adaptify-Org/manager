@@ -32,6 +32,7 @@ type Config struct {
 	Image       string   `yaml:"image"`
 	Persist     bool     `yaml:"persist,omitempty" json:",omitempty"`
 	store       string
+	legacy      string
 	review      bool
 }
 

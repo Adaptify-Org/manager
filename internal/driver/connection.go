@@ -29,7 +29,8 @@ import (
 // request a name but cannot choose an executable, profile or operator socket.
 // Driver, Executable, ConfigDir and Model are resolved from the account and
 // the default provider, so every binding reads the values, never names alone.
-// The field order and names are part of the saved-workspace key.
+// The field order and names are part of the saved-workspace key, which
+// leaves out the account and model.
 type connection struct {
 	Terminals    map[string]terminalProfile `yaml:"terminals,omitempty" json:",omitempty"`
 	Providers    []Provider                 `yaml:"providers,omitempty" json:",omitempty"`
@@ -370,21 +371,35 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 		profile.Providers = nil
 		// Adding a terminal to one project must not orphan other workspaces.
 		profile.Terminals = nil
-		key := []any{"work-v1", project, a.Agent.Model, profile}
-		if config.Terminal.Workspace != "" {
-			key = append(key, config.Terminal)
-		}
-		// Leave the key for existing callers byte-for-byte unchanged.
-		if workspaceScope != "" {
-			key = append(key, workspaceScope)
-		}
-		data, err := json.Marshal(key)
+		// The earlier key also held the model and the account. Its save is
+		// what the workspace adopts on first use.
+		before, err := workspaceKey(config.Terminal, workspaceScope, "work-v1", project, a.Agent.Model, profile)
 		if err != nil {
 			return shell.Config{}, false
 		}
-		config = config.Bind(home, sha256.Sum256(data))
+		// The workspace belongs to the Actor, so whichever model and account
+		// run it find the same files. The Actor's name keeps Actors apart.
+		profile.Driver, profile.Executable, profile.ConfigDir, profile.Model = "", "", "", ""
+		key, err := workspaceKey(config.Terminal, workspaceScope, "work-v2", project, profile)
+		if err != nil {
+			return shell.Config{}, false
+		}
+		config = config.Bind(home, key).Adopt(home, before)
 	}
 	return config, true
+}
+
+// workspaceKey adds a terminal and a runner scope only where they apply,
+// which left the key of the first callers unchanged.
+func workspaceKey(terminal shell.Terminal, scope string, key ...any) ([sha256.Size]byte, error) {
+	if terminal.Workspace != "" {
+		key = append(key, terminal)
+	}
+	if scope != "" {
+		key = append(key, scope)
+	}
+	data, err := json.Marshal(key)
+	return sha256.Sum256(data), err
 }
 
 // BoundStorage pins a file decision to the configured profile
