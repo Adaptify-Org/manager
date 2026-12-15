@@ -3,6 +3,8 @@
 package board
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"regexp"
@@ -38,13 +40,35 @@ func ValidScope(scope string) bool {
 // Mark attributes a claim or observation to the Process that made it.
 // Only the note text comes from the model.
 type Mark struct {
-	Kind      string    `json:"kind"`
-	Scope     string    `json:"scope"`
-	Actor     string    `json:"actor"`
-	ProcessID string    `json:"process_id"`
-	RunnerID  string    `json:"runner_id,omitempty"`
-	At        time.Time `json:"at"`
-	Text      string    `json:"text,omitempty"`
+	Kind       string    `json:"kind"`
+	Scope      string    `json:"scope"`
+	Actor      string    `json:"actor"`
+	ProcessID  string    `json:"process_id"`
+	InstanceID string    `json:"instance_id,omitempty"`
+	At         time.Time `json:"at"`
+	Text       string    `json:"text,omitempty"`
+}
+
+// UnmarshalJSON reads a Mark as strictly as the rest of a board file. A
+// board an earlier build wrote names the instance ID runner_id, so that
+// name reads as instance_id too; the board is written back with
+// instance_id.
+func (m *Mark) UnmarshalJSON(data []byte) error {
+	type stored Mark
+	var v struct {
+		stored
+		Old string `json:"runner_id"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	*m = Mark(v.stored)
+	if m.InstanceID == "" {
+		m.InstanceID = v.Old
+	}
+	return nil
 }
 
 // View omits replay state and other Actors' watches.

@@ -70,7 +70,7 @@ func TestDevelopment(t *testing.T) {
 			t.Fatalf("got %q %v, want %q", got, err, want)
 		}
 	}
-	run(&s, c, "cat hello; git branch --show-current; git remote; test ! -e private", "exit=0\ninitial\nrunner/0100000000000000\n")
+	run(&s, c, "cat hello; git branch --show-current; git remote; test ! -e private", "exit=0\ninitial\ninstance/0100000000000000\n")
 	run(&s, c, fmt.Sprintf("ln -s %q outside; test ! -r outside && ! cat outside 2>/dev/null && ! (echo fail > outside) 2>/dev/null", source+"/private"), "exit=0\n")
 	run(&s, c, "echo changed >hello; git add hello && git commit -qm local && git show HEAD:hello", "exit=0\nchanged\n")
 	run(&s, c, "test ! -r ../other/home && test ! -w ../../ && test ! -r "+source+"/hello", "exit=0\n")

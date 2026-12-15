@@ -1,7 +1,10 @@
 package board
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -76,5 +79,33 @@ func TestBoardClaim(t *testing.T) {
 	s.Reconcile(func(string) (string, time.Time) { return "stopped", time.Now() })
 	if len(s.Claims) != 0 || len(s.Notes) != 2 || s.Notes[1].Text != "stopped" {
 		t.Fatal(s.Notes)
+	}
+}
+
+// A board an earlier build wrote names a claim's instance runner_id. It
+// reads as instance_id and is written back so; any other unknown field
+// still makes the board unavailable.
+// Verifies: S1.7.3.
+func TestEarlierBoard(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	claim := `{"kind":"claim","scope":".","actor":"chat","process_id":"P","runner_id":"` + id + `","at":"2026-12-15T09:00:00Z"}`
+	path := filepath.Join(t.TempDir(), "board.json")
+	for _, tc := range []struct{ name, claim string }{{"earlier", claim}, {"unknown", strings.Replace(claim, "runner_id", "other_id", 1)}} {
+		if err := os.WriteFile(path, []byte(`{"claims":[`+tc.claim+`],"notes":[],"changes":[],"sequence":0}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := Read(path)
+		if tc.name == "unknown" {
+			if err == nil {
+				t.Fatal("read an unknown field")
+			}
+			continue
+		}
+		if err != nil || len(s.Claims) != 1 || s.Claims[0].InstanceID != id {
+			t.Fatal("lost the instance", s, err)
+		}
+		if data, err := json.Marshal(s.Claims[0]); err != nil || !strings.Contains(string(data), `"instance_id":"`+id+`"`) || strings.Contains(string(data), "runner") {
+			t.Fatal("written back with the earlier name", string(data), err)
+		}
 	}
 }

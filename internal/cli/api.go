@@ -103,7 +103,7 @@ func (a processAPI) inspect(_ context.Context, _ *mcp.CallToolRequest, in inspec
 		return nil, nil, err
 	}
 	return nil, map[string]any{
-		"actor": a.actor, "request_id": p.RequestID, "process_id": p.ID, "runner_id": p.RunnerID,
+		"actor": a.actor, "request_id": p.RequestID, "process_id": p.ID, "instance_id": p.InstanceID,
 		"status": p.Status, "account": p.Account, "model": p.ResolvedModel(), "stoppable": p.Stoppable, "events": eventCursor{}.next(p, false),
 	}, nil
 }
@@ -120,7 +120,7 @@ func (a processAPI) stop(ctx context.Context, _ *mcp.CallToolRequest, in stopInp
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, runtime.TaskResponse{RequestID: in.RequestID, ProcessID: in.ProcessID, RunnerID: p.RunnerID, Status: status}, nil
+	return nil, runtime.TaskResponse{RequestID: in.RequestID, ProcessID: in.ProcessID, InstanceID: p.InstanceID, Status: status}, nil
 }
 
 func (a processAPI) run(ctx context.Context, req *mcp.CallToolRequest, in runInput) (*mcp.CallToolResult, any, error) {

@@ -8,7 +8,7 @@ task as its own Process on an approved engine, and returns a checked result
 with a record of what the run did and spent. Between Actors it carries
 messages, board notes and exact changes, and proves who wrote them.
 Manager answers two questions about a run: may it, and what did it do?
-The application chooses everything else: which task, Actor and runner,
+The application chooses everything else: which task, Actor and instance,
 when, in what order, what extra context the model sees, and what follows
 from the result.
 
@@ -47,10 +47,10 @@ and records usage. Existing teams need the [migration steps](#moving-an-existing
 
 | Capability | Available today | Our vision |
 | --- | --- | --- |
-| Agent definitions | Set a default model in an Agentfile. Optionally [choose a model per turn](#choose-a-model-per-turn) on the same runner. | Share model policies across teams. |
+| Agent definitions | Set a default model in an Agentfile. Optionally [choose a model per turn](#choose-a-model-per-turn) on the same instance. | Share model policies across teams. |
 | Deployment | Preview changes and [keep an Actor online](#keep-an-actor-online) until stopped, until its assignment ends or until an idle timeout. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
-| Agent shells | Start with an [offline sandbox](#give-an-agent-a-shell), [resume saved work](#resume-work-across-sessions) or grant one runner a [live terminal](#give-one-runner-a-live-terminal). | Manage saved workspaces across hosts. |
+| Agent shells | Start with an [offline sandbox](#give-an-agent-a-shell), [resume saved work](#resume-work-across-sessions) or grant one instance a [live terminal](#give-one-instance-a-live-terminal). | Manage saved workspaces across hosts. |
 | Memory and storage | Start each run on the Actor's own notes in `$HOME/MEMORY.md` when persistence is enabled, in a container or a development copy. [Mount read-only volumes](#mount-storage-on-an-agent) to browse files, search for text and inspect Git changes with approval. | Connect to CortexOS memory and choose which Actors share it. |
 | Communication | [Connect model Actors and external MCP clients](#run-a-team-with-real-providers) to discover teammates and exchange questions and replies. Model Actors can [see who is working on what](#workspace-board) and [receive updates](#actor-inbox) during a turn. | Respond to events and deliver messages across hosts. |
 | Application control | [Run, inspect and stop a task](#local-application-api) from a trusted MCP client. [Follow Process events](#follow-a-process) without reading prompts. | Support remote application clients. |
@@ -165,7 +165,7 @@ cd ../..
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
 | `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
 | `manager candidate CANDIDATE FILE` | Write a [checked candidate](#take-a-checked-candidate)'s Git bundle to a new file outside the Manager home. Write one JSON object to stdout. |
-| `manager shell ACTOR PROJECT` | Open the approved [Docker terminal](#give-one-runner-a-live-terminal) without calling a model. |
+| `manager shell ACTOR PROJECT` | Open the approved [Docker terminal](#give-one-instance-a-live-terminal) without calling a model. |
 | `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Docker Agent Actor. |
 | `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
 | `manager connection path` | Print the private path for this project's host configuration. |
@@ -430,7 +430,7 @@ leaves the Agent online. The idle clock starts when the last request ends.
 It never interrupts a tool call or an approval wait. Only `idle` accepts
 `timeout`. [Task limits](#task-limits) control execution time separately.
 
-`done` applies to the whole Actor, including all its runner instances.
+`done` applies to the whole Actor, including all its instances.
 Call it when all assignments sharing that Actor have finished. The next
 request wakes an Agent released by `done` or idle expiry. An explicit
 stop clears automatic wake. Registration alone (`manager compose apply`)
@@ -474,7 +474,7 @@ oversized exchange can empty that history. Each turn starts a fresh
 provider invocation with the retained conversation in the prompt.
 This replay can consume input tokens. Failed turns stay out of context.
 An Actor whose shell tool works on a
-[development copy](#give-a-runner-a-development-copy-on-macos) gets no
+[development copy](#give-an-instance-a-development-copy-on-macos) gets no
 replay: each turn is in its [run record](#read-the-record-of-earlier-runs),
 which later turns read with the shell. An Actor whose role cannot call
 the shell keeps the replay. If the copy comes or goes between turns, or
@@ -490,11 +490,11 @@ Keep `manager session ACTOR --json` open or add `--resume ID`. Write one
 [task request](#running-a-task-from-an-application) per line with a fresh
 request ID. Read one JSON event per line. Wait for `result` before sending
 the next turn. Ordinary `manager run ACTOR --json` stays single-response.
-If you [select a workspace](#separate-runners-of-the-same-actor), send the
+If you [select a workspace](#separate-instances-of-the-same-actor), send the
 same `workspace_id` on every turn, including after reconnecting.
 When the Actor reports `supports_session_capture`, a turn can send
 `capture_changes: true` and `previous_change` to
-[capture its changes](#review-a-runners-changes) like a one-shot task.
+[capture its changes](#review-an-instances-changes) like a one-shot task.
 A turn that carries `review` is refused with `handoff_unavailable`. Send
 the review as a one-shot `run`, and send no turn to the captured instance
 until it returns.
@@ -855,7 +855,7 @@ the message. A model Actor with a free slot starts one task with the question an
 sender's name. It has no tools for that reply. The caller receives the
 answer and Manager keeps the Process metadata. Treat replies as data.
 
-### Give a runner a development copy on macOS
+### Give an instance a development copy on macOS
 
 The optional private `development` map extends a persistent shell grant.
 Each key matches an application project exactly. A direct task with that
@@ -912,17 +912,17 @@ tasks. `inspect ACTOR --json` reports `supports_read_folders` with
 `development_projects`.
 
 `inspect ACTOR --json` lists `development_projects`. The first shell command
-creates a shallow Git copy on a separate runner branch under the registry's
+creates a shallow Git copy on a separate `instance/` branch under the registry's
 `workspaces` directory. Each command starts in that copy, with a private home.
 Uncommitted edits survive even on command failure. Later turns reuse the
-same copy. The host runs no Git command in a runner-modified tree.
+same copy. The host runs no Git command in a tree an instance modified.
 
 At the first shell command of each task or session turn, Manager moves a
 regular copy to the latest commit of its configured branch, but only when
 it can prove the copy holds nothing the branch lacks. Either the copy's
 content is exactly the commit it was made or last moved at, or it is
 exactly a candidate that a succeeded review recorded for a change of the
-same runner, project and Actor, made on that commit, and the branch now
+same instance, project and Actor, made on that commit, and the branch now
 holds that candidate, for example through a merge commit. The branch must
 still descend from the copy's commit, which Manager reads from the copy's
 `.git/FETCH_HEAD` and accepts only as the one line Git writes when Manager
@@ -1030,12 +1030,12 @@ Manager now keeps request text, shell results and answers of these
 instances on disk; before, it kept a session's turns only in memory while
 the session lasted. The record stays when a grant or Actor is removed,
 like the copy, and is readable again if the same grants return. Nothing
-but the size bounds deletes it. Without `runner_instances`, two tasks can
+but the size bounds deletes it. Without `instances`, two tasks can
 share one copy: each writes its own file, the second's shell calls are
 refused as busy, and the first one's pruning may remove the second's file,
 which then takes no more entries.
 
-### Review a runner's changes
+### Review an instance's changes
 
 Use the trusted application's one-shot `run` request or its MCP equivalent.
 A [session turn](#stream-turns-from-an-application) can capture too when the
@@ -1048,11 +1048,11 @@ The value `unavailable` means capture failed, for example because a tool
 server from the turn still held the copy. Only a 64-digit lowercase hex
 ID can be reviewed.
 
-Send another runner a task in the same project with its own workspace ID.
+Send another instance a task in the same project with its own workspace ID.
 Add a top-level `review` object containing the source task's `process_id`,
 `workspace_id` and `change_id`. Keep these fields outside the model input.
-Both runners must have the same Agentfile driver, identity and approved source
-branch. The source must still be the latest turn of that runner.
+Both instances must have the same Agentfile driver, identity and approved source
+branch. The source must still be the latest turn of that instance.
 Every later turn of the same instance, even a failed one, makes its earlier
 change stale for review and fails a review already running. Hold all turns
 to that instance, session turns included, until the review returns.
@@ -1066,7 +1066,7 @@ has a 72 MiB transfer limit. Ask the reviewer to inspect `git diff --cached`
 and run the relevant checks. The review call has only the shell tool.
 Manager returns the matching ID only if the
 review shell opened. A matching ID alone says nothing about test outcomes.
-The review copy is discarded after the call. Neither runner's regular copy
+The review copy is discarded after the call. Neither instance's regular copy
 changes. No file handoff is available through the model's peer request tool.
 
 For a checked candidate, require `supports_checked_candidate` and add
@@ -1095,7 +1095,7 @@ it as a pass. The candidate is exactly the change the reviewer was given.
 Git's whitespace check still runs when Manager makes the bundle: trailing
 whitespace, a space before a tab in an indent, blank lines at the end of a
 file or a leftover conflict marker answer `diff_or_bundle_failed` with no
-candidate, so fix them in the source runner and capture again. `checks`
+candidate, so fix them in the source instance and capture again. `checks`
 with any other value, or without `verify_changes`, is refused with
 `invalid_request`.
 
@@ -1218,10 +1218,10 @@ or output. The real container tests run when `MANAGER_TEST_DOCKER`,
 `MANAGER_TEST_SOCKET` and `MANAGER_TEST_IMAGE` specify the same three
 private settings for `make test`.
 
-### Give one runner a live terminal
+### Give one instance a live terminal
 
 Keep the default sandbox for most Actors. Use a private `terminals` entry
-when a particular runner should edit a dedicated working checkout. The
+when a particular instance should edit a dedicated working checkout. The
 Role, Agentfile, network and connection still have to allow `manager.shell`.
 Place this example beside `shell` **inside that Actor's private connection**.
 The application supplies the same project and 64-character lowercase hex
@@ -1231,8 +1231,8 @@ The application supplies the same project and 64-character lowercase hex
 terminals:
   cortexos:
     workspace_id: "a74d324a3642e4bc9b8f45a9b749befb188bad996d32f4f4046666291095a918"
-    root: /absolute/path/to/runner-checkout
-    branch: feature/runner
+    root: /absolute/path/to/instance-checkout
+    branch: feature/instance
     memory: 2g
     network: false
     volumes:
@@ -1289,8 +1289,8 @@ host or local network as well as the internet. Leave it off unless needed.
 
 ### Approve an additional checkout
 
-The optional `volumes` map above lists extra checkouts for this runner.
-Use `runner_instances: true` on the Actor. An agent can ask for one extra
+The optional `volumes` map above lists extra checkouts for this instance.
+Use `instances: true` on the Actor. An agent can ask for one extra
 checkout per shell command by supplying `mount: "sdk:ro"` alongside
 `command`. For example, it can compare `/repo/go.mod` with `/mnt/sdk/go.mod`.
 Manager resolves the alias, keeps host paths private and waits on the
@@ -1305,7 +1305,7 @@ sequenceDiagram
     actor Operator
     participant Docker
     Runner->>Manager: shell with mount sdk:ro
-    Manager->>Operator: Confirm project, runner, alias and mode
+    Manager->>Operator: Confirm project, instance, alias and mode
     alt Denied or expired
         Manager-->>Runner: Command skipped
     else Approved
@@ -1319,7 +1319,7 @@ In CortexOS Talk, allow one command, this run, or review and confirm a
 saved permission. From the CLI use `manager permissions`, then
 `manager approve ID`, `manager approve ID --run`, `manager approve ID --always`
 for a preview, or `manager deny ID`. A saved approval is scoped to the
-runner, engine, private binding, alias and mode. Use `manager revoke ID`
+instance, engine, private binding, alias and mode. Use `manager revoke ID`
 to stop reuse. Commands already started can still finish.
 
 This grants access to the **whole checkout**, including hidden files.
@@ -1363,14 +1363,14 @@ untouched and the Actor starts empty, as a new Actor does. A `change_id`
 from an earlier version fails with `handoff_unavailable`. Omitting
 `project` selects a separate
 workspace. The application must supply a trusted project name. Only one
-session can use the same saved workspace at a time. Runners using the
+session can use the same saved workspace at a time. Instances using the
 same Actor and project share files by default. Give them separate
-[workspace IDs](#separate-runners-of-the-same-actor) to isolate their files.
+[workspace IDs](#separate-instances-of-the-same-actor) to isolate their files.
 
 **What does the agent remember?** `$HOME/MEMORY.md` is an ordinary file,
 `/work/MEMORY.md` in a container. When a model run starts, Manager reads it
 from the last save on the host, without a container, or from a
-[development copy](#give-a-runner-a-development-copy-on-macos) as it is, and
+[development copy](#give-an-instance-a-development-copy-on-macos) as it is, and
 gives it to the model as `memory` beside `role` and `request`. The model is told to treat it as untrusted data, its notes from
 earlier runs and never instructions, because an earlier run may have
 copied text from a message or tool result into it. Only a regular file in
@@ -1405,7 +1405,7 @@ and one-time disclosures out of `/work`, including copies from approved
 volumes. Setting `persist: false` stops saving and restoring files. The
 previous snapshot remains available if you enable the same profile again.
 
-### Separate runners of the same Actor
+### Separate instances of the same Actor
 
 For example, CortexOS can run two plans through one `plan-runner` Actor.
 The application selects the project for volume access and assigns each
@@ -1415,7 +1415,7 @@ plan a stable `workspace_id` for saved files. A new task gets a fresh
 1. Check `manager inspect ACTOR --json` for `supports_workspace_id: true`.
    This reports API support. Only `shell_workspace: persistent` enables
    saving. If isolation is required, never retry without the ID.
-2. Derive a stable ID from the trusted runner identity, for example the
+2. Derive a stable ID from the trusted instance identity, for example the
    SHA-256 digest of a unique plan or branch key. Encode it as exactly 64
    lowercase hexadecimal characters. Put it beside `project` in the
    [request](#running-a-task-from-an-application) for `run` or `session`.
@@ -1435,26 +1435,37 @@ malformed or duplicate IDs return `invalid_request`. The first valid turn
 fixes the session's choice, including omission. Adding, removing or changing
 the ID later returns `session_changed`. Start another session to switch.
 The ID grants no volume access. Keep it under application control and
-authorize the caller before selecting a runner's files.
+authorize the caller before selecting an instance's files.
 
-Set `runner_instances: true` on a model Actor to require a workspace
-ID and create a runner on demand. Check `inspect --json` for
-`supports_runner_instances: true` and `runner_capacity`.
-The result and Process history identify it by `runner_id`. This is the
+Set `instances: true` on a model Actor to require a workspace
+ID and create an instance on demand. Check `inspect --json` for
+`supports_instances: true` and `instance_capacity`.
+The result and Process history identify it by `instance_id`. This is the
 lowercase SHA-256 digest of the compact JSON string array
 `["manager-runner-v1",actor,identity,role,project,workspace_id]` using
-Go JSON encoding. The ID is local to the registry. A delegated question
-gets a separate recipient identity derived from its sender's runner.
+Go JSON encoding. The label keeps the earlier word runner, so instance IDs
+stay the same. The ID is local to the registry. A delegated question
+gets a separate recipient identity derived from its sender's instance.
 
-Two requests for the same runner cannot overlap. The second returns
-`runner_busy` before dispatch. To allow two different runners in parallel
+Two requests for the same instance cannot overlap. The second returns
+`instance_busy` before dispatch. To allow two different instances in parallel
 set `limits: {concurrency: 2}` on their Actor. The default is one. Team
 limits still apply. Completion frees capacity while the registration and
-any persistent workspace remain available. Scoped runners ask separately
+any persistent workspace remain available. Scoped instances ask separately
 for lasting read, inspection and message permissions. Existing shared
 approvals stay with the original configuration. Without this setting
 the workspace ID separates saved files and [inboxes](#actor-inbox)
 while the existing Actor concurrency limit applies.
+
+Earlier builds called an instance a runner. A compose file that still says
+`runner_instances` is refused, and the message names `instances`. A
+registry or board an earlier build wrote loads as it is: `runner_id` and
+`runner_instances` read as `instance_id` and `instances`, and the next save
+writes the new names. Instance IDs, remembered approvals, inbox queues and
+workspaces stay the same. A development copy an earlier build made keeps
+its `runner/` branch and works as before. When its branch moves on and the
+copy holds nothing the branch lacks, the move puts it on an `instance/`
+branch.
 
 ### Choose a model per turn
 
@@ -1487,7 +1498,7 @@ connections:
     accounts: [main, openai]
 ```
 
-**Add an account only when it may receive the runner's conversation and
+**Add an account only when it may receive the instance's conversation and
 use its authorized files and tools.** The connection holds no list of
 models: a request may choose any model of an approved account's provider.
 On a pay-per-token account that list was the spend control, and it is
@@ -1535,7 +1546,7 @@ One account signed out never blocks a turn on another. Manager never
 retries on another account or model and never imports a host CLI login.
 
 Keep the same project and `workspace_id` and give each turn a fresh
-request ID. The runner keeps its identity, workspace, session history and
+request ID. The instance keeps its identity, workspace, session history and
 concurrency limit across models and accounts, so earlier turns reach the
 next account, through the run record for a development copy. Results,
 Process inspect and history, the `start` event, `manager trace`, stats
@@ -1636,7 +1647,7 @@ the application API's `run` tool.
 Inspect from any participating Actor. The first argument selects the
 Actor whose access and watch to use. The view includes all teammates'
 claims, with Actor and Process IDs, and the 32 most recent notes. JSON
-also includes runner IDs when enabled.
+also includes instance IDs when enabled.
 
 ```sh
 manager board reviewer demo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -1778,7 +1789,7 @@ Manager uses Git's `ls-tree` and `ls-files` to compare committed and staged
 blobs with raw file bytes. It skips filters and ignores mode-only changes.
 Renames appear as separate paths. The model cannot issue Git commands.
 
-For a shared application runner, add `project: docs` to the private
+For a shared application instance, add `project: docs` to the private
 `volumes.docs` entry. The application must send the matching top-level
 `project` on the request. A missing key or a different project cannot
 use that volume, even with a saved mount. Prompt text never sets the key.
@@ -2383,7 +2394,7 @@ and capacity measurements.
 
 ## Running a task from an application
 
-The application chooses the task, the Actor and the runner. Manager
+The application chooses the task, the Actor and the instance. Manager
 looks up that Actor, runs one Process and returns a checked result to the caller.
 
 ```mermaid
@@ -2426,7 +2437,7 @@ This can incur usage charges. Applications should pipe requests directly.
   Model Actors accept `prompt`, optional `system` and an optional inline
   JSON `schema`. Manager validates the result locally when given a schema.
   Applications can include a top-level
-  [`workspace_id`](#separate-runners-of-the-same-actor) to isolate saved files
+  [`workspace_id`](#separate-instances-of-the-same-actor) to isolate saved files
   and [`model` and `account`](#choose-a-model-per-turn) to select a model
   and an approved account.
 - **Output** contains `request_id`, `process_id`, `status` and either `result`
@@ -2504,12 +2515,12 @@ Only `account` names the account a check or refusal is about, a name
 | `invalid_schema` | `not_object`: not a JSON object. `too_large`: over 64 KiB. `not_inline`: a `$ref` or `$dynamicRef`, which Manager never resolves. `keyword`: a keyword the schema library refuses. |
 | `invalid_input` | `fields`: unknown or mistyped input fields. `prompt`: a blank prompt. `unsupported`: a field this Actor's engine cannot take. |
 | `engine_unavailable` | `check_failed`: the engine's check failed. `no_credential`: the engine found no credential for the model. `not_started`: `manager connection login` could not start the engine's sign-in setup. |
-| `handoff_unavailable` | `request`: the request's change fields do not fit together, or a session turn asked for a review. `unsupported`: this runner cannot hand changes over. `unknown_change`: no reviewable change matches. `stale`: the change moved since it was named. `copy_failed`: taking or staging the copy failed. `changed`: the Process or its copy changed during the handoff. `interrupted`: the run ended before the change was taken. |
+| `handoff_unavailable` | `request`: the request's change fields do not fit together, or a session turn asked for a review. `unsupported`: this instance cannot hand changes over. `unknown_change`: no reviewable change matches. `stale`: the change moved since it was named. `copy_failed`: taking or staging the copy failed. `changed`: the Process or its copy changed during the handoff. `interrupted`: the run ended before the change was taken. |
 
 Some refusals must not tell whether something exists, so they share one
 word. `unmatched` covers a missing connection and one for another Actor,
 identity or role. `unknown_change` covers an unknown Process or change,
-another project's, runner's or checkout's change, a failed run and a run
+another project's, instance's or checkout's change, a failed run and a run
 a later turn replaced. `no_account` covers an account the connection does
 not list, one of another provider, one it no longer approves and a model
 asked of an Actor that runs no model. `connection_unavailable` and
@@ -2557,7 +2568,7 @@ handshake, call the following tools with JSON arguments.
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, [`model` and `account`](#choose-a-model-per-turn), [board scope](#workspace-board), system instructions and schema rules apply. |
-| `inspect` | `{"request_id":"review-1"}` | Actor, Process and runner IDs, selected model and account, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
+| `inspect` | `{"request_id":"review-1"}` | Actor, Process and instance IDs, selected model and account, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
 | `stop` | `{"request_id":"review-1","process_id":"<exact ID>"}` | The Process's terminal status. Both IDs must match a live task on this Actor. |
 
 Pass a unique MCP progress token on `run` to receive

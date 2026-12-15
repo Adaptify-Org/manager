@@ -11,7 +11,7 @@ import (
 	"manager/internal/shell"
 )
 
-// The application supplies the successful process, the source runner's
+// The application supplies the successful process, the source instance's
 // original workspace ID and the exact change it received. These fields
 // never enter model input or the tools offered to a peer.
 // Satisfies: S1.21.1.
@@ -44,7 +44,7 @@ func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q 
 		return nil, nil
 	}
 	a := r.Actors[name]
-	if from != nil || !a.RunnerInstances || !slices.Contains(r.AccessFor(name).MCP["manager"], "shell") {
+	if from != nil || !a.Instances || !slices.Contains(r.AccessFor(name).MCP["manager"], "shell") {
 		return nil, handoffFailed("unsupported")
 	}
 	// A session turn captures like a one-shot task. It never reviews.
@@ -56,7 +56,7 @@ func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q 
 		return nil, handoffFailed("unsupported")
 	}
 	// Refuse a wrong previous change before reserving a Process: a failed
-	// turn would make the runner's last change stale for its reviewers.
+	// turn would make the instance's last change stale for its reviewers.
 	// The new lease confirms the change again before the provider starts.
 	if q.Previous != "" {
 		if err := captured(ctx, c, q.Previous); err != nil {
@@ -85,7 +85,7 @@ func captured(ctx context.Context, c shell.Config, id string) error {
 	return nil
 }
 
-// Only the latest process of the supplied runner can be the source.
+// Only the latest process of the supplied instance can be the source.
 // An intervening turn invalidates the reference even if it failed.
 func (q taskRequest) source(r Registry, target string) *Process {
 	ref := q.Review
@@ -101,13 +101,13 @@ func (q taskRequest) source(r Registry, target string) *Process {
 		}
 		a := r.Actors[p.Actor]
 		if p.Status != "succeeded" || p.Revision != r.Revision || p.Project != q.Project ||
-			p.From != "" || p.RunnerID == "" || p.RunnerID != src.runnerID(p.Actor, a) ||
-			p.RunnerID == q.runnerID(target, dst) || a.Identity != dst.Identity || a.Agent.Driver != dst.Agent.Driver ||
+			p.From != "" || p.InstanceID == "" || p.InstanceID != src.instanceID(p.Actor, a) ||
+			p.InstanceID == q.instanceID(target, dst) || a.Identity != dst.Identity || a.Agent.Driver != dst.Agent.Driver ||
 			p.Handoff == nil || !p.Handoff.Opened || p.Handoff.Source != "" || p.Handoff.ChangeID != ref.ChangeID {
 			return nil
 		}
 		for _, later := range r.Processes[i+1:] {
-			if later.RunnerID == p.RunnerID {
+			if later.InstanceID == p.InstanceID {
 				return nil
 			}
 		}
@@ -296,10 +296,10 @@ func HandOver(managerHome, home, candidate, file string) CandidateResponse {
 
 // merged lists, newest first, the candidates that succeeded reviews
 // recorded for changes of p's instance: changes captured by a task of the
-// same runner, project and Actor. A task's end clears its handoff binding,
-// so the runner ID links them. Git proves which one, if any, a copy holds.
+// same instance, project and Actor. A task's end clears its handoff binding,
+// so the instance ID links them. Git proves which one, if any, a copy holds.
 func (r Registry) merged(p Process) []string {
-	if p.RunnerID == "" {
+	if p.InstanceID == "" {
 		return nil
 	}
 	var candidates []string
@@ -308,7 +308,7 @@ func (r Registry) merged(p Process) []string {
 			continue
 		}
 		i := slices.IndexFunc(r.Processes, func(source Process) bool { return source.ID == review.Handoff.Source })
-		if i >= 0 && r.Processes[i].RunnerID == p.RunnerID && r.Processes[i].Project == p.Project && r.Processes[i].Actor == p.Actor {
+		if i >= 0 && r.Processes[i].InstanceID == p.InstanceID && r.Processes[i].Project == p.Project && r.Processes[i].Actor == p.Actor {
 			candidates = append(candidates, review.Handoff.Candidate)
 		}
 	}

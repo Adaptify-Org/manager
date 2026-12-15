@@ -18,24 +18,24 @@ import (
 // waiting MCP call. Only the operator can decide a pending request.
 // Satisfies: F1.16, F2.18.
 type Permission struct {
-	Project   string    `json:"source_project,omitempty"`
-	Mode      string    `json:"mode,omitempty"`
-	Account   string    `json:"account,omitempty"`
-	Model     string    `json:"model,omitempty"`
-	RunnerID  string    `json:"runner_id,omitempty"`
-	Mount     string    `json:"mount,omitempty"`
-	Saved     []string  `json:"saved_volumes,omitempty"`
-	Volume    string    `json:"volume,omitempty"`
-	ID        string    `json:"id"`
-	Process   string    `json:"process"`
-	RequestID string    `json:"request_id,omitempty"`
-	Actor     string    `json:"actor"`
-	Target    string    `json:"target"`
-	Tool      string    `json:"tool"`
-	Reason    string    `json:"reason"`
-	State     string    `json:"state"`
-	Scope     string    `json:"scope,omitempty"`
-	Created   time.Time `json:"created"`
+	Project    string    `json:"source_project,omitempty"`
+	Mode       string    `json:"mode,omitempty"`
+	Account    string    `json:"account,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	InstanceID string    `json:"instance_id,omitempty"`
+	Mount      string    `json:"mount,omitempty"`
+	Saved      []string  `json:"saved_volumes,omitempty"`
+	Volume     string    `json:"volume,omitempty"`
+	ID         string    `json:"id"`
+	Process    string    `json:"process"`
+	RequestID  string    `json:"request_id,omitempty"`
+	Actor      string    `json:"actor"`
+	Target     string    `json:"target"`
+	Tool       string    `json:"tool"`
+	Reason     string    `json:"reason"`
+	State      string    `json:"state"`
+	Scope      string    `json:"scope,omitempty"`
+	Created    time.Time `json:"created"`
 	// Deadline is the task's own deadline: a request waits as long as its
 	// task may run. A task without one leaves it zero, and the request
 	// waits until the task ends.
@@ -61,27 +61,28 @@ func (p *Process) expirePermissions(now time.Time) {
 }
 
 // Scope remembered approvals to the account, the model and that account's
-// binding, and even when two runners use the same policy. Unscoped requests
+// binding, and even when two instances use the same policy. Unscoped requests
 // retain their original binding.
-func (p *Process) bindRunner(binding string) string {
+func (p *Process) bindInstance(binding string) string {
 	if p != nil && p.AccountBinding != "" {
 		binding = fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.AccountBinding)))
 	}
-	if p == nil || p.RunnerID == "" {
+	if p == nil || p.InstanceID == "" {
 		return binding
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.RunnerID)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.InstanceID)))
 }
 
 // Bind both ends to their actual definitions and effective networks.
 // Reusing a name for a different Identity or Role cannot inherit approval.
+// Each Actor hashes in its bound form, so a renamed field keeps the key.
 func (r *Registry) binding(actor, target string) string {
 	hash := sha256.New()
 	enc := json.NewEncoder(hash)
 	for _, name := range []string{actor, target} {
 		a := r.Actors[name]
 		_ = enc.Encode(name)
-		_ = enc.Encode(a)
+		_ = enc.Encode(a.Bound())
 		_ = enc.Encode(r.Roles[a.Role])
 		_ = enc.Encode(r.AccessFor(name))
 	}
@@ -133,14 +134,14 @@ func (m messenger) canSend(r *Registry, p *Process, target string) bool {
 	q := r.permission(m.permission)
 	if q == nil || q.State != "approved" || q.Actor != m.name || q.Tool != "manager.send" ||
 		q.Target != target || !slices.Contains(p.Access.MCP["manager"], "request") ||
-		q.Binding != p.bindRunner(r.binding(m.name, target)) {
+		q.Binding != p.bindInstance(r.binding(m.name, target)) {
 		return false
 	}
 	return m.inScope(q, p)
 }
 
 func (m messenger) inScope(q *Permission, p *Process) bool {
-	if q.RunnerID != p.RunnerID {
+	if q.InstanceID != p.InstanceID {
 		return false
 	}
 	switch q.Scope {

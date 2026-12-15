@@ -24,9 +24,9 @@ connections:
     # terminals:
     #   demo:
     #     workspace_id: "<64 lowercase hexadecimal characters>"
-    #     root: /absolute/path/to/runner-checkout
-    #     branch: feature/runner
+    #     root: /absolute/path/to/instance-checkout
+    #     branch: feature/instance
     #     memory: 2g
     #     network: false
-    #     volumes: # Requires runner_instances: true and operator approval.
+    #     volumes: # Requires instances: true and operator approval.
     #       sdk: {root: /absolute/path/to/sdk, branch: feature/sdk, mode: ro}

@@ -390,7 +390,7 @@ func main() {
 			}
 			return answer
 		}
-		ordinary := map[string]string{"command": `test "$PWD" = /repo && test ! -e /mnt/sdk && echo primary >from-runner`}
+		ordinary := map[string]string{"command": `test "$PWD" = /repo && test ! -e /mnt/sdk && echo primary >from-instance`}
 		if call(ordinary) != "exit=0\n" {
 			os.Exit(11)
 		}
@@ -408,7 +408,7 @@ func main() {
 		}
 		cmd := `set -e
 test "$(ls /sys/class/net)" = lo
-test "$(cat from-runner)" = primary
+test "$(cat from-instance)" = primary
 test "$(cat /mnt/sdk/version)" = fixture
 if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 `
@@ -451,9 +451,9 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		command := "test ! -e note && test ! -e $HOME/MEMORY.md && printf private-shell-result >note"
 		if persist {
 			note := "private-handoff"
-			for _, runner := range []string{"red", "blue"} {
-				if strings.Contains(string(data), "runner "+runner) {
-					note += "-" + runner
+			for _, instance := range []string{"red", "blue"} {
+				if strings.Contains(string(data), "instance "+instance) {
+					note += "-" + instance
 				}
 			}
 			command += " && printf " + note + " >$HOME/MEMORY.md"

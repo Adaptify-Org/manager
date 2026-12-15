@@ -38,7 +38,7 @@ func TestCandidateChecks(t *testing.T) {
 		}
 	}
 	_, err = c.transfer(t.Context(), `set -eu
-git init -q --template= -b runner
+git init -q --template= -b instance
 git commit -qm base --allow-empty
 echo 'if' >bad.sh
 git add bad.sh

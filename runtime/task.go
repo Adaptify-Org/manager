@@ -30,7 +30,7 @@ var workspacePattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 func ValidRequestID(id string) bool { return requestID.MatchString(id) }
 
 // Only absence selects the shared workspace. Explicit null, an empty
-// string or a duplicate key must never silently select another runner.
+// string or a duplicate key must never silently select another instance.
 type workspaceID string
 
 func (id *workspaceID) UnmarshalJSON(data []byte) error {
@@ -85,24 +85,24 @@ func (w *checksWord) UnmarshalJSON(data []byte) error {
 // status and safe failure codes are retained after completion.
 // Satisfies: F1.7.
 type TaskResponse struct {
-	Account   string          `json:"account,omitempty"`
-	Model     string          `json:"model,omitempty"`
-	Candidate string          `json:"candidate,omitempty"`
-	Checks    string          `json:"checks,omitempty"`
-	ChangeID  string          `json:"change_id,omitempty"`
-	RunnerID  string          `json:"runner_id,omitempty"`
-	RequestID string          `json:"request_id,omitempty"`
-	ProcessID string          `json:"process_id,omitempty"`
-	BackendID string          `json:"backend_id,omitempty"`
-	Status    string          `json:"status"`
-	Result    json.RawMessage `json:"result,omitempty"`
-	Error     string          `json:"error,omitempty"`
-	Cause     *driver.Cause   `json:"cause,omitempty"`
+	Account    string          `json:"account,omitempty"`
+	Model      string          `json:"model,omitempty"`
+	Candidate  string          `json:"candidate,omitempty"`
+	Checks     string          `json:"checks,omitempty"`
+	ChangeID   string          `json:"change_id,omitempty"`
+	InstanceID string          `json:"instance_id,omitempty"`
+	RequestID  string          `json:"request_id,omitempty"`
+	ProcessID  string          `json:"process_id,omitempty"`
+	BackendID  string          `json:"backend_id,omitempty"`
+	Status     string          `json:"status"`
+	Result     json.RawMessage `json:"result,omitempty"`
+	Error      string          `json:"error,omitempty"`
+	Cause      *driver.Cause   `json:"cause,omitempty"`
 }
 
 func (res *TaskResponse) bind(p Process) {
 	res.Account, res.Model = p.Account, p.Model
-	res.RunnerID = p.RunnerID
+	res.InstanceID = p.InstanceID
 	res.ProcessID, res.BackendID, res.Status = p.ID, p.BackendID, p.Status
 }
 
@@ -190,10 +190,12 @@ func (h *Host) CheckConnection(ctx context.Context, name string) error {
 	return driver.Check(ctx, h.home, name, a)
 }
 
-// A runner is a logical address within the current registry. Keep the
-// workspace key out of history and the provider input.
-func (q taskRequest) runnerID(name string, a agent.Actor) string {
-	if !a.RunnerInstances || q.WorkspaceID == "" {
+// An instance is a logical address within the current registry. Keep the
+// workspace key out of history and the provider input. The hashed label
+// keeps the word runner, as every instance ID stored so far was made
+// with it.
+func (q taskRequest) instanceID(name string, a agent.Actor) string {
+	if !a.Instances || q.WorkspaceID == "" {
 		return ""
 	}
 	data, _ := json.Marshal([]string{"manager-runner-v1", name, a.Identity, a.Role, q.Project, string(q.WorkspaceID)})
@@ -201,12 +203,12 @@ func (q taskRequest) runnerID(name string, a agent.Actor) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (res *TaskResponse) admit(r *Registry, name, runner string) (int, bool) {
+func (res *TaskResponse) admit(r *Registry, name, instance string) (int, bool) {
 	for _, p := range r.Processes {
 		if p.RequestID != res.RequestID {
 			continue
 		}
-		if p.Actor != name || p.RunnerID != runner {
+		if p.Actor != name || p.InstanceID != instance {
 			res.Error = "request_conflict"
 		} else {
 			res.bind(p)
@@ -218,10 +220,10 @@ func (res *TaskResponse) admit(r *Registry, name, runner string) (int, bool) {
 		res.Error = "unknown_actor"
 		return 0, false
 	}
-	if runner != "" {
+	if instance != "" {
 		for _, p := range r.Processes {
-			if p.active() && p.RunnerID == runner {
-				res.Error = "runner_busy"
+			if p.active() && p.InstanceID == instance {
+				res.Error = "instance_busy"
 				return 0, false
 			}
 		}
@@ -279,12 +281,12 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.Error = "revision_changed"
 		return res
 	}
-	runner := q.runnerID(name, before.Actors[name])
-	if before.Actors[name].RunnerInstances && runner == "" {
+	instance := q.instanceID(name, before.Actors[name])
+	if before.Actors[name].Instances && instance == "" {
 		res.Error = "workspace_required"
 		return res
 	}
-	if _, ok := res.admit(&before, name, runner); !ok {
+	if _, ok := res.admit(&before, name, instance); !ok {
 		return res
 	}
 	if from != nil && !from.allowed(&before, name) {
@@ -332,7 +334,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	}
 	var lease *os.File
 	err = h.locked(func(r *Registry) error {
-		slot, ok := res.admit(r, name, runner)
+		slot, ok := res.admit(r, name, instance)
 		if !ok {
 			return nil
 		}
@@ -363,7 +365,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		p.Account, p.Model, p.AccountBinding = task.Account, task.Model(), task.AccountBinding
 		task.ProcessID, p.RequestID = p.ID, q.RequestID
 		p.Handoff = transfer
-		p.RunnerID = runner
+		p.InstanceID = instance
 		p.Stoppable = a.Agent.ModelTask()
 		p.Project = q.Project
 		// Volume grants continue to use Project alone.

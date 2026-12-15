@@ -22,7 +22,9 @@ import (
 // A copy with any other work, a candidate not merged, a change no review
 // recorded, a branch that no longer descends from its start, a starting
 // commit it cannot confirm, a later command of the same task and a review
-// copy all stay. A stop before the swap changes nothing.
+// copy all stay. A stop before the swap changes nothing. A copy an
+// earlier build made, on a runner/ branch, captures and moves as any copy,
+// and the move puts it on an instance/ branch.
 // Verifies: S1.21.4.
 func TestPull(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -361,6 +363,31 @@ func TestPull(t *testing.T) {
 			t.Fatal("left the old repository", err)
 		}
 		head = next
+	})
+
+	t.Run("earlier branch", func(t *testing.T) {
+		head = git("rev-parse", "HEAD")
+		c := newCopy()
+		name := filepath.Base(c.store + ".dev")[:16]
+		p := begin(c)
+		if got := run(p, c, "git branch --show-current && git branch -m runner/"+name+" && echo old >old"); got != "exit=0\ninstance/"+name+"\n" {
+			t.Fatal(got)
+		}
+		p.s.Close()
+		if change, err := c.Capture(t.Context()); err != nil || len(change.ID) != 64 || change.base != head || !strings.Contains(string(change.patch), "b/old") {
+			t.Fatal("capture on the earlier branch", err)
+		}
+		p = begin(c)
+		run(p, c, "rm old")
+		p.s.Close()
+		_, repo := at(c)
+		head = advance("prefix")
+		p = begin(c)
+		if got := run(p, c, "cat prefix; git branch --show-current; git status --porcelain"); got != "exit=0\nprefix\ninstance/"+name+"\n" {
+			t.Fatal("the copy on the earlier branch did not move", got)
+		}
+		p.s.Close()
+		moved(c, head, repo)
 	})
 
 	t.Run("branch", func(t *testing.T) {

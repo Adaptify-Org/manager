@@ -24,7 +24,7 @@ func accountHost(t *testing.T, s sandbox) func(accounts string) {
 		return string(b)
 	}
 	file := filepath.Join(s.dir, "compose.yaml")
-	write(t, file, strings.Replace(read(file), "limits: {concurrency: 2}", "runner_instances: true, limits: {concurrency: 3}", 1))
+	write(t, file, strings.Replace(read(file), "limits: {concurrency: 2}", "instances: true, limits: {concurrency: 3}", 1))
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
 	base := read(path)
@@ -39,7 +39,7 @@ func accountHost(t *testing.T, s sandbox) func(accounts string) {
 }
 
 // modelTurn asks for a model, or the Actor's own for none, on project's
-// runner.
+// instance.
 func modelTurn(id, project, model, prompt string) string {
 	selected := ""
 	if model != "" {
@@ -54,7 +54,7 @@ func onAccount(turn, account string) string {
 	return strings.Replace(turn, `"input":`, fmt.Sprintf(`"account":%q,"input":`, account), 1)
 }
 
-// AC-0017 keeps a stable runner while a new Process uses another model. A
+// AC-0017 keeps a stable instance while a new Process uses another model. A
 // model runs on the first account of its provider in the operator's order,
 // or on the one the request names, and the old engine field is refused.
 // Verifies: F1.13, S1.20.2, S1.20.3, F1.10.
@@ -85,7 +85,7 @@ func TestEngineSelection(t *testing.T) {
 			Default        bool
 			Readiness      struct{ State string }
 		}
-		Capacity int `json:"runner_capacity"`
+		Capacity int `json:"instance_capacity"`
 	}
 	raw := s.run("inspect", "chat", "--check", "--json")
 	if json.Unmarshal([]byte(raw), &report) != nil || len(report.Accounts) != 3 || report.Accounts[0].Name != "main" || !report.Accounts[0].Default ||
@@ -96,11 +96,11 @@ func TestEngineSelection(t *testing.T) {
 	}
 	a := s.task("chat", turn, true)
 	b := s.task("chat", modelTurn("next", "one", "openai/gpt-5", "hi"), true)
-	if c := s.task("chat", modelTurn("default", "one", "", "hi"), true); c.Account != b.Account || c.Model != b.Model || c.RunnerID != b.RunnerID {
+	if c := s.task("chat", modelTurn("default", "one", "", "hi"), true); c.Account != b.Account || c.Model != b.Model || c.InstanceID != b.InstanceID {
 		t.Fatal("omitting the model lost the Actor's own", c)
 	}
 	if a.Account != "spare" || a.Model != "anthropic/claude-test" || b.Account != "main" || b.Model != "openai/gpt-5" ||
-		a.RunnerID == "" || a.RunnerID != b.RunnerID || a.ProcessID == b.ProcessID {
+		a.InstanceID == "" || a.InstanceID != b.InstanceID || a.ProcessID == b.ProcessID {
 		t.Fatal(a, b)
 	}
 	// Two accounts of one provider: the operator's order picks, unless the
@@ -121,7 +121,7 @@ func TestEngineSelection(t *testing.T) {
 	turns := s.converse("chat", modelTurn("ask", "one", "openai/gpt-5", "secret-original"),
 		modelTurn("continue", "one", "anthropic/claude-test", "continue"), onAccount(modelTurn("back", "one", "openai/gpt-5", "again"), "backup"))
 	for i, account := range []string{"main", "spare", "backup"} {
-		if r := turns[i]; r.Status != "succeeded" || r.Account != account || r.RunnerID != a.RunnerID || r.ProcessID == "" || r.BackendID != backendID {
+		if r := turns[i]; r.Status != "succeeded" || r.Account != account || r.InstanceID != a.InstanceID || r.ProcessID == "" || r.BackendID != backendID {
 			t.Fatal(r)
 		}
 	}
@@ -207,7 +207,7 @@ func TestEngineAdmission(t *testing.T) {
 		ids[project] = p.ID
 		defer s.run("stop", p.ID, "--request-id", project)
 	}
-	if got := s.task("chat", modelTurn("conflict", "two", "openai/gpt-5", "hello"), false); got.Error != "runner_busy" || got.ProcessID != "" {
+	if got := s.task("chat", modelTurn("conflict", "two", "openai/gpt-5", "hello"), false); got.Error != "instance_busy" || got.ProcessID != "" {
 		t.Fatal("model change bypassed busy guard", got)
 	}
 	contains(t, s.run("ps", "-q"), ids["one"], ids["two"], ids["three"])

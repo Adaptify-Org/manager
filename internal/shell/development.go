@@ -148,7 +148,7 @@ func (d Checkout) prepareAt(ctx context.Context, root, base string) error {
 		}
 		ref = base
 	}
-	if err := d.build(ctx, tmp, "runner/"+filepath.Base(root)[:16], ref); err != nil {
+	if err := d.build(ctx, tmp, "instance/"+filepath.Base(root)[:16], ref); err != nil {
 		return err
 	}
 	// Manager records the commit it fetched, for a review copy the
@@ -332,8 +332,8 @@ func (d Checkout) sandbox(ctx context.Context, root, script, profile string) *ex
 	cmd.Env = []string{
 		"PATH=" + path, "HOME=" + root + "/home", "TMPDIR=" + temp,
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
-		"GIT_AUTHOR_NAME=Manager", "GIT_AUTHOR_EMAIL=runner@localhost",
-		"GIT_COMMITTER_NAME=Manager", "GIT_COMMITTER_EMAIL=runner@localhost",
+		"GIT_AUTHOR_NAME=Manager", "GIT_AUTHOR_EMAIL=instance@localhost",
+		"GIT_COMMITTER_NAME=Manager", "GIT_COMMITTER_EMAIL=instance@localhost",
 		"GOPROXY=off", "GOTOOLCHAIN=local", "GOTELEMETRY=off",
 		"npm_config_offline=true", "CI=1", "LANG=en_US.UTF-8",
 	}

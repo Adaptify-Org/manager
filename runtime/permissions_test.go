@@ -5,15 +5,15 @@ import (
 	"time"
 )
 
-// A remembered approval holds one runner and one account and model. The
+// A remembered approval holds one instance and one account and model. The
 // finished Process keeps its account and model but not the binding.
 // Verifies: S1.20.3.
 func TestAccountApproval(t *testing.T) {
-	first := Process{RunnerID: "one"}
-	second := Process{RunnerID: "one", Account: "cli", Model: "anthropic/claude-test", AccountBinding: "login"}
-	other := Process{RunnerID: "two", Account: "cli", Model: "anthropic/claude-test", AccountBinding: "login"}
-	if first.bindRunner("grant") == second.bindRunner("grant") || second.bindRunner("grant") == other.bindRunner("grant") {
-		t.Fatal("remembered permission crossed an account or runner boundary")
+	first := Process{InstanceID: "one"}
+	second := Process{InstanceID: "one", Account: "cli", Model: "anthropic/claude-test", AccountBinding: "login"}
+	other := Process{InstanceID: "two", Account: "cli", Model: "anthropic/claude-test", AccountBinding: "login"}
+	if first.bindInstance("grant") == second.bindInstance("grant") || second.bindInstance("grant") == other.bindInstance("grant") {
+		t.Fatal("remembered permission crossed an account or instance boundary")
 	}
 	second.finish("succeeded")
 	if second.AccountBinding != "" || second.Account != "cli" || second.Model != "anthropic/claude-test" {

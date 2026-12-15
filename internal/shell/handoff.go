@@ -38,7 +38,7 @@ func (c Config) Binding() string {
 }
 
 // Review scopes the scratch copy to one process. Its lock and directory
-// can never alias a runner's normal checkout.
+// can never alias an instance's normal checkout.
 func (c Config) Review(id string) Config {
 	c.store += fmt.Sprintf("-review-%x", sha256.Sum256([]byte(id)))
 	c.review = true

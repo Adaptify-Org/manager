@@ -367,11 +367,11 @@ connections:
 		t.Helper()
 		write(form(list))
 		shared, ok := Shell(home, "builder", "app", "", a)
-		runner, scoped := Shell(home, "builder", "app", strings.Repeat("a", 64), a)
-		if !ok || !scoped || !shared.Persist || shared.Equal(runner) {
+		instance, scoped := Shell(home, "builder", "app", strings.Repeat("a", 64), a)
+		if !ok || !scoped || !shared.Persist || shared.Equal(instance) {
 			t.Fatal("missing persistent workspace", list)
 		}
-		return [2]shell.Config{shared, runner}
+		return [2]shell.Config{shared, instance}
 	}
 	saved := workspace(both, a)
 	alone := workspace("[main]", a)

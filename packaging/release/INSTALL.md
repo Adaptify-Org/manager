@@ -125,7 +125,7 @@ offline. The registration and persistent workspace remain available.
 The private `company-chat` connection can list more accounts, one per
 provider login, such as an `openai` account or a `claude` account. Each
 turn runs on an account of its model's provider. Only add one if it may
-use the runner's conversation, working files and permitted tools, and
+use the instance's conversation, working files and permitted tools, and
 if any of its provider's models may run there: the connection names no
 models. Add the account under `accounts` and to the connection's list.
 

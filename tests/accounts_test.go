@@ -15,7 +15,7 @@ import (
 )
 
 // One Actor lists an openai account on Docker Agent and an anthropic account
-// on the Claude CLI. A session moves between their models on one runner and
+// on the Claude CLI. A session moves between their models on one instance and
 // carries its earlier turns, each turn starts only its own account's engine
 // and login folder, and the Actor is never kept online. A signed-out account
 // refuses its own models before a Process exists and names itself, the
@@ -87,7 +87,7 @@ connections:
 	turns := s.converse("chat", modelTurn("ask", "one", gpt, "secret-original"), modelTurn("next", "one", sonnet, "plain"))
 	for i, want := range [][2]string{{"main", gpt}, {"cli", sonnet}} {
 		if r := turns[i]; r.Status != "succeeded" || r.Account != want[0] || r.Model != want[1] ||
-			r.RunnerID == "" || r.RunnerID != turns[0].RunnerID {
+			r.InstanceID == "" || r.InstanceID != turns[0].InstanceID {
 			t.Fatal(i, r)
 		}
 	}
@@ -120,7 +120,7 @@ connections:
 		t.Fatal(got)
 	}
 	signedOut("out", sonnet, "cli")
-	if r := s.task("chat", modelTurn("on", "one", gpt, "hi"), true); r.Account != "main" || r.RunnerID != turns[0].RunnerID {
+	if r := s.task("chat", modelTurn("on", "one", gpt, "hi"), true); r.Account != "main" || r.InstanceID != turns[0].InstanceID {
 		t.Fatal(r)
 	}
 
@@ -140,7 +140,7 @@ connections:
 		t.Fatalf("a signed-out Docker Agent account passed the check: %s", out)
 	}
 	signedOut("away", gpt, "main")
-	if r := s.task("chat", modelTurn("back", "one", sonnet, "plain"), true); r.Account != "cli" || r.RunnerID != turns[0].RunnerID {
+	if r := s.task("chat", modelTurn("back", "one", sonnet, "plain"), true); r.Account != "cli" || r.InstanceID != turns[0].InstanceID {
 		t.Fatal(r)
 	}
 	if err := os.Remove(filepath.Join(agentDir, "signed-out")); err != nil {
@@ -158,7 +158,7 @@ connections:
 }
 
 // An approval remembered on a turn of one account and model does not apply
-// to a turn on the other account of the same runner.
+// to a turn on the other account of the same instance.
 // Verifies: S1.20.3.
 func TestAccountApproval(t *testing.T) {
 	dir, login := t.TempDir(), realDir(t)
@@ -173,7 +173,7 @@ func TestAccountApproval(t *testing.T) {
 	}
 	agentExe, claudeExe := wrap(dir, "docker-agent"), wrap(login, "claude")
 	s := newSandbox(t)
-	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, runner_instances: true, agentfile: Runner, connection: work, networks: [team]}\n", 1)
+	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, instances: true, agentfile: Runner, connection: work, networks: [team]}\n", 1)
 	write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
 	messageSetup(s, doc)
 	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3

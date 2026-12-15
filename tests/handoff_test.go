@@ -21,7 +21,7 @@ import (
 )
 
 // Verifies: S1.21.1, S1.21.2, S1.21.3, S1.21.4, S1.7.1, F1.21, F2.15, S1.9.2, S1.19.2.
-// Two distinct runners exercise the real CLI, provider adapter, MCP server
+// Two distinct instances exercise the real CLI, provider adapter, MCP server
 // and private shells. No real Docker or provider account is used. The
 // application names its project and reaches the handoff through run and api,
 // once through Docker Agent and once through a claude account's Claude CLI.
@@ -85,7 +85,7 @@ func reviewHandoff(t *testing.T, account string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, file, string(team)+"    runner_instances: true\n")
+	write(t, file, string(team)+"    instances: true\n")
 	model, agentfile := "openai/gpt-5", filepath.Join(s.dir, "Agentfile")
 	if account == "claude" {
 		model = "anthropic/claude-sonnet-4-5"
@@ -138,7 +138,7 @@ connections:
 			t.Fatal(raw)
 		}
 	}
-	// A terminal admits only its own runner, before any engine starts, even
+	// A terminal admits only its own instance, before any engine starts, even
 	// to check its version or login.
 	started := func() string {
 		data, _ := os.ReadFile(filepath.Join(login, "started"))
@@ -267,7 +267,7 @@ connections:
 	type lifecycle struct {
 		Actor, Process, Event string
 		RequestID             string `json:"request_id"`
-		RunnerID              string `json:"runner_id"`
+		InstanceID            string `json:"instance_id"`
 	}
 	var start lifecycle
 	for start.Event != "start" { // Notifications may be handled out of order.
@@ -282,7 +282,7 @@ connections:
 		}
 	}
 	if start.Actor != "builder" ||
-		start.Process != reply.ProcessID || start.RequestID != "api-checked" || start.RunnerID == "" || start.RunnerID != reply.RunnerID ||
+		start.Process != reply.ProcessID || start.RequestID != "api-checked" || start.InstanceID == "" || start.InstanceID != reply.InstanceID ||
 		reply.Status != "succeeded" || string(reply.Result) != `"isolated"` || reply.Error != "" || reply.ChangeID != first.ChangeID ||
 		len(reply.Candidate) != 40 || reply.Checks != "passed" || !backend(reply.BackendID) || reply.Account != "main" || reply.Model != model {
 		t.Fatal(start, reply)
@@ -370,7 +370,7 @@ connections:
 		strings.Replace(check, red, blue, 1), strings.Replace(check, blue, red, 1),
 		strings.Replace(check, first.ChangeID, red, 1), strings.Replace(check, `"app"`, `"other"`, 1),
 	} {
-		// Another workspace, runner, change or project answers as an
+		// Another workspace, instance, change or project answers as an
 		// unknown change, so no refusal tells which exists.
 		got := s.task("builder", strings.Replace(bad, `"review","project"`, fmt.Sprintf(`"bad-%d","project"`, i), 1), false)
 		if got.Error != "handoff_unavailable" || got.ProcessID != "" || got.Cause == nil || got.Cause.Reason != "unknown_change" {
@@ -378,7 +378,7 @@ connections:
 		}
 	}
 	// An unknown previous change is refused before admission. The refusal is
-	// no turn of the runner, so the source change stays reviewable.
+	// no turn of the instance, so the source change stays reviewable.
 	processes := len(s.registry().Processes)
 	wrong := strings.Replace(capture, `"build"`, `"mismatch","previous_change":"`+red+`"`, 1)
 	if result := s.task("builder", wrong, false); result.Error != "handoff_unavailable" || result.Status != "refused" || result.ProcessID != "" ||
@@ -403,7 +403,7 @@ connections:
 	// A session turn captures like a one-shot task, and a one-shot review
 	// takes its change. A session turn that asks for a review or checks,
 	// with or without capture, is refused before admission, so it is no
-	// turn of either runner.
+	// turn of either instance.
 	// The application merges the checked candidate as a merge commit. Red's
 	// copy holds exactly that candidate, so its next task starts on the
 	// merge, keeps its notes and record, and its change holds only new work.

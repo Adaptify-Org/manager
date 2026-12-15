@@ -170,13 +170,13 @@ func (o options) inspect() error {
 			}
 			report["accounts"] = views
 		}
-		if a.RunnerInstances {
+		if a.Instances {
 			capacity := a.Capacity()
 			if r.Limits != nil && r.Limits.Concurrency != nil {
 				capacity = min(capacity, *r.Limits.Concurrency)
 			}
-			report["supports_runner_instances"] = true
-			report["runner_capacity"] = capacity
+			report["supports_instances"] = true
+			report["instance_capacity"] = capacity
 		}
 		if workspace != "" {
 			report["shell_workspace"] = workspace
@@ -186,7 +186,7 @@ func (o options) inspect() error {
 			if names := driver.DevelopmentProjects(p.Dir, name, a); len(names) != 0 && workspace == "persistent" {
 				report["development_projects"] = names
 				report["supports_read_folders"] = true
-				if a.RunnerInstances {
+				if a.Instances {
 					report["supports_review_handoff"] = true
 					report["supports_checked_candidate"] = true
 					report["supports_candidate_handover"] = true

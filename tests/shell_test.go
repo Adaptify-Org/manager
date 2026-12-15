@@ -100,22 +100,22 @@ connections:
 					t.Fatal(got)
 				}
 			}
-			// Two runners and the unscoped caller share one Actor and project.
+			// Two instances and the unscoped caller share one Actor and project.
 			// Save via run, then resume each from a new interactive session.
 			red, blue := strings.Repeat("a", 64), strings.Repeat("b", 64)
-			for i, tc := range []struct{ id, runner, action string }{
+			for i, tc := range []struct{ id, instance, action string }{
 				{red, "red", "new"}, {blue, "blue", "new"},
 				{red, "red", "resume"}, {blue, "blue", "resume"},
 			} {
-				body := fmt.Sprintf(`{"version":1,"request_id":"runner-%d","project":"alpha","workspace_id":%q,"input":{"prompt":"run scratch check %s saved workspace runner %s"}}`, i, tc.id, tc.action, tc.runner)
+				body := fmt.Sprintf(`{"version":1,"request_id":"instance-%d","project":"alpha","workspace_id":%q,"input":{"prompt":"run scratch check %s saved workspace instance %s"}}`, i, tc.id, tc.action, tc.instance)
 				if tc.action == "new" {
 					s.task("builder", body, true)
 				} else {
 					contains(t, s.input(body, "session", "builder", "--json"), `"result":"isolated"`)
 				}
 			}
-			report := s.run("list") + s.run("trace", "runner-2", "--json") + s.run("logs", "builder", "--json") + s.run("inspect", "builder", "--json")
-			feed := s.run("events", "--request-id", "runner-2", "--json")
+			report := s.run("list") + s.run("trace", "instance-2", "--json") + s.run("logs", "builder", "--json") + s.run("inspect", "builder", "--json")
+			feed := s.run("events", "--request-id", "instance-2", "--json")
 			contains(t, feed, `"event":"tool_calls"`, `"tool":"manager.shell"`, `"count":2`)
 			report += feed
 			for _, private := range []string{"private-shell-result", "private-handoff", "cat MEMORY.md", socket, image, red, blue, "workspace_scope"} {
@@ -222,7 +222,7 @@ connections:
 				t.Fatal(string(out), err)
 			}
 		}
-		parallel(t, ", runner_instances: true", fmt.Sprintf(`{persist: true, executable: /usr/bin/false, socket: %q, image: %q}, development: {app: {root: %q, branch: feature/example}}`, socket, image, root),
+		parallel(t, ", instances: true", fmt.Sprintf(`{persist: true, executable: /usr/bin/false, socket: %q, image: %q}, development: {app: {root: %q, branch: feature/example}}`, socket, image, root),
 			`{"version":1,"request_id":"parallel","project":"app","workspace_id":"`+strings.Repeat("b", 64)+`","input":{"prompt":"parallel shell fixture"}}`)
 	})
 }

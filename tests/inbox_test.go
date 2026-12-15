@@ -39,7 +39,7 @@ roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}
 assignments: {app: [chat]}
 networks: {team: {services: [manager]}}
 actors:
-  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], runner_instances: true, limits: {concurrency: 2}}
+  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], instances: true, limits: {concurrency: 2}}
 `)
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [list, inbox]}\n")
 	s.run("compose", "apply")
@@ -253,8 +253,8 @@ roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}
 assignments: {app: [chat]}
 networks: {team: {services: [manager]}}
 actors:
-  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], runner_instances: true, volumes: ["demo:/workspace:ro"]}
-  peer: {identity: app, role: chat, connection: peer, agentfile: Agentfile, networks: [team], runner_instances: true, volumes: ["demo:/workspace:ro"]}
+  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], instances: true, volumes: ["demo:/workspace:ro"]}
+  peer: {identity: app, role: chat, connection: peer, agentfile: Agentfile, networks: [team], instances: true, volumes: ["demo:/workspace:ro"]}
 `)
 	binding = strings.Replace(binding, "[list, inbox]}}", fmt.Sprintf(`[list, inbox, read]}, volumes: {demo: {project: demo, root: %q, files: [INDEX.md]}}}`, shared), 1)
 	_, profile, _ := strings.Cut(binding, "connections:\n")
@@ -286,8 +286,8 @@ actors:
 		r = s.registry()
 	}
 	first, second := r.Live("chat"), r.Live("peer")
-	if first.WorkspaceScope == "" || first.WorkspaceScope != second.WorkspaceScope || first.RunnerID == second.RunnerID {
-		t.Fatal("incorrect runner scope")
+	if first.WorkspaceScope == "" || first.WorkspaceScope != second.WorkspaceScope || first.InstanceID == second.InstanceID {
+		t.Fatal("incorrect instance scope")
 	}
 	actor := inboxClient(t, s, "__mcp", filepath.Dir(path), "chat", first.ID)
 	other := inboxClient(t, s, "__mcp", filepath.Dir(path), "peer", second.ID)
