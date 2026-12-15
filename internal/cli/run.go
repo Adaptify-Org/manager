@@ -1,4 +1,4 @@
-// implements Manager.select, Manager.plan, Manager.run, Manager.candidate, Manager.show
+// implements Manager.select, Manager.plan, Manager.run, Manager.candidate, Manager.show, Manager.login
 
 // Package cli interprets Manager commands and presents project state.
 // Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7, F2.8, F2.11, F2.12, F2.13, F2.14, F2.15.
@@ -62,6 +62,7 @@ Definitions and tools
   manager compose check|config|apply [FILE]
   manager connection path
   manager connection check ACTOR
+  manager connection login ACCOUNT
   manager actor|role|identity|network|process [list | inspect NAME]
   manager send ACTOR TEXT
   manager skill ACTOR NAME

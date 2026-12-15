@@ -93,37 +93,51 @@ func (c *connection) resolve(accounts map[string]account) error {
 	return nil
 }
 
-func load(home, name string, a agent.Actor) (connection, error) {
-	var file struct {
-		Version     int                   `yaml:"version"`
-		Accounts    map[string]account    `yaml:"accounts"`
-		Connections map[string]connection `yaml:"connections"`
-	}
+// connectionsFile is the private connections file as the operator writes it.
+type connectionsFile struct {
+	Version     int                   `yaml:"version"`
+	Accounts    map[string]account    `yaml:"accounts"`
+	Connections map[string]connection `yaml:"connections"`
+}
+
+// readConnections reads the private connections file of a project: a
+// regular file of this user, reached without a final link, that no one else
+// can read, in the version 2 form.
+func readConnections(home string) (connectionsFile, error) {
+	var file connectionsFile
 	f, err := os.OpenFile(filepath.Join(home, "connections.yaml"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return connection{}, errors.New("connection_unavailable")
+		return file, errors.New("connection_unavailable")
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 ||
 		info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return connection{}, errors.New("connection_unsafe")
+		return file, errors.New("connection_unsafe")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 65537))
 	if err != nil {
-		return connection{}, errors.New("connection_unavailable")
+		return file, errors.New("connection_unavailable")
 	}
 	// The first form had no accounts. It is never read, only named.
 	var form struct {
 		Version int `yaml:"version"`
 	}
 	if yaml.Unmarshal(data, &form) == nil && form.Version == 1 {
-		return connection{}, errors.New("connection_requires_version_2")
+		return file, errors.New("connection_requires_version_2")
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if dec.Decode(&file) != nil || file.Version != 2 || dec.Decode(new(any)) != io.EOF {
-		return connection{}, errors.New("connection_invalid")
+		return file, errors.New("connection_invalid")
+	}
+	return file, nil
+}
+
+func load(home, name string, a agent.Actor) (connection, error) {
+	file, err := readConnections(home)
+	if err != nil {
+		return connection{}, err
 	}
 
 	// Resolve only the Actor's own connection, so that no refusal describes
@@ -327,8 +341,10 @@ func Check(ctx context.Context, home, name string, a agent.Actor) error {
 
 // Probe exposes only the approved alias. It checks the engine of the named
 // provider's account, or for none every account the providers name, the
-// default's first. A successful check says nothing about whether the remote
-// provider accepts the credential or has quota left.
+// default's first. A Docker Agent account's ChatGPT sign-in is a login of its
+// own beside the account's keys, so for none it is checked too when a
+// chatgpt/ provider uses it. A successful check says nothing about whether
+// the remote provider accepts the credential or has quota left.
 // Satisfies: F2.14.
 func Probe(ctx context.Context, home, name string, a agent.Actor, engine string) (string, error) {
 	switch a.Agent.Driver {
@@ -349,8 +365,12 @@ func Probe(ctx context.Context, home, name string, a agent.Actor, engine string)
 		names = nil
 		seen := map[string]bool{}
 		for _, p := range c.Providers {
-			if !seen[p.Account] {
-				seen[p.Account] = true
+			login := p.Account
+			if chatgptModel(p.Model) {
+				login += "\nchatgpt"
+			}
+			if !seen[login] {
+				seen[login] = true
 				names = append(names, p.Name)
 			}
 		}
@@ -371,7 +391,7 @@ func (c connection) ready(ctx context.Context) error {
 		if check.Err() != nil {
 			return errors.New("check_interrupted")
 		}
-		if errors.Is(err, errLogin) {
+		if errors.Is(err, errLogin) || errors.Is(err, errUnsafe) {
 			return err
 		}
 		if err != nil {

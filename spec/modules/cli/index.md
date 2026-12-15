@@ -7,6 +7,7 @@ Public:
 - Manager.run
 - Manager.candidate
 - Manager.show
+- Manager.login
 Code:
 - cmd/manager/main.go
 - internal/cli/run.go

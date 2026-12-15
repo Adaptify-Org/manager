@@ -123,9 +123,12 @@ func (o options) inspect() error {
 		ctx, cancel := interrupt()
 		defer cancel()
 		check := r.CheckTask(ctx, p.Dir, name)
-		// With one account the Actor's check answers for each provider. With
-		// several, each provider is checked on its own account's engine.
-		mixed := slices.ContainsFunc(providers, func(q driver.Provider) bool { return q.Account != providers[0].Account })
+		// With one login the Actor's check answers for each provider. With
+		// several, each provider is checked on its own account's engine, and
+		// a chatgpt/ provider on its account's ChatGPT sign-in.
+		mixed := slices.ContainsFunc(providers, func(q driver.Provider) bool {
+			return q.Account != providers[0].Account || strings.HasPrefix(q.Model, "chatgpt/") != strings.HasPrefix(providers[0].Model, "chatgpt/")
+		})
 		for _, provider := range providers {
 			engineChecks[provider.Name] = check
 			if mixed {
