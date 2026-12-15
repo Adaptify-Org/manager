@@ -251,12 +251,12 @@ func TestReadFoldersApart(t *testing.T) {
 	} {
 		check([]string{path}, want)
 	}
-	var eight []string
-	for i := range 8 {
-		eight = append(eight, filepath.Join(skills, fmt.Sprint(i)))
+	// No count bounds the folders a grant names.
+	var many []string
+	for i := range 40 {
+		many = append(many, filepath.Join(skills, fmt.Sprint(i)))
 	}
-	check(eight, "")
-	check(append(eight, skills), "connection_invalid")
+	check(many, "")
 	// Nor is one, holds one or lies inside one of the grant's own
 	// toolchain and dependency folders, in any case.
 	tools, goRoot, modules := filepath.Join(base, "tools"), filepath.Join(base, "tools", "go"), filepath.Join(base, "tools", "mod")

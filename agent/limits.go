@@ -41,8 +41,8 @@ func (l *Limits) validate() error {
 	}
 	if l.Duration != "" && l.Duration != "unlimited" {
 		d, err := time.ParseDuration(l.Duration)
-		if err != nil || d <= 0 || d > 10*time.Minute {
-			return errors.New("limits.duration must be unlimited or positive and at most 10m")
+		if err != nil || d <= 0 {
+			return errors.New("limits.duration must be unlimited or a positive duration")
 		}
 	}
 	return nil

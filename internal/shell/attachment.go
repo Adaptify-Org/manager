@@ -67,7 +67,7 @@ func lockCheckout(t Terminal, parent *os.File) (*os.File, error) {
 
 // RunMounted gives exactly one command a second checkout. No extra files,
 // background jobs or network sockets enter the long-lived container.
-func (s *Session) RunMounted(ctx context.Context, c Config, alias string, a Attachment, script string) (string, error) {
+func (s *Session) RunMounted(ctx context.Context, c Config, alias string, a Attachment, script string, call Call) (string, error) {
 	if !s.mu.TryLock() {
 		return "", busyWorkspace
 	}
@@ -79,5 +79,5 @@ func (s *Session) RunMounted(ctx context.Context, c Config, alias string, a Atta
 	defer child.Close()
 	child.parentCheckout, child.alias, child.extra = s.checkout, alias, a
 	c.Persist, c.Terminal.Network = false, false
-	return child.Run(ctx, c, script)
+	return child.Call(ctx, c, script, call)
 }

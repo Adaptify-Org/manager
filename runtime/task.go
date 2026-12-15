@@ -17,6 +17,7 @@ import (
 
 	"manager/agent"
 	"manager/internal/driver"
+	"manager/internal/services"
 	"manager/internal/volume"
 )
 
@@ -116,7 +117,7 @@ func UniqueFields(data []byte) bool {
 }
 
 func readTask(src io.Reader) (taskRequest, bool) {
-	const limit = 1 << 20
+	const limit = services.RequestLimit
 	data, err := io.ReadAll(io.LimitReader(src, limit+1))
 	var q taskRequest
 	if err != nil || len(data) > limit || !utf8.Valid(data) || !UniqueFields(data) {

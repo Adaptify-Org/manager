@@ -162,14 +162,15 @@ func TestClaudeCommand(t *testing.T) {
 		"--restricted", "--tools", "", "--disallowedTools", claudeDenied, "--disable-slash-commands", "--no-chrome",
 		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "", "--no-session-persistence",
 		"--session-id", "abc", "--permission-mode", "dontAsk", "--permission-prompts", "none",
-		"--output-format", "stream-json", "--verbose", "--include-hook-events", "--max-turns", "1"}
-	if args, err := task.claudeArgs("abc", nil); err != nil || !slices.Equal(args, want) {
+		"--output-format", "stream-json", "--verbose", "--include-hook-events"}
+	if args, err := task.claudeArgs("abc", nil); err != nil || !slices.Equal(args, want) || slices.Contains(args, "--max-turns") {
 		t.Fatal(args, err)
 	}
 	// A schema goes to the CLI whole, with the sentence that asks for its
-	// tool in place of the one that asks for text, and three turns.
+	// tool in place of the one that asks for text, and no turn limit: the
+	// CLI's own retries end a run that never matches it.
 	const shape = `{"type":"object","properties":{"verdict":{"enum":["pass","fail"]}}}`
-	shaped := append(slices.Clone(want[:len(want)-2]), "--json-schema", shape, "--max-turns", "3")
+	shaped := append(slices.Clone(want), "--json-schema", shape)
 	shaped[4] = strings.Replace(instruction, "If request.schema is present return only matching JSON, without Markdown.",
 		"Give the result only by calling StructuredOutput with an object matching request.schema, never as text.", 1)
 	if args, err := task.claudeArgs("abc", json.RawMessage(shape)); err != nil || !slices.Equal(args, shaped) || shaped[4] == instruction {
@@ -178,7 +179,7 @@ func TestClaudeCommand(t *testing.T) {
 	// With tools no turn limit applies, as with Docker Agent.
 	task.MCP = MCP{Executable: "/private/manager", Args: []string{"__mcp", "/private/home", "chat", "id"}, Tools: []string{"list"}}
 	want[14] = `{"mcpServers":{"manager":{"args":["__mcp","/private/home","chat","id"],"command":"/private/manager"}}}`
-	want = append(want[:len(want)-2], "--allowedTools", "mcp__manager__list")
+	want = append(want, "--allowedTools", "mcp__manager__list")
 	args, err := task.claudeArgs("abc", nil)
 	if err != nil || !slices.Equal(args, want) {
 		t.Fatal(args, err)

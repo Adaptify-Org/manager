@@ -183,17 +183,10 @@ func (t *Task) claudeArgs(session string, schema json.RawMessage) ([]string, err
 	if len(schema) > 0 {
 		args = append(args, "--json-schema", string(schema))
 	}
-	// A tool-free task gets one model call, or three with a schema: room
-	// for the StructuredOutput call after a text answer the CLI sends back
-	// and after a refused shape. With Manager tools, as with Docker Agent,
-	// only the Actor's timeout and a stop bound the run. The 2.1.328 help
-	// no longer lists --max-turns; drop it if a release refuses.
-	if turns := "1"; len(t.MCP.Tools) == 0 {
-		if len(schema) > 0 {
-			turns = "3"
-		}
-		args = append(args, "--max-turns", turns)
-	}
+	// No turn limit: a tool-free run has no tool to call, and with a schema
+	// the CLI's own StructuredOutput retries end it, as
+	// error_max_structured_output_retries. As with Docker Agent, the
+	// Actor's timeout and a stop bound every run.
 	if t.stream != nil && t.stream.preview {
 		args = append(args, "--include-partial-messages")
 	}

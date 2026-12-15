@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"manager/internal/services"
 )
 
 // Invalid input and an unbound engine fail before invoking any host command.
@@ -20,7 +22,7 @@ import (
 func TestClosedByDefault(t *testing.T) {
 	var s Session
 	defer s.Close()
-	for _, in := range []string{"", " ", "echo a\x00b", strings.Repeat("x", limit+1), "exit 0"} {
+	for _, in := range []string{"", " ", "echo a\x00b", strings.Repeat("x", services.RequestLimit+1), "exit 0"} {
 		if _, err := s.Run(t.Context(), Config{}, in); err == nil {
 			t.Fatal("accepted unbound shell")
 		}
@@ -254,7 +256,7 @@ func TestDevelopmentOutput(t *testing.T) {
 	deadline, cancel := context.WithTimeout(parent, time.Nanosecond)
 	defer cancel()
 	<-deadline.Done()
-	note := "[Manager stopped this command at its 90-second deadline. Split long work into shorter commands.]"
+	note := "[Manager stopped this command at its 90-second deadline. Run it again with a larger timeout_seconds, up to the time your task has left, or split it into shorter commands.]"
 	if got, ok := run("early").result(&exec.ExitError{}, deadline, parent, -1, 90*time.Second); !ok || got != "exit=stopped\nearly\n"+note {
 		t.Fatal(got)
 	}
@@ -457,5 +459,30 @@ cat marker`, "exit=0\ncalled\n")
 	defer cancel()
 	if _, err := other.Run(ctx, c, "sleep 10"); err == nil {
 		t.Fatal("ignored cancellation")
+	}
+}
+
+// The application's output_bytes sets how much of a command's output an
+// answer shows, start and end with the rest in its file, in place of the
+// default.
+// Verifies: F1.21.
+func TestShownOutput(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	b := &output{cancel: cancel, keep: true, shown: 2048}
+	text := strings.Repeat("line of output\n", 1000)
+	if _, err := b.Write([]byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := b.result(nil, ctx, t.Context(), 0, developDeadline)
+	if !ok || len(got) > 2048 || !strings.HasPrefix(got, "exit=0\nline of output\n") || !strings.Contains(got, "omitted]") {
+		t.Fatal(len(got), got)
+	}
+	whole := &output{cancel: cancel, keep: true, shown: 64 << 10}
+	if _, err := whole.Write([]byte(text)); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := whole.result(nil, ctx, t.Context(), 0, developDeadline); !ok || got != "exit=0\n"+text {
+		t.Fatal("cut output within the shown size")
 	}
 }

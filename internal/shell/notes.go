@@ -13,18 +13,19 @@ import (
 	"golang.org/x/sys/unix"
 
 	"manager/internal/project"
+	"manager/internal/services"
 )
 
-// notesLimit leaves room in the shell's 16 KiB command limit to rewrite
-// everything shown in one command, and keeps each run's start small.
-const notesLimit = 8 << 10
+// notesLimit is no cap of the notes' own: they travel in the run's request,
+// which holds at most services.RequestLimit, and only that cuts them.
+const notesLimit = services.RequestLimit
 
 // The model sees one of these instead of notes it cannot be shown, so it
 // never mistakes notes it was not shown for no notes and overwrites them.
 // Each names $HOME/MEMORY.md, which is /work/MEMORY.md in a container and
 // lies outside the repository in a development copy.
 const (
-	notesCut    = "[Manager cut $HOME/MEMORY.md here to stay within 8 KiB. Keep the file shorter.]"
+	notesCut    = "[Manager cut $HOME/MEMORY.md here: the notes travel in the run's request, which holds at most 1 MiB. Keep the file shorter.]"
 	notesNone   = "[No notes yet: there is no $HOME/MEMORY.md.]"
 	notesHidden = "[Manager could not show $HOME/MEMORY.md. Read it with the shell before writing it.]"
 )

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"manager/agent"
 	"manager/internal/driver"
@@ -29,6 +30,9 @@ type messenger struct {
 	record     shell.Record
 	review     bool
 	unlimited  bool
+	// output is the most of a command's output an answer shows, from the
+	// Agentfile, or zero for the default.
+	output int
 }
 
 var unavailable = errors.New("Actor messaging unavailable")
@@ -200,7 +204,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 	if p == nil || (id == "" && p.RequestID != "") {
 		return messenger{}, nil, unavailable
 	}
-	m := messenger{host: h, name: name, id: p.ID}
+	m := messenger{host: h, name: name, id: p.ID, output: p.Definition.Agent.Output}
 	if m.sender(&r) == nil {
 		return messenger{}, nil, unavailable
 	}
@@ -225,6 +229,10 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 func (m messenger) PersistentShell() bool { return m.binding.Persist }
 func (m messenger) UnlimitedShell() bool  { return m.unlimited }
 
+// ShellShown is the most of a command's output an answer shows, as the
+// Agentfile sets it, or zero for the default.
+func (m messenger) ShellShown() int { return m.output }
+
 // DevelopmentShell identifies an authorized, scoped working copy.
 // Satisfies: F1.21.
 func (m messenger) DevelopmentShell() bool { return m.binding.Checkout.Root != "" }
@@ -240,7 +248,7 @@ func (m messenger) TerminalShell() (live, network bool) {
 // Recheck grants before each command, even in an existing workspace. Calls
 // sent at once take turns, and each checks once its turn has come.
 // Satisfies: F1.19.
-func (m messenger) Shell(ctx context.Context, command string) (answer string, err error) {
+func (m messenger) Shell(ctx context.Context, command string, wait time.Duration) (answer string, err error) {
 	if m.scratch == nil {
 		return "", unavailable
 	}
@@ -264,7 +272,7 @@ func (m messenger) Shell(ctx context.Context, command string) (answer string, er
 	if !ok || !config.Equal(m.binding) || m.unlimited != (r.Timeout(m.name) == 0) {
 		return "", unavailable
 	}
-	answer, err = m.scratch.Run(ctx, config, command)
+	answer, err = m.scratch.Call(ctx, config, command, shell.Call{Wait: wait, Shown: m.output})
 	if err == nil && p.Handoff != nil && !p.Handoff.Opened {
 		err = m.markOpened()
 	}

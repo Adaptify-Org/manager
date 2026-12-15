@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"manager/internal/project"
+	"manager/internal/services"
 )
 
 // Config belongs to a private connection. Never take Docker arguments,
@@ -67,11 +68,21 @@ func (c Config) Valid() bool {
 	return err == nil && socket.Mode()&os.ModeSocket != 0
 }
 
+// Call holds what was chosen for one command: Wait, the time the model
+// asked for, and Shown, the most of its output the answer shows, which the
+// application sets in the Agentfile. Zero takes the default of each.
+type Call struct {
+	Wait  time.Duration
+	Shown int
+}
+
 // Session owns one container for one provider's stdio MCP session. The
 // container's main process exits on stdin EOF, including a lost MCP process.
 // Commands use separate shells but share the same in-memory working tree.
 type Session struct {
 	unlimited bool
+	// call is the command running now. Run holds mu while it is set.
+	call      Call
 	clientDir string
 	// commands numbers a development session's commands for their files.
 	commands int
@@ -173,11 +184,25 @@ func (t *turns) pass() {
 	t.waiting = t.waiting[1:]
 }
 
-func (s *Session) commandContext(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
-	if s.unlimited {
+// commandContext bounds one command by the time the model asked for, or
+// else by def, unless the task has no duration limit. A command the agent
+// cannot interrupt would otherwise block the run until the task ends, so a
+// hung one still ends. The task's own end ends any command.
+// Satisfies: F1.14, F1.19.
+func (s *Session) commandContext(ctx context.Context, def time.Duration) (context.Context, context.CancelFunc) {
+	if s.call.Wait <= 0 && s.unlimited {
 		return context.WithCancel(ctx)
 	}
-	return context.WithTimeout(ctx, limit)
+	return context.WithTimeout(ctx, s.deadline(def))
+}
+
+// deadline is the time one command has: the time the model asked for, or
+// else def.
+func (s *Session) deadline(def time.Duration) time.Duration {
+	if s.call.Wait > 0 {
+		return s.call.Wait
+	}
+	return def
 }
 
 func (s *Session) docker(ctx context.Context, args ...string) *exec.Cmd {
@@ -275,26 +300,44 @@ func (s *Session) close() {
 	}
 }
 
-const limit = 16 << 10
+// limit is the most of a command's output an answer shows unless the
+// application sets another.
+const limit = services.ShellOutput
 
-// Run accepts only a script. It travels via stdin to sh inside the
-// container. Docker diagnostics stay private. A failed or evicted workspace
-// cannot silently reopen with different tools or an empty working tree.
+// containerDeadline is a container command's default time, startup
+// included, unless the model asks for another or the task has no limit.
+const containerDeadline = 20 * time.Second
+
+// Run runs one command with the default time and output shown.
 func (s *Session) Run(ctx context.Context, config Config, script string) (string, error) {
-	if len(script) > limit || strings.TrimSpace(script) == "" || strings.ContainsRune(script, 0) || !utf8.ValidString(script) {
-		return "", errors.New("expected a shell command of 1 to 16384 bytes")
+	return s.Call(ctx, config, script, Call{})
+}
+
+// Call accepts only a script. It travels via stdin to sh inside the
+// container. Docker diagnostics stay private. A failed or evicted workspace
+// cannot silently reopen with different tools or an empty working tree. A
+// script holds at most services.RequestLimit, which only bounds the memory
+// one call takes.
+func (s *Session) Call(ctx context.Context, config Config, script string, call Call) (string, error) {
+	if len(script) > services.RequestLimit || strings.TrimSpace(script) == "" || strings.ContainsRune(script, 0) || !utf8.ValidString(script) {
+		return "", fmt.Errorf("expected a shell command of 1 to %d bytes", services.RequestLimit)
+	}
+	if call.Wait < 0 || call.Shown < 0 {
+		return "", errors.New("expected a positive timeout_seconds")
 	}
 	if !s.mu.TryLock() {
 		return "", errors.New("isolated shell busy")
 	}
 	defer s.mu.Unlock()
+	s.call = call
+	defer func() { s.call = Call{} }()
 	if s.closed || ctx.Err() != nil || !config.Valid() || (s.owner != nil || s.lock != nil) && !config.Equal(s.config) {
 		return "", unavailable
 	}
 	if !config.Checkout.Equal(Checkout{}) {
 		return s.develop(ctx, config, script)
 	}
-	ctx, cancel := s.commandContext(ctx, 20*time.Second)
+	ctx, cancel := s.commandContext(ctx, containerDeadline)
 	defer cancel()
 	if s.owner == nil {
 		if err := s.start(ctx, config); err != nil {
@@ -306,12 +349,20 @@ func (s *Session) Run(ctx context.Context, config Config, script string) (string
 	// Accept a status only after the in-container shell has started.
 	cmd := s.docker(ctx, "exec", "-i", "--workdir", config.directory(), s.name, "/bin/sh", "-c", "printf .; exec /bin/sh -s 2>&1")
 	cmd.Stdin = strings.NewReader(script)
-	out := &output{cancel: cancel, marker: true}
+	out := &output{cancel: cancel, marker: true, shown: s.call.Shown}
 	cmd.Stdout = out
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if ctx.Err() != nil || out.marker || err != nil && !errors.As(err, &exit) {
 		s.close()
+		// Docker cannot stop one command in a running container, so the
+		// container ends with it. The model learns why and how to go on.
+		switch {
+		case out.cut:
+			return "", fmt.Errorf("isolated shell stopped: the command's output passed %d bytes, so the container and its unsaved files ended. Send long output to a file and read parts of it", out.room())
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return "", fmt.Errorf("isolated shell stopped: the command passed its %d-second deadline, so the container and its unsaved files ended. Set timeout_seconds for more time, up to the time your task has left", int(s.deadline(containerDeadline)/time.Second))
+		}
 		return "", errors.New("isolated shell stopped or command limit exceeded")
 	}
 	if config.Persist && err == nil && s.save(ctx) != nil {
@@ -325,6 +376,8 @@ type output struct {
 	buf    bytes.Buffer
 	cancel context.CancelFunc
 	marker bool
+	// shown is the most of the output the answer shows. Zero is limit.
+	shown int
 	// cut marks output past the limit. A container command is stopped
 	// there with the part that fit. A development command (keep) runs on:
 	// buf keeps its first limit bytes, tail at least its last limit bytes,
@@ -345,6 +398,14 @@ type output struct {
 	lost  bool
 }
 
+// room is the most of the output the answer shows.
+func (w *output) room() int {
+	if w.shown > 0 {
+		return w.shown
+	}
+	return limit
+}
+
 // outputCap bounds all a development command may write. Past it Manager
 // stops the command, as it stops a container command past limit.
 const outputCap = 8 << 20
@@ -352,7 +413,7 @@ const outputCap = 8 << 20
 // The model sees one of these last when Manager stopped a development
 // command, after its output.
 const (
-	deadlineCut = "[Manager stopped this command at its %d-second deadline. Split long work into shorter commands.]"
+	deadlineCut = "[Manager stopped this command at its %d-second deadline. Run it again with a larger timeout_seconds, up to the time your task has left, or split it into shorter commands.]"
 	capCut      = "[Manager stopped this command when its output passed 8 MiB.]"
 	capSaved    = "[Manager stopped this command when its output passed 8 MiB. The file holds what was written up to then.]"
 )
@@ -387,11 +448,11 @@ func (w *output) result(err error, ctx, parent context.Context, code int, deadli
 	case stop == "":
 		return status + strings.ToValidUTF8(w.buf.String(), "?"), true
 	}
-	text := w.buf.Bytes()[:min(w.buf.Len(), limit-len(status)-len(stop)-1)]
+	text := w.buf.Bytes()[:min(w.buf.Len(), w.room()-len(status)-len(stop)-1)]
 	return status + strings.ToValidUTF8(string(text), "?") + "\n" + stop, true
 }
 
-// shorten fits output past the limit into it: the head up to a line
+// shorten fits output past the room into it: the head up to a line
 // break, one marker naming what is left out in line numbers sed counts,
 // the tail from a line start, the real sizes and the file that holds it
 // all. A cut falls back to a whole character where a line would take more
@@ -401,7 +462,7 @@ func (w *output) shorten(status, stop string) string {
 	if w.last != '\n' {
 		lines++
 	}
-	// The example reads about half a limit from the first line left out.
+	// The example reads about half the room from the first line left out.
 	notes := func(first, end int) string {
 		note := fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
 		if w.saved {
@@ -412,7 +473,7 @@ func (w *output) shorten(status, stop string) string {
 		}
 		return note
 	}
-	room := limit - len(status) - len(fmt.Sprintf(omitted, lines, lines, w.size)) - len(notes(lines, lines)) - 3
+	room := w.room() - len(status) - len(fmt.Sprintf(omitted, lines, lines, w.size)) - len(notes(lines, lines)) - 3
 	all := w.buf.Bytes()
 	head := all[:room/2]
 	if i := bytes.LastIndexByte(head, '\n'); i >= len(head)/2 {
@@ -450,7 +511,7 @@ func (w *output) shorten(status, stop string) string {
 		b.WriteByte('\n')
 	}
 	left := w.size - len(head) - len(tail)
-	b.WriteString(notes(first, first+max(0, min(last-first, (limit/2)*(last-first+1)/left-1))))
+	b.WriteString(notes(first, first+max(0, min(last-first, (w.room()/2)*(last-first+1)/left-1))))
 	return b.String()
 }
 
@@ -491,8 +552,8 @@ func (w *output) Write(p []byte) (int, error) {
 		}
 		return n, nil
 	}
-	if len(p) > limit-w.buf.Len() {
-		w.buf.Write(p[:limit-w.buf.Len()])
+	if len(p) > w.room()-w.buf.Len() {
+		w.buf.Write(p[:w.room()-w.buf.Len()])
 		w.cut = true
 		w.cancel()
 		return 0, unavailable
@@ -502,7 +563,7 @@ func (w *output) Write(p []byte) (int, error) {
 }
 
 // count takes the output of a development command, which runs on past the
-// limit and stops only past outputCap. It holds a bounded head and tail,
+// the room and stops only past outputCap. It holds a bounded head and tail,
 // never the whole output.
 func (w *output) count(p []byte) error {
 	var err error
@@ -511,7 +572,7 @@ func (w *output) count(p []byte) error {
 		w.capped = true
 		w.cancel()
 	}
-	if w.size+len(p) > limit && w.file == nil && !w.lost && w.path != "" {
+	if w.size+len(p) > w.room() && w.file == nil && !w.lost && w.path != "" {
 		w.open()
 	}
 	if w.file != nil {
@@ -519,16 +580,16 @@ func (w *output) count(p []byte) error {
 			w.drop()
 		}
 	}
-	w.buf.Write(p[:min(len(p), limit-w.buf.Len())])
+	w.buf.Write(p[:min(len(p), w.room()-w.buf.Len())])
 	w.size += len(p)
-	w.cut = w.size > limit
+	w.cut = w.size > w.room()
 	w.breaks += bytes.Count(p, []byte{'\n'})
 	if len(p) > 0 {
 		w.last = p[len(p)-1]
 	}
-	w.tail = append(w.tail, p[max(0, len(p)-limit):]...)
-	if len(w.tail) > 2*limit {
-		w.tail = append(w.tail[:0], w.tail[len(w.tail)-limit:]...)
+	w.tail = append(w.tail, p[max(0, len(p)-w.room()):]...)
+	if len(w.tail) > 2*w.room() {
+		w.tail = append(w.tail[:0], w.tail[len(w.tail)-w.room():]...)
 	}
 	return err
 }

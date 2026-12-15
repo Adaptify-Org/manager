@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"manager/internal/driver"
 	"manager/internal/shell"
@@ -70,7 +71,7 @@ func (m messenger) resolveTerminal(r *Registry, q *Permission) (*Process, string
 
 // MountedShell holds the original MCP call while waiting. The command
 // stays out of the registry. Consume single-use grants under the lock.
-func (m messenger) MountedShell(ctx context.Context, spec, command string) (string, error) {
+func (m messenger) MountedShell(ctx context.Context, spec, command string, wait time.Duration) (string, error) {
 	name, mode, set := strings.Cut(spec, ":")
 	if !set {
 		mode = "ro"
@@ -110,6 +111,6 @@ func (m messenger) MountedShell(ctx context.Context, spec, command string) (stri
 		if err != nil || ctx.Err() != nil {
 			return "", stalePermission
 		}
-		return m.scratch.RunMounted(ctx, m.binding, name, extra, command)
+		return m.scratch.RunMounted(ctx, m.binding, name, extra, command, shell.Call{Wait: wait, Shown: m.output})
 	})
 }

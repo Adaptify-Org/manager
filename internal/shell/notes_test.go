@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"manager/internal/services"
 )
 
 // An entry holds a regular file's text, or another kind's link target.
@@ -193,15 +195,22 @@ func TestNotesDamagedSnapshot(t *testing.T) {
 	}
 }
 
-// Long notes arrive as whole lines within 8 KiB and end with a line saying
-// they were cut. Notes that are not UTF-8 say they could not be shown.
+// Notes have no cap of their own: notes of any length up to the bound of
+// the run's request arrive whole. Past it they arrive as whole lines and
+// end with a line saying they were cut. Notes that are not UTF-8 say they
+// could not be shown.
 // Verifies: F1.23.
 func TestNotesLimit(t *testing.T) {
 	c := Config{Persist: true}.Bind(t.TempDir(), sha256.Sum256([]byte("notes")))
 	line := strings.Repeat("x", 99) + "\n"
+	keep := (notesLimit - len(notesCut)) / len(line)
+	if notesLimit != services.RequestLimit || !strings.Contains(notesCut, "1 MiB") || notesLimit != 1<<20 {
+		t.Fatal("notes cut at a bound of their own")
+	}
 	for text, want := range map[string]string{
-		strings.Repeat(line, 81) + "y\n":    strings.Repeat(line, 81) + "y\n",
-		strings.Repeat(line, 100):           strings.Repeat(line, 81) + notesCut,
+		strings.Repeat(line, 100):           strings.Repeat(line, 100),
+		strings.Repeat(line, keep) + "y\n":  strings.Repeat(line, keep) + "y\n",
+		strings.Repeat(line, keep+200):      strings.Repeat(line, keep) + notesCut,
 		strings.Repeat("x", notesLimit+1):   notesCut,
 		"ok\n\xff\n":                        notesHidden,
 		"\xff\n" + strings.Repeat(line, 90): notesHidden,

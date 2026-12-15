@@ -3,6 +3,7 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,11 +16,14 @@ import (
 // Only Docker Agent may run a model. A native provider/model is mandatory.
 // Satisfies: S1.9.1.
 type Agentfile struct {
-	Volumes     []string            `yaml:"volumes,omitempty" json:"volumes,omitempty"`
-	Version     int                 `yaml:"version" json:"version"`
-	Driver      string              `yaml:"driver" json:"driver"`
-	Model       string              `yaml:"model,omitempty" json:"model,omitempty"`
-	Timeout     int                 `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	Volumes []string `yaml:"volumes,omitempty" json:"volumes,omitempty"`
+	Version int      `yaml:"version" json:"version"`
+	Driver  string   `yaml:"driver" json:"driver"`
+	Model   string   `yaml:"model,omitempty" json:"model,omitempty"`
+	Timeout int      `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	// Output is the most of one shell command's output an answer shows.
+	// Zero keeps Manager's default, services.ShellOutput.
+	Output      int                 `yaml:"output_bytes,omitempty" json:"output_bytes,omitempty"`
 	Skills      map[string]string   `yaml:"skills" json:"skills,omitempty"`
 	Permissions []string            `yaml:"permissions" json:"permissions,omitempty"`
 	MCP         map[string][]string `yaml:"mcp" json:"mcp,omitempty"`
@@ -135,8 +139,13 @@ func (a Agentfile) validate() error {
 	if a.ModelTask() && !ValidModel(a.Model) || !a.ModelTask() && a.Model != "" {
 		return errors.New("only docker-agent accepts a model and requires provider/model")
 	}
-	if a.Timeout < 0 || a.Timeout > 600 || ((a.Driver == "echo" || a.Driver == "mcp") && a.Timeout != 0) {
-		return errors.New("timeout_seconds must be between 1 and 600 for a task driver")
+	if a.Timeout < 0 || int64(a.Timeout) > math.MaxInt64/int64(time.Second) || ((a.Driver == "echo" || a.Driver == "mcp") && a.Timeout != 0) {
+		return errors.New("timeout_seconds must be positive, within a Go duration, for a task driver")
+	}
+	// The tool server holds up to three times this for each command, so
+	// it takes the bound of one request.
+	if a.Output < 0 || a.Output > services.RequestLimit || a.Output != 0 && !a.ModelTask() {
+		return fmt.Errorf("output_bytes must be between 1 and %d for a docker-agent driver", services.RequestLimit)
 	}
 	if a.ModelTask() || a.Driver == "mcp" {
 		if len(a.Skills) != 0 || slices.Contains(a.Permissions, "skills.read") {
