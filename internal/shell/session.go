@@ -447,7 +447,7 @@ const outputCap = 8 << 20
 
 // The model sees this last when Manager stopped a development command at
 // its deadline, after its output.
-const deadlineCut = "[Manager stopped this command at its %d-second deadline. Run it again with a larger timeout_seconds, up to the time your task has left, or split it into shorter commands.]"
+const deadlineCut = "[Manager stopped this command at its %d-second deadline. timeout_seconds sets a command's time, within what your task has left.]"
 
 // result answers for a finished development command. Its own deadline
 // stops it with an answer: exit=stopped, its output and a closing note.
@@ -491,14 +491,14 @@ func (w *output) shorten(status, stop string) string {
 	}
 	// The example reads about half the room from the first line left out.
 	notes := func(first, end int) string {
-		note := fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
+		note := fmt.Sprintf("[Full output not saved: %d bytes, %s; only what is shown remains.]", w.size, plural(lines, "line"))
 		if w.full {
-			note = fmt.Sprintf("[Full output not saved: %d bytes, %s. This run's files of full output already hold the 1 GiB a copy keeps until your next task. Narrow the command, or send its output to a file and read parts of it.]", w.size, plural(lines, "line"))
+			note = fmt.Sprintf("[Full output not saved: %d bytes, %s. This run's files of full output already hold the 1 GiB a copy keeps until your next task.]", w.size, plural(lines, "line"))
 		}
 		if w.saved && w.capped {
-			note = fmt.Sprintf("[Full output: %d bytes, %s. Its first %d bytes, %s, are in %s, kept until your next task; the other %d bytes were not saved. Read parts of it, for example: sed -n '%d,%dp' %s]", w.size, plural(lines, "line"), outputCap, plural(w.filed, "line"), w.path, w.size-outputCap, min(first, w.filed), min(end, w.filed), quote(w.path))
+			note = fmt.Sprintf("[Full output: %d bytes, %s. Its first %d bytes, %s, are in %s, kept until your next task; the other %d bytes were not saved. sed -n '%d,%dp' %s shows lines left out.]", w.size, plural(lines, "line"), outputCap, plural(w.filed, "line"), w.path, w.size-outputCap, min(first, w.filed), min(end, w.filed), quote(w.path))
 		} else if w.saved {
-			note = fmt.Sprintf("[Full output: %s, %d bytes, %s, kept until your next task. Read parts of it, for example: sed -n '%d,%dp' %s]", w.path, w.size, plural(lines, "line"), first, end, quote(w.path))
+			note = fmt.Sprintf("[Full output: %s, %d bytes, %s, kept until your next task. sed -n '%d,%dp' %s shows lines left out.]", w.path, w.size, plural(lines, "line"), first, end, quote(w.path))
 		}
 		if stop != "" {
 			note += "\n" + stop

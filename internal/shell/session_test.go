@@ -143,7 +143,7 @@ func lines(s string) []string {
 }
 
 func unsaved(n int, lines string) string {
-	return fmt.Sprintf("[Full output not saved: %d bytes, %s. Narrow the command, or send its output to a file and read parts of it.]", n, lines)
+	return fmt.Sprintf("[Full output not saved: %d bytes, %s; only what is shown remains.]", n, lines)
 }
 
 var marker = regexp.MustCompile(`\[lines? (\d+)(?:-(\d+))?, (\d+) bytes omitted\]\n`)
@@ -175,7 +175,7 @@ func shortened(t *testing.T, got, status, whole string) (int, int, string) {
 	return first, last, got[notes:]
 }
 
-var example = regexp.MustCompile(`^\[Full output: (/.+?), (\d+) bytes, (\d+ lines?), kept until your next task\. Read parts of it, for example: sed -n '(\d+),(\d+)p' ('.+')\]`)
+var example = regexp.MustCompile(`^\[Full output: (/.+?), (\d+) bytes, (\d+ lines?), kept until your next task\. sed -n '(\d+),(\d+)p' ('.+') shows lines left out\.\]`)
 
 // fileNote checks a closing note that names the file: its path, the real
 // sizes and an example that reads from the first line left out, and returns
@@ -256,7 +256,7 @@ func TestDevelopmentOutput(t *testing.T) {
 	deadline, cancel := context.WithTimeout(parent, time.Nanosecond)
 	defer cancel()
 	<-deadline.Done()
-	note := "[Manager stopped this command at its 90-second deadline. Run it again with a larger timeout_seconds, up to the time your task has left, or split it into shorter commands.]"
+	note := "[Manager stopped this command at its 90-second deadline. timeout_seconds sets a command's time, within what your task has left.]"
 	if got, ok := run("early").result(&exec.ExitError{}, deadline, parent, -1, 90*time.Second); !ok || got != "exit=stopped\nearly\n"+note {
 		t.Fatal(got)
 	}
@@ -395,9 +395,9 @@ func TestOutputFile(t *testing.T) {
 		t.Fatal("output cap not kept", b.filed)
 	}
 	got, ok := b.result(nil, t.Context(), t.Context(), 0, time.Minute)
-	held := fmt.Sprintf("[Full output: %d bytes, 9 lines. Its first %d bytes, 9 lines, are in %s, kept until your next task; the other 2 bytes were not saved. Read parts of it, for example: sed -n '", outputCap+2, outputCap, path)
+	held := fmt.Sprintf("[Full output: %d bytes, 9 lines. Its first %d bytes, 9 lines, are in %s, kept until your next task; the other 2 bytes were not saved. sed -n '", outputCap+2, outputCap, path)
 	if info, err := os.Lstat(path); err != nil || info.Size() != outputCap || !ok || !strings.HasPrefix(got, "exit=0\na\nzzz") ||
-		!strings.Contains(got, held) || !strings.HasSuffix(got, " "+quote(path)+"]") || len(got) > limit {
+		!strings.Contains(got, held) || !strings.HasSuffix(got, " "+quote(path)+" shows lines left out.]") || len(got) > limit {
 		t.Fatal(err, got[max(0, len(got)-400):])
 	}
 	// A copy's files of full output stay within outputFolder: a new file
@@ -423,7 +423,7 @@ func TestOutputFile(t *testing.T) {
 			os.Remove(path)
 			continue
 		}
-		if want := fmt.Sprintf("[Full output not saved: %d bytes, 3000 lines. This run's files of full output already hold the 1 GiB a copy keeps until your next task. Narrow the command, or send its output to a file and read parts of it.]", len(whole)); notes != want || !errors.Is(err, os.ErrNotExist) {
+		if want := fmt.Sprintf("[Full output not saved: %d bytes, 3000 lines. This run's files of full output already hold the 1 GiB a copy keeps until your next task.]", len(whole)); notes != want || !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("saved past the folder's bound", notes, err)
 		}
 	}

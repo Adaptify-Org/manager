@@ -1468,8 +1468,8 @@ disk. Past it a command still runs on, its output is not saved, and the
 answer says why. A command that passes its deadline
 is stopped with its process group, and the tool still answers:
 `exit=stopped`, its output in that form and a closing note, so the run
-goes on in the same copy. The note on a deadline says to run the command
-again with a larger `timeout_seconds`. Removing the private grant stops development access on the
+goes on in the same copy. The note on a deadline names it and says that
+`timeout_seconds` sets a command's time, within what the task has left. Removing the private grant stops development access on the
 next call. Saved changes stay on disk. A project without a grant or a task
 without a workspace ID gets only the existing Docker shell.
 
@@ -1927,8 +1927,8 @@ copied text from a message or tool result into it. Only a regular file in
 `$HOME` counts. Healthy notes are a page or two, and they ride in every
 request. Past 64 KiB, which only a mistake such as a log appended every
 run reaches, the model gets their whole lines within 64 KiB and a line
-saying the rest is still in `$HOME/MEMORY.md` for its shell to read and
-that it should shorten the file. Nothing is refused or lost, and each
+saying the rest is still in `$HOME/MEMORY.md` and how its shell shows
+it. Nothing is refused or lost, and each
 run's usage reports the size sent as `memory_bytes`. No save or copy, or no `MEMORY.md` in it, gives a line saying there
 are no notes yet. A damaged save, a link, or text that is not UTF-8
 gives a line saying Manager could not show the notes and the model should

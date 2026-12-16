@@ -229,7 +229,7 @@ ls $out`, out)
 	// Output past 8 MiB runs on. The file keeps the first 8 MiB, and the
 	// answer says how much it left out.
 	_, _, notes = shortened(t, develop(fmt.Sprintf("yes | head -c %d", outputCap+1<<20)), "exit=0\n", strings.Repeat("y\n", (outputCap+1<<20)/2))
-	if !strings.HasPrefix(notes, fmt.Sprintf("[Full output: %d bytes, 4718592 lines. Its first %d bytes, 4194304 lines, are in %s, kept until your next task; the other 1048576 bytes were not saved. Read parts of it, for example: sed -n '", outputCap+1<<20, outputCap, out+"/6.txt")) {
+	if !strings.HasPrefix(notes, fmt.Sprintf("[Full output: %d bytes, 4718592 lines. Its first %d bytes, 4194304 lines, are in %s, kept until your next task; the other 1048576 bytes were not saved. sed -n '", outputCap+1<<20, outputCap, out+"/6.txt")) {
 		t.Fatal(notes)
 	}
 	if info, err := os.Lstat(out + "/6.txt"); err != nil || info.Size() != outputCap {
@@ -295,7 +295,7 @@ ls $out`, out)
 		}
 		first, last, notes := shortened(t, answer, "exit=0\n", whole)
 		end := fileNote(t, notes, c.store+".out/1.txt", len(whole), "100000 lines", first, last, "")
-		_, command, _ := strings.Cut(strings.TrimSuffix(notes, "]"), "for example: ")
+		command, _, _ := strings.Cut(notes[strings.Index(notes, "sed -n "):], " shows lines left out.]")
 		if got, err := s.develop(t.Context(), c, command); err != nil || got != "exit=0\n"+strings.Join(lines(whole)[first-1:end], "") {
 			t.Fatal(name, command, err, got[:min(len(got), 200)])
 		}

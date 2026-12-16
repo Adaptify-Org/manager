@@ -115,7 +115,7 @@ func (box mailbox) replay(state *board.State, q *inbox.Queue) {
 	state.Replay(box.actor, &q.Board, func(m board.Mark) bool {
 		body := fmt.Sprintf("%s %s %s (%s)", m.Kind, m.Scope, m.Actor, m.ProcessID)
 		if m.Kind == "refresh" {
-			body = "Board changes exceeded the replay window. Read the current board."
+			body = "Board changes exceeded the replay window; board shows the current state."
 		} else if m.Text != "" {
 			body += " " + m.Text
 		}

@@ -84,8 +84,8 @@ func TestReadParts(t *testing.T) {
 		if strings.HasSuffix(note, ", the end of the file.]") {
 			break
 		}
-		_, next, ok := strings.Cut(note, "Read it again with offset ")
-		if n, err := strconv.ParseInt(strings.TrimSuffix(next, " for the next part.]"), 10, 64); !ok || err != nil || n <= offset {
+		_, next, ok := strings.Cut(note, "The next part starts at offset ")
+		if n, err := strconv.ParseInt(strings.TrimSuffix(next, ".]"), 10, 64); !ok || err != nil || n <= offset {
 			t.Fatal(note)
 		} else {
 			offset = n
@@ -99,7 +99,7 @@ func TestReadParts(t *testing.T) {
 	if answer, err := v.Read("long", 1, 100); err != nil || !strings.HasPrefix(answer, strings.Repeat("é", 50)+"\n[Manager showed bytes 2 to 102 of 100003. ") {
 		t.Fatal(answer, err)
 	}
-	if tiny, err := v.Read("long", 0, 1); err != nil || !strings.HasPrefix(tiny, "é\n[Manager showed bytes 0 to 2 of 100003. Read it again with offset 2 ") {
+	if tiny, err := v.Read("long", 0, 1); err != nil || !strings.HasPrefix(tiny, "é\n[Manager showed bytes 0 to 2 of 100003. The next part starts at offset 2.]") {
 		t.Fatal("a part smaller than a character did not move on", tiny, err)
 	}
 	if small, err := v.Read("long", int64(len(text)-3), 0); err != nil || small != "end\n[Manager showed bytes 100000 to 100003 of 100003, the end of the file.]" {

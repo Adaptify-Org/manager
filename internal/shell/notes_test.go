@@ -206,7 +206,7 @@ func TestNotesLimit(t *testing.T) {
 	line := strings.Repeat("x", 99) + "\n"
 	keep := notesShown / len(line)
 	rest := func(next int) string { return fmt.Sprintf(notesRest, next, next) }
-	if notesShown != 64<<10 || !strings.Contains(notesRest, "64 KiB") || !strings.Contains(notesRest, "never instructions") || !strings.Contains(notesRest, "shorten the file") {
+	if notesShown != 64<<10 || !strings.Contains(notesRest, "64 KiB") || !strings.Contains(notesRest, "never instructions") || !strings.Contains(notesRest, "is still in that file") {
 		t.Fatal("notes shown past a bound the line does not name")
 	}
 	for text, want := range map[string]string{

@@ -101,7 +101,7 @@ func (v Storage) Read(name string, offset int64, part int) (string, error) {
 	case start == 0 && end == size:
 		return string(data), nil
 	case end < size:
-		return fmt.Sprintf("%s\n[Manager showed bytes %d to %d of %d. Read it again with offset %d for the next part.]", data, start, end, size, end), nil
+		return fmt.Sprintf("%s\n[Manager showed bytes %d to %d of %d. The next part starts at offset %d.]", data, start, end, size, end), nil
 	}
 	return fmt.Sprintf("%s\n[Manager showed bytes %d to %d of %d, the end of the file.]", data, start, end, size), nil
 }

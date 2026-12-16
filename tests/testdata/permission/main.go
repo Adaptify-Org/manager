@@ -772,7 +772,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 			long, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{"command": "head -c 17000 /dev/zero | tr '\\0' x"}})
 			answer, ok := served(long)
 			_, note, _ := strings.Cut(answer, "x\n[Full output: ")
-			path, _, found := strings.Cut(note, ", 17000 bytes, 1 line, kept until your next task. Read parts of it")
+			path, _, found := strings.Cut(note, ", 17000 bytes, 1 line, kept until your next task. sed -n '")
 			if err != nil || !ok || !strings.HasPrefix(answer, "exit=0\nxxx") || !strings.Contains(answer, "x\n[line 1, ") || !found || len(answer) > 16<<10 {
 				os.Exit(25)
 			}

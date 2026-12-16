@@ -368,12 +368,12 @@ const shortID = 12
 func behindNote(base, branch, head, kept string) string {
 	why := map[string]string{
 		keptChanges:  "its content, the files a capture would carry, is not the content of a commit Manager finds in the branch; Manager compares content, not commits, and a move discards your local commit history. It follows the branch at a later task's first command once the branch holds exactly that content, for example when your application merges a candidate of it, or once its files are exactly $MANAGER_BASE again because you no longer need that work: git reset --hard $MANAGER_BASE and git clean -fd, which discard your local commits and new files.",
-		keptRefs:     "it has a detached HEAD, a stash, or a branch, tag or ref beside its own. It follows the branch at a later task's first command once its own branch is checked out and is its only ref: see git status, git stash list and git for-each-ref.",
-		keptDiverged: "the branch no longer descends from your copy's commit, as after its history was rewritten. Manager never moves such a copy; tell your application, which can start a new copy with another workspace_id once it has taken the work it needs from this one.",
+		keptRefs:     "it has a detached HEAD, a stash, or a branch, tag or ref beside its own. It follows the branch at a later task's first command once its own branch is checked out and is its only ref; git status, git stash list and git for-each-ref show them.",
+		keptDiverged: "the branch no longer descends from your copy's commit, as after its history was rewritten. Manager never moves such a copy; your application can start a new copy with another workspace_id once it has taken the work it needs from this one.",
 		keptLeftover: "an earlier move left an old repository beside it that Manager could not remove, as when a command took a folder's write permission. It follows the branch at a later task's first command once your operator removes that folder, whose name ends in .moving.",
 	}[kept]
 	if why == "" {
-		why = "Manager could not prove that it holds nothing the branch lacks: a check failed or stopped, .git/FETCH_HEAD is not as Manager wrote it, or the copy holds a file a capture refuses. Each later task's first command checks again; leave .git/FETCH_HEAD alone and remove such files to let it follow the branch."
+		why = "Manager could not prove that it holds nothing the branch lacks: a check failed or stopped, .git/FETCH_HEAD is not as Manager wrote it, or the copy holds a file a capture refuses. Each later task's first command checks again, and with .git/FETCH_HEAD as Manager wrote it and no such file, it follows."
 	}
 	return fmt.Sprintf("[Manager kept your copy at %s, behind its branch %s at %s: %s]", base[:shortID], branch, head[:shortID], why)
 }
