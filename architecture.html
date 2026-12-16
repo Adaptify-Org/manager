@@ -73,8 +73,8 @@
 <body>
 <nav aria-label="Project documents">
   <b>Manager</b>
-  <a href="README.md#architecture">Architecture</a>
-  <a href="README.md#keep-an-actor-online">Actor lifecycle</a>
+  <a href="docs/reference.md#architecture">Architecture</a>
+  <a href="docs/reference.md#keep-an-actor-online">Actor lifecycle</a>
   <a href="spec/system.md">Edda specification</a>
 </nav>
 <main>
@@ -109,7 +109,7 @@
     <p class="legend">Docker Agent calls the tools approved for each Process through Manager over MCP.</p>
   </div>
   <div class="relation">Docker Agent sends a turn to the selected model</div>
-  <div class="box"><b>Model provider</b><span>External system · Access comes from the private Docker Agent profile</span></div>
+  <div class="box"><b>Model provider</b><span>External system · Access comes from an account in the private connection file: a Docker Agent profile or a Claude CLI login</span></div>
 </figure>
 <section>
   <h2>One Actor, many tasks</h2>
@@ -148,15 +148,15 @@ manager ps --check</code></pre>
 <section>
   <h2>Keep one instance across model changes</h2>
   <p>A project and workspace ID identify an instance within an Actor configured for instances.
-  The instance keeps its files and admits one writer at a time. Its private profile can explicitly allow
-  <a href="README.md#choose-a-model-per-turn">a different model on each turn</a>.
-  Each alias needs its own approvals. Usage follows the selected model.</p>
+  The instance keeps its files and admits one writer at a time. Its private connection lists the accounts it may use,
+  and a request may choose <a href="docs/reference.md#choose-a-model-per-turn">a different model on each turn</a>
+  from any of their providers. Usage follows the selected model.</p>
 </section>
 </main>
 <footer>
-  <a href="README.md#install">Install Manager</a>
+  <a href="docs/reference.md#install">Install Manager</a>
   <a href="examples/tasks/compose.yaml">Example team</a>
-  <a href="README.md#local-application-api">Application API</a>
+  <a href="docs/reference.md#local-application-api">Application API</a>
   <a href="docs/PLAN.md">Requirements and tests</a>
 </footer>
 </body>

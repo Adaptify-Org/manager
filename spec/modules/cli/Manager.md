@@ -113,6 +113,6 @@ Ensures:
 - Cleans the subfolder before and after the setup as before an engine start, and refuses with login_folder_unclean or connection_unsafe as such a start would
 - Answers account_unknown for an account the project's connections do not define, and connection_invalid for one that is not a Docker Agent account of provider chatgpt, running nothing
 - Answers login_required when the setup ends without a sign-in, login_failed when it exits non-zero, keeping an earlier sign-in, and engine_unavailable when the engine cannot start
-- Follows connection_requires_version_3 with what to do, as connection check does: rewrite the private connections file in the version 3 form the README shows
+- Follows connection_requires_version_3 with what to do, as connection check does: rewrite the private connections file in the version 3 form docs/reference.md shows
 
 Stamp: f1ebcf0624a0

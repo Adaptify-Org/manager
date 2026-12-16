@@ -1,4 +1,4 @@
 version: 1
 driver: docker-agent
-model: anthropic/claude-sonnet-4-5
+model: anthropic/claude-sonnet-5-5
 timeout_seconds: 120

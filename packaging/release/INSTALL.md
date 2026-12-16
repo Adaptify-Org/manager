@@ -12,12 +12,13 @@ are incompatible. Saved workspaces and approvals stay in the old home.
 
 **Upgrading from a version 1 or 2 `connections.yaml`**: Manager reads only
 `version: 3` and refuses the old forms with `connection_requires_version_3`.
-Nothing is converted. Rewrite the file by hand as the README section
-"Upgrade to a version 3 connections.yaml" shows. Saved workspaces keep
-their keys; queued inbox messages start a new queue. The connection no
-longer lists models, which was the spend control on a pay-per-token
-account: a request may choose any model of an approved account's
-provider. Restart online Agents and approve remembered requests again.
+Nothing is converted. Rewrite the file by hand as the section
+"Upgrade to a version 3 connections.yaml" of docs/reference.md in the
+Manager repository shows. Saved workspaces keep their keys; queued inbox
+messages start a new queue. The connection no longer lists models, which
+was the spend control on a pay-per-token account: a request may choose
+any model of an approved account's provider. Restart online Agents and
+approve remembered requests again.
 
 ```sh
 mkdir -p "$HOME/.local/bin"

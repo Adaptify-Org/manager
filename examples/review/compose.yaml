@@ -1,0 +1,17 @@
+version: 1
+# A reviewer reads only changes of its own Identity, so one Identity holds both Roles.
+identities: {dev: {}}
+roles:
+  coder:
+    brief: Make the requested change in your copy with manager.shell, test it, and report what you changed.
+    permissions: [mcp.call]
+  reviewer:
+    brief: Read the staged change with git diff --cached, run its checks with manager.shell, and report your findings.
+    permissions: [mcp.call]
+assignments: {dev: [coder, reviewer]}
+networks:
+  local: {services: [manager]}
+actors:
+  coder: {identity: dev, role: coder, agentfile: Agentfile.coder, connection: coder, networks: [local], instances: true}
+  reviewer: {identity: dev, role: reviewer, agentfile: Agentfile.reviewer, connection: reviewer, networks: [local], instances: true}
+start: [coder, reviewer]

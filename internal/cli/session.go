@@ -81,7 +81,7 @@ var hostShellNext = map[string]string{
 
 // versionThreeNext says what to do with a connections file in an old form,
 // which Manager refuses and never converts.
-const versionThreeNext = `rewrite the private connections file in the version 3 form (manager connection path shows where it is); the README shows the before and after under "Upgrade to a version 3 connections.yaml"`
+const versionThreeNext = `rewrite the private connections file in the version 3 form (manager connection path shows where it is); docs/reference.md in the Manager repository shows the before and after under "Upgrade to a version 3 connections.yaml"`
 
 // refusal is the line text mode shows for a refused or failed turn: the
 // code, for an Actor with a host shell its reason, and what to do instead

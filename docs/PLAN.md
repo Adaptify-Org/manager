@@ -6,7 +6,7 @@ files and trace each Process to its Actor. Only contributors need Go.
 ## Day-one installation
 
 The first public release includes a prebuilt `manager` executable.
-The [installation guide](../README.md#install) is the default starting
+The [installation guide](reference.md#install) is the default starting
 point. The CLI and its workers run from the same binary.
 
 1. **Package each target.** Build versioned archives for macOS and Linux
@@ -20,7 +20,7 @@ point. The CLI and its workers run from the same binary.
    on the bundled example. The two Process IDs must survive the second
    start. All three Actors must remain registered and idle after shutdown.
 3. **Check upgrades.** Test compatible upgrades after stopping the team.
-   For direct-driver registries, follow the [migration guide](../README.md#moving-an-existing-team-to-docker-agent).
+   For direct-driver registries, follow the [migration guide](reference.md#moving-an-existing-team-to-docker-agent).
    Preserve the old state and test the new team independently. Document how to remove
    the executable while keeping the state directory.
 4. **Publish the verified packages.** Confirm the public repository and module
@@ -39,7 +39,7 @@ Cross-compilation alone leaves execution on each target to be verified.
 | F1.2 | Save registrations across invocations. Reject invalid or stale edits. Preserve omitted records and existing history. | [Registry tests](../tests/lifecycle_test.go), [damaged state](../runtime/recovery_test.go) |
 | F1.3 | Reserve a separate lease for each occupied slot. Preserve snapshots and retry failed launches. Keep a reservation until the worker releases its lock. | [Concurrent starts and restart](../tests/lifecycle_test.go), [recovery](../runtime/recovery_test.go) |
 | F1.4 | Restrict skill reads and local MCP calls to capabilities granted by the host, Agentfile, Role and applicable network. | [Grant checks](../tests/compose_test.go), [worker calls](../tests/lifecycle_test.go) |
-| F1.5 | Run the [walkthrough](../README.md#try-it) offline. Repeating `manager up` reuses the same Processes. Starting through the Compose subcommand is rejected before registration. | [CLI integration](../tests/lifecycle_test.go), [home selection](../internal/cli/options_test.go) |
+| F1.5 | Run the [walkthrough](reference.md#try-it) offline. Repeating `manager up` reuses the same Processes. Starting through the Compose subcommand is rejected before registration. | [CLI integration](../tests/lifecycle_test.go), [home selection](../internal/cli/options_test.go) |
 | F1.6 | Verify the archive checksum, install one executable and run the example without Go. Checking the version leaves project state untouched. | [Standalone installation](../tests/installation_test.go) |
 
 The [example team](../examples/team/compose.yaml) registers three Roles, three
@@ -76,7 +76,7 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 
 Run `make test` with Go. With a clean checkout of the pinned Edda revision,
 `make verify` also checks the spec and builds a report from this run's Go
-test results. The [README](../README.md) lists the Edda reads to use first.
+test results. The [reference](reference.md#development-and-license) lists the Edda reads to use first.
 The [acceptance examples](../spec/ac/) cover selection, preview, shutdown,
 project status, [host-wide status](../spec/ac/AC-0006.yaml),
 [online and idle Agents](../spec/ac/AC-0007.yaml),
@@ -87,7 +87,7 @@ still needs an adapter.
 
 ## Application integration
 
-The [application interface](../README.md#running-a-task-from-an-application)
+The [application interface](reference.md#running-a-task-from-an-application)
 is available for local testing. Give each application its own `compose.yaml`
 and Agentfiles. Use the same `-p NAME` on every command for that application.
 Keep real tasks out of `send`, which takes text on the command line.
@@ -98,7 +98,7 @@ Project names separate registries. They provide no OS isolation.
 | Requirement | Observable result | Checks |
 | --- | --- | --- |
 | F1.7 | A request starts one Process and returns a result. An Actor refuses further work when it reaches its limit. Retries report status without launching again or replaying sensitive data. | [Task tests](../tests/task_test.go) |
-| S1.7.1 | A trusted backend uses the [stdio application API](../README.md#local-application-api) to run, inspect and stop work on one Actor. | [MCP client](../tests/api_test.go) |
+| S1.7.1 | A trusted backend uses the [stdio application API](reference.md#local-application-api) to run, inspect and stop work on one Actor. | [MCP client](../tests/api_test.go) |
 | S1.7.2, S1.7.3 | Deliver scoped updates on an existing turn. Keep claims and findings on the shared board. | [Inbox](../tests/inbox_test.go), [workspace board](../tests/board_test.go) |
 | S1.3.1, S2.6.1 | An operator follows Process events and can stop one task without interrupting siblings or a replacement. | [Lifecycle tests](../tests/events_test.go) |
 | S1.3.2 | Keep a selected Agent online until stopped, explicitly released or idle for its configured interval. Preserve independent task sessions. | [Strategy tests](../tests/resident_test.go), [Docker Agent](../tests/engine_test.go) |
@@ -115,7 +115,7 @@ Project names separate registries. They provide no OS isolation.
 | F1.19, S1.19.1 | Run commands and scripts in the offline shell with bounded output. | [Shell](../tests/shell_test.go), [scripts](../internal/shell/checkpoint_test.go) |
 | S1.19.2, S1.19.3 | Give an instance a live Docker terminal and ask before attaching an additional checkout. | [Profiles and approvals](../tests/terminal_test.go), [Docker Agent](../tests/terminal_engine_test.go) |
 | F1.20, S1.20.1, S1.20.2 | Persist workspace files by instance, isolate concurrent projects and enforce a single writer per instance. | [Workspace](../tests/runner_test.go), [instances](../tests/instances_test.go) |
-| S1.20.3 | [Choose a model per turn](../README.md#choose-a-model-per-turn) on the approved accounts of one private connection. Keep the instance and files while separating approvals by account and model. | [Instance selection](../tests/selection_engine_test.go), [team generation](../internal/driver/engine_test.go), [binding](../internal/driver/workspace_test.go), [API](../tests/api_test.go) |
+| S1.20.3 | [Choose a model per turn](reference.md#choose-a-model-per-turn) on the approved accounts of one private connection. Keep the instance and files while separating approvals by account and model. | [Instance selection](../tests/selection_engine_test.go), [team generation](../internal/driver/engine_test.go), [binding](../internal/driver/workspace_test.go), [API](../tests/api_test.go) |
 | F1.21, S1.21.1, S1.21.2 | Isolate a development copy, prepare a review handoff and check a candidate. | [Development](../internal/shell/development_test.go), [handoff](../tests/handoff_test.go) |
 | F1.22 | End each Manager tool result a model task receives with its own model calls, context, tokens, cost and time left. | [Meter](../tests/meter_test.go), [format](../runtime/observations_test.go) |
 | F1.23 | Start each model run on the Actor's own untrusted notes from `$HOME/MEMORY.md` in its saved workspace or development copy, or a line saying why none are shown. | [Notes](../tests/notes_test.go), [reading](../internal/shell/notes_test.go) |
@@ -180,4 +180,4 @@ Remote MCP services, credentials, automatic scaling, billing and task
 routing are outside the local proof. Managed hosting and paid support
 could use the same open-source definitions and runtime.
 
-[Architecture](../README.md#architecture) · [Compose rules](../README.md#compose-a-team)
+[Architecture](reference.md#architecture) · [Compose rules](reference.md#compose-a-team)

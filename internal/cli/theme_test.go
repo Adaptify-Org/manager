@@ -433,12 +433,12 @@ func TestThemeStatus(t *testing.T) {
 }
 
 // An old connections file is refused with its code alone, and text for a
-// person adds the rewrite and the README heading that shows it: a turn's
-// line, a themed turn, and the line below ps --check's table that names the
+// person adds the rewrite and the heading of docs/reference.md that shows it:
+// a turn's line, a themed turn, and the line below ps --check's table that names the
 // Actors it blocks. Any other refusal stays as it was.
 // Verifies: F1.10.
 func TestVersionThreeNext(t *testing.T) {
-	next := `rewrite the private connections file in the version 3 form (manager connection path shows where it is); the README shows the before and after under "Upgrade to a version 3 connections.yaml"`
+	next := `rewrite the private connections file in the version 3 form (manager connection path shows where it is); docs/reference.md in the Manager repository shows the before and after under "Upgrade to a version 3 connections.yaml"`
 	if got := refusal("connection_requires_version_3", nil); got != "connection_requires_version_3: "+next {
 		t.Errorf("refusal %q", got)
 	}

@@ -64,7 +64,7 @@ func TestEngineBinding(t *testing.T) {
 	}
 	// Text for a person says what to do with the old form; JSON keeps the
 	// code alone.
-	next := `rewrite the private connections file in the version 3 form (manager connection path shows where it is); the README shows the before and after under "Upgrade to a version 3 connections.yaml"`
+	next := `rewrite the private connections file in the version 3 form (manager connection path shows where it is); docs/reference.md in the Manager repository shows the before and after under "Upgrade to a version 3 connections.yaml"`
 	for _, args := range [][]string{{"connection", "check", "chat"}, {"connection", "login", "main"}} {
 		if out, err := s.command(t.Context(), args...).CombinedOutput(); err == nil || strings.TrimSpace(string(out)) != "connection_requires_version_3: "+next {
 			t.Fatalf("%v: %s %v", args, out, err)
