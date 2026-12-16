@@ -212,6 +212,7 @@ cd ../..
 | `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
 | `manager logs -f [ACTOR]` | Follow starts, delegations, tool counts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager events [--json]` | Follow active and new Processes. Select one with `--process ID` or `--request-id ID` to exit when it finishes. |
+| `manager events --request-id ID --ag-ui [--commands]` | [Follow one run as AG-UI events](#follow-a-run-as-ag-ui-events): its shell commands and sends as they start and end. |
 | `manager stop PROCESS_ID [--request-id ID]` | Stop one resident worker or active Docker Agent task. Check the returned status for the actual outcome. |
 | `manager inspect [PROJECT/]ACTOR` | Show the agent's purpose, effective tools, connection and activity. Add `--check` to verify local readiness. |
 | `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
@@ -1491,7 +1492,9 @@ later runs to read with the shell. Each task or session turn gets one file
 in a private folder beside the copy, named for its start time and Process
 ID. It holds, in order: the Process ID, start time, account and model;
 the request as the model received it; each shell command with the answer
-the model saw; the validated answer; and the status, error code and cause,
+the model saw; each send's teammate and thread as it starts, and its
+status, duration and the teammate's Process as it ends; the validated
+answer; and the status, error code and cause,
 written for every ending after the start, failed, stopped and timed out
 included. Other tools, the model's own text between calls, inbox
 messages and meter lines are left out. Each entry starts with a line such
@@ -3213,6 +3216,73 @@ request. If completion wins, respect the actual outcome. For
 `stop_unconfirmed`, inspect the original Process. Stopping cannot undo
 completed tool calls or charges. External MCP clients control their own
 connection lifetime.
+
+### Follow a run as AG-UI events
+
+An application can show a person what an agent is doing while its run
+still works: which command it runs, when it started, how it ended.
+`--ag-ui` writes one request's run as events of the
+[AG-UI protocol](https://docs.ag-ui.com) (Agent-User Interaction
+Protocol, 1.0), so any AG-UI client can read it.
+
+```sh
+manager -p cortexos-codex events --request-id review-1 --ag-ui
+manager -p cortexos-codex events --request-id review-1 --ag-ui --commands
+```
+
+Standard output holds one JSON object per line, one event each, and
+nothing else. Start the follower shortly before or after submitting: it
+waits for the request ID to appear, with no bound, and replays the run
+from its start, so either way it writes the same lines. It ends after
+the run's end event, or when you interrupt it, and exits 0 either way;
+the task goes on. Without `-p` it looks across the Manager home and
+refuses a request ID two Processes share before it writes anything.
+Once it has written `RUN_STARTED` it follows that one Process to its end,
+whatever appears later, and only your interrupt ends it without
+`RUN_FINISHED` or `RUN_ERROR` as its last line. It reads only Process history
+and the run's record under the project home. It starts nothing, changes
+nothing and uses no model. It reads the record every quarter second, as
+a text session does.
+
+| Manager | AG-UI event |
+| --- | --- |
+| The Process starts | `RUN_STARTED`: `runId` is the request ID, `threadId` the instance ID, else the Process ID; `metadata` holds `process`, `actor` and `project`, the Manager project. |
+| A shell command starts | `TOOL_CALL_START` with `toolCallName` `manager.shell` and a `toolCallId` unique in the run, then `TOOL_CALL_ARGS` only with `--commands`, then `TOOL_CALL_END`. |
+| A shell command ends | `TOOL_CALL_RESULT` with `role` `tool`, `messageId` the call's ID with `-result`, and `content` the JSON text `{"exit": N or null, "duration_ms": N, "output_bytes": N}`. |
+| A send starts | The same three events with `toolCallName` `manager.send`; with `--commands` the arguments are `{"actor": NAME, "thread": NAME}`. |
+| A send ends | `TOOL_CALL_RESULT` with `content` `{"status": WORD, "duration_ms": N, "process": ID}`, the teammate's Process when it ran as one. |
+| The run succeeds | `RUN_FINISHED` with `outcome` `{"type":"success"}` and `metadata` `{"status":"succeeded"}`. |
+| The run is stopped | `RUN_FINISHED` with `outcome` `{"type":"cancelled"}`. |
+| The run fails or exits | `RUN_ERROR` with `message` Manager's error word, `code` its cause when there is one, and `metadata` `{"status": WORD}`. Nothing follows it. |
+| History can no longer be read or no longer shows the Process | `RUN_ERROR` with `message` `history_unreadable`; the command says why and exits 1. |
+
+`timestamp` is milliseconds since 1970: the time Manager wrote the
+record entry, to the millisecond, or the Process's start and end in its
+history. In AG-UI `TOOL_CALL_END` ends a call's arguments, not the call:
+a command still running is one whose `TOOL_CALL_RESULT` has not come.
+`exit` is null for a command stopped at its deadline or a call that
+failed before it ran. `output_bytes` is the size of the answer the agent
+saw after its exit line, which may be shortened, and a command cut off by
+the record's bound or by the run's end gets no `TOOL_CALL_RESULT`. With
+`--commands`, `TOOL_CALL_ARGS` holds a command as at most 400 bytes of
+valid UTF-8, each run of invalid bytes one U+FFFD, cut at a character
+boundary, with `metadata` `{"truncated": true}` when it was cut: 400
+bytes is a line or two for a person following along, and the command
+stays in the private run record, which has its own bound.
+
+Only a run that keeps a [run record](#read-the-record-of-earlier-runs) shows its commands
+and sends: one on a development copy or a host shell. Any other run,
+an Actor without a shell among them, still gets `RUN_STARTED` and its
+end. The stream holds no output text, prompt or answer. It does not show
+a teammate's own commands: follow the teammate's Process apart. It does
+not show other tools (list, board, inbox, request, read), since Manager
+stores no time for each of their calls. A send appears as it starts in
+records written since this release; in an older record it appears as it
+ends, its start dated by its measured duration.
+
+With `--commands` the stream shows text an agent wrote, and a command
+line can hold a secret or a whole file body. Show it only to whoever may
+read the run record, and only as plain text, never as markup.
 
 ## Docker
 

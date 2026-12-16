@@ -55,10 +55,12 @@ func records(root string) string {
 // Record is the file of one Process in the folder beside its development
 // copy. It holds an opening entry, the request as the model received it,
 // each shell command with the answer the model saw, the validated answer
-// and an end entry with the status and error code. Each entry is a header
-// line "=== KIND TIME SIZE bytes", a body of exactly SIZE bytes and a line
-// break, appended in one write, so no output can start an entry. A review
-// copy, a saved container workspace and another instance keep none.
+// and an end entry with the status and error code. Each send call adds
+// its teammate and thread as it starts and how it ended. Each entry is a
+// header line "=== KIND TIME SIZE bytes", a body of exactly SIZE bytes and
+// a line break, appended in one write, so no output can start an entry. A
+// review copy, a saved container workspace and another instance keep
+// none.
 // Satisfies: F1.25.
 type Record struct {
 	dir, name string
@@ -162,14 +164,56 @@ func (r Record) Result(result string, err error) {
 	r.add(false, answer)
 }
 
+// Send records one manager.send call as it starts: the teammate and the
+// thread, so a follower can show the call while the teammate works. Reply
+// follows it once the call ends.
+func (r Record) Send(actor, thread string) {
+	body, _ := json.Marshal(struct {
+		Actor  string `json:"actor"`
+		Thread string `json:"thread,omitempty"`
+	}{actor, thread})
+	r.add(false, part{"send", body})
+}
+
 // Reply records one manager.send call as it ends: the teammate, the
 // thread, the status and code its reply ended with, and how long it took.
 func (r Record) Reply(body []byte) {
 	r.add(false, part{"reply", body})
 }
 
-// Entry is one entry of a run's record: its kind and its body.
-type Entry struct{ Kind, Body string }
+// Entry is one entry of a run's record: its kind, its body and the time
+// its header names, when it was written, to the millisecond. At is zero
+// for a header whose time does not read.
+type Entry struct {
+	Kind, Body string
+	At         time.Time
+}
+
+// Find returns the record of the Process with this ID that started at
+// this time, in whichever record folder under the project home holds it,
+// whether or not its run has ended. It is empty when none does yet. It
+// reads folder names only, never follows a link and writes nothing.
+func Find(home, process string, started time.Time) Record {
+	base := workspaces(home)
+	if !processID.MatchString(process) || project.CheckHome(base) != nil {
+		return Record{}
+	}
+	folders, err := os.ReadDir(base)
+	if err != nil {
+		return Record{}
+	}
+	name := recordName(process, started)
+	for _, folder := range folders {
+		dir := filepath.Join(base, folder.Name())
+		if !folder.IsDir() || !strings.HasSuffix(folder.Name(), ".record") || project.CheckHome(dir) != nil {
+			continue
+		}
+		if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() {
+			return Record{dir: dir, name: name, process: process, started: started}
+		}
+	}
+	return Record{}
+}
 
 // Since reads the whole entries of this Process's record from offset on,
 // and the offset past them. An entry still being written waits for the
@@ -202,11 +246,15 @@ func (r Record) Since(offset int64) ([]Entry, int64) {
 		if _, err := fmt.Sscanf(string(line), "=== %s %s %d bytes", &kind, &at, &size); err != nil || size < 0 || len(rest) < size+1 {
 			return entries, offset
 		}
-		entries = append(entries, Entry{kind, string(rest[:size])})
+		when, _ := time.Parse(entryTime, at)
+		entries = append(entries, Entry{kind, string(rest[:size]), when})
 		used := len(line) + 1 + size + 1
 		offset, data = offset+int64(used), data[used:]
 	}
 }
+
+// entryTime is the time in an entry's header: UTC, to the millisecond.
+const entryTime = "2006-01-02T15:04:05.000Z"
 
 type part struct {
 	kind string
@@ -214,7 +262,7 @@ type part struct {
 }
 
 func (e part) header(at time.Time, size int) string {
-	return fmt.Sprintf("=== %s %s %d bytes\n", e.kind, at.UTC().Format("2006-01-02T15:04:05.000Z"), size)
+	return fmt.Sprintf("=== %s %s %d bytes\n", e.kind, at.UTC().Format(entryTime), size)
 }
 
 // add appends entries to the file in one write call. Only start creates

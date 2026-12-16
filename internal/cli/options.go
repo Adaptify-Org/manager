@@ -39,6 +39,9 @@ type options struct {
 	name                             string
 	json, legacy, foreground, follow bool
 	expected                         *uint64
+	// agui and commands select events' AG-UI stream and, apart, the
+	// command text and send arguments in it.
+	agui, commands bool
 }
 
 func required(value *string) func(string) error {
@@ -63,6 +66,8 @@ func (o *options) flags(f *flag.FlagSet) {
 	}
 	if o.action == "events" {
 		f.Func("process", "follow one Process through completion", required(&o.process))
+		f.BoolVar(&o.agui, "ag-ui", false, "write one request's run as AG-UI events")
+		f.BoolVar(&o.commands, "commands", false, "include command text and send arguments in AG-UI events")
 	}
 	if o.action == "mount" {
 		f.BoolVar(&o.save, "save", false, "keep this named mount in the private project config")
@@ -271,6 +276,9 @@ func parse(args []string) (options, error) {
 		o.action == "ps" || o.action == "stats" || o.action == "trace" || o.action == "inspect" ||
 		o.action == "permissions" || o.action == "approve" || o.action == "deny" || o.action == "revoke" {
 		o.global = !compose && !o.legacy && o.file == "" && o.name == ""
+	}
+	if o.commands && !o.agui || o.agui && (o.request == "" || o.process != "" || o.json || len(args) != 0) {
+		return o, errors.New("use manager events --request-id ID --ag-ui [--commands]")
 	}
 	if o.file == "" {
 		o.file = "compose.yaml"

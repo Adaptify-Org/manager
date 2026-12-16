@@ -165,6 +165,10 @@ func (r Registry) meters(id string) (line, footer string) {
 // at most.
 const followEvery = 250 * time.Millisecond
 
+// FollowEvery is followEvery for a follower outside a session, such as
+// manager events --ag-ui, so both show a command as soon.
+const FollowEvery = followEvery
+
 // follow shows a session turn each shell command of its run as it starts,
 // and its exit, from the run's record, which the tool server writes. It
 // emits command with the command and exit with its end: exit and the

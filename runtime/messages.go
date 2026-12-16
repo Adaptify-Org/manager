@@ -167,8 +167,10 @@ func (m messenger) allowed(r *Registry, actor string) bool {
 }
 
 // Send delivers a message and waits for its reply, and keeps the call in
-// the sender's record as one line.
+// the sender's record: the teammate and thread as it starts, so a follower
+// sees it while it runs, and one line as it ends.
 func (m messenger) Send(ctx context.Context, in services.Message) (services.Reply, error) {
+	m.record.Send(in.Actor, in.Thread)
 	began := time.Now()
 	out, res, err := m.send(ctx, in)
 	m.recordReply(in, res, err, time.Since(began).Milliseconds())

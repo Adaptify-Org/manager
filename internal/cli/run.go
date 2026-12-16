@@ -41,6 +41,7 @@ Everyday
   manager trace REQUEST_OR_PROCESS_ID [--json]
   manager logs [-f] [ACTOR]
   manager events [--process ID | --request-id ID] [--json]
+  manager events --request-id ID --ag-ui [--commands]
   manager mount ACTOR [VOLUME:/target:ro [--save]] [--json]
   manager unmount ACTOR /target
   manager permissions [--all] [--request-id ID] [--json]
@@ -251,6 +252,9 @@ func Run(args []string) error {
 	case "trace":
 		return o.trace()
 	case "events", "logs":
+		if o.agui {
+			return o.followRun()
+		}
 		return o.logs()
 	case "list", "history", "actor", "role", "identity", "network", "process":
 		return o.show()
