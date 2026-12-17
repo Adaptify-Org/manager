@@ -4,6 +4,7 @@ package board
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"regexp"
 	"strings"
@@ -28,39 +29,61 @@ func ValidScope(scope string) bool {
 	return len(scope) <= 128 && fs.ValidPath(scope) && scopeChars.MatchString(scope)
 }
 
-// Mark attributes a claim or observation to the Process that made it.
-// Only the note text comes from the model.
+// Mark attributes activity to its Process or the local operator (@user).
 type Mark struct {
 	Kind      string    `json:"kind"`
 	Scope     string    `json:"scope"`
 	Actor     string    `json:"actor"`
-	ProcessID string    `json:"process_id"`
+	ProcessID string    `json:"process_id,omitempty"`
+	NeedID    string    `json:"need_id,omitempty"`
 	RunnerID  string    `json:"runner_id,omitempty"`
 	At        time.Time `json:"at"`
 	Text      string    `json:"text,omitempty"`
 }
 
+// Notification renders an untrusted board event for a subscriber's inbox.
+func (m Mark) Notification() string {
+	if m.Kind == "refresh" {
+		return "Board changes exceeded the replay window. Read the current board."
+	}
+	body := fmt.Sprintf("%s %s %s", m.Kind, m.Scope, m.Actor)
+	if m.ProcessID != "" {
+		body += " (" + m.ProcessID + ")"
+	}
+	if m.NeedID != "" {
+		body += " #" + m.NeedID
+	}
+	if m.Text != "" {
+		body += " " + m.Text
+	}
+	return body
+}
+
 // View omits replay state and other Actors' watches.
 type View struct {
-	Claims   []Mark `json:"claims"`
-	Notes    []Mark `json:"notes"`
-	Watching string `json:"watching,omitempty"`
-	OwnScope string `json:"own_scope,omitempty"`
+	Claims       []Mark `json:"claims"`
+	Reservations []Mark `json:"reservations,omitempty"`
+	Notes        []Mark `json:"notes"`
+	Needs        []Mark `json:"needs,omitempty"`
+	Watching     string `json:"watching,omitempty"`
+	OwnScope     string `json:"own_scope,omitempty"`
 }
 
 // State is private to the registry. Keep observations independently of
 // claim traffic so a burst of short runs cannot erase all the findings.
 type State struct {
-	Claims   []Mark `json:"claims"`
-	Notes    []Mark `json:"notes"`
-	Changes  []Mark `json:"changes"`
-	Sequence uint64 `json:"sequence"`
+	Claims       []Mark `json:"claims"`
+	Reservations []Mark `json:"reservations,omitempty"`
+	Notes        []Mark `json:"notes"`
+	Needs        []Mark `json:"needs,omitempty"`
+	Changes      []Mark `json:"changes"`
+	Sequence     uint64 `json:"sequence"`
 }
 
 // Read checks the on-disk bounds before loading a board under the registry lock.
 func Read(path string) (*State, error) {
 	s, err := privatejson.Read[State](path, 1<<20)
-	if err != nil || len(s.Claims) > maxClaims || len(s.Notes) > maxNotes ||
+	if err != nil || len(s.Claims) > maxClaims || len(s.Reservations) > len(s.Claims) || len(s.Notes) > maxNotes || len(s.Needs) > maxNeeds*(1+maxAnswers) ||
 		uint64(len(s.Changes)) != min(s.Sequence, maxChanges) {
 		return nil, errors.New("board_unavailable")
 	}
@@ -84,10 +107,14 @@ func (s *State) record(m Mark) {
 	s.Sequence++
 	s.Changes = append(s.Changes, m)
 	s.Changes = s.Changes[max(0, len(s.Changes)-maxChanges):]
-	if m.Kind == "finding" || m.Kind == "trail" {
-		s.Notes = append(s.Notes, m)
-		s.Notes = s.Notes[max(0, len(s.Notes)-maxNotes):]
+	if m.Kind == "finding" || m.Kind == "trail" || m.Kind == "resolved" {
+		s.remember(m)
 	}
+}
+
+func (s *State) remember(m Mark) {
+	s.Notes = append(s.Notes, m)
+	s.Notes = s.Notes[max(0, len(s.Notes)-maxNotes):]
 }
 
 // Reconcile publishes committed starts and retires ended Processes once,
@@ -98,6 +125,10 @@ func (s *State) Reconcile(status func(string) (string, time.Time)) bool {
 	for _, m := range s.Claims {
 		state, ended := status(m.ProcessID)
 		if state == "" {
+			// A missing registry entry cannot keep a reservation alive.
+			if m.Kind == "claim" {
+				s.unreserve(m.ProcessID, "", time.Now().UTC())
+			}
 			changed = true
 			continue
 		}
@@ -110,6 +141,7 @@ func (s *State) Reconcile(status func(string) (string, time.Time)) bool {
 			live = append(live, m)
 			continue
 		}
+		s.unreserve(m.ProcessID, "", ended)
 		m.At, m.Kind = ended, "released"
 		if state != "succeeded" {
 			m.Kind, m.Text = "trail", state
@@ -124,12 +156,37 @@ func (s *State) Reconcile(status func(string) (string, time.Time)) bool {
 // Input gives an Actor no way to choose the writer, recipient or workspace.
 type Input struct {
 	Finding *string `json:"finding,omitempty"`
+	Need    *string `json:"need,omitempty"`
+	Answer  *Answer `json:"answer,omitempty"`
+	Resolve *string `json:"resolve,omitempty"`
 	Trail   *string `json:"trail,omitempty"`
 	Watch   *string `json:"watch,omitempty"`
+	Focus   *string `json:"focus,omitempty"`
+	Reserve *string `json:"reserve,omitempty"`
+	Release *string `json:"release,omitempty"`
 }
 
-// Publish accepts a single short observation on the caller's live claim.
+// IsView selects the private watch/snapshot path. Mixed requests must go
+// through Publish so a write cannot silently change the subscriber's watch.
+func (in Input) IsView() bool {
+	return !in.isNeed() && in.Finding == nil && in.Trail == nil && in.Reserve == nil && in.Release == nil
+}
+
+// Publish accepts one observation or reservation change on a live claim.
 func (s *State) Publish(process string, in Input) (Mark, error) {
+	if in.Focus != nil {
+		return Mark{}, errors.New("invalid_mark")
+	}
+	if in.isNeed() {
+		claim, ok := s.liveClaim(process)
+		if !ok {
+			return Mark{}, errors.New("claim_required")
+		}
+		return s.changeNeed(claim, in)
+	}
+	if in.Reserve != nil || in.Release != nil {
+		return s.reserve(process, in)
+	}
 	if in.Watch != nil || (in.Finding == nil) == (in.Trail == nil) {
 		return Mark{}, errors.New("invalid_mark")
 	}
@@ -137,18 +194,33 @@ func (s *State) Publish(process string, in Input) (Mark, error) {
 	if in.Trail != nil {
 		kind, text = "trail", in.Trail
 	}
-	if len(*text) > 512 || !utf8.ValidString(*text) || strings.TrimSpace(*text) == "" ||
-		strings.IndexFunc(*text, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+	if !validText(*text) {
 		return Mark{}, errors.New("invalid_mark")
 	}
+	m, ok := s.liveClaim(process)
+	if !ok {
+		return Mark{}, errors.New("claim_required")
+	}
+	m.Kind, m.Text, m.At = kind, *text, time.Now().UTC()
+	s.record(m)
+	return m, nil
+}
+
+func validText(text string) bool {
+	return len(text) <= 512 && utf8.ValidString(text) && strings.TrimSpace(text) != "" && strings.IndexFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}
+
+func (s *State) liveClaim(process string) (Mark, bool) {
 	for _, m := range s.Claims {
 		if m.ProcessID == process && m.Kind == "claim" {
-			m.Kind, m.Text, m.At = kind, *text, time.Now().UTC()
-			s.record(m)
-			return m, nil
+			return m, true
 		}
 	}
-	return Mark{}, errors.New("claim_required")
+	return Mark{}, false
+}
+
+func covers(parent, scope string) bool {
+	return parent == "." || scope == parent || strings.HasPrefix(scope, parent+"/")
 }
 
 // Watch is a private cursor in the subscriber's inbox.
@@ -159,20 +231,26 @@ type Watch struct {
 
 // Inspect optionally changes a watch. Start at the current snapshot.
 // Retrying the same subscription never skips a backlog.
-func (s *State) Inspect(process string, watch *Watch, scope *string) (View, error) {
-	if scope != nil && *scope != watch.Scope {
+func (s *State) Inspect(process string, watch *Watch, in Input) (View, error) {
+	if !in.IsView() || (in.Focus != nil && in.Watch != nil) {
+		return View{}, errors.New("invalid_mark")
+	}
+	if scope := in.Watch; scope != nil && *scope != watch.Scope {
 		if *scope != "" && !ValidScope(*scope) {
 			return View{}, errors.New("invalid_scope")
 		}
 		*watch = Watch{*scope, s.Sequence}
 	}
-	out := View{Claims: append([]Mark{}, s.Claims...), Notes: append([]Mark{}, s.Notes...), Watching: watch.Scope}
-	for _, m := range s.Claims {
-		if m.ProcessID == process {
-			out.OwnScope = m.Scope
-		}
+	focus := "."
+	if in.Focus != nil {
+		focus = *in.Focus
 	}
-	return out, nil
+	claim, _ := s.liveClaim(process)
+	view := View{
+		Claims: s.Claims, Notes: s.Notes, Reservations: s.Reservations, Needs: s.Needs,
+		Watching: watch.Scope, OwnScope: claim.Scope,
+	}
+	return view.Focus(focus)
 }
 
 // Replay advances only past accepted messages. If a reader has fallen
@@ -193,7 +271,7 @@ func (s *State) Replay(actor string, watch *Watch, send func(Mark) bool) {
 		if seq <= watch.Cursor {
 			continue
 		}
-		if m.Actor != actor && (watch.Scope == "." || m.Scope == watch.Scope || strings.HasPrefix(m.Scope, watch.Scope+"/")) && !send(m) {
+		if m.Actor != actor && covers(watch.Scope, m.Scope) && !send(m) {
 			return
 		}
 		watch.Cursor = seq

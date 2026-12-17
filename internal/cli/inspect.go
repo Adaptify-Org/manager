@@ -140,10 +140,13 @@ func (o options) inspect() error {
 			"supports_inbox":        inbox,
 			"supports_board":        inbox && slices.Contains(access.MCP["manager"], "board"),
 		}
+		if a.Agent.ModelTask() {
+			report["workflow"] = a.Agent.EffectiveWorkflow()
+		}
 		if engines := driver.Engines(p.Dir, name, a); len(engines) > 0 {
 			report["engines"] = engines
 			if row.Readiness != nil {
-				// Every selector uses the same local Docker Agent and slots.
+				// Every selector uses the same local client and slots.
 				checks := make(map[string]runtime.Readiness)
 				for _, engine := range engines {
 					checks[engine] = *row.Readiness
@@ -226,6 +229,9 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		driverLabel += " / " + a.Agent.Model
 	}
 	field("Driver", driverLabel)
+	if a.Agent.ModelTask() {
+		field("Workflow", a.Agent.EffectiveWorkflow())
+	}
 	terminals := driver.Terminals(p.Dir, row.Actor, a, access)
 	for _, name := range slices.Sorted(maps.Keys(terminals)) {
 		grant := terminals[name]

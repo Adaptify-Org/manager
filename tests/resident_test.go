@@ -121,7 +121,7 @@ func (s sandbox) waitForActor(working bool) *runtime.Process {
 // Start only when selected, hold across turns, refuse busy shutdown,
 // distinguish request cancellation from release, and wake after expiry.
 // AC-0007 checks the online, idle supervisor before the first task.
-// Verifies: S1.3.2, F2.7, S2.7.1.
+// Verifies: S1.3.2, F2.7, S2.7.1, S1.9.2.
 func TestActorLifetime(t *testing.T) {
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent")
@@ -181,6 +181,19 @@ connections:
 		worker := s.registry().Live("chat")
 		if worker == nil || !worker.Resident() {
 			t.Fatal("expected live Agent")
+		}
+		if i == 0 {
+			file := filepath.Join(s.dir, "Agentfile")
+			original, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, file, string(original)+"workflow: direct\n")
+			out, err := s.command(t.Context(), "compose", "apply").CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "stop chat before changing its workflow") {
+				t.Fatal("resident workflow changed", string(out))
+			}
+			write(t, file, string(original))
 		}
 		contains(t, s.run("start", "chat"), worker.ID)
 		contains(t, s.run("ps", "--json", "--filter", "status=online"), `"state": "online"`, `"activity": "idle"`, `"active": 0`, `"agent_process": "`+worker.ID+`"`)

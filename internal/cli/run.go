@@ -15,7 +15,10 @@ import (
 	"strings"
 	"syscall"
 
+	"golang.org/x/term"
+
 	"manager/agent"
+	"manager/internal/direct"
 	"manager/runtime"
 )
 
@@ -25,11 +28,17 @@ var version = "dev"
 const usage = `Manager registers Actors and runs their Processes.
 
 Everyday
+  manager [tui] [options]                       partner chat · Tab for command center
+  manager [-c | --chatgpt | --model ID | --chat-only]
+  manager harness [options]                     same partner, also supports scripts
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
   manager shell ACTOR PROJECT
   manager api ACTOR
-  manager board ACTOR PROJECT WORKSPACE_ID [--json]
+  manager center [ACTOR PROJECT WORKSPACE_ID]   interactive command center
+  manager -p TEAM center ACTOR [WORK_PROJECT]   open partner chat
+  manager board ACTOR PROJECT WORKSPACE_ID [needs | need SCOPE | answer ID | resolve ID] [--json]
+    need and answer read one line from stdin
   manager session ACTOR [--detach | --resume ID | --close ID] [--json]
   manager down
   manager ps [-a] [--check] [--details] [-q | --json] [--filter FIELD=VALUE]
@@ -185,8 +194,51 @@ func (o options) compose() error {
 	return err
 }
 
+// Keep project flags (especially -p TEAM) with the operator CLI. Only the
+// interactive shortcuts below route to the partner; harness owns piped tasks.
+func partnerArgs(args []string) ([]string, bool) {
+	if len(args) == 0 {
+		return nil, true
+	}
+	if args[0] == "tui" {
+		if len(args) == 1 {
+			return nil, true
+		}
+		name, _, _ := strings.Cut(args[1], "=")
+		switch strings.TrimLeft(name, "-") {
+		case "p", "project", "f", "file", "legacy", "json":
+			return nil, false
+		}
+		if strings.HasPrefix(name, "-") {
+			return args[1:], true
+		}
+		return nil, false
+	}
+	name, _, _ := strings.Cut(args[0], "=")
+	switch name {
+	case "-c", "--continue", "--resume", "--chatgpt", "--model", "--provider", "--chat-only", "--shell", "--setup", "--ephemeral":
+		return args, true
+	}
+	return nil, false
+}
+
 // Run dispatches one command using the arguments after the executable name.
 func Run(args []string) error {
+	if len(args) > 0 && args[0] == "harness" {
+		return runPartner(args[1:])
+	}
+	if partner, ok := partnerArgs(args); ok && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
+		err := runPartner(partner)
+		if len(partner) == 0 && errors.Is(err, direct.ErrNoProvider) {
+			o, _ := parse([]string{"center"})
+			o.startNotice = "No partner configured · manager --chatgpt or set Manager provider variables"
+			return o.center()
+		}
+		return err
+	}
+	if len(args) > 1 && args[0] == "__center_reload" {
+		return reloadedCenter(args[1:])
+	}
 	if len(args) == 1 && args[0] == "__daemon" {
 		return serveDaemon()
 	}
@@ -208,6 +260,8 @@ func Run(args []string) error {
 	switch o.action {
 	case "api":
 		return o.api()
+	case "center":
+		return o.center()
 	case "board":
 		return o.board()
 	case "shell":

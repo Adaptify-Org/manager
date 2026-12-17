@@ -196,3 +196,36 @@ connections:
 		t.Fatal(err)
 	}
 }
+
+// Verifies: S1.9.2, F1.13.
+func TestFreehandHistoryNotice(t *testing.T) {
+	s := newSandbox(t)
+	dir, path, profile := engineSetup(t, s, 30)
+	write(t, path, profile)
+	script(t, dir, "docker-agent", engineStart+`
+case "$input" in
+ *'"history_truncated":true'*) text=incomplete;;
+ *) text=normal;;
+esac
+printf '{"type":"agent_choice","content":"%s"}\n' "$text"
+`+engineStop)
+	// The successful oversized exchange evicts itself too. A fresh session
+	// must not inherit the flag, and direct keeps its old envelope.
+	entry := filepath.Join(s.dir, "Agentfile")
+	original, err := os.ReadFile(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := "first\n" + strings.Repeat("a", 65536) + "\nlast\n"
+	if out := s.input(turns, "session", "chat"); out != "normal\nnormal\nincomplete" {
+		t.Fatal(out)
+	}
+	if out := s.input("fresh\n", "session", "chat"); out != "normal" {
+		t.Fatal(out)
+	}
+	write(t, entry, string(original)+"workflow: direct\n")
+	s.run("compose", "apply")
+	if out := s.input(turns, "session", "chat"); out != "normal\nnormal\nnormal" {
+		t.Fatal(out)
+	}
+}

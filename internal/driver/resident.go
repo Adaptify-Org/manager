@@ -92,7 +92,7 @@ func (t *Task) teamName() string {
 	}
 }
 
-func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
+func (c connection) writeTeams(dir string, m MCP, workflow string) ([]string, error) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
 	for _, alias := range c.aliases() {
 		for _, tools := range variants {
 			m.Tools = tools
-			task := Task{profile: c, Engine: alias, MCP: m}
+			task := Task{profile: c, workflow: workflow, Engine: alias, MCP: m}
 			name := task.teamName()
 			if slices.Contains(names, name) {
 				continue
@@ -142,7 +142,7 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 		}
 	}()
 	teams := filepath.Join(dir, "teams")
-	names, err := c.writeTeams(teams, m)
+	names, err := c.writeTeams(teams, m, a.Agent.EffectiveWorkflow())
 	if err != nil || server.Binding == "" {
 		return nil, unavailable
 	}

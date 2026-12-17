@@ -1,0 +1,998 @@
+[
+{
+"in": "{\"a\": 01}",
+"msg": "Expecting ',' delimiter: line 1 column 8 (char 7)"
+},
+{
+"in": "{\"a\" 1}",
+"msg": "Expecting ':' delimiter: line 1 column 6 (char 5)"
+},
+{
+"in": "{,",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": 1,}",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 9 (char 8)"
+},
+{
+"in": "[1,]",
+"msg": "Expecting value: line 1 column 4 (char 3)"
+},
+{
+"in": "[,1]",
+"msg": "Expecting value: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": \"\\x\"}",
+"msg": "Invalid \\escape: line 1 column 8 (char 7)"
+},
+{
+"in": "{\"a\": \"\n\"}",
+"msg": "Invalid control character at: line 1 column 8 (char 7)"
+},
+{
+"in": "{'a': 1}",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": tru}",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": 1.}",
+"msg": "Expecting ',' delimiter: line 1 column 8 (char 7)"
+},
+{
+"in": "{\"a\": -}",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": .5}",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": \"x\"",
+"msg": "Expecting ',' delimiter: line 1 column 10 (char 9)"
+},
+{
+"in": "\"abc",
+"msg": "Unterminated string starting at: line 1 column 1 (char 0)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "  ",
+"msg": "Expecting value: line 1 column 3 (char 2)"
+},
+{
+"in": "{\"a\": 1 \"b\": 2}",
+"msg": "Expecting ',' delimiter: line 1 column 9 (char 8)"
+},
+{
+"in": "{1: 2}",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": [}",
+"msg": "Expecting value: line 1 column 8 (char 7)"
+},
+{
+"in": "{\"a\": ]}",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "[1 2]",
+"msg": "Expecting ',' delimiter: line 1 column 4 (char 3)"
+},
+{
+"in": "{\"a\":}",
+"msg": "Expecting value: line 1 column 6 (char 5)"
+},
+{
+"in": "{\"a\": +1}",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "\"a\\u12g4\"",
+"msg": "Invalid \\uXXXX escape: line 1 column 4 (char 3)"
+},
+{
+"in": "\"a\\ud800\\u12\"",
+"msg": "Invalid \\uXXXX escape: line 1 column 10 (char 9)"
+},
+{
+"in": "\"\\u00\"",
+"msg": "Invalid \\uXXXX escape: line 1 column 3 (char 2)"
+},
+{
+"in": "\"ab\\",
+"msg": "Unterminated string starting at: line 1 column 1 (char 0)"
+},
+{
+"in": "\"a\u0001b\"",
+"msg": "Invalid control character at: line 1 column 3 (char 2)"
+},
+{
+"in": "[1, \"x\\",
+"msg": "Unterminated string starting at: line 1 column 5 (char 4)"
+},
+{
+"in": "{\"k\": \"ab",
+"msg": "Unterminated string starting at: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": 1} x",
+"msg": "Extra data: line 1 column 10 (char 9)"
+},
+{
+"in": "\n\n  [1,\n 2 3]",
+"msg": "Expecting ',' delimiter: line 4 column 4 (char 11)"
+},
+{
+"in": "{\"\u00e9\": \"\u00fc\", \"b\" 1}",
+"msg": "Expecting ':' delimiter: line 1 column 16 (char 15)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"c",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"comm",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"command",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"command\": ",
+"msg": "Expecting value: line 1 column 13 (char 12)"
+},
+{
+"in": "{\"command\": \"ec",
+"msg": "Unterminated string starting at: line 1 column 13 (char 12)"
+},
+{
+"in": "{\"command\": \"echo ",
+"msg": "Unterminated string starting at: line 1 column 13 (char 12)"
+},
+{
+"in": "{\"command\": \"echo hi ",
+"msg": "Unterminated string starting at: line 1 column 13 (char 12)"
+},
+{
+"in": "{\"command\": \"echo hi > h",
+"msg": "Unterminated string starting at: line 1 column 13 (char 12)"
+},
+{
+"in": "{\"command\": \"echo hi > hi.t",
+"msg": "Unterminated string starting at: line 1 column 13 (char 12)"
+},
+{
+"in": "{\"command\": \"echo hi > hi.txt\"",
+"msg": "Expecting ',' delimiter: line 1 column 31 (char 30)"
+},
+{
+"in": "{\"command\": \"echo hi > hi.txt\", \"",
+"msg": "Unterminated string starting at: line 1 column 33 (char 32)"
+},
+{
+"in": "{\"command\": \"echo hi > hi.txt\", \"tim",
+"msg": "Unterminated string starting at: line 1 column 33 (char 32)"
+},
+{
+"in": "{\"command\": \"echo hi > hi.txt\", \"timeou",
+"msg": "Unterminated string starting at: line 1 column 33 (char 32)"
+},
+{
+"in": "{\"command\": \"echo hi > hi.txt\", \"timeout\":",
+"msg": "Expecting value: line 1 column 43 (char 42)"
+},
+{
+"in": "{\"command\": \"echo hi > hi.txt\", \"timeout\": 30",
+"msg": "Expecting ',' delimiter: line 1 column 46 (char 45)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": [1,",
+"msg": "Expecting value: line 1 column 10 (char 9)"
+},
+{
+"in": "{\"a\": [1, 2.",
+"msg": "Expecting ',' delimiter: line 1 column 12 (char 11)"
+},
+{
+"in": "{\"a\": [1, 2.5, ",
+"msg": "Expecting value: line 1 column 16 (char 15)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e",
+"msg": "Expecting ',' delimiter: line 1 column 18 (char 17)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, ",
+"msg": "Expecting value: line 1 column 22 (char 21)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, tru",
+"msg": "Expecting value: line 1 column 22 (char 21)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, ",
+"msg": "Expecting value: line 1 column 28 (char 27)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, fal",
+"msg": "Expecting value: line 1 column 28 (char 27)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false,",
+"msg": "Expecting value: line 1 column 34 (char 33)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, nu",
+"msg": "Expecting value: line 1 column 35 (char 34)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null]",
+"msg": "Expecting ',' delimiter: line 1 column 40 (char 39)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"",
+"msg": "Unterminated string starting at: line 1 column 42 (char 41)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\":",
+"msg": "Expecting value: line 1 column 46 (char 45)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"",
+"msg": "Unterminated string starting at: line 1 column 48 (char 47)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"c\":",
+"msg": "Expecting value: line 1 column 52 (char 51)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"c\": \"d",
+"msg": "Unterminated string starting at: line 1 column 53 (char 52)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"c\": \"d\\n\\",
+"msg": "Unterminated string starting at: line 1 column 53 (char 52)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"c\": \"d\\n\\u00",
+"msg": "Invalid \\uXXXX escape: line 1 column 58 (char 57)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"c\": \"d\\n\\u00e9x",
+"msg": "Unterminated string starting at: line 1 column 53 (char 52)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"c\": \"d\\n\\u00e9x\", ",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 67 (char 66)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"c\": \"d\\n\\u00e9x\", \"e\"",
+"msg": "Expecting ':' delimiter: line 1 column 70 (char 69)"
+},
+{
+"in": "{\"a\": [1, 2.5, -3e2, true, false, null], \"b\": {\"c\": \"d\\n\\u00e9x\", \"e\": [",
+"msg": "Expecting value: line 1 column 73 (char 72)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"c",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"cmd\"",
+"msg": "Expecting ':' delimiter: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"cmd\": \"",
+"msg": "Unterminated string starting at: line 1 column 9 (char 8)"
+},
+{
+"in": "{\"cmd\": \"ls\"",
+"msg": "Expecting ',' delimiter: line 1 column 13 (char 12)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"",
+"msg": "Unterminated string starting at: line 1 column 15 (char 14)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\":",
+"msg": "Expecting value: line 1 column 19 (char 18)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"",
+"msg": "Unterminated string starting at: line 1 column 21 (char 20)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\":",
+"msg": "Expecting value: line 1 column 25 (char 24)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"",
+"msg": "Unterminated string starting at: line 1 column 27 (char 26)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\":",
+"msg": "Expecting value: line 1 column 31 (char 30)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ ",
+"msg": "Expecting value: line 1 column 34 (char 33)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w",
+"msg": "Unterminated string starting at: line 1 column 35 (char 34)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": ",
+"msg": "Expecting value: line 1 column 40 (char 39)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1},",
+"msg": "Expecting value: line 1 column 43 (char 42)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"",
+"msg": "Unterminated string starting at: line 1 column 45 (char 44)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\":",
+"msg": "Expecting value: line 1 column 49 (char 48)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q",
+"msg": "Unterminated string starting at: line 1 column 50 (char 49)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ",
+"msg": "Expecting ',' delimiter: line 1 column 55 (char 54)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}",
+"msg": "Expecting ',' delimiter: line 1 column 58 (char 57)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}, \"",
+"msg": "Unterminated string starting at: line 1 column 60 (char 59)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}, \"n\":",
+"msg": "Expecting value: line 1 column 64 (char 63)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}, \"n\": 12",
+"msg": "Expecting ',' delimiter: line 1 column 67 (char 66)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}, \"n\": 12345",
+"msg": "Expecting ',' delimiter: line 1 column 70 (char 69)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}, \"n\": 12345678",
+"msg": "Expecting ',' delimiter: line 1 column 73 (char 72)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}, \"n\": 12345678901",
+"msg": "Expecting ',' delimiter: line 1 column 76 (char 75)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}, \"n\": 12345678901234",
+"msg": "Expecting ',' delimiter: line 1 column 79 (char 78)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}, \"n\": 12345678901234567",
+"msg": "Expecting ',' delimiter: line 1 column 82 (char 81)"
+},
+{
+"in": "{\"cmd\": \"ls\", \"x\": {\"y\": {\"z\": [ {\"w\": 1}, {\"v\": \"q\"} ]}}, \"n\": 12345678901234567890",
+"msg": "Expecting ',' delimiter: line 1 column 85 (char 84)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"s",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"s\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"s\": \"\\u",
+"msg": "Invalid \\uXXXX escape: line 1 column 9 (char 8)"
+},
+{
+"in": "{\"s\": \"\\ud83",
+"msg": "Invalid \\uXXXX escape: line 1 column 9 (char 8)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\u",
+"msg": "Invalid \\uXXXX escape: line 1 column 15 (char 14)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude0",
+"msg": "Invalid \\uXXXX escape: line 1 column 15 (char 14)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude00 e",
+"msg": "Unterminated string starting at: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude00 end\"",
+"msg": "Expecting ',' delimiter: line 1 column 25 (char 24)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude00 end\", \"",
+"msg": "Unterminated string starting at: line 1 column 27 (char 26)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude00 end\", \"k\":",
+"msg": "Expecting value: line 1 column 31 (char 30)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude00 end\", \"k\": 1.",
+"msg": "Expecting ',' delimiter: line 1 column 33 (char 32)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude00 end\", \"k\": 1.0E+",
+"msg": "Expecting ',' delimiter: line 1 column 35 (char 34)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude00 end\", \"k\": 1.0E+5, ",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 40 (char 39)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude00 end\", \"k\": 1.0E+5, \"m\"",
+"msg": "Expecting ':' delimiter: line 1 column 43 (char 42)"
+},
+{
+"in": "{\"s\": \"\\ud83d\\ude00 end\", \"k\": 1.0E+5, \"m\": -",
+"msg": "Expecting value: line 1 column 45 (char 44)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "[{\"",
+"msg": "Unterminated string starting at: line 1 column 3 (char 2)"
+},
+{
+"in": "[{\"a\":",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "[{\"a\": 1}",
+"msg": "Expecting ',' delimiter: line 1 column 10 (char 9)"
+},
+{
+"in": "[{\"a\": 1}, {",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 13 (char 12)"
+},
+{
+"in": "[{\"a\": 1}, {\"b\"",
+"msg": "Expecting ':' delimiter: line 1 column 16 (char 15)"
+},
+{
+"in": "[{\"a\": 1}, {\"b\": [",
+"msg": "Expecting value: line 1 column 19 (char 18)"
+},
+{
+"in": "[{\"a\": 1}, {\"b\": [2, ",
+"msg": "Expecting value: line 1 column 22 (char 21)"
+},
+{
+"in": "[{\"a\": 1}, {\"b\": [2, 3]}",
+"msg": "Expecting ',' delimiter: line 1 column 25 (char 24)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": NaN",
+"msg": "Expecting ',' delimiter: line 1 column 10 (char 9)"
+},
+{
+"in": "{\"a\": NaN, \"",
+"msg": "Unterminated string starting at: line 1 column 12 (char 11)"
+},
+{
+"in": "{\"a\": NaN, \"b\":",
+"msg": "Expecting value: line 1 column 16 (char 15)"
+},
+{
+"in": "{\"a\": NaN, \"b\": In",
+"msg": "Expecting value: line 1 column 17 (char 16)"
+},
+{
+"in": "{\"a\": NaN, \"b\": Infin",
+"msg": "Expecting value: line 1 column 17 (char 16)"
+},
+{
+"in": "{\"a\": NaN, \"b\": Infinity",
+"msg": "Expecting ',' delimiter: line 1 column 25 (char 24)"
+},
+{
+"in": "{\"a\": NaN, \"b\": Infinity, \"",
+"msg": "Unterminated string starting at: line 1 column 27 (char 26)"
+},
+{
+"in": "{\"a\": NaN, \"b\": Infinity, \"c\":",
+"msg": "Expecting value: line 1 column 31 (char 30)"
+},
+{
+"in": "{\"a\": NaN, \"b\": Infinity, \"c\": -I",
+"msg": "Expecting value: line 1 column 32 (char 31)"
+},
+{
+"in": "{\"a\": NaN, \"b\": Infinity, \"c\": -Infi",
+"msg": "Expecting value: line 1 column 32 (char 31)"
+},
+{
+"in": "{\"a\": NaN, \"b\": Infinity, \"c\": -Infinit",
+"msg": "Expecting value: line 1 column 32 (char 31)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{ \"",
+"msg": "Unterminated string starting at: line 1 column 3 (char 2)"
+},
+{
+"in": "{ \"a\" ",
+"msg": "Expecting ':' delimiter: line 1 column 7 (char 6)"
+},
+{
+"in": "{ \"a\" : 1",
+"msg": "Expecting ',' delimiter: line 1 column 10 (char 9)"
+},
+{
+"in": "{ \"a\" : 1 , ",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 13 (char 12)"
+},
+{
+"in": "{ \"a\" : 1 , \"b\"",
+"msg": "Expecting ':' delimiter: line 1 column 16 (char 15)"
+},
+{
+"in": "{ \"a\" : 1 , \"b\" : ",
+"msg": "Expecting value: line 1 column 19 (char 18)"
+},
+{
+"in": "{ \"a\" : 1 , \"b\" : \"x\"",
+"msg": "Expecting ',' delimiter: line 1 column 22 (char 21)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\" 1",
+"msg": "Expecting ':' delimiter: line 1 column 6 (char 5)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "[1,",
+"msg": "Expecting value: line 1 column 4 (char 3)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "[,1",
+"msg": "Expecting value: line 1 column 2 (char 1)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": \"\\x",
+"msg": "Invalid \\escape: line 1 column 8 (char 7)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": \"\n\"",
+"msg": "Invalid control character at: line 1 column 8 (char 7)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{'a",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+},
+{
+"in": "{'a': ",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": tru",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "\"ab",
+"msg": "Unterminated string starting at: line 1 column 1 (char 0)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"a\": 1 \"",
+"msg": "Expecting ',' delimiter: line 1 column 9 (char 8)"
+},
+{
+"in": "{\"a\": 1 \"b\":",
+"msg": "Expecting ',' delimiter: line 1 column 9 (char 8)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{1:",
+"msg": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "[1 ",
+"msg": "Expecting ',' delimiter: line 1 column 4 (char 3)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "\"a\\",
+"msg": "Unterminated string starting at: line 1 column 1 (char 0)"
+},
+{
+"in": "\"a\\u12",
+"msg": "Invalid \\uXXXX escape: line 1 column 4 (char 3)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "\"a\\",
+"msg": "Unterminated string starting at: line 1 column 1 (char 0)"
+},
+{
+"in": "\"a\\ud8",
+"msg": "Invalid \\uXXXX escape: line 1 column 4 (char 3)"
+},
+{
+"in": "\"a\\ud800\\",
+"msg": "Unterminated string starting at: line 1 column 1 (char 0)"
+},
+{
+"in": "\"a\\ud800\\u12",
+"msg": "Invalid \\uXXXX escape: line 1 column 10 (char 9)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "\"\\u",
+"msg": "Invalid \\uXXXX escape: line 1 column 3 (char 2)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "\"ab",
+"msg": "Unterminated string starting at: line 1 column 1 (char 0)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "\"a\u0001",
+"msg": "Invalid control character at: line 1 column 3 (char 2)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "[1,",
+"msg": "Expecting value: line 1 column 4 (char 3)"
+},
+{
+"in": "[1, \"x",
+"msg": "Unterminated string starting at: line 1 column 5 (char 4)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"k",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"k\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"a",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"a\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "\n\n ",
+"msg": "Expecting value: line 3 column 2 (char 3)"
+},
+{
+"in": "\n\n  [1",
+"msg": "Expecting ',' delimiter: line 3 column 5 (char 6)"
+},
+{
+"in": "\n\n  [1,\n ",
+"msg": "Expecting value: line 4 column 2 (char 9)"
+},
+{
+"in": "\n\n  [1,\n 2 3",
+"msg": "Expecting ',' delimiter: line 4 column 4 (char 11)"
+},
+{
+"in": "",
+"msg": "Expecting value: line 1 column 1 (char 0)"
+},
+{
+"in": "{\"\u00e9",
+"msg": "Unterminated string starting at: line 1 column 2 (char 1)"
+},
+{
+"in": "{\"\u00e9\": ",
+"msg": "Expecting value: line 1 column 7 (char 6)"
+},
+{
+"in": "{\"\u00e9\": \"\u00fc\"",
+"msg": "Expecting ',' delimiter: line 1 column 10 (char 9)"
+},
+{
+"in": "{\"\u00e9\": \"\u00fc\", \"",
+"msg": "Unterminated string starting at: line 1 column 12 (char 11)"
+},
+{
+"in": "{\"\u00e9\": \"\u00fc\", \"b\" ",
+"msg": "Expecting ':' delimiter: line 1 column 16 (char 15)"
+}
+]

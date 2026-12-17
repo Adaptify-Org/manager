@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"time"
@@ -113,13 +112,7 @@ func (h *Host) syncBoard(r *Registry, box mailbox, q *inbox.Queue) {
 // another Actor's inbox on behalf of a publisher.
 func (box mailbox) replay(state *board.State, q *inbox.Queue) {
 	state.Replay(box.actor, &q.Board, func(m board.Mark) bool {
-		body := fmt.Sprintf("%s %s %s (%s)", m.Kind, m.Scope, m.Actor, m.ProcessID)
-		if m.Kind == "refresh" {
-			body = "Board changes exceeded the replay window. Read the current board."
-		} else if m.Text != "" {
-			body += " " + m.Text
-		}
-		_, err := q.Notify(inbox.Message{ID: "board." + rand.Text(), Topic: "board", Body: body}, m.At)
+		_, err := q.Notify(inbox.Message{ID: "board." + rand.Text(), Topic: "board", Body: m.Notification()}, m.At)
 		return err == nil
 	})
 }
@@ -134,13 +127,13 @@ func (b *Inbox) Board(address InboxAddress, watch *string) (board.View, error) {
 	var view board.View
 	err := b.locked(address, func(r *Registry, box mailbox) error {
 		var err error
-		view, err = b.host.boardView(r, box, "", watch)
+		view, err = b.host.boardView(r, box, "", board.Input{Watch: watch})
 		return err
 	})
 	return view, err
 }
 
-func (h *Host) boardView(r *Registry, box mailbox, process string, watch *string) (board.View, error) {
+func (h *Host) boardView(r *Registry, box mailbox, process string, in board.Input) (board.View, error) {
 	state, err := h.loadBoard(r, box.board)
 	if err != nil {
 		return board.View{}, err
@@ -149,14 +142,14 @@ func (h *Host) boardView(r *Registry, box mailbox, process string, watch *string
 	err = h.withQueue(r, box, func(q *inbox.Queue) error {
 		box.replay(state, q)
 		var err error
-		view, err = state.Inspect(process, &q.Board, watch)
+		view, err = state.Inspect(process, &q.Board, in)
 		return err
 	})
 	return view, err
 }
 
 // Board binds all reads and publications to this live direct Process.
-// Never trust model-supplied authors, scopes or destinations.
+// The board validates labels against the claim; the host supplies identity and destination.
 func (m messenger) Board(in board.Input) (string, error) {
 	var result any
 	err := m.host.locked(func(r *Registry) error {
@@ -166,9 +159,9 @@ func (m messenger) Board(in board.Input) (string, error) {
 			return noBoard
 		}
 		box := p.mailbox()
-		if in.Finding == nil && in.Trail == nil {
+		if in.IsView() {
 			var err error
-			result, err = m.host.boardView(r, box, p.ID, in.Watch)
+			result, err = m.host.boardView(r, box, p.ID, in)
 			return err
 		}
 		state, err := m.host.loadBoard(r, box.board)
@@ -189,4 +182,26 @@ func (m messenger) Board(in board.Input) (string, error) {
 	}
 	encoded, err := json.Marshal(result)
 	return string(encoded), err
+}
+
+// OperatorNeed posts as the local operator, never as the Actor granting
+// access to this board. Keep it off both the model and application MCP APIs.
+// Satisfies: S1.7.4.
+func (b *Inbox) OperatorNeed(address InboxAddress, scope string, in board.Input) (board.Mark, error) {
+	var result board.Mark
+	err := b.locked(address, func(r *Registry, box mailbox) error {
+		state, err := b.host.loadBoard(r, box.board)
+		if err != nil {
+			return err
+		}
+		result, err = state.Operator(scope, in)
+		if err != nil {
+			return err
+		}
+		if b.host.saveJSON(box.board, state) != nil {
+			return noBoard
+		}
+		return nil
+	})
+	return result, err
 }

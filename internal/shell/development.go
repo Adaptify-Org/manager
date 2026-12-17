@@ -21,6 +21,7 @@ import (
 // optional read-only toolchains and their installed dependencies.
 // Satisfies: F1.21.
 type Checkout struct {
+	ReviewPeer   string `yaml:"review_peer,omitempty" json:",omitempty"`
 	Root         string `yaml:"root"`
 	Branch       string `yaml:"branch"`
 	Go           string `yaml:"go,omitempty"`

@@ -21,15 +21,22 @@ type review struct {
 }
 
 type handoff struct {
-	Binding  string `json:"binding,omitempty"`
-	Source   string `json:"source,omitempty"`
-	ChangeID string `json:"change_id,omitempty"`
-	Opened   bool   `json:"opened,omitempty"`
+	AllowSplit bool   `json:"allow_split,omitempty"`
+	Binding    string `json:"binding,omitempty"`
+	Source     string `json:"source,omitempty"`
+	ChangeID   string `json:"change_id,omitempty"`
+	Opened     bool   `json:"opened,omitempty"`
 }
 
 var handoffUnavailable = errors.New("handoff_unavailable")
 
 func (h *Host) authorizeHandoff(r Registry, name string, q taskRequest, from *messenger) (*handoff, bool) {
+	if q.branch != nil {
+		return q.branch.authorize(&r, name, q)
+	}
+	if q.AllowSplit && !q.CaptureChanges {
+		return nil, false
+	}
 	if q.VerifyChanges && q.Review == nil {
 		return nil, false
 	}
@@ -40,7 +47,7 @@ func (h *Host) authorizeHandoff(r Registry, name string, q taskRequest, from *me
 		return nil, true
 	}
 	a := r.Actors[name]
-	if from != nil || q.session != nil || q.Project == "" || q.WorkspaceID == "" || !a.RunnerInstances ||
+	if from != nil || q.Project == "" || q.WorkspaceID == "" || !a.RunnerInstances ||
 		!slices.Contains(r.AccessFor(name).MCP["manager"], "shell") {
 		return nil, false
 	}
@@ -48,9 +55,18 @@ func (h *Host) authorizeHandoff(r Registry, name string, q taskRequest, from *me
 	if !ok || c.Binding() == "" {
 		return nil, false
 	}
-	state := &handoff{Binding: c.Binding()}
+	// Never allow disposable review tasks to enter conversation history.
+	if q.session != nil && (q.session.work == nil || q.Review != nil || q.session.work.binding != c.Binding()) {
+		return nil, false
+	}
+	state := &handoff{Binding: c.Binding(), AllowSplit: q.AllowSplit}
+	if q.AllowSplit {
+		if _, ok := h.splitPeer(&r, name, q.Project, c, q.WorkspaceID.scope()); !ok {
+			return nil, false
+		}
+	}
 	if q.Review != nil {
-		if q.CaptureChanges || q.source(r, name) == nil {
+		if _, ok := h.reviewSource(r, name, q, c); q.CaptureChanges || !ok {
 			return nil, false
 		}
 		state.Source = q.Review.ProcessID
@@ -75,7 +91,7 @@ func (q taskRequest) source(r Registry, target string) *Process {
 		a := r.Actors[p.Actor]
 		if p.Status != "succeeded" || p.Revision != r.Revision || p.Project != q.Project ||
 			p.From != "" || p.RunnerID == "" || p.RunnerID != src.runnerID(p.Actor, a) ||
-			p.RunnerID == q.runnerID(target, dst) || a.Identity != dst.Identity || a.Agent.Driver != dst.Agent.Driver ||
+			p.RunnerID == q.runnerID(target, dst) ||
 			p.Handoff == nil || !p.Handoff.Opened || p.Handoff.Source != "" || p.Handoff.ChangeID != ref.ChangeID {
 			return nil
 		}
@@ -87,6 +103,25 @@ func (q taskRequest) source(r Registry, target string) *Process {
 		return p
 	}
 	return nil
+}
+
+// Crossing a native provider boundary requires reciprocal, project-specific
+// grants. Check both profiles at admission and again before staging. Never
+// accept a peer name, repository or branch from a review request.
+func (h *Host) reviewSource(r Registry, name string, q taskRequest, dst shell.Config) (shell.Config, bool) {
+	source := q.source(r, name)
+	if source == nil || !slices.Contains(r.AccessFor(source.Actor).MCP["manager"], "shell") {
+		return shell.Config{}, false
+	}
+	src, ok := driver.Shell(h.home, source.Actor, q.Project, q.Review.WorkspaceID.scope(), source.Definition)
+	if !ok || src.Binding() == "" || src.Checkout.Root != dst.Checkout.Root || src.Checkout.Branch != dst.Checkout.Branch {
+		return shell.Config{}, false
+	}
+	a, b := source.Definition, r.Actors[name]
+	if a.Identity == b.Identity && a.Agent.Driver == b.Agent.Driver {
+		return src, true
+	}
+	return src, src.Checkout.ReviewPeer == name && dst.Checkout.ReviewPeer == source.Actor
 }
 
 func (p Process) shellBinding(home string) (shell.Config, bool) {
@@ -120,16 +155,17 @@ func (m messenger) markOpened() error {
 
 func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest, res *TaskResponse) (func(), error) {
 	r, err := h.Snapshot()
-	p, source := r.live(name, id), q.source(r, name)
-	if err != nil || p == nil || source == nil || p.Revision != r.Revision {
+	p := r.live(name, id)
+	if err != nil || p == nil || p.Revision != r.Revision {
 		return nil, handoffUnavailable
 	}
-	src, ok := driver.Shell(h.home, source.Actor, q.Project, q.Review.WorkspaceID.scope(), source.Definition)
 	dst, ready := p.shellBinding(h.home)
-	if !ok || !ready || !slices.Contains(r.AccessFor(source.Actor).MCP["manager"], "shell") ||
-		src.Checkout.Root != dst.Checkout.Root || src.Checkout.Branch != dst.Checkout.Branch {
+	src, ok := h.reviewSource(r, name, q, dst)
+	if !ok || !ready {
 		return nil, handoffUnavailable
 	}
+	// Finished Processes discard their binding. The change ID includes the
+	// binding, base, staged tree and patch, so recapture must match exactly.
 	change, err := src.Capture(ctx)
 	if err != nil || change.ID != q.Review.ChangeID {
 		return nil, handoffUnavailable
@@ -145,6 +181,9 @@ func (h *Host) stageReview(ctx context.Context, name, id string, q taskRequest, 
 // preserves the sender's answer and signals an incomplete handoff.
 // Satisfies: S1.21.1.
 func taskWithHandoff(ctx context.Context, h *Host, name string, q taskRequest, res *TaskResponse, run func() (json.RawMessage, error)) (json.RawMessage, error) {
+	if q.branch != nil {
+		return q.branch.run(ctx, h, name, res.ProcessID, run)
+	}
 	if q.Previous != "" {
 		r, err := h.Snapshot()
 		p := r.live(name, res.ProcessID)

@@ -207,7 +207,7 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 	if !ok {
 		return Process{}, fmt.Errorf("unknown actor %q", name)
 	}
-	if a.Agent.Driver != "echo" && !a.Agent.ModelTask() {
+	if a.Agent.Driver != "echo" && a.Agent.Driver != "docker-agent" {
 		if a.Agent.Driver == "mcp" {
 			return Process{}, fmt.Errorf("use manager mcp for %s", name)
 		}

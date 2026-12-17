@@ -38,8 +38,11 @@ type Config struct {
 var imageID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var unavailable = errors.New("isolated shell unavailable")
 
-// Valid requires a local Unix socket and an immutable image ID.
+// Valid requires Docker unless a development-only shell is bound to a checkout.
 func (c Config) Valid() bool {
+	if c.Executable == "" && c.Socket == "" && c.Image == "" {
+		return c.Persist && c.Terminal == (Terminal{}) && c.Checkout.Valid() && filepath.IsAbs(c.store)
+	}
 	if c.Terminal != (Terminal{}) && (!c.Terminal.Valid() || c.Checkout != (Checkout{}) || c.review) {
 		return false
 	}

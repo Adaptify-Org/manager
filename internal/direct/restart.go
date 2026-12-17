@@ -1,0 +1,62 @@
+package direct
+
+import "errors"
+
+// RestartArgs reconstructs this chat, not the original launch (which could
+// have requested a fork, a different model or the latest available session).
+// Credentials remain in the original environment or Manager's own store.
+func (chat *Chat) RestartArgs() ([]string, error) {
+	c := chat.c
+	if c == nil || c.session == nil {
+		return nil, errors.New("cannot resume an ephemeral chat")
+	}
+	if !c.live && c.Tools["shell"] != nil {
+		return nil, errors.New("finish the private Git copy before updating")
+	}
+	if chat.Pending() != 0 {
+		return nil, errors.New("finish queued messages before updating")
+	}
+	o := c.launch
+	args := []string{"harness", "--resume", c.session.id, "--model", c.modelID}
+	if c.live {
+		args = append(args, "--shell")
+	} else {
+		args = append(args, "--chat-only")
+	}
+	if o.protocol == "chatgpt" {
+		args = append(args, "--chatgpt")
+	} else if o.protocol != "" {
+		args = append(args, "--provider", o.protocol)
+	}
+	if o.effort != "" {
+		args = append(args, "--effort", o.effort)
+	}
+	if o.catalog != "" {
+		args = append(args, "--model-catalog", o.catalog)
+	}
+	if o.trace {
+		args = append(args, "--trace")
+	}
+	if o.verbose {
+		args = append(args, "--verbose")
+	}
+	if o.autoCompact {
+		args = append(args, "--auto-compact")
+	}
+	if !o.compact {
+		args = append(args, "--compact=false")
+	}
+	if !o.stream {
+		args = append(args, "--stream=false")
+	}
+	return args, nil
+}
+
+// A fresh chat may not have a checkpoint yet. Never exit on a failed save.
+func (chat *Chat) SaveForRestart() ([]string, error) {
+	args, err := chat.RestartArgs()
+	if err != nil {
+		return nil, err
+	}
+	return args, chat.c.session.save(chat.c.Harness)
+}

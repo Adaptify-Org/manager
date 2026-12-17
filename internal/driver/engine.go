@@ -4,13 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 
 	"manager/agent"
 )
 
-// A selector can only choose a native model on the one approved Docker
-// Agent profile. It cannot change the executable, login directory or tools.
+// A selector can only choose a native model on the approved client
+// profile. It cannot change the executable, login directory or tools.
 // Satisfies: S1.20.3, F1.10.
 type engineGrant struct {
 	Model string `yaml:"model"`
@@ -19,13 +20,27 @@ type engineGrant struct {
 
 var errEngine = errors.New("engine_unavailable")
 
+// Native selectors name the exact model within one provider, never another
+// profile. Keep the two existing Docker aliases distinct on the wire.
+func NativeSelector(alias string) bool {
+	slug, ok := strings.CutPrefix(alias, "model:")
+	return ok && agent.ValidModel("native/"+slug)
+}
+
 func (c connection) validEngines() bool {
 	hasDefault := false
 	for alias, grant := range c.Engines {
 		if !grant.Share || !agent.ValidModel(grant.Model) {
 			return false
 		}
-		provider, _, _ := strings.Cut(grant.Model, "/")
+		provider, slug, _ := strings.Cut(grant.Model, "/")
+		if c.native() {
+			if alias != "model:"+slug || c.Driver == "claude-code" && provider != "anthropic" || c.Driver == "codex-cli" && provider != "openai" {
+				return false
+			}
+			hasDefault = hasDefault || grant.Model == c.Model
+			continue
+		}
 		codex := alias == "codex" && (provider == "openai" || provider == "chatgpt")
 		claude := alias == "claude" && provider == "anthropic"
 		if !codex && !claude {
@@ -56,6 +71,7 @@ func (c connection) aliases() []string {
 			out = append(out, alias)
 		}
 	}
+	slices.Sort(out[1:])
 	return out
 }
 
@@ -103,4 +119,23 @@ func (t *Task) Model() string {
 		return t.profile.Engines[t.Engine].Model
 	}
 	return t.profile.Model
+}
+
+// ModelChoices exposes only granted names and models, never profile details.
+// A fixed profile has a single choice with no selector.
+type ModelChoice struct{ Alias, Model string }
+
+func ModelChoices(home, name string, a agent.Actor) []ModelChoice {
+	c, err := load(home, name, a)
+	if err != nil || !a.Agent.ModelTask() {
+		return nil
+	}
+	if len(c.Engines) == 0 {
+		return []ModelChoice{{Model: c.Model}}
+	}
+	var choices []ModelChoice
+	for _, alias := range c.aliases() {
+		choices = append(choices, ModelChoice{alias, c.Engines[alias].Model})
+	}
+	return choices
 }

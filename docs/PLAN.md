@@ -49,8 +49,8 @@ Alice's reviewer without changing who she represents.
 
 ## Project commands
 
-[Edda iteration 1](../spec/iterations/0001.md) defines selection, preview,
-lifecycle control and inspection. The [requirements](../spec/sections/R3/)
+[Edda iteration 1](../knowledge/spec/iterations/0001.md) defines selection, preview,
+lifecycle control and inspection. The [requirements](../knowledge/spec/sections/R3/)
 link to Go code through `Satisfies` and to tests through `Verifies`.
 
 | Requirement | Observable result | Checks |
@@ -76,11 +76,11 @@ link to Go code through `Satisfies` and to tests through `Verifies`.
 
 Run `make test` with Go. With the optional pinned Edda checkout, `make verify`
 also checks the spec and builds a report from this run's Go test results.
-The [acceptance examples](../spec/ac/) cover selection, preview, shutdown,
-project status, [host-wide status](../spec/ac/AC-0006.yaml),
-[online and idle Agents](../spec/ac/AC-0007.yaml),
-[model selection on one runner](../spec/ac/AC-0008.yaml) and
-[approval of a second checkout](../spec/ac/AC-0009.yaml).
+The [acceptance examples](../knowledge/spec/ac/) cover selection, preview, shutdown,
+project status, [host-wide status](../knowledge/spec/ac/AC-0006.yaml),
+[online and idle Agents](../knowledge/spec/ac/AC-0007.yaml),
+[model selection on one runner](../knowledge/spec/ac/AC-0008.yaml) and
+[approval of a second checkout](../knowledge/spec/ac/AC-0009.yaml).
 The Go tests exercise these cases. Edda's independent model runner
 still needs an adapter.
 
@@ -98,14 +98,15 @@ Project names separate registries. They provide no OS isolation.
 | --- | --- | --- |
 | F1.7 | A request starts one Process and returns a result. An Actor refuses further work when it reaches its limit. Retries report status without launching again or replaying sensitive data. | [Task tests](../tests/task_test.go) |
 | S1.7.1 | A trusted backend uses the [stdio application API](../README.md#local-application-api) to run, inspect and stop work on one Actor. | [MCP client](../tests/api_test.go) |
-| S1.7.2, S1.7.3 | Deliver scoped updates on an existing turn. Keep claims and findings on the shared board. | [Inbox](../tests/inbox_test.go), [workspace board](../tests/board_test.go) |
+| S1.7.2, S1.7.3 | Deliver scoped updates on an existing turn. Share claims, optional reservations and findings on the board. | [Inbox](../tests/inbox_test.go), [workspace board](../tests/board_test.go) |
 | S1.3.1, S2.6.1 | An operator follows Process events and can stop one task without interrupting siblings or a replacement. | [Lifecycle tests](../tests/events_test.go) |
 | S1.3.2 | Keep a selected Agent online until stopped, explicitly released or idle for its configured interval. Preserve independent task sessions. | [Strategy tests](../tests/resident_test.go), [Docker Agent](../tests/engine_test.go) |
 | F1.8 | A named connection binds one Actor, Identity, Role and driver to a host profile. Missing or mismatched profiles refuse the task. | [Connection tests](../tests/task_test.go) |
 | F1.9, S1.9.1 | Docker Agent runs one native model with Manager's approved MCP tools. Manager checks the final reply and records the engine session ID. | [Stream checks](../internal/driver/events_test.go), [binary integration](../tests/engine_test.go) |
+| S1.9.3 | Run [Claude Code and Codex CLI](../examples/native/) directly with private profiles and Process-scoped Manager tools. | [Native streams](../internal/driver/native_test.go), [CLI integration](../tests/native_test.go) |
 | F1.10 | Bind one host-approved profile and reject alternative logins or obsolete drivers. | [Profile tests](../tests/connections_test.go) |
 | F1.11 | Expose reachable peers and one-hop messaging over MCP. Bind the caller to a live Process and check the network and tool grants on each call. | [MCP tests](../tests/messages_test.go) |
-| F1.12 | Route questions between Docker Agent Actors with independent profiles. Allow other clients to attach over stdio for the lifetime of their session. | [Delegation tests](../tests/messages_test.go), [external client checks](../tests/client_test.go), [live team](../examples/providers/) |
+| F1.12 | Route questions between model Actors with independent profiles. Allow other clients to attach over stdio for the lifetime of their session. | [Delegation tests](../tests/messages_test.go), [external client checks](../tests/client_test.go), [live team](../examples/providers/) |
 | F1.13 | Stream turns and reconnect to an in-memory conversation. Bind retained context to the original team and selected provider profile. | [Interactive clients](../tests/session_test.go) |
 | F1.14 | Apply daily token and cost budgets and concurrency limits. A finite task deadline wins over unlimited duration. Agent idle expiry never cuts a task short. | [Task limits](../tests/limits_test.go), [shell timeouts](../internal/shell/duration_test.go), [daily accounting](../runtime/limits_test.go) |
 | F1.15 | Use one task slot per Actor by default. Allow bounded parallel work when configured. | [Parallel tasks](../tests/concurrency_test.go) |
@@ -116,6 +117,101 @@ Project names separate registries. They provide no OS isolation.
 | F1.20, S1.20.1, S1.20.2 | Persist workspace files by runner, isolate concurrent projects and enforce a single writer per runner. | [Workspace](../tests/runner_test.go), [instances](../tests/instances_test.go) |
 | S1.20.3 | [Choose an approved model per turn](../README.md#choose-a-model-per-turn) within the same private Docker Agent profile. Keep the runner and files while separating approvals. | [Runner selection](../tests/selection_engine_test.go), [team generation](../internal/driver/engine_test.go), [binding](../internal/driver/workspace_test.go), [API](../tests/api_test.go) |
 | F1.21, S1.21.1, S1.21.2 | Isolate a development copy, prepare a review handoff and check a candidate. | [Development](../internal/shell/development_test.go), [handoff](../tests/handoff_test.go) |
+
+### Compare model workflows
+
+Use the [Agentfile workflow](../README.md#choose-a-workflow) to compare
+`freehand` with `direct` on the same model, Role, tool grants and limits.
+Start each trial with a fresh workspace and request ID. Include a task that
+needs no tools, a large table with a known answer and a follow-up that changes
+one requirement. Check the answer against the current requirement first.
+Then compare completion time, tool calls, MCP reply bytes and provider-reported
+tokens and cost across repeated runs. Leave missing counters unknown.
+
+The [configuration tests](../internal/driver/engine_test.go) and
+[shell feedback test](../internal/services/workflow_test.go) verify what
+Manager sends. They do not measure model quality or savings. A future
+experiment could let a runner select which notes to replay while keeping
+the Role, application instructions, grants and original history outside
+its editable context.
+
+### Agent-edited context during a task
+
+**Offline prototype, not a Manager feature.** The agent should be able to
+change what it sees on its next model call, even when there is no warning or
+context pressure. This is different from editing a handoff file or packing
+repeated prompts between session turns.
+
+A loopback experiment with the standalone Docker Agent v1.171.0 ran one
+restricted task with in-memory session storage, synthetic MCP tools and a
+scripted OpenAI-compatible endpoint. A command hook received `messages` at
+[`before_llm_call`](https://github.com/docker/docker-agent/blob/v1.171.0/pkg/runtime/hooks.go)
+and returned `hook_specific_output.updated_messages` while the edit was active.
+
+| Call | Observation visible to the model | Scripted response |
+| --- | --- | --- |
+| 1 | None | Request the observation |
+| 2 | Original text | Replace it with a short note |
+| 3 | Short note instead of the original | Clear the replacement |
+| 4 | Exact original text | Finish |
+
+The original tool ran once. The system instructions and user task stayed
+unchanged. The hook changes the outbound view, not the underlying record.
+The edit call itself still consumes context. This demonstrates reversibility,
+not autonomous model behavior, cost savings or compatibility with every provider.
+
+For Manager, expose a Process-scoped working transcript that the agent can
+inspect and edit at any time. Apply edits to subsequent calls until changed.
+Keep trusted instructions, the current request, tool grants and audit records
+outside that view. Preserve valid tool call/result pairs and handle rejected
+edits without repeating actions. Verify both Claude and Codex, including
+resident runs and concurrent runner isolation, before enabling this in the runtime.
+
+### When is a fresh conversation cheaper?
+
+Keep the current session by default. A new conversation can still hit a
+provider cache if the prompt prefix is identical. Conversely, editing the
+beginning of an existing conversation can invalidate hits. Neither a session
+ID nor a smaller request proves what the provider will charge.
+
+For the same remaining work, estimate each option at the selected model's
+rates. Use disjoint input buckets: subtract cache reads and writes from
+Manager's normalized input count before pricing fresh input. Count reasoning
+only once, as part of output. Missing prices or counters mean unknown, not zero.
+
+```text
+turn = fresh × input rate + reads × cache read rate
+     + writes × cache write rate + output × output rate
+keep = sum of expected turns with the current prefix
+reset = summary + rebuilding context + sum of expected turns after reset
+```
+
+Include extra verification and retries, not just prompt tokens. For example,
+if reading 40,000 cached tokens costs as much as 4,000 fresh ones, a new
+6,000-token prompt is more expensive on the next turn even before summary
+cost. Reset only if projected savings exceed the one-time cost with a safety
+margin and the new context retains the required evidence. Manager does not
+automatically reset or call a summarizer.
+
+**Exploratory replay check.** Inspired by [SoL-Pi's ObservationPack](https://github.com/NVlabs/SoL-Pi),
+we compared two identical 120-line synthetic job logs against one copy plus
+an exact reference. A later correction applied to only one run. Each native
+CLI answered twice per format with different labels and counts, reversing
+order on the second pair. All eight answers were correct. The table shows
+reported input tokens including cache reads, not billing amounts.
+
+| CLI | Full → reference, first pair | Full → reference, reversed pair | Cache reads, reversed pair |
+| --- | --- | --- | --- |
+| Claude Code | 8,679 → 5,990 | 8,920 → 6,111 | 2,467 both |
+| Codex | 17,576 → 15,669 | 17,336 → 15,549 | 9,472 both |
+
+For the reversed pair Claude Code estimated $0.0269 → $0.0157, not a
+subscription charge. Its first pair had different cache reads. Codex did not
+report dollars. The shorter runs were not faster. These were fresh CLI calls
+with a prototype explanation before the history, not a warm Docker Agent
+benchmark. The implementation puts the explanation at the first reference
+to preserve the earlier prefix. [Replay tests](../internal/driver/conversation_test.go)
+check the bytes, not provider caching. No Pi package or log archive is needed.
 
 ### First adapters
 

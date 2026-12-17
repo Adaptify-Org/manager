@@ -27,6 +27,7 @@ type processAPI struct {
 // RunTask so version, size, workspace identity and schema checks stay shared.
 type runInput struct {
 	Engine         string            `json:"engine,omitempty"`
+	AllowSplit     bool              `json:"allow_split,omitempty"`
 	CaptureChanges bool              `json:"capture_changes,omitempty"`
 	VerifyChanges  bool              `json:"verify_changes,omitempty"`
 	Previous       string            `json:"previous_change,omitempty"`
@@ -58,7 +59,7 @@ func (o options) api() error {
 	}
 	r, err := runtime.Read(p.Dir)
 	if err != nil || !r.Actors[o.args[0]].Agent.ModelTask() {
-		return errors.New("api requires a registered Docker Agent Actor")
+		return errors.New("api requires a registered model Actor")
 	}
 	h, err := open(p)
 	if err != nil {

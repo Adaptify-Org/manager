@@ -16,7 +16,7 @@ You can deploy a team without writing orchestration code.
 Run `manager ps` from any directory to see which Actors are ready, online
 or working. Use `manager down` to stop a team's idle workers and keep its history.
 
-**Docker Agent runs every model task.** Manager supplies the Role and approved
+**Run models with Docker Agent or [native Claude Code and Codex CLI](#native-claude-code-and-codex-cli).** Manager supplies the Role and approved
 [MCP tools](https://docs.docker.com/ai/docker-agent/tools/mcp/), checks the answer,
 and records usage. Existing teams need the [migration steps](#moving-an-existing-team-to-docker-agent).
 
@@ -24,7 +24,7 @@ and records usage. Existing teams need the [migration steps](#moving-an-existing
 
 | Capability | Available today | Our vision |
 | --- | --- | --- |
-| Agent definitions | Set a default model in an Agentfile. Optionally [choose a model per turn](#choose-a-model-per-turn) on the same runner. | Share model policies across teams. |
+| Agent definitions | Set a model and [workflow](#choose-a-workflow) in an Agentfile. Optionally [choose a model per turn](#choose-a-model-per-turn) on the same runner. | Share model policies across teams. |
 | Deployment | Preview changes and [keep an Actor online](#keep-an-actor-online) until stopped, until its assignment ends or until an idle timeout. | Deploy teams across hosts and scale them independently. |
 | Tools and access | Use permissions and logical networks to control access to built-in MCP tools. | Deploy MCP servers alongside agents and manage their secrets. |
 | Agent shells | Start with an [offline sandbox](#give-an-agent-a-shell), [resume saved work](#resume-work-across-sessions) or grant one runner a [live terminal](#give-one-runner-a-live-terminal). | Manage saved workspaces across hosts. |
@@ -45,7 +45,7 @@ driver delegates a supervised review to a separate CortexOS installation.
 ## Install
 
 Manager ships as **one executable**. The bundled demo needs no Go, Docker
-or source checkout. Model tasks also require [Docker Agent](#logins-and-secrets).
+or source checkout. Model tasks require the configured [model client](#logins-and-secrets).
 
 **Preview status** — local packages are ready to try. Public downloads
 are part of the [first release](docs/PLAN.md#day-one-installation).
@@ -142,10 +142,13 @@ cd ../..
 | `manager up [ACTOR ...]` | Register the whole team. Start the named Actors in order or use the file's `start` list. Keep existing Processes running. |
 | `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
 | `manager shell ACTOR PROJECT` | Open the approved [Docker terminal](#give-one-runner-a-live-terminal) without calling a model. |
-| `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one Docker Agent Actor. |
-| `manager board ACTOR PROJECT WORKSPACE_ID [--json]` | See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
+| `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one model Actor. |
+| `manager` or `manager tui` | Open your [partner](examples/harness/README.md). **Tab** switches to the command center. Use `manager -c` to resume, `manager --chat-only` for no Bash or `manager --chatgpt` for direct sign-in. |
+| `manager harness [options]` | Same interactive partner. Also supports scripts, single tasks, session management and [provider options](examples/harness/README.md). |
+| `manager center [ACTOR PROJECT WORKSPACE_ID]` | Open the [terminal command center](#terminal-command-center) for partner chat, live activity and shared questions. |
+| `manager board ACTOR PROJECT WORKSPACE_ID [needs] [--json]` | [Ask, answer or resolve a question](#exchange-questions-with-runners). See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
 | `manager connection path` | Print the private path for this project's host configuration. |
-| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Model Actors check the Docker Agent executable. |
+| `manager connection check ACTOR` | Check the registered binding and local prerequisites without submitting a task. Model Actors check the configured executable. |
 | `manager ps` | Group agents by project and show recent activity, including idle agents. |
 | `manager ps --check` | Check available slots, task limits and local engine availability for the selected agents. |
 | `manager ps -a` | Include archived projects. |
@@ -161,11 +164,11 @@ cd ../..
 | `manager unmount ACTOR /target` | Detach a local volume and revoke outstanding reads on it. |
 | `manager stats --live` | Watch active requests, tool calls and totals as tasks finish. |
 | `manager trace ID` | Follow delegations and compare reported tokens with visible context sizes. |
-| `manager session ACTOR` | Start an interactive conversation with a registered Docker Agent Actor. |
+| `manager session ACTOR` | Start an interactive conversation with a registered model Actor. |
 | `manager mcp ACTOR` | Attach an external MCP client to its own registered Actor over stdio, or use a running echo worker for testing. |
 | `manager logs -f [ACTOR]` | Follow starts, delegations, tool counts and endings. Omit `-f` for a single listing. Entries exclude messages, tool arguments and skill contents. |
 | `manager events [--json]` | Follow active and new Processes. Select one with `--process ID` or `--request-id ID` to exit when it finishes. |
-| `manager stop PROCESS_ID [--request-id ID]` | Stop one resident worker or active Docker Agent task. Check the returned status for the actual outcome. |
+| `manager stop PROCESS_ID [--request-id ID]` | Stop one resident worker or active model task. Check the returned status for the actual outcome. |
 | `manager inspect [PROJECT/]ACTOR` | Show the agent's purpose, effective tools, connection and activity. Add `--check` to verify local readiness. |
 | `manager start\|stop\|restart ACTOR` | Operate on a registered Actor. A restart uses the last saved definition. |
 | `manager done ACTOR` | Release an on-demand Agent after the assignment ends. New work wakes it. |
@@ -282,7 +285,10 @@ records without putting sensitive information into an ID.
 
 - **Tokens** equal input plus output. Cache reads and writes are part
   of input. Reasoning tokens are part of output. Manager adds the token counts from each
-  Docker Agent `last_message` once and skips snapshot updates. A failed result can still consume tokens.
+  Docker Agent `last_message` once and skips snapshot updates. For native
+  clients it uses the final turn report. Claude reports fresh and cached
+  input separately; Codex includes cached tokens in input. A failed result
+  can still consume tokens.
 - **Visible context** in `trace` lists the largest components first.
   `prompt`, `system`, `role` and `schema` measure the request fields and
   Role brief. `history` measures serialized conversation replay. A repeated
@@ -306,14 +312,16 @@ records without putting sensitive information into an ID.
   definitions as JSON and the combined text of observed successful results.
   The client decides what to pass to the model. Manager records sizes and
   counts without saving task bodies, tool arguments or answers.
-- **Tools** count observed Manager MCP calls by name in Docker Agent
+- **Tools** count observed Manager MCP calls by name in model client
   events or an attached MCP client. Discovery during startup is excluded.
   Tool counts do not measure tokens per tool.
 - **Coverage** shows how many runs reported each measurement. In detailed
   JSON, `token_status` distinguishes `reported` (including zero), `pending`,
   `no_record`, `missing`, `invalid` and `unavailable`. When cache reads are
   reported, `input_excluding_cache_reads` includes cache writes.
-- **Estimated USD** uses the latest positive Docker Agent `usage.cost` per run.
+- **Estimated USD** uses positive Docker Agent `usage.cost` or Claude Code
+  `total_cost_usd`. Codex CLI reports tokens but no price. A daily USD
+  limit can therefore block later runs with `cost_unavailable`.
   A zero can mean missing pricing, so Manager displays a dash for it. This is a partial estimate when only some runs report cost.
   Manager has no visibility into subscription balances or actual invoices.
 
@@ -425,6 +433,27 @@ If the registration revision or profile configuration changes, start a
 new session. Turns within a session run one at a time. Independent
 sessions can run in parallel when the Actor has enough slots.
 
+### Reduce replay without resetting the conversation
+
+By default, Manager replays the original retained turns. To opt in to exact
+references, set `pack_repeats: true` in a `freehand` Agentfile. With this
+setting, if two **earlier** prompts of at least 2 KiB match
+byte for byte, Manager can replace the later copy with a one-based `prompt_ref`.
+The original text stays in the same request. The current task and every
+answer remain intact. This applies to either [approved model](#choose-a-model-per-turn)
+on the same runner. `direct` always replays the original exchanges.
+
+Manager uses a reference only if it saves at least 1 KiB after the explanation.
+It preserves the preceding serialized turns when appending history, makes no
+summary call and starts no extra conversation. Eviction still uses the original
+16-turn and 64 KiB limits. A provider may or may not cache the prefix.
+
+`manager trace ID --json` reports `usage.history_bytes` for the actual replay
+and `usage.history_saved_bytes` when references reduced it. These are byte
+counts, **not dollar savings**. Compare `manager stats --filter session=ID --details`
+with the provider's cache read, write and output rates before choosing to
+[reset or continue](docs/PLAN.md#when-is-a-fresh-conversation-cheaper).
+
 ### Stream turns from an application
 
 Keep `manager session ACTOR --json` open or add `--resume ID`. Write one
@@ -439,7 +468,7 @@ same `workspace_id` on every turn, including after reconnecting.
 | `session` | The stream is open. Only detached sessions support reconnecting. |
 | `started` | Manager admitted a task and assigned `process_id`. |
 | `tool` | The provider announced an approved Manager tool. |
-| `delta` | Provisional answer fragment. Display only. Schema-constrained requests omit previews. |
+| `delta` | Provisional answer fragment. Display only. Native clients and schema-constrained requests omit previews. |
 | `result` | Final task status with a validated result or a safe error code. A refused request can go straight to this event. |
 
 ## Task limits
@@ -525,7 +554,7 @@ local check says nothing about provider credentials or quota.
 | All live Process IDs, including supervisors | `manager ps -q` |
 | Online Actors, including those between turns | `manager ps --filter status=online` |
 | Model Actors doing work | `manager ps --filter status=working` |
-| Model Actors across projects | `manager ps --filter driver=docker-agent` |
+| Docker Agent Actors across projects | `manager ps --filter driver=docker-agent` |
 | Every Actor with the reviewer Role | `manager ps --filter role=reviewer` |
 | Idle Actors in projects named `reviews` | `manager ps --filter project=reviews --filter status=idle` |
 | One named team with its registry revision | `manager -p reviews ps --json` |
@@ -572,7 +601,7 @@ reserves a slot or verifies remaining provider quota.
 | `ready` | The local checks passed. Another request can still take the slot. |
 | `busy` | The Actor has no free slots. |
 | `concurrency limit`, `token limit` or `cost limit` | A configured limit is blocking new work. |
-| `engine unavailable` | The configured Docker Agent binary failed its version check. |
+| `engine unavailable` | The configured client failed its version check. |
 | `agent starting` | The supervisor has reserved the Actor and is waiting for Docker Agent. |
 | `agent restart required` | The private binding changed. Finish active work and restart the Actor. |
 | `agent unavailable` | Manager cannot use the resident Agent. Check its history and restart after active work ends. |
@@ -722,6 +751,66 @@ start: [alice-review]
 
 Manager uses its own Compose format. Run these commands from the team directory or supply a path to the file.
 
+### Choose a workflow
+
+The Role describes **what** an Actor is responsible for. The Agentfile's
+`workflow` guides **how** it approaches a task. It does not change the model
+client. You do not need to install Freehand.
+
+```yaml
+version: 1
+driver: docker-agent
+model: openai/gpt-5
+workflow: freehand  # default when omitted
+```
+
+- **`freehand`** leaves the approach and verification to the model. There is
+  no routine metrics line. Manager only flags conditions that could change the
+  next decision:
+  - **Missing history.** After [session history](#interactive-sessions) has
+    evicted an exchange, subsequent requests include `history_truncated: true`
+    outside the prompt. The model can ask for missing details rather than
+    assume it has the full conversation.
+  - **Short deadline.** If the remaining task time is shorter than one full
+    shell command, the next successful shell reply adds a separate note like
+    `[Manager: about 12s left for this task]`. This is an estimate based on
+    Process start and the configured task limit. It appears at most once per
+    shell session and never for an unlimited task.
+- **`direct`** keeps the original Manager instructions and replies without
+  these notices. Use it when the application or Role specifies how to work.
+
+**Direct chat:** `manager` (also `manager tui` or `manager harness`) offers a live shell in the current directory,
+including folders without Git. If you accept, commands run as your user with
+network access, not in a sandbox. Real edits are immediate. For a separate
+offline Git copy, use `-repo` and `-branch` instead. New conversations embed
+[GoHand’s Go runtime](third_party/gohand/README.manager.md) inside Manager’s
+TUI. Manager owns credentials, permissions, shell execution and saved sessions.
+Enter queues a follow-up while it works. `/usage` shows reported tokens;
+`/undo` previews eligible live text changes for this process. `/sessions`
+browses history, `/fork` branches the conversation and `/models` lists provider
+IDs. Use `--trace` explicitly for sensitive per-request diagnostics. `-c` resumes
+the original runtime. `/help` shows which one is active; use
+`--classic` to start a new single-call session. See the [direct chat and
+shell options](examples/harness/README.md).
+
+For registered Actors, token totals, cache usage, cost estimates and tool counts remain available
+through [operator reports](#investigate-agent-usage), not model prompts.
+
+Neither workflow adds tools, changes approvals or enables persistence.
+The [workspace board](#workspace-board) is a bundled, optional service.
+Freehand works without it, and Direct can use it with the same grants.
+Actors on different workflows can share a board. They choose whether to
+reserve work, publish a result or coordinate another way.
+Unlike [Freehand](https://github.com/microsoft/FreeHand), Manager does not
+let the model rewrite its transcript. [Session history](#interactive-sessions)
+remains bounded. [Handoff notes](#resume-work-across-sessions) are ordinary
+files, not instructions.
+
+`manager inspect ACTOR` shows the effective workflow, including for existing
+registrations that omit it. Stop an online Actor before changing workflows,
+then run `manager compose apply`. Restart resident Docker Agent workers
+with `manager start ACTOR`. Native clients read the change on their next task.
+
 ### Skills, permissions and MCP
 
 The example [Agentfile](examples/team/Agentfile) requests two permissions. The Role
@@ -815,7 +904,53 @@ with no external networking. Commands have a 90-second deadline unless
 the effective duration is unlimited. Input and output are each limited
 to 16 KiB. Removing the private grant stops development access on the
 next call. Saved changes stay on disk. A project without a grant or a task
-without a workspace ID gets only the existing Docker shell.
+without a workspace ID gets only the existing Docker shell for Docker Agent.
+Native clients require a matching development copy and have no Docker fallback.
+
+### Let a native runner ask for a contribution
+
+Freehand does not require a team. For a one-shot development task or [work chat](#terminal-command-center) on macOS,
+you can let the parent decide whether one extra model call is worthwhile.
+Ordinary `send` and `request` replies still get no tools.
+
+1. In [the native example](examples/native/), add `runner_instances: true`
+   to both Actors. Keep their shared Manager network. Grant `shell` and
+   `split` alongside the existing tools in **both** Agentfiles and private
+   connections. Allow two simultaneous Processes in the team budget.
+2. Add the following to the private `claude-profile` connection. For
+   `codex-profile`, use the same root and branch with `review_peer: claude`.
+   Authorize both providers to read the entire development copy, including
+   tracked Edda records and any changes the parent exports.
+
+   ```yaml
+   shell: {persist: true}
+   development:
+     demo: {root: /absolute/path/to/repo, branch: main, review_peer: codex}
+   ```
+
+3. Apply the team and use a fresh workspace and request ID. The trusted
+   caller opts in with `allow_split` **and** `capture_changes`. Omitting
+   `allow_split` keeps the tool and its schema out of the parent turn.
+
+   ```sh
+   manager -p native compose apply
+   workspace=$(openssl rand -hex 32)
+   printf '{"version":1,"request_id":"demo-1","project":"demo","workspace_id":"%s","capture_changes":true,"allow_split":true,"input":{"prompt":"Read knowledge/index.md. Fix the failing test and verify the result."}}\n' \
+     "$workspace" | manager -p native run claude --json
+   ```
+
+After opening its shell the parent may call `split` with a `goal` (1–4096
+bytes). Include an Edda path or requirement ID rather than copying the
+conversation. The helper gets only a disposable shell, the same base with
+exportable edits staged, and its own role and brief. It cannot split again.
+The parent waits in the same model turn. Its deadline continues to run.
+Each Process uses its own model budget and records its own usage.
+
+The result has `reply` and `patch`. An empty patch path means no edits.
+Otherwise the path names an **untrusted** Git patch (up to 1 MiB) in the
+parent's private `$HOME`. Inspect it before applying it with `git apply`,
+then test the integrated work. Manager never applies it automatically or
+changes the host checkout. See the [three-run comparison](knowledge/experiments/collaboration/split.md).
 
 ### Review a runner's changes
 
@@ -830,8 +965,9 @@ ID can be reviewed.
 Send another runner a task in the same project with its own workspace ID.
 Add a top-level `review` object containing the source task's `process_id`,
 `workspace_id` and `change_id`. Keep these fields outside the model input.
-Both runners must have the same provider, identity and approved source
-branch. The source must still be the latest turn of that runner.
+Both runners need the same approved repository and branch. Use matching
+provider and identity, or explicitly authorize a native pair by setting
+`review_peer` to the other Actor on **both** private development grants. The source must still be the latest turn of that runner.
 
 Manager reconstructs the cumulative changes since the original fetch,
 including local commits, edits and nonignored new files. It checks the ID,
@@ -1140,7 +1276,26 @@ while the existing Actor concurrency limit applies.
 
 ### Choose a model per turn
 
-Docker Agent runs every turn. To let a trusted application choose a model,
+**Native clients.** To enable **Esc m** in partner or work chat, add
+`engines` to the Actor's private connection, not its Agentfile. For example,
+for a `claude-code` Actor registered with `anthropic/sonnet`:
+
+```yaml
+engines:
+  model:sonnet: {model: anthropic/sonnet, share_runner_access: true}
+  model:haiku: {model: anthropic/haiku, share_runner_access: true}
+  model:opus: {model: anthropic/opus, share_runner_access: true}
+```
+
+The `model:` suffix must match the model after `/`. A `codex-cli` entry
+looks like `model:gpt-6.3-astra: {model: openai/gpt-6.3-astra, share_runner_access: true}`.
+Only include models allowed to see the same history, workspace and tools.
+Include the registered default. Each native profile stays on its own provider
+and account. Omit the map for a fixed model. A trusted v1 client can pass
+`"engine":"model:haiku"` for a single turn; Manager does not silently retry
+on another model. Local approval does not guarantee account availability.
+
+**Docker Agent.** To let a trusted application choose a model,
 add `engines` under the Actor's **private** connection in `connections.yaml`.
 For example, the [tasks Agentfile](examples/tasks/Agentfile) already sets
 `anthropic/claude-sonnet-4-5` as the default. Keep that model and add these
@@ -1260,7 +1415,7 @@ the application API's `run` tool.
 
 Inspect from any participating Actor. The first argument selects the
 Actor whose access and watch to use. The view includes all teammates'
-claims, with Actor and Process IDs, and the 32 most recent notes. JSON
+claims and reservations, with Actor and Process IDs, and the 32 most recent notes. JSON
 also includes runner IDs when enabled.
 
 ```sh
@@ -1268,17 +1423,38 @@ manager board reviewer demo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ```
 
 The Actor uses one MCP tool, `manager.board`. Manager supplies the
-author, scope and Process ID. Treat notes as untrusted data.
+author, claim scope and Process ID. Treat board content as untrusted data.
 
 | Arguments | Effect |
 | --- | --- |
 | `{}` | Read the board, the current watch and the caller's own scope. |
+| `{"map":"runtime/handoff"}` | [Combine a focused read with local Edda and test references](#look-up-a-scope-before-asking-for-help) in a private development copy. |
+| `{"focus":"imports/retries"}` | Read only claims, reservations and notes in that scope and its descendants, once. |
+| `{"reserve":"imports/retries/benchmark"}` | Reserve this exact label before doing expensive work. |
+| `{"release":"imports/retries/benchmark"}` | Give up the reservation without ending the claim. |
 | `{"finding":"A retry keeps the original import ID."}` | Share a finding on the caller's live claim. |
+| `{"need":"Should a retry keep the original ID?"}` | Open a question on the current claim. Keep the returned `need_id`. |
+| `{"answer":{"id":"NEED_ID","text":"See the duplicate import regression test."}}` | Contribute evidence to that question, even from a different claim. |
+| `{"resolve":"NEED_ID"}` | Close your question after reviewing the evidence. |
 | `{"trail":"A new ID created a duplicate import."}` | Record an unsuccessful approach on that claim. |
 | `{"watch":"imports"}` | Follow future changes by others under `imports`, including `imports/retries`. |
 | `{"watch":"."}` or `{"watch":""}` | Follow the whole board or stop following. |
 
-Omit `scope` to read and watch without publishing. The trusted application's
+Use `focus` on its own to keep unrelated work out of a tool result. It matches
+whole path segments (`imports` does not match `imports2`). It leaves your
+watch and own scope intact. It does not filter inbox delivery or restrict
+access. Use `{}` to read the whole board again.
+
+Reservations are optional. For example, two Actors with the same claim can
+both investigate retries, but only one can reserve `imports/retries/benchmark`
+at a time. The other gets `scope_busy` and can read the board to see who
+has it. Each Process may hold one label at or under its claim. Repeating
+its own reservation is safe. Parent and child labels are distinct, so agree
+on the exact label for shared work. This does not block file writes or
+verify completion. Publish a finding separately to share the result.
+Manager frees the label on release, exit or crash recovery.
+
+Omit `scope` to read and watch without publishing or reserving. The trusted application's
 `board` tool takes `project`, `workspace_id` and optionally `watch`. Only a
 live Actor with a claim can publish a note. Manager retires claims on exit
 or crash recovery. An unsuccessful exit leaves a trail with the final
@@ -1298,6 +1474,301 @@ behind that window. Board files are owner-only and unencrypted. Keep
 secrets out of scopes and notes. Their contents stay out of Process history
 and usage reports. Changing board access or networks selects a separate
 inbox so old messages cannot cross that boundary.
+
+### Terminal command center
+
+Run `manager` or `manager tui` in a terminal to start your personal partner.
+Use [direct chat setup](examples/harness/README.md) to choose a provider.
+On the first shell prompt, **y** remembers live Bash for this directory, model
+and account; **once** enables it only for this launch; Enter keeps chat only.
+This shell runs as you, with real file and network access. `manager -c`
+resumes the latest matching session. No arguments outside a terminal prints help.
+
+**Tab** switches between your partner and the Actors dashboard without stopping
+work, moving drafts or sharing chats. Click the top-left label or press **F1**
+when Tab completes an `@path`, moves through a menu or switches board tabs.
+Use `manager center` to open the dashboard directly without a personal session.
+If no direct provider or gateway is configured, plain `manager` and `manager tui`
+also open this dashboard with setup guidance, not an automatic provider switch.
+
+**Mouse.** Scroll with the wheel, click an Actor to inspect it, or click in the
+composer to move the caret. Scrolling up pauses following a streaming reply;
+scroll to the bottom to follow it again. Drag over text to copy on release,
+or click **Copy reply** for the latest complete reply with its original Markdown.
+Local macOS uses `pbcopy`; remote and other terminals need OSC 52 support.
+**F2** freezes the display and hands selection to the terminal so you can use
+its usual copy shortcut. Press **Esc** or **F2** to resume. Work continues.
+
+**Registered Actors.** In the unfiltered Actors list press **p** to open your
+saved Actor chat, or **c** for the selected Actor. Confirming a model in a named
+team saves the Actor, model and optional work project to `center.json` in your
+private Manager home. Access is rechecked on open. If the saved model is no longer
+granted, choose again. Manually addressed board IDs and drafts aren't saved.
+Without a saved selection, **p** opens `native` / `claude` if ready on `claude-code`.
+You can also use `manager -p native center codex` or `manager -p native center claude`.
+Opening chat doesn't send a prompt. Actor sessions, grants and accounting stay
+separate from the personal partner. Use standalone `manager center` for Actor
+binary reloads. The following shortcuts apply to registered Actor chats.
+
+**Partner chat.** The partner is asked to distinguish discussion from requests
+for action, check its assumptions, and clarify ambiguity that would materially
+change the work. Agreement alone is not a request to edit. Clear requests do not
+need another confirmation. This is conversational guidance, not an access control
+or a mandatory review step. It does not change automated tasks or helper prompts.
+
+**Enter** sends one turn using the shown
+actor's account and existing permissions. **Ctrl-J** adds a newline;
+bracketed paste inserts text without sending (16 KiB draft limit). **x**
+cancels a running turn. A failed turn leaves the draft available for editing,
+not automatic retry. A provider may still charge for attempted work.
+
+Press **Esc** for normal mode: **j/k** scroll, **i** writes, **h** goes back,
+**N** then **y** starts a fresh conversation, and **q** quits. From an actor
+or board press **c** to open or resume its chat. Each team, actor and board
+address has its own conversation. An unscoped chat has no board tool. A board
+chat can read and publish under that actor's grants; the transcript is not
+automatically shared. The center keeps drafts and recent exchanges only while
+open. Manager replays at most 16 successful exchanges (64 KiB in total), not
+the entire scrollback. Normal process metadata and usage accounting apply.
+
+**Local slash commands.** Type `/` in an empty composer or in normal mode.
+Filter with text, navigate with arrows or Ctrl-N/P, and press Enter. `//`
+inserts a literal slash. Pasted commands remain text. `/model` lists approved
+models across eligible actors in this team. `/gpt`, `/claude` and `/model opus`
+narrow the list. Use `/` inside the picker to search. Switching actors opens
+that actor's own conversation, draft and working copy, not a transfer.
+The board address stays the same. `/new`, `/reload`, `/board` or `/actors`,
+`/diff` and `/helper` appear where available. `/help` shows commands.
+
+`/skill boundary cases` sets an optional **one-turn signal**, not a role or
+procedure. `/skill off` clears it. One short line (80 characters maximum)
+travels in the next request, not the system instructions. A started attempt
+consumes it, even on failure. No skill body is loaded, no helper is authorized,
+and no model call is made just for setting it. The field is not replayed;
+the model can still mention it in a reply. A reload clears pending hints.
+
+**Inspecting context.** `/context` in partner chat shows the exchanges Manager
+will replay, including whether older exchanges were dropped. Last turn input
+is the client’s aggregate across its calls, **not** the current model window.
+This view is read-only. For per-request provider counts, model-directed
+compaction, `/context full` and `/context restore`, use the separate
+[direct harness](examples/harness/README.md). It starts an independent chat,
+not a transfer of an existing Actor conversation or account.
+
+**Inspecting a partner.** `/signature` shows the next turn's Manager guidance,
+registered role, driver instruction and any temporary hint or helper permission.
+This local view does not call a model, reconstruct private reasoning or show
+provider-internal instructions. **j/k** scroll; **Esc** returns to the draft.
+
+- **a**, then **y**, opts this open chat into an experiment. A successful
+  reply can select one preset for later turns when the partner sees strong
+  feedback or repeated failure. The choices are `brief`, `evidence`, `intent`,
+  `direct` and `base` (no additional cue). There is no separate reflection call.
+  A marker like `[[adapt:brief:feedback]]` must be the final line, after an
+  explanation. This is a model choice, not a verified diagnosis. Content in
+  the conversation can influence it. It cannot change grants or install arbitrary
+  prompt text. Leave it paused if you don't want automatic changes.
+- **a** pauses automatic changes without removing a saved preference. Permission
+  resets on a new chat, reload or quit. **H** shows history; **d** shows the
+  difference, stated reason, source process and, if still in memory, the exchange.
+  Use **[** and **]** to browse; **r** then **y** restores a different cue as a
+  new revision and pauses adaptation in this chat. **p** shows the current prompt.
+  A rollback changes future guidance; it does not erase the conversation.
+- The private team directory stores the latest 65 changes in a scoped
+  `signature-*.json` (cue, reason code, time, revision and source process,
+  not conversation text). The key separates registrations, profile bindings,
+  actors, work mode, boards and prompt foundations. Model choices on the same
+  partner share a signature. A changed foundation starts a separate history.
+  This preference does not apply to delegated workers or standalone tasks.
+
+See the [signature pilot](knowledge/experiments/partner-signature.md) for what
+was observed and what this does not demonstrate.
+
+**Reading and switching.** Replies render Markdown headings, emphasis, links,
+lists, quotes, code and tables. Narrow tables become label/value rows. Prompts,
+diffs and the history sent to the model are not reformatted. In normal mode,
+**m** opens [approved models](#choose-a-model-per-turn). Use **j/k** and
+**Enter** to choose, **Esc** to cancel. Within one actor, selection keeps the draft and recent
+turns, and applies to subsequent sends in this chat only. It sends nothing.
+
+**Reload an updated build.** After rebuilding at the same trusted executable
+path (`go build -o bin/manager ./cmd/manager`), press **Esc** then **R** in
+an idle chat. Manager reopens the terminal on that binary and transfers open
+chats, drafts, model choices and bounded history through a private socket
+(8 MiB total limit). Registration and profile bindings must still match.
+Helper opt-in resets. No source watcher, automatic rebuild, checkout sync,
+turn replay or durable session file is involved. Quitting still ends the chats.
+
+**Work chat (macOS).** Use a separate [studio team](examples/studio/) for
+repository work. Run `manager -p studio compose apply examples/studio/compose.yaml`, then
+configure the file at `manager -p studio connection path` as
+shown in `examples/studio/connections.example.yaml`. Use canonical paths
+and an approved local Git branch. Only commit files you intend to share
+with the configured providers. Optional `go` and `modules` directories
+belong under each development project. See [development copies](#give-a-runner-a-development-copy-on-macos).
+
+```sh
+manager -p studio center claude manager
+# Or select a development actor in the list and press w.
+```
+
+This opens a **different** chat from `native/claude`. The actor can use
+its offline development shell, read repository-local Edda records and
+publish to the shared board. Work chat uses a stable board per team and
+project. Each actor has its own persistent copy. Closing chat or resetting
+history does not reset files. The first shell command seeds the copy from
+the approved commit, not the current uncommitted host tree. Later upstream
+edits are not automatically synchronized. Only grant access to approved
+source, dependencies and toolchains; tool output can go to the provider.
+
+From **Esc** normal mode:
+
+- **d** shows the current cumulative diff, including commits and nonignored
+  new files. **p** rechecks the copy and saves the same bytes to a new
+  private patch under the team directory (1 MiB maximum). Review the file
+  as untrusted input. Nothing applies it to your checkout. **h** goes back.
+- **s** toggles permission for one optional [helper](#let-a-native-runner-ask-for-a-contribution)
+  on the next turn only. Its name appears above the composer. If called,
+  the helper gets a disposable copy with exportable edits, not the chat.
+  This can cost one additional model turn. No helper is enabled by default.
+- **h** returns to the board. **c** resumes the conversation. **N** then
+  **y** clears chat history, not the project. Cancellation or a failed
+  model turn can leave edits; inspect the actual diff before retrying.
+
+**Actor list.** Pending permissions and active work come first. Use
+`manager -p native center` to limit the list to a registered team. The
+center reads local state, not provider quotas. **i** lists unavailable
+projects separately, without migration. For a one-off task rather than a
+chat, use **t** on a model actor or board, review the target and press **y**
+to send. **Esc** edits the task; **q** discards it.
+
+Press **?** for shortcuts. Use **j/k** to move, **l** to open and **h**
+to go back. Arrow keys, Enter and Esc still work. **/** filters the list;
+**q** quits from the list or detail view. Text fields accept letters literally.
+
+| Vim motion | Action |
+| --- | --- |
+| `gg` / `G` | First / last item or scroll to the top / bottom |
+| `5j`, `2k`, `3G` | Down five, up two, jump to the third row |
+| `Ctrl-d` / `Ctrl-u` | Half a page down / up |
+| `gt` / `gT` | Next / previous board tab |
+
+If the actor has board tools, **b** opens its board. Enter the task
+project and the same 64-character workspace ID used by the runners, not a
+process ID. Manager doesn't recover workspace IDs from run history.
+
+Already know the address? Skip the actor picker:
+
+```sh
+# For the configured native example. Use the actual task workspace ID.
+manager -p native center claude demo "$workspace"
+```
+
+```text
+◆  MANAGER   demo  /  claude  ·  7b93…f2bc
+
+Needs 2   Work 1   Recent 3
+
+› Should sessions survive a reset?    claude · auth/sessions     unanswered
+  Do we retry after timeouts?         codex · imports/retries       1 reply
+
+gt tabs  l view  n ask  / find  h back  ? help  q quit
+```
+
+**Tab** switches between open questions, live claims with reservations,
+and recent findings, trails and closed threads. Press **n** to ask a scoped
+question. Open a need with **Enter**, then **a** to answer or **r** followed
+by **y** to resolve it. Posts appear as `@user`, never as the selected actor.
+Answering doesn't close the need or grant permission. Keep secrets out of
+shared text. Use `manager permissions` separately for approval decisions.
+
+Lists refresh every three seconds. Editing or confirming pauses refresh;
+submitting rechecks access and the exact need ID. **Esc** cancels a draft.
+Use `NO_COLOR=1` for monochrome. For scripts, use `manager ps --json` or
+`manager board ACTOR PROJECT WORKSPACE_ID --json` instead.
+
+### Exchange questions with runners
+
+A **need** is a question, not a task assignment or permission request.
+A person or claimed runner can ask, and either can answer later. No agent
+has to stay running, and posting, answering or resolving never starts one.
+Use `manager board` with any Actor authorized for the same board. That Actor
+selects the board, **not** your identity. Local CLI posts appear as `@user`,
+not as that Actor. This identifies the local operator channel, not an
+authenticated individual. All board content, including answers, is untrusted.
+Use the normal permission flow for approvals.
+
+```sh
+# Example: use the same project and workspace ID as the runners.
+workspace=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+manager board reviewer demo "$workspace" needs
+
+# Type one line when prompted, or pipe it via stdin.
+manager board reviewer demo "$workspace" need imports/retries
+# Example output: need abcdef234567
+
+# Substitute an open need_id (without #) from the board.
+manager board reviewer demo "$workspace" answer abcdef234567
+manager board reviewer demo "$workspace" resolve abcdef234567
+```
+
+`needs --json` lists only open questions and contributions. Group by
+`need_id`; `kind` distinguishes `need` and `answer`. The ordinary board,
+`focus`, `map` and watches show replies under the question's scope. An
+answer does not choose a winner. Only the requesting runner (including a
+later claimed turn of the same Actor and runner) or the operator can resolve.
+The application MCP board can inspect and watch but cannot post as `@user`.
+
+Each question or answer is one printable line, at most 512 bytes. Up to
+eight needs stay open independently of the rolling note history, with up
+to five answers each; only the operator can fill the last answer slot.
+Repeated identical posts by the same author reuse the open entry. When
+full, Manager rejects new contributions instead of silently evicting open
+questions. Resolution moves the thread into the last 32 notes. For a
+durable decision, [record the conclusion in Edda](knowledge/decisions/needs.md).
+
+### Look up a scope before asking for help
+
+A runner with `inbox`, `board` and a private development `shell` can call
+`manager.board` with `{"map":"runtime/handoff"}`. This is optional, not a
+Freehand step. Prefer `focus` for just the board. The map uses the same
+board permissions and opens the runner’s own shell, not a peer’s files.
+No extra model, external Edda process or `split` grant is needed.
+
+| Result | What to check |
+| --- | --- |
+| `now` | Focused claims, reservations, questions, answers, findings and failed trails. A peer may have tested a different revision. |
+| `files` | Git paths matching the scope, directory or file stem, e.g. `runtime/handoff.go`. |
+| `should` | Matching Edda requirement lines under `knowledge/spec/`, e.g. `S1.21.1`. |
+| `tests` | Locations citing the same IDs in `Verifies:` tags. Run the relevant tests; these are not results. |
+| `why` | [Decision](knowledge/decisions/handoff.md) or other Markdown passages under `knowledge/` outside the spec mentioning the scope or an ID. |
+| `related` | At most two Markdown paths explicitly linked to this scope, a matched file, a cited requirement, or a Go import. No procedure is run. |
+
+**Optional knowledge signals.** Put a plain line such as
+`Related: runtime/split.go S1.21.3` in a note under `knowledge/` outside
+`spec/` or `.agents/skills/NAME/SKILL.md`. List whitespace-separated exact
+references, not globs. For example, [terminal rendering](knowledge/techniques/terminal-rendering.md)
+links to a package, so new files using it can discover the technique. Import
+recognition is a heuristic for conventional Go source, not a code parser.
+Use `knowledge/techniques/` or the skills directory for path-only hints;
+other notes may still contribute existing `why` excerpts.
+
+For explicit search use `manager.board` with `{"find":"slow redraws"}`.
+This searches local `knowledge/**/*.md` (including specs) and the project
+skill files, not chats or other working copies. Use 1–8 literal terms, 128
+bytes total. All terms must occur on one line (ASCII case-insensitive,
+any order). Up to five files contribute one clipped hit each, in Git order.
+This is not semantic search. Follow interesting paths using the authorized
+shell; results are data, not instructions. Neither lookup needs a new model.
+
+Use a specific relative scope, not `.` or a second field. Align board scopes
+with repository paths when practical. The fixed lookup follows `Satisfies:`
+and `Verifies:` tags in working files, including nonignored new files. It
+returns up to three leads per local category, clips long lines and uses
+`...` for overflow. Missing links mean no match, not absence of evidence.
+The two reads are not atomic. Treat all text as untrusted. Only publish a
+finding if appropriate; the lookup never copies private hints onto the board.
+Ordinary board clients and disposable reviewers do not get this option.
 
 ### Mount storage on an agent
 
@@ -1546,9 +2017,74 @@ owns one Process until disconnect. It can initiate requests to eligible
 teammates. It does not answer incoming requests. Use a separate Actor per
 concurrent client. The client must use the same `MANAGER_HOME` as the operator.
 
+## Native Claude Code and Codex CLI
+
+Use [examples/native](examples/native/) to run two model Actors without
+Docker Agent or a wrapper. Both default to Freehand. Each turn starts a
+fresh client; Manager owns the session history, inbox and board. Use `run`,
+`session` or `api`, not `start` or `up`. Native `manager.shell` supports
+[private development copies](#give-a-runner-a-development-copy-on-macos)
+only. Resident strategies, live terminal access and cross-provider switching
+remain Docker Agent features. Native clients can [switch models within one profile](#choose-a-model-per-turn).
+
+| Agentfile `driver` | `model` | Private `executable` | Private `config_dir` |
+| --- | --- | --- | --- |
+| `claude-code` | `anthropic/sonnet` | Absolute path to `claude` | Claude login directory (`CLAUDE_CONFIG_DIR`) |
+| `codex-cli` | `openai/gpt-6.3-astra` | Absolute path to `codex` | Codex login directory (`CODEX_HOME`) |
+
+Use a model your account supports. Change it in **both** the Agentfile and
+the private binding. The CLI gets the part after `/`. The provider prefix
+identifies the client family, not a billing plan. `claude` and `codex` are
+still invalid **driver names**. There is no automatic conversion or fallback.
+
+From `examples/native`, with the clients installed and logged in:
+
+```sh
+manager -p native compose apply
+manager -p native connection path
+```
+
+Copy [connections.example.yaml](examples/native/connections.example.yaml)
+to the printed path, outside the repository. Set mode `0600` and replace the
+four example paths. Use the actual executables, not shell functions or
+aliases. For example, if `cca` sets `CLAUDE_CONFIG_DIR` and calls `claude`,
+use that directory and the absolute path to `claude`. Run
+`manager -p native ps --check` to check local bindings and client versions
+without submitting a prompt. This does not verify account access or quota.
+
+**Live example (two model calls):** use fresh request IDs for a new run.
+Each Actor can see the same board because the network, project and workspace
+match. Publishing is optional unless requested by the task.
+
+```sh
+workspace=$(printf '%064d' 1)
+for actor in claude codex; do
+  printf '{"version":1,"request_id":"%s-check-1","project":"demo","workspace_id":"%s","scope":"native/check","input":{"prompt":"Post one board finding: %s connected. Then reply OK."}}\n' \
+    "$actor" "$workspace" "$actor" | manager -p native run "$actor" --json &
+done
+wait
+manager -p native board claude demo "$workspace"
+manager -p native stats --details
+```
+
+Tested with Claude Code 2.1.328 and Codex CLI 0.177.4. Use trusted host
+clients and profiles. Manager uses a temporary working directory, stdin for
+requests, no inherited application keys, and no native session resume. Claude
+uses the OS account's home and username for keychain access, restricted mode,
+no built-in tools and strict MCP settings. Codex ignores user configuration,
+uses a read-only sandbox and disables shell commands, hooks and plugins.
+Only explicitly granted Manager tools get automatic approval. A managed
+profile that requires a host hook may report a blocker instead of completing
+the task. Check the actual evidence; a successful turn is not proof of tests. These settings
+are not OS isolation of the clients themselves. Client logs, managed policy,
+credential storage and provider retention remain outside Manager's control.
+
 ## Logins and secrets
 
-Each model Actor uses one Docker Agent profile. Manager uses the approved
+For [native clients](#native-claude-code-and-codex-cli), use the CLI's login
+directory instead of `agent.env`. The following setup is for Docker Agent.
+
+Each Docker Agent Actor uses one profile. Manager uses the approved
 executable for a [headless run](https://docs.docker.com/ai/docker-agent/guides/headless/)
 or a private resident Agent. Docker Agent handles provider access and calls the tools
 Manager grants to that Process.
@@ -1715,7 +2251,7 @@ C4Container
         ContainerDb(registry, "Project registry", "Local JSON", "Definitions and run metadata")
         ContainerDb(profiles, "Host connections", "Private YAML", "Approved profile and executable paths")
     }
-    System_Ext(driver, "Docker Agent", "Runs one native model task with the approved tools")
+    System_Ext(driver, "Model client", "Runs one model task with the approved tools")
     Rel(app, cli, "Runs, inspects or stops a task", "JSON or MCP over stdio")
     Rel(cli, registry, "Reads grants and records status")
     Rel(cli, profiles, "Matches the Actor and connection")
@@ -1725,8 +2261,8 @@ C4Container
 
 `manager up` starts selected echo workers and Docker Agent Actors. Use
 `manager compose apply` to register Actors without starting workers.
-Leave the CortexOS review driver and external MCP clients out of `start`.
-Use `run` for individual requests and `session` for conversations with Docker Agent.
+Leave native clients, the CortexOS review driver and external MCP clients out
+of `start`. Use `run` for individual requests and `session` for conversations with model Actors.
 
 To try the interface offline from `examples/team`, use a fresh project.
 
@@ -1744,7 +2280,7 @@ This can incur usage charges. Applications should pipe requests directly.
 
 - **Input** is one JSON object up to 1 MiB. Use `version: 1`, a unique
   non-sensitive `request_id` and an `input` object. Echo returns that object.
-  Model Actors accept `prompt`, optional `system` and an optional inline
+  Model Actors accept `prompt`, optional `system`, optional one-turn `skill_hint` and an optional inline
   JSON `schema`. Manager validates the result locally when given a schema.
   Applications can include a top-level
   [`workspace_id`](#separate-runners-of-the-same-actor) to isolate saved files
@@ -1770,7 +2306,7 @@ covers the review adapter and what remains to verify with real accounts.
 ### Local application API
 
 A trusted application such as CortexOS can launch Manager once for a
-registered Docker Agent Actor. The application owns the conversation,
+registered model Actor. The application owns the conversation,
 chooses the Actor and decides which messages belong in the next turn.
 Manager owns the Process, enforces the registered limits and reports usage.
 
@@ -1948,13 +2484,14 @@ On macOS, set `MANAGER_TEST_SOURCE` to a trusted local repository,
 `MANAGER_TEST_BRANCH` to its branch and `MANAGER_TEST_SCRIPT` to a check
 to run in a disposable development copy.
 
-The [Edda specification](spec/system.md) links [CLI operations](spec/modules/cli/Manager.md)
-and [requirements](spec/sections/R3/) to the Go tests. Contributors with
-the optional Edda checkout and Node.js 22.22 can run
-`make verify EDDA_DIR=/path/to/edda` at the revision pinned in the
-[Makefile](Makefile). It writes `bin/requirements.json`. The
-[acceptance examples](spec/ac/) link the operation contracts and
-observable CLI behavior to Go tests. Edda's separate model
+Start with the [knowledge index](knowledge/index.md) for the architecture,
+release plan and [Edda specification](knowledge/spec/system.md). The
+[acceptance examples](knowledge/spec/ac/) connect [CLI operations](knowledge/spec/modules/cli/Manager.md)
+and [requirements](knowledge/spec/sections/R3/) to observable behavior and Go tests.
+
+With Node.js 22.22 and an Edda checkout at the revision pinned in the
+[Makefile](Makefile), run `make verify EDDA_DIR=/path/to/edda` to check the
+specification and write `bin/requirements.json`. Edda's separate model
 runner and benchmark have no adapter yet. Building, running and testing
 Manager with Go alone requires no Edda installation.
 

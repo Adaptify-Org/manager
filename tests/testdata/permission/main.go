@@ -81,7 +81,7 @@ func main() {
 	if tool == "shell" && strings.Contains(string(data), "attach sdk") {
 		call := func(in map[string]string) string {
 			got, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "shell", Arguments: in})
-			if err != nil || got.IsError || len(got.Content) != 1 {
+			if err != nil || got.IsError || !shellReply(got) {
 				os.Exit(10)
 			}
 			return got.Content[0].(*mcp.TextContent).Text
@@ -161,7 +161,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		first, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]string{
 			"command": command,
 		}})
-		if err != nil || first.IsError || first.Content[0].(*mcp.TextContent).Text != "exit=0\n" {
+		if err != nil || first.IsError || !shellReply(first) || first.Content[0].(*mcp.TextContent).Text != "exit=0\n" {
 			os.Exit(7)
 		}
 		input = map[string]string{"command": "cat note"}
@@ -178,7 +178,7 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 		}
 	}
 	cs.Close()
-	if err != nil || res.IsError || len(res.Content) != 1 {
+	if err != nil || res.IsError || (tool == "shell" && !shellReply(res)) || (tool != "shell" && len(res.Content) != 1) {
 		os.Exit(5)
 	}
 	answer := res.Content[0].(*mcp.TextContent).Text
@@ -200,4 +200,8 @@ if touch /mnt/sdk/.git/no 2>/dev/null; then exit 1; fi
 	}
 	fmt.Println(`{"type":"tool_call_response","tool_call_id":"a","result":{"output":"private"}}`)
 	finish(answer)
+}
+
+func shellReply(result *mcp.CallToolResult) bool {
+	return len(result.Content) == 1 || len(result.Content) == 2 && strings.HasPrefix(result.Content[1].(*mcp.TextContent).Text, "[Manager: ")
 }

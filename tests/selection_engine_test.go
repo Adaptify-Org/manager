@@ -154,3 +154,35 @@ func TestEngineAdmission(t *testing.T) {
 		contains(t, report, `"engine": "claude"`)
 	}
 }
+
+// Verifies: S1.13.1, S1.20.3.
+func TestSharedEngineReplay(t *testing.T) {
+	s := newSandbox(t)
+	engineHost(t, s)(true)
+	log := "secret-original" + strings.Repeat("x", 4096)
+	turns := []string{engineTurn("first", "one", "claude", log), engineTurn("second", "one", "codex", log), engineTurn("third", "one", "claude", "continue"), engineTurn("fourth", "one", "codex", "again")}
+	initial := s.input(strings.Join(turns[:3], "\n")+"\n", "session", "chat", "--json")
+	if strings.Count(initial, `"status":"succeeded"`) != 3 || s.registry().Processes[2].Usage.HistorySavedBytes != 0 {
+		t.Fatal("default workflow packed history", initial)
+	}
+	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npack_repeats: true\n")
+	s.run("compose", "apply")
+	for i := range turns {
+		turns[i] = strings.Replace(turns[i], `"request_id":"`, `"request_id":"pack-`, 1)
+	}
+	out := s.input(strings.Join(turns, "\n")+"\n", "session", "chat", "--json")
+	if strings.Count(out, `"status":"succeeded"`) != 4 {
+		t.Fatal(out)
+	}
+	p := s.registry().Processes[3:]
+	if len(p) != 4 || p[1].Usage.HistorySavedBytes != 0 || !p[1].Usage.Repeated {
+		t.Fatal("incorrect accounting for repeat of current task")
+	}
+	for _, turn := range p[2:] {
+		if turn.Usage.HistorySavedBytes < 3900 || turn.Usage.HistoryBytes > 4800 {
+			t.Fatal(turn.Engine, turn.Usage)
+		}
+	}
+	contains(t, s.run("trace", "pack-third", "--json"), `"history_saved_bytes"`)
+	s.checkPrivate()
+}

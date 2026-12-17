@@ -11,9 +11,10 @@ type Usage struct {
 	MCP             *MCPUsage `json:"mcp,omitempty"`
 	InvalidCounters bool      `json:"invalid_counters,omitempty"`
 
-	HistoryBytes int  `json:"history_bytes,omitempty"`
-	InboxBytes   int  `json:"inbox_bytes,omitempty"`
-	Repeated     bool `json:"repeated_prompt,omitempty"`
+	HistorySavedBytes int  `json:"history_saved_bytes,omitempty"`
+	HistoryBytes      int  `json:"history_bytes,omitempty"`
+	InboxBytes        int  `json:"inbox_bytes,omitempty"`
+	Repeated          bool `json:"repeated_prompt,omitempty"`
 
 	PromptBytes int            `json:"prompt_bytes"`
 	SystemBytes int            `json:"system_bytes"`

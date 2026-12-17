@@ -49,6 +49,20 @@ type actorStatus struct {
 	Result      string             `json:"last_status,omitempty"`
 }
 
+// Keep the partner's read-only summary and the Actors dashboard in sync.
+func (row actorStatus) dashboardState() string {
+	if len(row.Pending) > 0 {
+		return "permission"
+	}
+	if row.Active > 0 {
+		return "working"
+	}
+	if row.State != "" {
+		return row.State
+	}
+	return row.Status
+}
+
 type viewOptions struct {
 	global, quiet, all bool
 	filters            map[string][]string
@@ -137,7 +151,12 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 		}
 		row.Active = len(active[name])
 		if a.Agent.ModelTask() {
-			row.Strategy, row.State, row.Activity = a.Lifetime(), "ready", "idle"
+			row.State, row.Activity = "ready", "idle"
+			if a.Agent.Driver == "docker-agent" {
+				row.Strategy = a.Lifetime()
+			} else {
+				row.Strategy = "one-shot"
+			}
 			if worker, ok := resident[name]; ok {
 				row.AgentProcess, row.State = worker.ID, "online"
 				if worker.Status == "starting" {
@@ -247,8 +266,12 @@ func (o options) ps() error {
 }
 
 func (o options) snapshots(visit func(project.Project, runtime.Registry)) error {
+	return o.readProjects(visit, nil)
+}
+
+func (o options) readProjects(visit func(project.Project, runtime.Registry), unavailable func(project.Project, error)) error {
 	read := runtime.Read
-	if o.action == "ps" {
+	if o.action == "ps" || o.action == "center" {
 		read = runtime.ReadStatus
 	}
 	if !o.global {
@@ -259,6 +282,9 @@ func (o options) snapshots(visit func(project.Project, runtime.Registry)) error 
 		r, err := read(p.Dir)
 		if err == nil {
 			visit(p, r)
+		} else if unavailable != nil {
+			unavailable(p, err)
+			return nil
 		}
 		return err
 	}
@@ -271,6 +297,10 @@ func (o options) snapshots(visit func(project.Project, runtime.Registry)) error 
 	for _, p := range projects {
 		r, err := read(p.Dir)
 		if err != nil {
+			if unavailable != nil {
+				unavailable(p, err)
+				continue
+			}
 			problems = errors.Join(problems, fmt.Errorf("project %s: %w", p.ID, err))
 			continue
 		}
@@ -347,7 +377,7 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 	printActorTotals(w, rows)
 	if o.check && len(rows) > 0 {
 		fmt.Fprintf(w, "%d of %d ready locally.", ready, len(rows))
-		if slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Driver == "docker-agent" }) {
+		if slices.ContainsFunc(rows, func(row actorStatus) bool { return row.Strategy != "" }) {
 			fmt.Fprint(w, " Provider quota is unknown.")
 		}
 		fmt.Fprintln(w)

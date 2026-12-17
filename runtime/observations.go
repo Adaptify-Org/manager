@@ -1,6 +1,10 @@
 package runtime
 
 import (
+	"fmt"
+	"sync/atomic"
+	"time"
+
 	"manager/internal/driver"
 	"manager/internal/services"
 )
@@ -49,4 +53,33 @@ func mergeObservations(final, observed *driver.Usage) {
 		}
 		final.Tools[tool] = max(n, final.Tools[tool])
 	}
+}
+
+// A command can outlast the remaining task even though it has its own
+// deadline. Alert once per shell session. Admission precedes the driver timer,
+// so remaining time is approximate, not a guarantee.
+// Satisfies: S1.9.2.
+type shellFeedback struct {
+	started time.Time
+	limit   time.Duration
+	warned  atomic.Bool
+}
+
+func (m messenger) ShellFeedback() string {
+	f := m.feedback
+	if f == nil || f.limit == 0 {
+		return ""
+	}
+	commandLimit := 20 * time.Second
+	if m.DevelopmentShell() || m.ReviewShell() {
+		commandLimit = 90 * time.Second
+	}
+	left := f.limit - time.Since(f.started)
+	if left >= commandLimit || f.warned.Swap(true) {
+		return ""
+	}
+	if left < time.Second {
+		return "[Manager: task deadline imminent]"
+	}
+	return fmt.Sprintf("[Manager: about %s left for this task]", left.Round(time.Second))
 }

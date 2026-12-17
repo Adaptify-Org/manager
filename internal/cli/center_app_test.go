@@ -1,0 +1,150 @@
+package cli
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
+
+	"manager/internal/direct"
+)
+
+// Verifies: S2.7.6.
+func TestPartnerShortcuts(t *testing.T) {
+	for _, test := range []struct {
+		args  []string
+		want  bool
+		flags []string
+	}{
+		{nil, true, nil}, {[]string{"tui"}, true, nil},
+		{[]string{"tui", "--chat-only"}, true, []string{"--chat-only"}},
+		{[]string{"-c"}, true, []string{"-c"}}, {[]string{"--model=fixture"}, true, []string{"--model=fixture"}},
+		{[]string{"--chatgpt", "-c"}, true, []string{"--chatgpt", "-c"}},
+		{[]string{"-p", "team", "tui", "actor"}, false, nil}, {[]string{"tui", "-p", "team", "actor"}, false, nil},
+		{[]string{"tui", "-p=team", "actor"}, false, nil},
+		{[]string{"tui", "actor", "project", "id"}, false, nil}, {[]string{"center"}, false, nil}, {[]string{"--version"}, false, nil},
+	} {
+		flags, ok := partnerArgs(test.args)
+		if ok != test.want || !slices.Equal(flags, test.flags) {
+			t.Errorf("%q: %v %q", test.args, ok, flags)
+		}
+	}
+}
+
+func testApp(t *testing.T) (*terminalApp, tcell.SimulationScreen) {
+	t.Helper()
+	s := tcell.NewSimulationScreen("UTF-8")
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Fini)
+	s.SetSize(80, 22)
+	d := &harnessView{session: &direct.Chat{Model: "fixture", Mode: "Chat only"}, follow: true}
+	ch := &centerChat{key: chatKey{actor: "fixture"}, direct: d, editing: true}
+	ch.newDraft()
+	partner := &center{chat: ch}
+	a := &terminalApp{partner: partner, active: partner, dashboard: &center{integrated: true, rows: []centerRow{{id: "one", title: "One"}, {id: "two", title: "Two"}}}, loaded: true}
+	a.frame.Screen = s
+	return a, s
+}
+
+// Verifies: S2.7.6, S2.7.2.
+func TestPartnerSwitchWhileStreaming(t *testing.T) {
+	a, _ := testApp(t)
+	ch := a.partner.chat
+	ch.turns = []chatTurn{{Prompt: "first", Reply: strings.Repeat("long line\n", 50)}}
+	ch.run = &centerTask{prompt: "next"}
+	ch.started = time.Now()
+	ch.draft.SetText("unsubmitted", true)
+	a.draw()
+	first := &ch.historyLines[0]
+	if ch.scroll == 0 {
+		t.Fatal("expected long history")
+	}
+	a.input(tcell.NewEventMouse(5, 5, tcell.WheelUp, 0))
+	a.draw()
+	pos := ch.scroll
+	if pos >= ch.bottom || ch.direct.follow {
+		t.Fatal("wheel did not pause following")
+	}
+	a.input(tcell.NewEventKey(tcell.KeyTab, 0, 0))
+	a.draw()
+	if a.active != a.dashboard {
+		t.Fatal("cannot open dashboard")
+	}
+	ch.updateHarness(harnessEvent{Update: direct.Update{Text: "additional\nresponse"}})
+	a.input(tcell.NewEventMouse(4, 6, tcell.Button1, 0))
+	a.input(tcell.NewEventMouse(4, 6, tcell.ButtonNone, 0))
+	if !a.dashboard.detail || a.dashboard.cursor != 1 {
+		t.Fatal("wrong detail")
+	}
+	a.input(tcell.NewEventMouse(5, 0, tcell.Button1, 0))
+	a.input(tcell.NewEventMouse(5, 0, tcell.ButtonNone, 0))
+	a.draw()
+	if a.active != a.partner || ch.scroll != pos || ch.draft.GetText() != "unsubmitted" || ch.run == nil || &ch.historyLines[0] != first {
+		t.Fatal("lost position, draft, running turn or layout cache")
+	}
+	// Two lines arrived in the background, so the first wheel step is no longer enough.
+	a.input(tcell.NewEventMouse(5, 5, tcell.WheelDown, 0))
+	a.draw()
+	if ch.direct.follow {
+		t.Fatal("jumped past unread content")
+	}
+	a.input(tcell.NewEventMouse(5, 5, tcell.WheelDown, 0))
+	a.draw()
+	if ch.scroll != ch.bottom || !ch.direct.follow {
+		t.Fatal("did not resume following at bottom")
+	}
+	ch.draft.SetText("@path", true)
+	a.input(tcell.NewEventKey(tcell.KeyTab, 0, 0))
+	if a.active != a.partner || a.partner.notice != "No matching paths" {
+		t.Fatal("Tab hijacked path completion")
+	}
+	a.input(tcell.NewEventPaste(true))
+	a.input(tcell.NewEventKey(tcell.KeyTab, 0, 0))
+	a.input(tcell.NewEventPaste(false))
+	if a.active != a.partner || !strings.Contains(ch.draft.GetText(), "\t") {
+		t.Fatal("paste switched views")
+	}
+}
+
+// Verifies: S2.7.6.
+func TestMouseCopiesVisibleCellsAndFullReply(t *testing.T) {
+	a, s := testApp(t)
+	ch := a.partner.chat
+	ch.turns = []chatTurn{{Prompt: "go", Reply: "**你好**\nCafe\u0301"}}
+	ch.draft.SetText("words", true)
+	a.draw()
+	drag := func(x0, y0, x1, y1 int) {
+		t.Helper()
+		a.input(tcell.NewEventMouse(x0, y0, tcell.Button1, 0))
+		a.input(tcell.NewEventMouse(x1, y1, tcell.Button1, 0))
+		a.draw()
+		a.input(tcell.NewEventMouse(x1, y1, tcell.ButtonNone, 0))
+		a.feedback = ""
+		a.draw()
+	}
+	drag(5, 8, 2, 7)
+	if got := string(s.GetClipboardData()); got != "你好\nCafe\u0301" {
+		t.Fatalf("selection %q", got)
+	}
+	drag(70, 0, 70, 0)
+	if got := string(s.GetClipboardData()); got != ch.turns[0].Reply {
+		t.Fatalf("whole reply %q", got)
+	}
+	drag(4, 16, 7, 16)
+	if got := string(s.GetClipboardData()); got != "wor" {
+		t.Fatalf("composer %q", got)
+	}
+	a.input(tcell.NewEventKey(tcell.KeyF2, 0, 0))
+	drag(2, 7, 5, 7)
+	a.input(tcell.NewEventPaste(true))
+	a.input(tcell.NewEventKey(tcell.KeyEscape, 0, 0))
+	a.input(tcell.NewEventKey(tcell.KeyTab, 0, 0))
+	a.input(tcell.NewEventPaste(false))
+	if !a.native || a.active != a.partner || string(s.GetClipboardData()) != "wor" {
+		t.Fatal("captured mouse in native mode")
+	}
+}

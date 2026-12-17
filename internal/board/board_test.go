@@ -25,7 +25,7 @@ func TestBoardReplay(t *testing.T) {
 	if w.Cursor != 2 {
 		t.Fatal("skipped pending change", w)
 	}
-	if _, err := s.Inspect("", &w, &w.Scope); err != nil || w.Cursor != 2 {
+	if _, err := s.Inspect("", &w, Input{Watch: &w.Scope}); err != nil || w.Cursor != 2 {
 		t.Fatal("reset replay", w, err)
 	}
 	var got []string

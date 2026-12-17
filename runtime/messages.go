@@ -25,6 +25,7 @@ type messenger struct {
 
 	permission string
 	scratch    *shell.Session
+	feedback   *shellFeedback
 	binding    shell.Config
 	review     bool
 	unlimited  bool
@@ -72,6 +73,9 @@ func (r Registry) modelTools(p *Process) []string {
 
 func (p *Process) managerTools() []string {
 	tools := p.Access.MCP["manager"]
+	if slices.Contains(tools, "split") && (p.Handoff == nil || !p.Handoff.AllowSplit) {
+		tools = slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return name == "split" })
+	}
 	if (p.Project == "" || p.WorkspaceScope == "") && slices.Contains(tools, "board") {
 		return slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return name == "board" })
 	}
@@ -124,6 +128,9 @@ func (m messenger) List(role string) ([]services.Peer, error) {
 		return nil, unavailable
 	}
 	peers := []services.Peer{}
+	if m.review {
+		return peers, nil
+	}
 	for _, name := range slices.Sorted(maps.Keys(r.Actors)) {
 		if role != "" && r.Actors[name].Role != role {
 			continue
@@ -207,6 +214,9 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		config, ok := p.shellBinding(h.home)
 		if !ok {
 			return messenger{}, nil, unavailable
+		}
+		if p.Definition.Agent.EffectiveWorkflow() == "freehand" {
+			m.feedback = &shellFeedback{started: p.Started, limit: r.Timeout(name)}
 		}
 		m.binding = config
 		m.unlimited = r.Timeout(name) == 0

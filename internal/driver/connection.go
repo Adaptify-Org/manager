@@ -148,7 +148,7 @@ func Probe(ctx context.Context, home, name string, a agent.Actor) (string, error
 }
 
 func (c connection) ready(ctx context.Context) error {
-	if c.Driver == "docker-agent" {
+	if c.Driver == "docker-agent" || c.Driver == "claude-code" || c.Driver == "codex-cli" {
 		check, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		err := c.probeEngine(check)
@@ -162,6 +162,10 @@ func (c connection) ready(ctx context.Context) error {
 	return nil
 }
 
+func (c connection) native() bool {
+	return c.Driver == "claude-code" || c.Driver == "codex-cli"
+}
+
 func (c connection) validate() error {
 	for project, terminal := range c.Terminals {
 		_, duplicate := c.Development[project]
@@ -169,15 +173,25 @@ func (c connection) validate() error {
 			return errors.New("connection_invalid")
 		}
 	}
-	if len(c.Engines) > 0 && (c.Driver != "docker-agent" || !c.validEngines()) {
+	if len(c.Engines) > 0 && (c.Driver != "docker-agent" && !c.native() || !c.validEngines()) {
 		return errors.New("connection_invalid")
 	}
 	for project, checkout := range c.Development {
+		if checkout.ReviewPeer != "" && (!c.native() || checkout.ReviewPeer == c.Actor || !volume.ValidName(checkout.ReviewPeer)) {
+			return errors.New("connection_invalid")
+		}
 		if !volume.ValidName(project) || c.Shell == nil || !c.Shell.Persist || !checkout.Valid() {
 			return errors.New("connection_invalid")
 		}
 	}
-	if c.Shell != nil && (c.Driver != "docker-agent" || !c.Shell.Valid()) {
+	if c.native() {
+		// No Docker fallback, live terminal or networked shell on a native profile.
+		granted := slices.Contains(c.MCP["manager"], "shell")
+		if granted != (c.Shell != nil) || len(c.Terminals) != 0 ||
+			granted && (*c.Shell != (shell.Config{Persist: true}) || len(c.Development) == 0) {
+			return errors.New("connection_invalid")
+		}
+	} else if c.Shell != nil && (c.Driver != "docker-agent" || !c.Shell.Valid()) {
 		return errors.New("connection_invalid")
 	}
 	for name, storage := range c.Volumes {
@@ -186,9 +200,11 @@ func (c connection) validate() error {
 		}
 	}
 	switch c.Driver {
-	case "docker-agent":
-		if _, err := c.envFile(); err != nil {
-			return err
+	case "docker-agent", "claude-code", "codex-cli":
+		if c.Driver == "docker-agent" {
+			if _, err := c.envFile(); err != nil {
+				return err
+			}
 		}
 		info, err := os.Stat(c.ConfigDir)
 		if c.Model == "" || !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
@@ -237,6 +253,17 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 	}
 	if workspaceScope != "" && project != "" {
 		config.Checkout = profile.Development[project]
+	}
+	if profile.native() {
+		// Inspection may query the lifetime without selecting a project. That
+		// config cannot run: Valid requires a scoped checkout and bound store.
+		if project == "" && workspaceScope == "" {
+			return config, true
+		}
+		config.TerminalKey = profile.binding()
+		if config.Checkout.Root == "" || config.TerminalKey == "" {
+			return shell.Config{}, false
+		}
 	}
 	if config.Persist {
 		// Explicit model grants share exactly the original Actor workspace.

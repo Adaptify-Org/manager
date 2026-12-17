@@ -1,0 +1,11 @@
+version: 1
+roles:
+  contributor:
+    brief: Work independently. Use the Manager board for shared findings, never for credentials.
+    permissions: [mcp.call]
+identities: {openai: {}, anthropic: {}}
+assignments: {openai: [contributor], anthropic: [contributor]}
+networks: {team: {services: [manager]}}
+actors:
+  codex: {identity: openai, role: contributor, agentfile: Agentfile.codex, connection: codex-profile, networks: [team]}
+  claude: {identity: anthropic, role: contributor, agentfile: Agentfile.claude, connection: claude-profile, networks: [team]}

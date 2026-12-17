@@ -120,7 +120,7 @@ func (t *Task) runResident(ctx context.Context, body []byte, schema *jsonschema.
 	}
 	path := "/api/sessions/" + turn.ID + "/agent/" + t.teamName()
 	body = agentInput(body)
-	t.Usage.frame(len(instruction) + len(body))
+	t.Usage.frame(len(t.instruction()) + len(body))
 	input := map[string]any{"messages": []map[string]string{{"role": "user", "content": string(body)}}}
 	resp, err := localRequest(ctx, t.ResidentDir, http.MethodPost, path, input)
 	if err != nil {

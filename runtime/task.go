@@ -44,7 +44,7 @@ type engineName string
 
 func (e *engineName) UnmarshalJSON(data []byte) error {
 	var value string
-	if *e != "" || json.Unmarshal(data, &value) != nil || value != "codex" && value != "claude" {
+	if *e != "" || json.Unmarshal(data, &value) != nil || value != "codex" && value != "claude" && !driver.NativeSelector(value) {
 		return errors.New("invalid engine")
 	}
 	*e = engineName(value)
@@ -79,11 +79,13 @@ type taskRequest struct {
 	Engine         engineName  `json:"engine,omitempty"`
 	VerifyChanges  bool        `json:"verify_changes,omitempty"`
 	Previous       string      `json:"previous_change,omitempty"`
+	AllowSplit     bool        `json:"allow_split,omitempty"`
 	CaptureChanges bool        `json:"capture_changes,omitempty"`
 	Review         *review     `json:"-"`
 	Project        string      `json:"project,omitempty"`
 	WorkspaceID    workspaceID `json:"workspace_id,omitempty"`
 	Scope          workScope   `json:"scope,omitempty"`
+	branch         *branch
 	session        *Session
 	started        func(string)
 	expected       *uint64
@@ -280,7 +282,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.Error = err.Error()
 		return res
 	}
-	terminal, ok := task.TerminalBinding(q.Project, q.WorkspaceID.scope())
+	shellGranted := from == nil && slices.Contains(before.AccessFor(name).MCP["manager"], "shell")
+	terminal, ok := task.TerminalBinding(q.Project, q.WorkspaceID.scope(), shellGranted)
 	if !ok {
 		res.Error = "terminal_unavailable"
 		return res
@@ -303,11 +306,11 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			res.Error = "message_denied"
 			return nil
 		}
-		if a.Agent.ModelTask() {
-			if task.Engine != "" && !driver.EnginePermitted(h.home, name, a, task.Engine, task.EngineBinding) {
-				res.Error = "engine_unavailable"
-				return nil
-			}
+		if task.Engine != "" && !driver.EnginePermitted(h.home, name, a, task.Engine, task.EngineBinding) {
+			res.Error = "engine_unavailable"
+			return nil
+		}
+		if a.Agent.Driver == "docker-agent" {
 			if err := h.attachAgent(r, name, task); err != nil {
 				res.Error = err.Error()
 				return nil
@@ -319,6 +322,14 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			p.Engine, p.EngineModel, p.EngineBinding = task.Engine, task.Model(), task.EngineBinding
 		}
 		task.ProcessID, p.RequestID = p.ID, q.RequestID
+		if q.branch != nil {
+			current, ok := q.branch.authorize(r, name, q)
+			if !ok || *current != *transfer {
+				res.Error = "handoff_unavailable"
+				return nil
+			}
+			p.ParentID = transfer.Source
+		}
 		p.Handoff = transfer
 		p.RunnerID = runner
 		p.Stoppable = a.Agent.ModelTask()

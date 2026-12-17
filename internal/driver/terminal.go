@@ -43,7 +43,11 @@ func terminalScope(grant terminalProfile) string {
 
 // TerminalBinding pins a grant before dispatch. A profile added midway
 // through a turn must never give its running Process additional access.
-func (t *Task) TerminalBinding(project, scope string) (string, bool) {
+func (t *Task) TerminalBinding(project, scope string, shellGranted bool) (string, bool) {
+	if shellGranted && t.profile.native() {
+		key := t.Binding()
+		return key, key != "" && scope != "" && t.profile.Development[project].Root != ""
+	}
 	grant, ok := t.profile.Terminals[project]
 	if !ok {
 		return "", true

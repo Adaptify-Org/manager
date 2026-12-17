@@ -75,7 +75,7 @@
   <b>Manager</b>
   <a href="README.md#architecture">Architecture</a>
   <a href="README.md#keep-an-actor-online">Actor lifecycle</a>
-  <a href="spec/system.md">Edda specification</a>
+  <a href="knowledge/spec/system.md">Edda specification</a>
 </nav>
 <main>
 <header>
@@ -103,13 +103,13 @@
       </div>
       <div>
         <div class="relation">Starts or reuses</div>
-        <div class="box"><b>Docker Agent</b><span>Standalone engine · One restricted session per request</span></div>
+        <div class="box"><b>Model client</b><span>Docker Agent · Claude Code · Codex CLI</span></div>
       </div>
     </div>
-    <p class="legend">Docker Agent calls the tools approved for each Process through Manager over MCP.</p>
+    <p class="legend">The model client calls the tools approved for each Process through Manager over MCP.</p>
   </div>
-  <div class="relation">Docker Agent sends a turn to the selected model</div>
-  <div class="box"><b>Model provider</b><span>External system · Access comes from the private Docker Agent profile</span></div>
+  <div class="relation">The client sends a turn to the selected model</div>
+  <div class="box"><b>Model provider</b><span>External system · Access comes from the private client profile</span></div>
 </figure>
 <section>
   <h2>One Actor, many tasks</h2>
