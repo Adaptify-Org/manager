@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"strings"
 	"syscall"
@@ -64,27 +63,18 @@ func (p *preferences) connection(in io.Reader, out io.Writer, interactive bool, 
 		}
 		return
 	}
-	local, token := os.Getenv("KB_OPENAI_BASE_URL"), os.Getenv("KB_API_KEY_OPENAI")
-	u, err := url.Parse(local)
-	if err != nil || token == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return
-	}
-	switch u.Hostname() {
-	case "127.0.0.1", "::1", "localhost":
-	default:
-		return
-	}
-	if local != u.Scheme+"://"+u.Host+"/v1" {
+	local, token := localGateway()
+	if token == "" {
 		return
 	}
 	binding := fingerprint(p.dir, local, token)
-	if p.Gateway == binding && p.Model != "" {
+	if p.Gateway == binding && validModelID(p.Model) {
 		if override != "" {
 			return local, token, override, false
 		}
 		return local, token, p.Model, false
 	}
-	choice := "gpt-6-luna"
+	choice := gatewayModel
 	if override != "" {
 		choice = override
 	}
@@ -96,6 +86,10 @@ func (p *preferences) connection(in io.Reader, out io.Writer, interactive bool, 
 	}
 	if line != "" {
 		choice = line
+	}
+	if !validModelID(choice) {
+		fmt.Fprintln(out, "Invalid model ID · use /quit to cancel")
+		return "", "", "", true
 	}
 	if override == "" {
 		p.Model, p.Gateway, p.changed = choice, binding, true

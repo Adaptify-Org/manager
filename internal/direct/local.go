@@ -15,6 +15,12 @@ import (
 	"time"
 )
 
+const defaultShellSeconds = 120
+
+// A model may shorten the host limit, never extend it. Keep tool timeouts
+// distinct from cancellation of the entire turn.
+var errToolTimeout = errors.New("shell command timed out")
+
 func (c *conversation) local(ctx context.Context, cwd string, in io.Reader, out io.Writer) error {
 	// Never create, replace or remove a transcript in the user's working tree.
 	var dir, transcript string
@@ -39,8 +45,12 @@ func (c *conversation) local(ctx context.Context, cwd string, in io.Reader, out 
 		c.engine.state.Instructions = projectInstructions(cwd) + skillCatalog(c.skills)
 	}
 	c.Boundaries.MaxToolCalls = math.MaxInt
-	c.attachShell(dir, "$MANAGER_TRANSCRIPT", fmt.Sprintf("Local Bash as the current user, starting in %q on each call. Real files and network; edits take effect immediately. Commands time out after 120 seconds.", cwd), func(ctx context.Context, script string) (string, error) {
-		run := func() (string, error) { return localCommand(ctx, cwd, transcript, script) }
+	seconds := c.launch.shellTimeout
+	if seconds == 0 {
+		seconds = defaultShellSeconds
+	}
+	c.attachShell(dir, "$MANAGER_TRANSCRIPT", fmt.Sprintf("Local Bash as the current user, starting in %q on each call. Real files and network; edits take effect immediately. Commands time out after %d seconds.", cwd, seconds), func(ctx context.Context, script string) (string, error) {
+		run := func() (string, error) { return localCommandFor(ctx, cwd, transcript, script, seconds) }
 		if c.undo != nil {
 			return c.undo.wrap(cwd, run)
 		}
@@ -67,16 +77,24 @@ func (w *commandOutput) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+func localCommand(parent context.Context, cwd, transcript, script string) (string, error) {
+	return localCommandFor(parent, cwd, transcript, script, defaultShellSeconds)
+}
+
 // Adapted from GoHand internal/bashtool.Start and Proc.Kill (MIT; see
 // packaging/THIRD_PARTY_NOTICES). No login scripts or inherited API keys.
 // This is ordinary user execution, not a credential or filesystem sandbox.
-func localCommand(parent context.Context, cwd, transcript, script string) (string, error) {
+func localCommandFor(parent context.Context, cwd, transcript, script string, seconds int) (string, error) {
 	if strings.TrimSpace(script) == "" || strings.IndexByte(script, 0) >= 0 {
 		return "", errors.New("invalid shell command")
 	}
-	ctx, cancel := context.WithTimeout(parent, 120*time.Second)
+	ctx, cancel := context.WithTimeout(parent, time.Duration(seconds)*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/bash", "--noprofile", "--norc", "-c", script)
+	// A literal bash -c script in argv lets pgrep -f / pkill -f match the
+	// tool shell itself. Source the script from a pipe instead. Duplicate the
+	// pipe before restoring empty stdin for commands that read from it.
+	cmd := exec.CommandContext(ctx, "/bin/bash", "--noprofile", "--norc", "-c", "source /dev/fd/3 3<&0 </dev/null")
+	cmd.Stdin = strings.NewReader(script)
 	cmd.Dir = cwd
 	cmd.Env = []string{"TERM=dumb", "PWD=" + cwd}
 	for _, name := range []string{"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_CTYPE", "LC_ALL", "TMPDIR", "SHELL"} {
@@ -85,20 +103,21 @@ func localCommand(parent context.Context, cwd, transcript, script string) (strin
 		}
 	}
 	if transcript != "" {
-		cmd.Env = append(cmd.Env, "MANAGER_TRANSCRIPT="+transcript)
+		cmd.Env = append(cmd.Env, "MANAGER_TRANSCRIPT="+transcript, "MANAGER_NOTE="+filepath.Join(filepath.Dir(transcript), "context.txt"))
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	var output commandOutput
+	var output shellOutput
 	cmd.Stdout, cmd.Stderr = &output, &output
 	err := cmd.Run()
-	if parent.Err() != nil {
-		return "", parent.Err()
-	}
 	status := ""
-	if ctx.Err() != nil {
-		status = "timeout=120s"
+	if errors.Is(context.Cause(parent), errToolTimeout) {
+		status = "command timed out"
+	} else if parent.Err() != nil {
+		return "", parent.Err()
+	} else if ctx.Err() != nil {
+		status = fmt.Sprintf("timeout=%ds", seconds)
 	} else {
 		var exit *exec.ExitError
 		if err != nil && !errors.As(err, &exit) && !errors.Is(err, exec.ErrWaitDelay) {
@@ -106,8 +125,8 @@ func localCommand(parent context.Context, cwd, transcript, script string) (strin
 		}
 		status = fmt.Sprintf("exit=%d", cmd.ProcessState.ExitCode())
 	}
-	result := status + "\n" + strings.ToValidUTF8(output.buf.String(), "�")
-	if output.truncated || errors.Is(err, exec.ErrWaitDelay) {
+	result := status + "\n" + output.preview()
+	if errors.Is(err, exec.ErrWaitDelay) {
 		result += "\n[output truncated]"
 	}
 	return result, nil

@@ -14,7 +14,11 @@ import (
 )
 
 type chatMenu struct {
-	readOnly           bool // keep choices stable if a turn finishes while the menu is open
+	manager *managerView
+	tasks   *taskMenu
+	runnerPicker
+	wasDocked          bool
+	queueMode          bool // keep choices stable if a turn finishes while the menu is open
 	wasEditing, search bool
 	query              string
 	index              int
@@ -26,26 +30,46 @@ type chatMenu struct {
 type chatCommand struct{ name, description, key string }
 
 func (ch *centerChat) commands() []chatCommand {
+	items := ch.commandChoices()
+	if ch.direct == nil || !ch.menu.queueMode {
+		return items
+	}
+	// Keep this menu in queue mode even if the worker finishes mid-selection.
+	rows := items[:0]
+	for _, cmd := range items {
+		switch {
+		case cmd.name == "update":
+			cmd.description = "Queue · restart when idle"
+		case duringTurn(cmd.name), cmd.name == "unqueue":
+		case queueableCommand(cmd.name):
+			cmd.description = "Queue · " + cmd.description
+		default:
+			continue
+		}
+		rows = append(rows, cmd)
+	}
+	return rows
+}
+
+func (ch *centerChat) commandChoices() []chatCommand {
 	if ch.direct != nil {
 		q := strings.ToLower(ch.menu.query)
 		var matches []chatCommand
-		if ch.menu.readOnly || ch.pendingTurn() {
-			for _, cmd := range harnessCommands {
-				if duringTurn(cmd.name) && strings.HasPrefix(cmd.name, q) {
-					matches = append(matches, cmd)
-				}
-			}
-			return matches
+		if ask := ch.direct.question; ask != nil && !ask.answering && ch.menu.providerIDs == nil && ch.direct.sessions == nil && strings.HasPrefix("reply", q) && q != "" {
+			matches = append(matches, chatCommand{"reply", "Review question from " + ask.from, ""})
 		}
 		if ch.menu.providerIDs != nil {
 			for _, id := range ch.menu.providerIDs {
 				if strings.Contains(strings.ToLower(id), q) {
 					label := id
-					if id == ch.direct.session.Model {
+					if ch.menu.tab == 0 && id == ch.direct.session.Model {
 						label += " · current"
 					}
 					matches = append(matches, chatCommand{"model " + id, label, ""})
 				}
+			}
+			if len(ch.menu.sources) > ch.menu.tab && ch.menu.sources[ch.menu.tab].String() == "Claude" {
+				return matches
 			}
 			if id := strings.TrimSpace(ch.menu.query); id != "" && len(matches) == 0 {
 				matches = append(matches, chatCommand{"model " + id, "Use exact ID: " + id + " · not listed", ""})
@@ -59,6 +83,21 @@ func (ch *centerChat) commands() []chatCommand {
 				}
 			}
 			return matches
+		}
+		if ch.direct.clarify != nil && !ch.direct.stopping && q != "" && strings.HasPrefix("answer", q) {
+			matches = append(matches, chatCommand{"answer", "Review the assistant question", ""})
+		}
+		if ch.direct.signIn != nil && !ch.direct.stopping && strings.HasPrefix("retry", q) && q != "" {
+			matches = append(matches, chatCommand{"retry", "Review paused request · same model", ""})
+		}
+		if q == "models" {
+			q = "model"
+		}
+		if strings.HasPrefix(q, "split ") {
+			return []chatCommand{{q, "Chat width · 25–75% or auto", ""}}
+		}
+		if q == "tasks" {
+			q = "board"
 		}
 		if q == "exit" {
 			q = "quit"
@@ -76,6 +115,12 @@ func (ch *centerChat) commands() []chatCommand {
 			}
 		}
 		if ch.direct.session.CanInspectTeam() {
+			if strings.HasPrefix(q, "connect ") {
+				return []chatCommand{{"connect " + strings.TrimSpace(ch.menu.query[len("connect "):]), "Attach MCP Actor · off to leave", ""}}
+			}
+			if strings.HasPrefix("connect", q) {
+				matches = append(matches, chatCommand{"connect", "Attach TEAM ACTOR for messaging", ""})
+			}
 			if strings.HasPrefix(q, "team ") {
 				target := strings.TrimSpace(ch.menu.query[len("team "):])
 				return []chatCommand{{"team " + target, "Read Actor status · off to disable", ""}}
@@ -92,6 +137,9 @@ func (ch *centerChat) commands() []chatCommand {
 			if strings.HasPrefix(name, q) {
 				matches = append(matches, chatCommand{name, skill.Description, ""})
 			}
+		}
+		if n := len(ch.direct.commands); n > 0 && strings.HasPrefix("unqueue", q) {
+			matches = append(matches, chatCommand{"unqueue", "Remove /" + ch.direct.commands[n-1], ""})
 		}
 		return matches
 	}
@@ -132,13 +180,29 @@ func (ch *centerChat) commands() []chatCommand {
 	return matches
 }
 
-func (ch *centerChat) drawCommands(put func(int, tcell.Style, string), accent tcell.Style, h int) {
+func (c *center) drawCommands(put func(int, tcell.Style, string), accent tcell.Style, x, width, h int) {
+	ch := c.chat
 	menu := ch.menu
 	items := ch.commands()
 	normal := tcell.StyleDefault
 	if menu.providerIDs != nil {
 		put(1, accent, "◆  Models   "+menu.query+"▏")
-		put(2, normal.Dim(true), "Current: "+ch.direct.session.Model)
+		if len(menu.sources) > 1 {
+			put(2, normal.Underline(true), menu.runnerTabs())
+			start := x
+			for i, source := range menu.sources {
+				name := source.String()
+				if i == menu.tab {
+					name = "[" + name + "]"
+				}
+				if start+len(name) <= x+width {
+					c.control(start, 2, name, "source:"+name)
+				}
+				start += len(name) + 3
+			}
+		} else {
+			put(2, normal, "Current: "+ch.direct.session.Model)
+		}
 	} else if ch.direct != nil && ch.direct.sessions != nil {
 		put(1, accent, "◆  Sessions   "+menu.query+"▏")
 	} else {
@@ -148,7 +212,11 @@ func (ch *centerChat) drawCommands(put func(int, tcell.Style, string), accent tc
 	start := max(0, menu.index-limit+1)
 	if len(items) == 0 {
 		if menu.providerIDs != nil {
-			put(3, normal, menu.catalogError+" · type exact ID")
+			if menu.pending != nil {
+				put(3, normal, "Loading models…")
+			} else {
+				put(3, normal, menu.catalogError)
+			}
 		} else {
 			put(3, normal, "No matching command")
 		}
@@ -169,10 +237,14 @@ func (ch *centerChat) drawCommands(put func(int, tcell.Style, string), accent tc
 		}
 		put(3+i-start, style, fmt.Sprintf("%s/%-*s %s", prefix, pad, cmd.name, cmd.description))
 	}
-	if menu.readOnly {
-		put(h-3, normal, "Read-only · Esc to return to chat")
+	if menu.queueMode {
+		put(h-3, normal, "Queue · run when idle · /unqueue removes last")
 	} else if menu.providerIDs != nil {
-		put(h-3, normal.Dim(true), "Type to filter or use /model ID directly")
+		hint := "Type to filter or enter exact ID"
+		if len(menu.sources) > 1 {
+			hint = "← → connection · type to filter"
+		}
+		put(h-3, normal, hint)
 	} else if ch.direct == nil && len(items) == 1 && items[0].name == "skill" {
 		put(5, normal, "/skill regression testing")
 		put(6, normal, "/skill off   Clear the hint")
@@ -184,14 +256,18 @@ func (ch *centerChat) drawCommands(put func(int, tcell.Style, string), accent tc
 	} else {
 		put(h-3, normal.Dim(true), "// literal slash · local only")
 	}
-	put(h-2, normal.Dim(true), "↑↓ move   Enter choose   Esc back")
+	if len(items) > 0 {
+		c.controlsRow(put, x, h-2, width, "Enter choose", "Enter", "Esc back", "Esc", "↑", "Up", "↓", "Down")
+	} else {
+		c.controlsRow(put, x, h-2, width, "Esc back", "Esc")
+	}
 }
 
 func (ch *centerChat) openCommands() {
 	if ch.inspect != nil && ch.inspect.live {
 		ch.inspect = nil
 	}
-	ch.menu = &chatMenu{wasEditing: ch.editing, readOnly: ch.direct != nil && ch.pendingTurn()}
+	ch.menu = &chatMenu{wasEditing: ch.editing, wasDocked: ch.direct != nil && ch.direct.dock != nil, queueMode: ch.direct != nil && (ch.pendingTurn() || len(ch.direct.commands) > 0)}
 	ch.editing = false
 }
 
@@ -200,6 +276,29 @@ func (ch *centerChat) openCommands() {
 func (c *center) menuKey(k *tcell.EventKey) bool {
 	ch := c.chat
 	m := ch.menu
+	if m.manager != nil {
+		c.managerKey(k)
+		return false
+	}
+	if m.tasks != nil {
+		c.taskMenuKey(k)
+		return false
+	}
+	if m.providerIDs != nil {
+		defer func() {
+			if ch.menu != m {
+				m.stopCatalog()
+			}
+		}()
+		if len(m.sources) > 1 && (k.Key() == tcell.KeyLeft || k.Key() == tcell.KeyRight) {
+			delta := 1
+			if k.Key() == tcell.KeyLeft {
+				delta = -1
+			}
+			ch.loadCatalog((m.tab + delta + len(m.sources)) % len(m.sources))
+			return false
+		}
+	}
 	if ch.direct != nil && ch.direct.sessions != nil {
 		defer func() {
 			if ch.menu != m {
@@ -229,7 +328,7 @@ func (c *center) menuKey(k *tcell.EventKey) bool {
 	}
 	switch {
 	case k.Key() == tcell.KeyEnter || !typing && key == "l":
-		if n == 0 {
+		if n == 0 || m.index >= n {
 			return false
 		}
 		if m.models != nil {
@@ -243,6 +342,19 @@ func (c *center) menuKey(k *tcell.EventKey) bool {
 		cmd := ch.commands()[m.index]
 		ch.menu = nil
 		if ch.direct != nil {
+			// Rendering the slash menu itself can dock the panel. Don't save
+			// a temporary command pane as the preferred layout on restart/quit.
+			if !m.wasDocked && (cmd.name == "terminal" || cmd.name == "select" || cmd.name == "update" || cmd.name == "quit" || cmd.name == "versions" || cmd.name == "install" || cmd.name == "rollback") {
+				ch.direct.dock = nil
+			}
+			if m.queueMode && queueableCommand(cmd.name) {
+				ch.editing = m.wasEditing
+				c.enqueueCommand(cmd.name)
+				return false
+			}
+			if m.providerIDs != nil && len(m.sources) > 0 {
+				return c.reviewModel(m.sources[m.tab], strings.TrimPrefix(cmd.name, "model "), m.wasEditing)
+			}
 			return c.harnessCommand(cmd.name, m.wasEditing)
 		}
 		_, arg, _ := strings.Cut(m.query, " ")

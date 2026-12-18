@@ -324,7 +324,7 @@ func changeCenterTeam(t *testing.T, c *center) {
 func TestCenterTask(t *testing.T) {
 	c := offlineCenter(t)
 	team := c.selected().team
-	press(c, "it")
+	press(c, "It")
 	if !c.issues || len(c.rows) != 1 || c.editor != nil {
 		t.Fatal("bad project became actionable")
 	}

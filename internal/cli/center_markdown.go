@@ -37,9 +37,65 @@ func markdownReply(reply string, width int, accent tcell.Style) []chatLine {
 	return r.lines
 }
 
+// Limit the distance the eye travels back to the next line, not the pane.
+// Code, rules and tables continue to use all available columns.
+const proseColumns = 68
+
 // Wrap styled text at word boundaries without splitting wide graphemes.
 // A hanging indent keeps continuation lines aligned with the list item.
 func (r *replyRenderer) paragraph(spans []chatSpan, first, rest string, code bool) {
+	r.wrap(spans, first, rest, code, r.width, false)
+}
+
+// Avoid leaving a single short word on its own line before a prose gap.
+// Move a few whole words down, without crossing an inline literal.
+func proseBreak(row []chatSpan, space, width, remaining int) int {
+	target := width / 3
+	if remaining >= target {
+		return space
+	}
+	tail := remaining
+	best := space
+	for i := len(row) - 1; i >= width/3; i-- {
+		_, _, attrs := row[i].style.Decompose()
+		if attrs&tcell.AttrReverse != 0 {
+			break
+		}
+		if row[i].text == " " {
+			if tail > width*2/3 {
+				break
+			}
+			best = i
+			if tail >= target {
+				break
+			}
+		}
+		tail += uniseg.StringWidth(row[i].text)
+	}
+	return best
+}
+
+func (r *replyRenderer) wrap(spans []chatSpan, first, rest string, code bool, width int, group bool) {
+	start := len(r.lines)
+	// Compute sentence boundaries across style changes. A span ending at
+	// bold text or inline code is not necessarily the end of a sentence.
+	var prose string
+	var offset, boundary int
+	state := -1
+	nextSentence := func() {
+		sentence, tail, next := uniseg.FirstSentenceInString(prose, state)
+		boundary += len(sentence)
+		prose, state = tail, next
+	}
+	if group {
+		var plain strings.Builder
+		for _, s := range spans {
+			plain.WriteString(strings.ReplaceAll(s.text, "\t", "    "))
+		}
+		prose = plain.String()
+		nextSentence()
+	}
+	gap := func() { r.lines = append(r.lines, chatLine{}); start = len(r.lines) }
 	var row []chatSpan
 	used, space := 0, -1
 	flush := func(n int) {
@@ -69,20 +125,40 @@ func (r *replyRenderer) paragraph(spans []chatSpan, first, rest string, code boo
 		}
 	}
 	for _, s := range spans {
-		g := uniseg.NewGraphemes(strings.ReplaceAll(s.text, "\t", "    "))
+		s.text = strings.ReplaceAll(s.text, "\t", "    ")
+		g := uniseg.NewGraphemes(s.text)
 		for g.Next() {
 			v := g.Str()
+			offset += len(v)
+			sentence := group && offset == boundary && len(prose) > 0
+			if sentence {
+				nextSentence()
+			}
 			if v == "\n" {
 				flush(len(row))
+				// Author-supplied line breaks already separate the text.
+				start = len(r.lines)
 				continue
 			}
-			if used+g.Width() > r.width-uniseg.StringWidth(first) && len(row) > 0 {
-				if space > 0 && !code && v != " " {
-					flush(space + 1)
-				} else {
-					flush(len(row))
+			if used+g.Width() > width-uniseg.StringWidth(first) && len(row) > 0 {
+				atWord := space > 0 && !code && v != " "
+				cut := len(row)
+				if atWord {
+					cut = space + 1
 				}
-				if v == " " && !code {
+				if group && !sentence && boundary > offset && (atWord || v == " ") {
+					cut = proseBreak(row, cut-1, width-uniseg.StringWidth(first), boundary-offset+g.Width()) + 1
+				}
+				flush(cut)
+				// Give unusually long sentences a rest at a wrapped word,
+				// never in a path, an inline literal or a grapheme cluster.
+				if group && (len(r.lines)-start >= 5 || sentence && len(r.lines)-start >= 2) && (atWord || v == " ") {
+					_, _, attrs := s.style.Decompose()
+					if attrs&tcell.AttrReverse == 0 {
+						gap()
+					}
+				}
+				if v == " " && !code && len(row) == 0 {
 					continue
 				}
 			}
@@ -91,6 +167,14 @@ func (r *replyRenderer) paragraph(spans []chatSpan, first, rest string, code boo
 			}
 			row = append(row, chatSpan{v, s.style})
 			used += g.Width()
+			if group && len(r.lines)-start >= 1 {
+				_, _, attrs := s.style.Decompose()
+				clause := len(r.lines)-start >= 3 && v == " " && len(row) > 1 && strings.ContainsAny(row[len(row)-2].text, ",;:，；：")
+				if attrs&tcell.AttrReverse == 0 && (sentence || clause) {
+					flush(len(row))
+					gap()
+				}
+			}
 		}
 	}
 	if len(row) > 0 || len(spans) == 0 {
@@ -146,7 +230,7 @@ func (r *replyRenderer) inline(n ast.Node, style tcell.Style, out *[]chatSpan) {
 
 func (r *replyRenderer) block(n ast.Node, first, rest string) {
 	normal := tcell.StyleDefault
-	if uniseg.StringWidth(rest) > r.width/2 {
+	if uniseg.StringWidth(rest) > min(r.width, proseColumns)/2 {
 		first = ""
 		rest = ""
 	}
@@ -154,10 +238,10 @@ func (r *replyRenderer) block(n ast.Node, first, rest string) {
 	case *ast.Paragraph, *ast.TextBlock, *ast.Heading:
 		var spans []chatSpan
 		if n.Kind() == ast.KindHeading {
-			normal = r.accent.Bold(true)
+			normal = normal.Bold(true).Underline(true)
 		}
 		r.inline(n, normal, &spans)
-		r.paragraph(spans, first, rest, false)
+		r.wrap(spans, first, rest, false, min(r.width, proseColumns), n.Kind() != ast.KindHeading)
 		return
 	case *ast.ThematicBreak:
 		r.paragraph([]chatSpan{{strings.Repeat("─", max(1, r.width-uniseg.StringWidth(first))), normal.Dim(true)}}, first, rest, false)
@@ -174,13 +258,19 @@ func (r *replyRenderer) block(n ast.Node, first, rest string) {
 		rest += "│ "
 	case *ast.List:
 		i := v.Start
+		previousLong := false
 		for item := v.FirstChild(); item != nil; item = item.NextSibling() {
+			if item != v.FirstChild() && (!v.IsTight || previousLong) {
+				r.lines = append(r.lines, chatLine{})
+			}
+			start := len(r.lines)
 			bullet := "• "
 			if v.IsOrdered() {
 				bullet = fmt.Sprintf("%d. ", i)
 				i++
 			}
 			r.block(item, first+bullet, rest+strings.Repeat(" ", len([]rune(bullet))))
+			previousLong = len(r.lines)-start >= 3
 			first = rest
 		}
 		return

@@ -84,6 +84,7 @@ func (o options) centerScreen(state []byte, ready func() error, next *[]byte) er
 }
 
 type center struct {
+	controls          []focusControl
 	integrated        bool
 	firstRow, rowStep int
 	reload            []byte
@@ -111,6 +112,7 @@ type center struct {
 }
 
 type centerRow struct {
+	goal                       bool
 	workProjects               []string
 	driver                     string
 	canRun                     bool
@@ -121,7 +123,7 @@ type centerRow struct {
 }
 
 func (c *center) connect(p project.Project, actor, name, id string) error {
-	address, err := runtime.BoardAddress(name, id)
+	address, err := boardAddress(p, name, id)
 	if err != nil {
 		return err
 	}
@@ -259,8 +261,18 @@ func (c *center) boardRows() []centerRow {
 			rows = append(rows, centerRow{id: q.NeedID, title: q.Text, meta: q.Actor + " · " + q.Scope, tag: tag, body: body})
 		}
 	case workTab:
+		for _, g := range v.Goals {
+			tag := g.State
+			if g.Holder != nil {
+				tag = "taken"
+			}
+			rows = append(rows, centerRow{goal: true, id: g.GoalID, title: g.Text, meta: g.Scope + " · " + g.Actor, tag: tag, body: goalDetail(g)})
+		}
 		for _, m := range v.Claims {
 			body := "Process  " + m.ProcessID + "\nStarted  " + m.At.Local().Format("02 Jan 15:04")
+			if m.GoalID != "" {
+				body += "\nGoal  #" + m.GoalID
+			}
 			tag := "claimed"
 			for _, res := range v.Reservations {
 				if res.ProcessID == m.ProcessID {

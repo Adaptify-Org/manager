@@ -414,3 +414,53 @@ func TestBoardUserNeeds(t *testing.T) {
 		t.Fatal("unexpected history or model turn")
 	}
 }
+
+// Two independent workers see an operator goal; only one can take it at a
+// time. A handoff carries evidence, never authority or the first prompt.
+func TestBoardGoalHandoff(t *testing.T) {
+	s := newSandbox(t)
+	dir, path, _ := boardHost(t, s)
+	ctx := t.Context()
+	id := strings.Repeat("a", 64)
+	out := s.input("Check recovery\n", "board", "chat", "demo", id, "goal", "runtime/claims/retry")
+	goal, ok := strings.CutPrefix(out, "goal ")
+	if !ok || len(goal) != 12 || len(s.registry().Processes) != 0 {
+		t.Fatal(out)
+	}
+	if got := s.run("board", "bridge", "demo", id, "goals", "--json"); got != "[]" {
+		t.Fatal(got)
+	}
+	api, peer := inboxClient(t, s, "api", "chat"), inboxClient(t, s, "api", "peer")
+	r, done := holdBoardPair(t, s, dir, api, peer)
+	a := inboxClient(t, s, "__mcp", filepath.Dir(path), "chat", r.Live("chat").ID)
+	b := inboxClient(t, s, "__mcp", filepath.Dir(path), "peer", r.Live("peer").ID)
+	call := func(client *mcp.ClientSession, key string, value any) string {
+		t.Helper()
+		got := actorTool(ctx, client, "board", map[string]any{key: value})
+		if len(got) != 1 {
+			t.Fatal(key, got)
+		}
+		return got[0]
+	}
+	contains(t, call(a, "focus", "runtime/claims/retry"), goal, "Check recovery")
+	contains(t, call(a, "take", goal), `"actor":"chat"`)
+	if got := actorTool(ctx, b, "board", map[string]any{"take": goal}); got != nil {
+		t.Fatal("double take", got)
+	}
+	contains(t, call(a, "trail", "No result from retry"), goal)
+	contains(t, call(a, "drop", goal), goal)
+	contains(t, call(b, "take", goal), `"actor":"peer"`)
+	contains(t, call(b, "goal", map[string]string{"text": "Verify replay", "parent": goal}), `"parent":"`+goal+`"`)
+	contains(t, call(b, "finding", "Resume from checkpoint"), goal)
+	write(t, filepath.Join(dir, "release"), "")
+	for range 2 {
+		contains(t, <-done, "succeeded")
+	}
+	got := s.run("board", "chat", "demo", id, "goals", "--json")
+	contains(t, got, "Verify replay", "Resume from checkpoint", "No result from retry", `"state": "open"`)
+	if strings.Contains(got, `"holder"`) {
+		t.Fatal("stale goal holder", got)
+	}
+	contains(t, s.run("board", "chat", "demo", id, "done", goal), "done "+goal)
+	contains(t, s.run("board", "peer", "demo", id, "goals"), "done", "Resume from checkpoint")
+}

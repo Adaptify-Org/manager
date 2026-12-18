@@ -12,11 +12,19 @@ import (
 type terminalFrame struct {
 	tcell.Screen
 	cells            tcell.CellBuffer
+	viewHeight       int
 	cursorX, cursorY int
 }
 
+func (f *terminalFrame) Size() (int, int) {
+	w, h := f.Screen.Size()
+	if f.viewHeight > 0 {
+		h = min(h, f.viewHeight)
+	}
+	return w, h
+}
 func (f *terminalFrame) Clear() {
-	w, h := f.Size()
+	w, h := f.Screen.Size()
 	f.cells.Resize(w, h)
 	f.cells.Fill(' ', tcell.StyleDefault)
 }

@@ -19,7 +19,9 @@ func OpenChatGPT(root string) (*ChatGPTStore, error) {
 	if root == "" || auth.AuthBase() != "https://auth.openai.com" {
 		return nil, errors.New("ChatGPT requires Manager storage and the official OpenAI issuer")
 	}
-	return &ChatGPTStore{auth.NewStore(root)}, nil
+	store := auth.NewStore(root)
+	store.Manager = true
+	return &ChatGPTStore{store}, nil
 }
 
 func (s *ChatGPTStore) Login() error {
@@ -31,6 +33,24 @@ func (s *ChatGPTStore) Login() error {
 		return err
 	}
 	options.NewAccount = !signedIn
+	if !signedIn {
+		// An expired registration is different from an intentional logout.
+		// Login verifies both the existing issued client and subject before save.
+		acct, err := s.store.Active()
+		if err != nil {
+			return err
+		}
+		if acct != nil {
+			renew, _ := acct.Get("manager_renewal")
+			if renew == true {
+				field := func(key string) string { v, _ := acct.Get(key); str, _ := v.(string); return str }
+				if field("issuer") != "https://auth.openai.com" || field("client_id") == "" || field("subject") == "" {
+					return errors.New("cannot renew invalid Manager registration")
+				}
+				options.NewAccount = false
+			}
+		}
+	}
 	_, _, err = auth.Login(s.store, options)
 	if err != nil {
 		return errors.New("ChatGPT browser sign-in did not complete; retry manager harness login")

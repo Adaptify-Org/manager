@@ -14,6 +14,9 @@ import (
 )
 
 type pointerState struct {
+	resize             dividerDrag
+	dialog             *signatureView
+	firstRow, lastRow  int
 	paneStart, paneEnd int // clamp a multiline drag to its starting pane
 	down               bool
 	draft              *tview.TextArea
@@ -27,7 +30,10 @@ func (m pointerState) bounds() (int, int, int, int) {
 	return m.x0, m.y0, m.x1, m.y1
 }
 func (m pointerState) selected(x, y, width int) bool {
-	if !m.down || m.draft != nil || m.x0 == m.x1 && m.y0 == m.y1 {
+	if !m.down || m.resize != noDivider || m.draft != nil || m.x0 == m.x1 && m.y0 == m.y1 {
+		return false
+	}
+	if m.lastRow > 0 && (y < m.firstRow || y >= m.lastRow) {
 		return false
 	}
 	if m.paneEnd > 0 && (x < m.paneStart || x >= m.paneEnd) {
@@ -41,6 +47,10 @@ func (m pointerState) selected(x, y, width int) bool {
 func (a *terminalApp) selection() string {
 	w, h := a.frame.cells.Size()
 	_, top, _, bottom := a.mouse.bounds()
+	if a.mouse.lastRow > 0 {
+		top = max(top, a.mouse.firstRow)
+		bottom = min(bottom, a.mouse.lastRow-1)
+	}
 	var rows []string
 	for y := max(0, top); y <= min(h-1, bottom); y++ {
 		var b strings.Builder
@@ -54,7 +64,8 @@ func (a *terminalApp) selection() string {
 		}
 		row := strings.TrimRight(b.String(), " ")
 		if y > top && a.mouse.paneEnd == 0 {
-			row = strings.TrimPrefix(row, strings.Repeat(" ", max(0, (w-min(w-4, 108))/2)))
+			left, _ := a.active.contentBounds(w)
+			row = strings.TrimPrefix(row, strings.Repeat(" ", left))
 		}
 		rows = append(rows, row)
 	}
@@ -85,7 +96,7 @@ func (a *terminalApp) copyText(text string) {
 		}
 	}
 	a.frame.SetClipboard([]byte(text))
-	a.feedback = "Copy sent · F2 for native selection"
+	a.feedback = "Copy sent"
 }
 
 func (a *terminalApp) pointer(ev *tcell.EventMouse) {
@@ -93,8 +104,49 @@ func (a *terminalApp) pointer(ev *tcell.EventMouse) {
 	m := &a.mouse
 	c := a.active
 	ch := c.chat
+	if ch != nil && ch.previewQuestion() && !m.down && ev.Buttons() == tcell.Button1 {
+		for _, hit := range ch.direct.previewHits {
+			if hit.y == y && x >= hit.x && x < hit.x+hit.width {
+				if hit.key == "Enter" {
+					ch.reviewClarification()
+				} else {
+					ch.direct.deferred = true
+				}
+				return
+			}
+		}
+		return
+	}
+	if ch != nil && ch.dialog().title != "" {
+		switch ev.Buttons() {
+		case tcell.WheelDown:
+			ch.inspect.scroll += 3
+		case tcell.WheelUp:
+			ch.inspect.scroll = max(0, ch.inspect.scroll-3)
+		case tcell.Button1:
+			if !m.down {
+				*m = pointerState{down: true, x0: x, y0: y, dialog: ch.inspect}
+			}
+		case tcell.ButtonNone:
+			if m.down && m.dialog == ch.inspect && m.x0 == x && m.y0 == y {
+				for _, b := range ch.inspect.hits {
+					if b.y == y && x >= b.x && x < b.x+b.width {
+						c.dialogAction(b.key)
+						break
+					}
+				}
+			}
+			*m = pointerState{}
+		}
+		return
+	}
+	if m.dialog != nil {
+		*m = pointerState{}
+		return
+	}
 	switch ev.Buttons() {
 	case tcell.WheelDown, tcell.WheelUp:
+		c.controls = nil
 		if m.down || c.confirm || c.editor != nil {
 			return
 		}
@@ -113,9 +165,22 @@ func (a *terminalApp) pointer(ev *tcell.EventMouse) {
 				ch.direct.follow = ch.scroll == ch.bottom
 				return
 			}
+			if ch.inspect == nil && ch.panelTabsAvailable() && ch.direct.taskTab != nil {
+				m := ch.direct.taskTab
+				m.manual = true
+				m.first = max(0, m.first+delta)
+				return
+			}
 			if ch.inspect == nil && ch.menu == nil && ch.direct.dock != nil {
 				ch.direct.dock.scroll = max(0, ch.direct.dock.scroll+delta)
 				return
+			}
+		}
+		if ch != nil && ch.managerView() != nil {
+			if key == tcell.KeyUp {
+				key = tcell.KeyPgUp
+			} else {
+				key = tcell.KeyPgDn
 			}
 		}
 		if ch != nil && ch.menu != nil {
@@ -130,8 +195,12 @@ func (a *terminalApp) pointer(ev *tcell.EventMouse) {
 	case tcell.Button1:
 		action := tview.MouseMove
 		if !m.down {
-			*m = pointerState{down: true, x0: x, y0: y}
+			*m = pointerState{down: true, x0: x, y0: y, lastRow: a.frame.viewHeight}
 			w, _ := a.frame.Size()
+			if ch != nil && ch.direct != nil && y > 0 {
+				left, width := c.contentBounds(w)
+				m.paneStart, m.paneEnd = left, left+width
+			}
 			if p, ok := c.panel(w); ok && y > 0 {
 				if x < p.right-2 {
 					m.paneStart, m.paneEnd = p.left, p.left+p.chatWidth
@@ -145,6 +214,9 @@ func (a *terminalApp) pointer(ev *tcell.EventMouse) {
 			}
 		}
 		m.x1, m.y1 = x, y
+		if m.firstRow > 0 {
+			return
+		}
 		if m.draft != nil {
 			m.draft.MouseHandler()(action, ev, func(tview.Primitive) {})
 		}
@@ -160,8 +232,10 @@ func (a *terminalApp) pointer(ev *tcell.EventMouse) {
 				a.copyText(text)
 			}
 		} else if x != m.x0 || y != m.y0 {
-			a.copyText(a.selection())
-		} else {
+			text := a.selection()
+			a.copyText(text)
+			a.clipIdea(text)
+		} else if m.firstRow == 0 {
 			a.click(x, y)
 		}
 	}
@@ -174,8 +248,15 @@ func (a *terminalApp) click(x, y int) {
 	if x < left || x >= left+width {
 		return
 	}
+	if a.clickControl(x, y) {
+		return
+	}
 	if y == 0 {
 		if a.feedback != "" {
+			return
+		}
+		if c == a.partner && c.chat.direct.question != nil && !c.chat.direct.question.answering && width >= 68 && x >= a.navEnd-6 && x < a.navEnd && c.chat.inspect == nil && c.chat.menu == nil {
+			c.chat.reviewQuestion(c.chat.editing)
 			return
 		}
 		if x < a.navEnd {
@@ -184,8 +265,10 @@ func (a *terminalApp) click(x, y int) {
 			} else {
 				c.handle(tcell.NewEventKey(tcell.KeyRune, 'p', 0))
 			}
-		} else if c == a.partner && a.inspectX > 0 && x >= a.inspectX && x < a.inspectX+10 && c.chat.menu == nil {
-			c.chat.toggleInspector()
+		} else if c == a.partner && a.inspectX > 0 && x >= a.inspectX && x < a.inspectX+7 && c.chat.menu == nil {
+			c.toggleInspector()
+		} else if c == a.partner && a.boardX > 0 && x >= a.boardX && x < a.boardX+5 && c.chat.inspect == nil && c.chat.menu == nil {
+			c.openTasks()
 		} else if a.copyX >= 0 && x >= a.copyX && a.canCopy() {
 			turns := c.chat.turns
 			a.copyText(turns[len(turns)-1].Reply)
@@ -194,8 +277,62 @@ func (a *terminalApp) click(x, y int) {
 	}
 	if ch := c.chat; ch != nil {
 		if p, ok := c.panel(w); ok && x < p.right {
-			if ch.inspect != nil && ch.inspect.live && y == h-2 {
-				ch.editing = true
+			if ch.movableInput() && x < p.left+p.chatWidth && y > 0 && y < h-2 {
+				a.pointerFocus(chatPane)
+				if y >= h-3-min(3, max(1, h-11)) {
+					ch.focusChat(true)
+				}
+			}
+			return
+		}
+		if p, ok := c.panel(w); ok && ch.movableInput() {
+			if y == 1 {
+				tab := (x - p.right) / 9
+				if tab < len(panelLabels) {
+					write := inputLabel(a.focusLabel())
+					if tab == ch.direct.panelTab() && a.pane() == sidePane {
+						return
+					}
+					ch.suspendSideInput()
+					c.selectPanel(tab)
+					if write && a.pane() == sidePane {
+						ch.enterPaneInput()
+					}
+				} else if x >= p.right+p.panelWidth-6 {
+					ch.suspendSideInput()
+					if ch.menu != nil {
+						ch.closeTasks()
+					}
+					c.toggleInspector()
+				}
+				return
+			}
+			if ch.direct.taskTab == nil && ch.menu == nil && y > 1 && y < h-2 && ch.inspect == nil {
+				a.pointerFocus(sidePane)
+				return
+			}
+			if ch.direct.taskTab != nil && ch.menu == nil {
+				a.pointerFocus(sidePane)
+			}
+		}
+		if ch.managerView() != nil {
+			return
+		}
+		if ch.menu != nil && ch.menu.tasks != nil {
+			m := ch.menu.tasks
+			if picker := m.picker; picker != nil && picker.task == nil && y >= 4 && y < h-3 {
+				idx := max(0, picker.cursor-picker.pageSize+1) + y - 4
+				if idx < len(picker.rows) {
+					picker.cursor = idx
+				}
+				return
+			}
+			if m.editor == nil && m.picker == nil && m.review == "" && y >= 3 && y < h-4 {
+				index, ok := m.hits[y]
+				m.manual = !ok
+				if ok {
+					m.index = index
+				}
 			}
 			return
 		}
@@ -206,9 +343,12 @@ func (a *terminalApp) click(x, y int) {
 			}
 			target := max(0, menu.index-c.pageSize+1) + y - 3
 			if target < n {
+				c.controls = nil
 				menu.index = target
 			}
-		} else if y == h-2 && ch.menu == nil && ch.inspect == nil && ch.diff == nil && !ch.editing && !ch.reset && (ch.run == nil || ch.direct != nil) {
+		} else if ch.direct != nil && ch.menu == nil && ch.inspect == nil && y > 0 && y < h-2 {
+			ch.focusChat(ch.editing || y >= h-3-min(3, max(1, h-11)))
+		} else if y == h-2 && ch.direct == nil && ch.menu == nil && ch.inspect == nil && ch.diff == nil && !ch.editing && !ch.reset && ch.run == nil {
 			ch.editing = true
 		}
 		return

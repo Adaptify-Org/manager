@@ -1,0 +1,650 @@
+// A personal board is a local modal, not a worker queue. The partner may
+// stream, finish, or restore a failed prompt while a card is being edited.
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+
+	"manager/internal/board"
+	"manager/internal/direct"
+	"manager/runtime"
+)
+
+const (
+	taskScope   = "Scope · Enter to review"
+	taskPublish = "Share goal?"
+	taskDelete  = "Delete card?"
+	taskDetails = "Card details"
+	taskHelp    = "Task keys"
+)
+
+type shareGoal struct {
+	link         *boardLink
+	address      runtime.InboxAddress
+	actor, scope string
+}
+
+type taskMenu struct {
+	sourceTurn           int
+	sourceSession        string
+	live                 boardFeed
+	hits                 map[int]int
+	manual               bool
+	share                *shareGoal
+	board                direct.TaskBoard
+	rows                 []direct.TaskCard
+	index, first, scroll int
+	editor               *tview.TextArea
+	editingID            int
+	newIdea              bool
+	review               string
+	picker               *center
+	notice               string
+}
+
+func (d *harnessView) loadTasks() (*taskMenu, error) {
+	if d.tasks == nil {
+		d.tasks = &direct.TaskStore{}
+	}
+	b, err := d.tasks.Load()
+	if err != nil {
+		return nil, err
+	}
+	selected := 0
+	if m := d.taskTab; m != nil && len(m.rows) > 0 {
+		selected = m.rows[m.index].ID
+	}
+	m := &taskMenu{}
+	m.show(b, selected)
+	return m, nil
+}
+
+func (c *center) openTasks() {
+	ch, d := c.chat, c.chat.direct
+	m, err := d.loadTasks()
+	if err != nil {
+		c.notice = err.Error()
+		return
+	}
+	editing := ch.editing
+	if ch.inspect != nil {
+		editing = editing || ch.inspect.wasEditing
+		ch.inspect = nil
+	}
+	d.teamView.visible = false
+	d.taskTab = m
+	d.refreshTeam()
+	m.refreshWorkspace(d)
+	ch.menu = &chatMenu{wasEditing: editing, tasks: m}
+	ch.editing = false
+	c.pendingG, c.count = false, 0
+}
+
+func (m *taskMenu) show(board direct.TaskBoard, selectID int) {
+	m.manual = false
+	m.board = board
+	m.rows = nil
+	m.index, m.first, m.scroll = 0, 0, 0
+	for _, state := range []string{direct.Focus, direct.Idea, direct.Parked, direct.Sent, direct.Done} {
+		for i := len(board.Cards) - 1; i >= 0; i-- {
+			card := board.Cards[i]
+			if card.State != state {
+				continue
+			}
+			if card.ID == selectID {
+				m.index = len(m.rows)
+			}
+			m.rows = append(m.rows, card)
+		}
+	}
+}
+
+func (m *taskMenu) save(d *harnessView, id int, edit func(*direct.TaskBoard)) bool {
+	b, err := d.tasks.Update(m.board.Revision, func(b *direct.TaskBoard) error { edit(b); return nil })
+	if err != nil {
+		m.notice = err.Error()
+		return false
+	}
+	m.show(b, id)
+	return true
+}
+
+func (m *taskMenu) add(d *harnessView, text, session string) bool {
+	return m.save(d, m.board.NextID+1, func(b *direct.TaskBoard) {
+		b.NextID++
+		b.Cards = append(b.Cards, direct.TaskCard{ID: b.NextID, Text: text, State: direct.Idea, Session: session, Turn: m.sourceTurn})
+	})
+}
+
+func (m *taskMenu) edit(id int, text string) {
+	m.sourceTurn, m.sourceSession = 0, ""
+	m.editingID = id
+	m.newIdea = false
+	m.editor = tview.NewTextArea().SetMaxLength(direct.TaskLimit).SetTextStyle(tcell.StyleDefault).SetText(text, true)
+	m.editor.SetBackgroundColor(tcell.ColorDefault)
+	m.editor.Focus(nil)
+}
+
+func (ch *centerChat) writeIdea() {
+	m := ch.menu.tasks
+	m.edit(0, "")
+	m.newIdea = true
+	if ch.pausedIdea != nil {
+		m.editor = ch.pausedIdea
+		ch.pausedIdea = nil
+	}
+	m.notice = ""
+}
+
+func (ch *centerChat) closeTasks() {
+	ch.editing = ch.menu.wasEditing
+	ch.menu = nil
+}
+
+func (c *center) taskMenuKey(k *tcell.EventKey) {
+	ch := c.chat
+	m, d := ch.menu.tasks, ch.direct
+	m.notice = ""
+	if m.editor != nil {
+		switch k.Key() {
+		case tcell.KeyEscape:
+			if m.newIdea && m.editor.GetTextLength() > 0 {
+				ch.pausedIdea = m.editor
+				m.notice = "Draft kept · i resume"
+			}
+			m.sourceTurn, m.sourceSession = 0, ""
+			m.editor = nil
+		case tcell.KeyEnter:
+			text := m.editor.GetText()
+			if strings.TrimSpace(text) == "" {
+				m.notice = "Enter task text or Esc to cancel"
+				return
+			}
+			if m.editingID == 0 {
+				if m.add(d, text, m.sourceSession) {
+					m.sourceTurn, m.sourceSession = 0, ""
+					m.editor = nil
+				}
+			} else if m.save(d, m.editingID, func(b *direct.TaskBoard) { b.Card(m.editingID).Text = text }) {
+				m.editor = nil
+			}
+		case tcell.KeyCtrlJ:
+			m.editor.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, 0), nil)
+		default:
+			m.editor.InputHandler()(k, nil)
+		}
+		return
+	}
+	key := k.Name()
+	if k.Key() == tcell.KeyRune {
+		key = string(k.Rune())
+	}
+	if ch.panelTabsAvailable() {
+		switch key {
+		case "i":
+			ch.enterPaneInput()
+			return
+		case "Left", "h":
+			ch.focusChat(false)
+			return
+		case "Right":
+			key = "l"
+		}
+	}
+	if key == "l" && ch.panelTabsAvailable() {
+		return
+	}
+	if key == "Esc" || key == "q" && m.review != taskScope {
+		switch {
+		case m.review != "":
+			m.review = ""
+			m.share = nil
+			m.scroll = 0
+		case m.picker != nil && m.picker.task != nil:
+			m.picker.task = nil
+		case m.picker != nil:
+			m.picker = nil
+		default:
+			ch.closeTasks()
+		}
+		return
+	}
+	var card direct.TaskCard
+	if len(m.rows) > 0 {
+		card = m.rows[m.index]
+	}
+	if key == "?" && m.picker == nil && m.review == "" {
+		m.review = taskHelp
+		return
+	}
+	if m.picker != nil {
+		p := m.picker
+		if p.motion(key, 0) {
+			return
+		}
+		if p.task == nil {
+			if key == "Enter" {
+				p.draftTask(card.Text)
+			}
+		} else if key == "y" {
+			c.confirmHandoff(card)
+		}
+		return
+	}
+	if m.review == taskScope {
+		switch k.Key() {
+		case tcell.KeyRune:
+			if len(m.share.scope) < 128 {
+				m.share.scope += key
+			}
+		case tcell.KeyBackspace, tcell.KeyBackspace2:
+			if r := []rune(m.share.scope); len(r) > 0 {
+				m.share.scope = string(r[:len(r)-1])
+			}
+		case tcell.KeyEnter:
+			if m.share.scope == "" {
+				m.share.scope = "."
+			}
+			if !board.ValidScope(m.share.scope) {
+				m.notice = "Use a relative label or ."
+				return
+			}
+			m.review = taskPublish
+		}
+		return
+	}
+	if m.review != "" {
+		switch key {
+		case "j", "Down":
+			m.scroll++
+		case "k", "Up":
+			m.scroll = max(0, m.scroll-1)
+		case "y":
+			switch m.review {
+			case taskDelete:
+				if m.save(d, 0, func(b *direct.TaskBoard) {
+					b.Cards = slices.DeleteFunc(b.Cards, func(x direct.TaskCard) bool { return x.ID == card.ID })
+				}) {
+					m.review = ""
+				}
+			case taskPublish:
+				m.publish(d, card)
+			}
+		}
+		return
+	}
+	switch key {
+	case "PgDn":
+		m.manual = true
+		m.first += 5
+	case "PgUp":
+		m.manual = true
+		m.first = max(0, m.first-5)
+	case "j", "Down":
+		m.manual = false
+		m.index = min(max(0, len(m.rows)-1), m.index+1)
+	case "k", "Up":
+		m.manual = false
+		m.index = max(0, m.index-1)
+	case "Home", "g":
+		m.manual = false
+		m.index = 0
+	case "End", "G":
+		m.manual = false
+		m.index = max(0, len(m.rows)-1)
+	case "n":
+		ch.writeIdea()
+	case "c":
+		text := ch.draft.GetText()
+		if strings.TrimSpace(text) == "" {
+			m.notice = "No unsent draft · n new idea"
+			return
+		}
+		if m.add(d, text, "") {
+			ch.newDraft()
+		}
+	case "w":
+		text := ""
+		if ch.run != nil {
+			text = ch.run.prompt
+		} else if len(ch.turns) > 0 {
+			text = ch.turns[len(ch.turns)-1].Prompt
+		}
+		if text == "" {
+			m.notice = "No current or previous request"
+			return
+		}
+		session := d.session.ID
+		if session == "ephemeral" {
+			session = ""
+		}
+		if m.add(d, text, session) {
+			m.notice = "Saved request · chat and files unchanged"
+		}
+	default:
+		if card.ID == 0 {
+			return
+		}
+		if m.manual {
+			m.notice = "Select an idea · ↑↓ or click"
+			return
+		}
+		switch key {
+		case "m":
+			c.openManager(ch.menu.wasEditing, card.Text)
+		case "e":
+			m.edit(card.ID, card.Text)
+		case "v":
+			m.review = taskDetails
+		case "x":
+			m.review = taskDelete
+		case "s":
+			b := d.board
+			if b == nil || b.client == nil || b.problem != "" {
+				m.notice = "Open a workspace in Center first"
+				return
+			}
+			if len(card.Text) > 512 || strings.ContainsAny(card.Text, "\n\t") {
+				m.notice = "Share one line up to 512 bytes"
+				return
+			}
+			m.share = &shareGoal{link: b.client, address: b.address, actor: b.actor}
+			m.review = taskScope
+		case "p", "d":
+			state := direct.Parked
+			if key == "d" {
+				state = direct.Done
+			}
+			m.save(d, card.ID, func(b *direct.TaskBoard) { b.Card(card.ID).State = state })
+		case "r":
+			if card.Session == "" {
+				m.notice = "No chat bookmark · w saves a request"
+				return
+			}
+			if card.Session == d.session.ID {
+				ch.closeTasks()
+				c.jumpToIdea(card)
+				ch.editing = true
+				return
+			}
+			if ch.pendingTurn() || ch.draft.GetTextLength() != 0 || len(d.commands) > 0 || d.session.Pending() != 0 {
+				m.notice = "Finish pending work or save the draft first"
+				return
+			}
+			ch.closeTasks()
+			c.harnessCommand("resume "+card.Session, true)
+			c.jumpToIdea(card)
+		case "Enter":
+			if ch.draft.GetTextLength() != 0 || len(d.batch.parts) > 0 || d.stopping {
+				m.notice = "Save draft (c) or finish grouping first"
+				return
+			}
+			if !m.save(d, card.ID, func(b *direct.TaskBoard) {
+				if old := b.Focused(); old != nil {
+					old.State = direct.Parked
+				}
+				next := b.Card(card.ID)
+				next.State = direct.Focus
+				if next.Session == "" && d.session.ID != "ephemeral" {
+					next.Session = d.session.ID
+				}
+			}) {
+				return
+			}
+			ch.closeTasks()
+			ch.editing = true
+			ch.draft.SetText(card.Text, true)
+			c.notice = fmt.Sprintf("Focus #%d · draft only · Enter to send", card.ID)
+		case "t":
+			if !handoffReady(d.board) {
+				m.notice = "Finish the open Center action first"
+				return
+			}
+			p := &center{options: d.board.options}
+			rows, err := p.actors()
+			if err != nil {
+				m.notice = "Could not list teams"
+				return
+			}
+			p.rows = slices.DeleteFunc(rows, func(row centerRow) bool { return !row.canRun })
+			if len(p.rows) == 0 {
+				m.notice = "No registered one-shot model Actors"
+				return
+			}
+			m.picker = p
+		}
+	}
+}
+
+// Pin the exact board during review. Center can change independently;
+// neither a new selection nor a stale private edit may redirect a post.
+func (m *taskMenu) publish(d *harnessView, card direct.TaskCard) {
+	target := m.share
+	if d.board.client != target.link || d.board.address != target.address || d.board.actor != target.actor {
+		m.notice = "Board changed · Esc and review again"
+		return
+	}
+	current, err := d.tasks.Load()
+	if err != nil || current.Card(card.ID) == nil || *current.Card(card.ID) != card {
+		m.notice = "Card changed · reopen to refresh"
+		return
+	}
+	mark, err := target.link.OperatorGoal(target.address, "goal", target.scope, board.Proposal{Text: card.Text})
+	if err != nil {
+		m.notice = err.Error()
+		return
+	}
+	m.notice = "Shared #" + mark.GoalID + " · Center → Work"
+	m.review = ""
+	m.share = nil
+	m.scroll = 0
+	b := d.board
+	if b.chat == nil && b.task == nil && b.editor == nil && !b.confirm && !b.detail && !b.help && b.filter == "" {
+		b.tab = workTab
+		b.rows = []centerRow{{id: mark.GoalID}}
+		b.cursor = 0
+		b.refresh()
+	}
+}
+
+func handoffReady(board *center) bool {
+	return board != nil && board.chat == nil && board.task == nil && board.editor == nil && !board.confirm && !board.help && !board.pasting && board.problem == ""
+}
+
+// Only a fresh y on the pinned target runs a task. The dashboard owns the
+// result and cancellation, independently of partner model/session changes.
+func (c *center) confirmHandoff(card direct.TaskCard) {
+	ch := c.chat
+	m, d := ch.menu.tasks, ch.direct
+	p := m.picker
+	if !handoffReady(d.board) {
+		m.notice = "Finish the open Center action first"
+		return
+	}
+	store := d.tasks
+	target := p.task.destination
+	// Refuse to send a stale brief if another terminal edited it during review.
+	b, err := store.Update(m.board.Revision, func(b *direct.TaskBoard) error {
+		x := b.Card(card.ID)
+		if x == nil || *x != card {
+			return errors.New("card changed · reopen to refresh")
+		}
+		x.State, x.Handoff = direct.Sent, target+" · submitted"
+		return nil
+	})
+	if err != nil {
+		m.notice = err.Error()
+		return
+	}
+	sent := *b.Card(card.ID)
+	p.task.onFinish = func(status string) {
+		current, err := store.Load()
+		if err == nil && current.Card(sent.ID) != nil && *current.Card(sent.ID) == sent {
+			var updated direct.TaskBoard
+			updated, err = store.Update(current.Revision, func(b *direct.TaskBoard) error {
+				x := b.Card(sent.ID)
+				x.Handoff = target + " · " + status
+				if status != "succeeded" {
+					x.State = direct.Parked
+				}
+				return nil
+			})
+			// Only advance a menu that saw the same version. Never replace a
+			// concurrent editor's text or silently accept another terminal's edits.
+			if err == nil && d.tasks == store && d.taskTab != nil {
+				view := d.taskTab
+				if view.board.Revision == current.Revision {
+					view.show(updated, view.rows[view.index].ID)
+				}
+			}
+		}
+		c.notice = fmt.Sprintf("Task #%d · %s · See Center for reply", sent.ID, status)
+		if err != nil {
+			c.notice += " · board not updated"
+		}
+	}
+	p.startTask()
+	d.board.task = p.task
+	m.picker = nil
+	m.show(b, card.ID)
+	ch.closeTasks()
+	c.notice = fmt.Sprintf("Task #%d submitted · See Center for status or cancellation", card.ID)
+}
+
+func (c *center) drawTasks(s tcell.Screen, put func(int, tcell.Style, string), accent, warning tcell.Style, x, width, h int) {
+	ch := c.chat
+	m := ch.direct.taskTab
+	normal := tcell.StyleDefault
+	title := "◆  Board"
+	if ch.direct.session.ID == "ephemeral" {
+		title = "◆  Board · ideas in memory only"
+	}
+	if ch.run != nil {
+		title += " · working"
+	}
+	if !ch.direct.panelOpen || !ch.movableInput() {
+		put(1, accent, title)
+	}
+	if m.notice != "" {
+		put(2, warning, m.notice)
+	}
+	if m.editor != nil {
+		label := "New idea"
+		if m.editingID != 0 {
+			label = fmt.Sprintf("Edit #%d", m.editingID)
+		}
+		put(3, accent, label)
+		m.editor.SetRect(x, 4, width, h-7)
+		m.editor.Draw(s)
+		put(h-3, normal, "Private · never sends")
+		escape := "Esc cancel"
+		if m.newIdea {
+			escape = "Esc normal"
+		}
+		c.controlsRow(put, x, h-2, width, "Enter save", "Enter", escape, "Esc", "New line", "newline")
+		return
+	}
+	if p := m.picker; p != nil {
+		if p.task != nil {
+			p.drawTask(put, accent, width, h)
+			c.controlsRow(put, x, h-2, width, "y send · uses account", "y", "Esc back", "Esc")
+			if m.notice != "" {
+				put(2, warning, m.notice)
+			}
+			return
+		}
+		put(3, accent, fmt.Sprintf("Hand off #%d · card text only", m.rows[m.index].ID))
+		p.pageSize = h - 7
+		first := max(0, p.cursor-p.pageSize+1)
+		for i := first; i < min(len(p.rows), first+p.pageSize); i++ {
+			row := p.rows[i]
+			style, mark := normal, "  "
+			if i == p.cursor {
+				style, mark = accent, "› "
+			}
+			put(4+i-first, style, mark+row.team.Display()+" / "+row.title+" · "+row.tag)
+		}
+		c.controlsRow(put, x, h-2, width, "Enter review", "Enter", "Esc back", "Esc", "↑", "Up", "↓", "Down")
+		return
+	}
+	if m.review != "" {
+		var card direct.TaskCard
+		if len(m.rows) > 0 {
+			card = m.rows[m.index]
+		}
+		text := m.review
+		switch m.review {
+		case taskDetails:
+			text = fmt.Sprintf("#%d · %s", card.ID, card.State)
+			if card.Session != "" {
+				text += "\nChat · " + card.Session
+				if card.Turn > 0 {
+					text += fmt.Sprintf(" · turn %d", card.Turn)
+				}
+			}
+			if card.Handoff != "" {
+				text += "\nLast handoff · " + card.Handoff
+			}
+			text += "\n\n" + card.Text
+		case taskDelete:
+			text += "\n\n" + card.Text
+		case taskHelp:
+			text = "n new idea · c save unsent draft · w bookmark current or last request\nEnter focus in draft (not sent) · p park · d done · r resume bookmarked chat\nv details · e edit · x delete · m discuss with Manager\ns share on the workspace board open in Center · t send to one Actor after review"
+		case taskScope:
+			text += "\n\n" + m.share.scope + "▏\n\nEmpty means . (whole board)"
+		case taskPublish:
+			target := m.share
+			text += fmt.Sprintf("\n%s · %s (%s)\nProject %s · scope %s\nWorkspace %s\n\nVisible to board readers and watches. No run.\n\n%s", target.actor, target.link.team.Display(), target.link.team.ID, target.address.Project, target.scope, target.address.WorkspaceID, card.Text)
+		}
+		lines := wrapCenter(strings.ReplaceAll(text, "\t", "  "), width)
+		m.scroll = min(m.scroll, max(0, len(lines)-(h-6)))
+		for i, row := range lines[m.scroll:min(len(lines), m.scroll+h-6)] {
+			put(3+i, normal, row)
+		}
+		switch m.review {
+		case taskDelete:
+			c.controlsRow(put, x, h-2, width, "y delete", "y", "Esc back", "Esc")
+		case taskPublish:
+			c.controlsRow(put, x, h-2, width, "y share", "y", "Esc back", "Esc", "↑", "Up", "↓", "Down")
+		case taskScope:
+			c.controlsRow(put, x, h-2, width, "Enter review", "Enter", "Esc back", "Esc")
+		default:
+			c.controlsRow(put, x, h-2, width, "Esc back", "Esc", "↑", "Up", "↓", "Down")
+		}
+		return
+	}
+	if m.notice == "" {
+		hint := "PgUp/Dn · scroll"
+		if ch.menu == nil {
+			hint = "Hover or click to focus"
+		}
+		if ch.direct.session.ID == "ephemeral" {
+			hint = "memory only · " + hint
+		}
+		put(2, normal.Dim(true), hint)
+	}
+	m.drawOverview(ch, put, accent, warning, width, h-7)
+	idea := "New idea"
+	if ch.pausedIdea != nil {
+		idea = "Resume idea"
+	}
+	if ch.menu == nil {
+		c.controlsRow(put, x, h-4, width, idea, "newIdea")
+		c.controlsRow(put, x, h-2, width, "Manage board", "focusBoard", "Hide", "hide")
+		return
+	}
+	c.controlsRow(put, x, h-4, width, "i "+idea, "n", "c save draft", "c", "w work", "w")
+	if len(m.rows) > 0 && !m.manual {
+		c.controlsRow(put, x, h-3, width, "Enter draft", "Enter", "s share", "s", "t team", "t", "r resume", "r")
+		c.controlsRow(put, x, h-2, width, "v view", "v", "e edit", "e", "p park", "p", "d done", "d", "x delete", "x", "m Manager", "m", "?", "?")
+	} else {
+		c.controlsRow(put, x, h-2, width, "Esc chat", "Esc", "? help", "?")
+	}
+
+}

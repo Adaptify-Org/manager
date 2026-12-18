@@ -78,6 +78,11 @@ func (r *Registry) binding(actor, target string) string {
 		_ = enc.Encode(a)
 		_ = enc.Encode(r.Roles[a.Role])
 		_ = enc.Encode(r.AccessFor(name))
+		// Terminal sessions supply their own connection. No later attachment
+		// (even to the same Actor) can inherit a messaging approval.
+		if p := r.Live(name); p != nil && p.Partner {
+			_ = enc.Encode(p.ID)
+		}
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil))
 }

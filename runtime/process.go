@@ -27,6 +27,7 @@ func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
 // The active Process carries a runner's workspace digest only until exit.
 // Satisfies: F1.3, F2.4, S1.20.1, S1.20.2, S1.3.1.
 type Process struct {
+	Partner         bool         `json:"partner,omitempty"`
 	TerminalBinding string       `json:"terminal_binding,omitempty"`
 	Engine          string       `json:"engine,omitempty"`
 	EngineModel     string       `json:"model,omitempty"`

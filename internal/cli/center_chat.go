@@ -36,12 +36,59 @@ type chatTurn struct {
 }
 
 type chatLine struct {
+	turn  int
 	runs  []chatSpan
 	text  string
 	style tcell.Style
 }
 
+// Keep the same passage at the top through successive width changes. Count
+// non-space bytes because wrapping can add indentation or drop spaces.
+type readingAnchor struct{ turn, offset, row int }
+
+func (l chatLine) readingSize() int {
+	count := func(text string) int { return len(text) - strings.Count(text, " ") }
+	n := count(l.text)
+	for _, span := range l.runs {
+		n += count(span.text)
+	}
+	return n
+}
+
+func (ch *centerChat) readingPosition() *readingAnchor {
+	if ch.direct == nil || ch.direct.follow || ch.scroll <= 0 || ch.scroll >= len(ch.lines) {
+		return nil
+	}
+	if prior := ch.reading; prior != nil && prior.row == ch.scroll {
+		return prior
+	}
+	a := &readingAnchor{turn: ch.lines[ch.scroll].turn}
+	for i := ch.scroll - 1; i >= 0 && ch.lines[i].turn == a.turn; i-- {
+		a.offset += ch.lines[i].readingSize()
+	}
+	return a
+}
+
+func (a *readingAnchor) find(lines []chatLine) int {
+	remaining := a.offset
+	for i, line := range lines {
+		if line.turn != a.turn {
+			continue
+		}
+		remaining -= line.readingSize()
+		if remaining < 0 {
+			return i
+		}
+	}
+	return -1
+}
+
 type centerChat struct {
+	pausedFilter    *tview.InputField
+	pausedIdea      *tview.TextArea // unfinished private Board input, never a chat message
+	reading         *readingAnchor
+	clip            ideaClip
+	jumpTurn        int
 	direct          *harnessView
 	inspect         *signatureView
 	adapt           bool
@@ -325,23 +372,64 @@ func (ch *centerChat) newDraft() {
 	ch.draft.Focus(nil)
 }
 
+// A copied local command may include a final line break. Strip it only
+// for a single command, never as an Enter key or as part of a larger draft.
+func localCommandPaste(query string) (string, bool) {
+	line := strings.TrimRight(query, "\r\n")
+	if len(line) > 140 || strings.ContainsAny(line, "\r\n\t") {
+		return query, false
+	}
+	return line, line == "update" || line == "reply" || line == "connect" || strings.HasPrefix(line, "connect ")
+}
+
 // A bracketed paste is one edit, even when it contains newlines or normal-mode commands.
 func (c *center) chatInput(ev tcell.Event) bool {
 	ch := c.chat
 	if p, ok := ev.(*tcell.EventPaste); ok {
 		c.pasting = p.Start()
 		c.pendingG, c.count = false, 0
-		if !c.pasting && ch.direct != nil && ch.menu != nil {
-			// Pasting an ID can filter the menu but never confirm a change.
+		if !c.pasting && ch.filteringAgent() {
+			if !c.invalidPaste && !strings.ContainsAny(string(c.paste), "\r\n\t") {
+				ch.inspect.filter.PasteHandler()(string(c.paste), nil)
+			}
+		} else if v := ch.managerView(); !c.pasting && v != nil {
+			if v.writing() {
+				text := string(c.paste)
+				if c.invalidPaste || len(text)+v.draft.GetTextLength() > chatLimit {
+					v.notice = "Paste exceeds 16 KiB"
+				} else {
+					v.draft.PasteHandler()(text, nil)
+				}
+			}
+		} else if !c.pasting && ch.menu != nil && ch.menu.tasks != nil {
+			m := ch.menu.tasks
+			if m.editor != nil {
+				text := string(c.paste)
+				if c.invalidPaste || len(text)+m.editor.GetTextLength() > chatLimit {
+					m.notice = "Paste rejected · 16 KiB limit"
+				} else {
+					m.editor.PasteHandler()(text, nil)
+				}
+			}
+		} else if !c.pasting && ch.direct != nil && ch.menu != nil {
+			// Paste only filters the menu; it cannot confirm a change.
 			query := ch.menu.query + string(c.paste)
-			if !c.invalidPaste && !strings.ContainsAny(query, "\r\n\t") && len(query) <= 518 &&
+			if line, ok := localCommandPaste(query); ok && !c.invalidPaste && ch.menu.providerIDs == nil && ch.direct.sessions == nil {
+				ch.menu.query, ch.menu.index = line, 0
+			} else if !c.invalidPaste && !strings.ContainsAny(query, "\r\n\t") && len(query) <= 518 &&
 				(ch.menu.providerIDs != nil || ch.direct.sessions == nil && strings.HasPrefix(query, "model ")) {
 				ch.menu.query, ch.menu.index = query, 0
 			}
 		} else if !c.pasting && ch.editing {
 			text := string(c.paste)
-			if !c.invalidPaste && ch.direct != nil && ch.run == nil && len(ch.direct.batch.parts) == 0 && ch.draft.GetTextLength() == 0 &&
-				strings.HasPrefix(text, "/model ") && !strings.ContainsAny(text, "\r\n\t") && len(text) <= 519 {
+			query, slash := strings.CutPrefix(text, "/")
+			line, local := localCommandPaste(query)
+			if !c.invalidPaste && ch.direct != nil && ch.draft.GetTextLength() == 0 && slash && local {
+				ch.openCommands()
+				ch.menu.query = line
+			} else if !c.invalidPaste && ch.direct != nil && ch.draft.GetTextLength() == 0 &&
+				slash && !strings.ContainsAny(text, "\r\n\t") && len(text) <= 519 &&
+				(text == "/terminal" || text == "/login" || text == "/retry" || strings.HasPrefix(text, "/model ") || ch.pendingTurn() && queueableCommand(text[1:])) {
 				ch.openCommands()
 				ch.menu.query = text[1:]
 			} else if c.invalidPaste || len(text)+ch.draft.GetTextLength() > chatLimit {
@@ -358,7 +446,7 @@ func (c *center) chatInput(ev tcell.Event) bool {
 		return false
 	}
 	if c.pasting {
-		if !ch.editing && (ch.direct == nil || ch.menu == nil) {
+		if !ch.editing && !ch.filteringAgent() && (ch.direct == nil || ch.menu == nil) {
 			return true
 		}
 		r := k.Rune()
@@ -377,18 +465,67 @@ func (c *center) chatInput(ev tcell.Event) bool {
 		c.paste = append(c.paste, r)
 		return true
 	}
-	if k.Key() == tcell.KeyF3 && ch.direct != nil && ch.menu == nil {
-		ch.toggleInspector()
+	if ch.filteringAgent() {
+		v := ch.inspect
+		switch k.Key() {
+		case tcell.KeyEscape, tcell.KeyCtrlC:
+			v.filter = nil
+		case tcell.KeyEnter:
+			v.query = strings.TrimSpace(v.filter.GetText())
+			v.filter = nil
+		default:
+			v.filter.InputHandler()(k, nil)
+		}
+		v.scroll = 0
+		return true
+	}
+	if ch.managerView() != nil {
+		c.managerKey(k)
+		return true
+	}
+	if box := ch.dialog(); box.title != "" && k.Key() != tcell.KeyCtrlC {
+		c.dialogKey(k, box)
+		return true
+	}
+	if ch.previewQuestion() && k.Key() == tcell.KeyEscape {
+		ch.direct.deferred = true
+	}
+	if ch.direct != nil && ch.menu == nil && ch.inspect == nil && k.Key() == tcell.KeyEnter && (!ch.editing || ch.previewQuestion()) {
+		if name := ch.pendingReview(); name != "" {
+			c.harnessCommand(name, ch.editing)
+			return true
+		}
+	}
+	if k.Key() == tcell.KeyCtrlG && ch.direct != nil && ch.menu == nil && ch.inspect == nil {
+		d := ch.direct
+		switch {
+		case d.clarify != nil && !d.stopping:
+			ch.reviewClarification()
+		case d.signIn != nil && !d.stopping:
+			ch.reviewSignIn(ch.editing)
+		case d.question != nil && !d.question.answering:
+			ch.reviewQuestion(ch.editing)
+		default:
+			c.reviewVersions("versions", ch.editing)
+		}
+		return true
+	}
+	if k.Key() == tcell.KeyCtrlS && ch.direct != nil && ch.menu == nil && ch.inspect == nil {
+		c.saveIdea(true)
 		return true
 	}
 	if k.Key() == tcell.KeyCtrlC {
 		if ch.direct != nil && (ch.menu != nil || ch.inspect != nil) && ch.pendingTurn() {
+			if ch.menu != nil && ch.menu.tasks != nil {
+				ch.direct.taskTab = nil
+			}
 			ch.menu = nil
 			ch.inspect = nil
 			ch.editing = true
 		}
 		if d := ch.direct; d != nil && ch.run == nil && len(d.batch.parts) > 0 {
 			text := d.batch.take()
+			d.clearCommands()
 			if draft := ch.draft.GetText(); draft != "" {
 				text += "\n" + draft
 			}
@@ -436,6 +573,14 @@ func (c *center) chatInput(ev tcell.Event) bool {
 		}
 		return true
 	}
+	// A restored or edited draft can bypass the slash menu. Only an
+	// explicit Enter on the exact command may request a local restart.
+	if ch.direct != nil && k.Key() == tcell.KeyEnter && ch.draft.GetText() == "/update" {
+		ch.newDraft()
+		ch.openCommands()
+		ch.menu.query = "update"
+		return false // let the normal menu handler process this Enter
+	}
 	if d := ch.direct; d != nil && (ch.run != nil || len(d.batch.parts) > 0) {
 		switch k.Key() {
 		case tcell.KeyEnter:
@@ -461,8 +606,7 @@ func (c *center) chatInput(ev tcell.Event) bool {
 	switch k.Key() {
 	case tcell.KeyEscape:
 		if ch.inspect != nil && ch.inspect.live {
-			ch.inspect = nil
-			return true
+			ch.focusChat(false)
 		}
 		ch.editing = false
 	case tcell.KeyEnter:
@@ -477,13 +621,47 @@ func (c *center) chatInput(ev tcell.Event) bool {
 
 func (c *center) chatKey(key string) bool {
 	ch := c.chat
-	if ch.inspect != nil {
-		if ch.inspect.live && ch.direct.panelOpen && (key == "i" || key == "Enter") {
-			ch.editing = true
+	if ch.direct != nil && !ch.editing && (ch.inspect == nil || ch.inspect.live) {
+		if key == "Right" {
+			key = "l"
+		}
+		if key == "Left" {
+			key = "h"
+		}
+		if key == "h" && ch.inspect != nil {
+			ch.focusChat(false)
 			return false
 		}
-		if ch.inspect.update != nil && key == "y" {
-			return ch.confirmUpdate()
+		if key == "l" {
+			if ch.inspect == nil && ch.direct.panelOpen {
+				if m := ch.direct.taskTab; m != nil {
+					ch.menu = &chatMenu{tasks: m}
+				} else {
+					ch.openInspector()
+				}
+			}
+			return false
+		}
+		if key == "h" && ch.inspect == nil {
+			return false
+		}
+	}
+	if ch.inspect != nil {
+		if ch.direct != nil && !ch.inspect.live && key == "Left" {
+			key = "h"
+		}
+		if ch.inspect.live && key == "i" {
+			ch.enterPaneInput()
+			return false
+		}
+		if ch.inspect.live && key == "Esc" && ch.inspect.query != "" {
+			ch.inspect.query = ""
+			ch.inspect.scroll = 0
+			return false
+		}
+		if ch.inspect.live && key == "Enter" {
+			ch.focusChat(true)
+			return false
 		}
 		ch.signatureKey(key)
 		return false
@@ -585,8 +763,16 @@ func (c *center) drawChat(s tcell.Screen, put func(int, tcell.Style, string), ac
 		c.drawPanel(s, p, accent, warning, h)
 		return
 	}
+	if ch.managerView() != nil {
+		c.drawManager(s, put, accent, warning, x, width, h)
+		return
+	}
+	if ch.menu != nil && ch.menu.tasks != nil {
+		c.drawTasks(s, put, accent, warning, x, width, h)
+		return
+	}
 	if ch.inspect != nil {
-		c.drawSignature(ch.inspect, put, accent, warning, width, h)
+		c.drawSignature(s, ch.inspect, put, accent, warning, x, width, h)
 		return
 	}
 	if ch.diff != nil {
@@ -598,7 +784,7 @@ func (c *center) drawChat(s tcell.Screen, put func(int, tcell.Style, string), ac
 		if ch.menu.models != nil {
 			ch.drawModels(put, accent, width, h)
 		} else {
-			ch.drawCommands(put, accent, h)
+			c.drawCommands(put, accent, x, width, h)
 		}
 		return
 	}
@@ -636,10 +822,18 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 		if width < 54 {
 			prefix = "◆  "
 		}
-		if team := ch.direct.team; team != nil {
+		if link := ch.direct.link; link != nil {
+			prefix = "◆ " + link.actor + " · "
+		} else if team := ch.direct.team; team != nil {
 			prefix = "◆ Team: " + team.Display() + " · "
 		}
-		put(h-1, muted, ch.direct.footer(width))
+		if ch.run != nil {
+			put(h-1, normal, fmt.Sprintf("%s · %ds", ch.run.status, int(time.Since(ch.started).Seconds())))
+		} else if ch.direct.releaseNotice != "" && time.Now().Before(ch.direct.noticeUntil) && ch.draft.GetTextLength() == 0 {
+			put(h-1, normal, ch.direct.releaseNotice)
+		} else {
+			put(h-1, muted, ch.direct.footer(width))
+		}
 	}
 	put(1, accent, prefix+title)
 	footer := "i write  j/k scroll  h back  N new  q quit"
@@ -656,7 +850,7 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 		footer = "i write  m model  R reload  h back"
 	}
 	if ch.direct != nil {
-		footer = "i write  j/k scroll  / commands  q quit"
+		footer = "i write  j/k scroll  l panel  h hide"
 	}
 	bottom := h - 3
 	switch {
@@ -688,42 +882,26 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 		ch.draft.Draw(s)
 		bottom--
 	default:
-		if ch.draft.GetTextLength() > 0 && (ch.direct == nil || !ch.direct.panelOpen) {
+		if ch.draft.GetTextLength() > 0 && ch.direct == nil {
 			put(bottom, muted, "Unsent draft · i to edit")
 			bottom--
 		}
 	}
 	if d := ch.direct; d != nil {
-		// Reserve the same input rows when keyboard focus moves to the dock.
-		if d.panelOpen && !ch.editing {
+		// Keep the scroll range stable when Esc moves focus out of the composer.
+		if !ch.editing {
 			bottom -= min(3, max(1, h-11))
 			if ch.draft.GetTextLength() > 0 {
 				put(bottom, muted, "Unsent draft · i to edit")
 			}
 			bottom--
 		}
-		queued, n := d.queuePreview(min(3, max(1, bottom-6)))
-		for i, msg := range queued {
-			put(bottom-len(queued)+1+i, normal, "Queued · "+strings.Join(strings.Fields(msg), " "))
+		// Reserve the upper composer rule in both modes so Esc never moves
+		// the transcript. Compact windows keep the space for queued messages.
+		if h >= 14 {
+			bottom--
 		}
-		bottom -= len(queued)
-		if len(d.batch.parts) > 0 {
-			footer = fmt.Sprintf("%d queued · 2s pause · ↑ recall", n)
-			if ch.editing && ch.draft.GetTextLength() == 0 {
-				footer += " · Enter now"
-			}
-			if ch.run != nil {
-				footer += " · Ctrl-C stop"
-			}
-		} else if n > 0 {
-			footer = fmt.Sprintf("%d queued · ↑ recall · ", n) + strings.TrimPrefix(footer, "Enter queue · ")
-		}
-	}
-	if ch.direct != nil && !ch.editing && (ch.inspect != nil || ch.menu != nil) {
-		footer = "Esc back to chat"
-		if ch.inspect != nil && ch.inspect.live {
-			footer = "i write · Esc back to chat"
-		}
+		bottom = ch.drawQueue(s, accent, x, width, bottom)
 	}
 	if ch.skillHint != "" {
 		put(bottom, accent, "Next · "+ch.skillHint)
@@ -748,9 +926,29 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 	}
 	c.pageSize = max(1, bottom-2)
 	if ch.lines == nil || ch.width != width {
+		anchor := ch.readingPosition()
 		ch.layout(width, accent)
+		ch.reading = anchor
+		if anchor != nil {
+			if row := anchor.find(ch.lines); row >= 0 {
+				ch.scroll, anchor.row = row, row
+			}
+		}
+	}
+	if ch.reading != nil && (ch.scroll != ch.reading.row || ch.jumpTurn > 0 || ch.direct.follow) {
+		ch.reading = nil
 	}
 	ch.bottom = max(0, len(ch.lines)-c.pageSize)
+	if ch.direct != nil && ch.jumpTurn > 0 {
+		for i, l := range ch.lines {
+			if l.turn == ch.jumpTurn {
+				ch.scroll = i
+				ch.direct.follow = false
+				break
+			}
+		}
+		ch.jumpTurn = 0
+	}
 	if ch.direct != nil && ch.direct.follow {
 		ch.scroll = ch.bottom
 	}
@@ -759,14 +957,26 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 	if d := ch.direct; d != nil && ch.run != nil && (ch.scroll >= d.messageEnd || ch.scroll+c.pageSize <= d.messageStart) {
 		put(2, normal, "You · "+strings.Join(strings.Fields(d.lastMessage), " "))
 	}
-	if ch.scroll+c.pageSize < len(ch.lines) && ch.editing && (ch.direct == nil || len(ch.direct.batch.parts) == 0) {
+	if ch.scroll+c.pageSize < len(ch.lines) && ch.editing && (ch.direct == nil || ch.direct.signIn == nil && len(ch.direct.batch.parts) == 0) {
 		footer = "Scroll down · Esc then G for latest"
 	}
 	footerStyle := muted
 	if ch.run != nil || ch.direct != nil && len(ch.direct.batch.parts) > 0 {
 		footerStyle = normal
 	}
-	put(h-2, footerStyle, footer)
+	if ch.direct != nil && !ch.reset && ch.menu == nil && ch.inspect == nil && ch.diff == nil && (ch.direct.dockView == nil || !ch.direct.dockView.focus) {
+		// The gap below the draft stays put in both modes, even during a turn.
+		badge, hint, action := " NORMAL ", "i  Write", "write"
+		if ch.editing {
+			badge, hint, action = writeBadge, writeHint, "Esc"
+		}
+		mode := modeStyle(s, ch.editing)
+		line(s, x, h-3, width, mode, badge)
+		pos := x + len(badge) + 2
+		line(s, pos, h-3, width-len(badge)-2, normal.Underline(true), hint)
+		c.control(pos, h-3, hint, action)
+	}
+	c.partnerFooter(put, x, h-2, width, footerStyle, footer)
 	for i, l := range ch.lines[ch.scroll:min(len(ch.lines), ch.scroll+c.pageSize)] {
 		if l.runs == nil {
 			put(3+i, l.style, l.text)
@@ -812,9 +1022,15 @@ func (ch *centerChat) layout(width int, accent tcell.Style) {
 		if ch.direct != nil {
 			scope = ch.direct.session.Mode
 		}
-		add(scope+" · Uses your account", muted)
+		if ch.direct != nil && ch.direct.session.Connection == "Claude" {
+			add(scope+" · Claude Code · Pro/Max", normal)
+			add("To avoid extra charges, turn off usage credits in Claude Settings → Usage.", normal)
+		} else {
+			add(scope+" · Uses your account", muted)
+		}
 	}
 	for i := start; i < len(ch.turns); i++ {
+		first := len(lines)
 		turn := ch.turns[i]
 		add("You", muted)
 		add(turn.Prompt, normal)
@@ -835,6 +1051,9 @@ func (ch *centerChat) layout(width int, accent tcell.Style) {
 			add(u, normal)
 		}
 		lines = append(lines, markdownReply(turn.Reply, width, accent)...)
+		for j := first; j < len(lines); j++ {
+			lines[j].turn = i + 1
+		}
 		add("", normal)
 	}
 	if ch.direct != nil {

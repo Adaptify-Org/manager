@@ -36,6 +36,7 @@ func (s *State) Operator(scope string, in Input) (Mark, error) {
 // Keep the full conversation until explicitly resolved. Replies follow the
 // question's scope so a watcher can see help from a different work area.
 func (s *State) changeNeed(m Mark, in Input) (Mark, error) {
+	m.GoalID = ""
 	m.At = time.Now().UTC()
 	var id string
 	switch {

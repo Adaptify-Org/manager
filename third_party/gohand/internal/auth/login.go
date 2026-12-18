@@ -289,6 +289,9 @@ func Login(store *Store, o LoginOptions) (Obj, bool, error) {
 	if err := applyTokenResponse(acct, token); err != nil {
 		return nil, false, err
 	}
+	if o.Manager {
+		acct.Delete("manager_renewal")
+	}
 	accounts.Set(sub, acct)
 	data.Set("active", sub)
 	return acct, first, store.Save(data)
@@ -302,6 +305,12 @@ func Logout(store *Store) (bool, error) {
 		return false, err
 	}
 	acct := activeOf(data)
+	if store.Manager && acct != nil && get(acct, "manager_renewal") == true {
+		acct.Delete("manager_renewal")
+		if !truthy(get(acct, "refresh_token")) {
+			return true, store.Save(data)
+		}
+	}
 	if acct == nil || !truthy(get(acct, "refresh_token")) {
 		return true, nil
 	}

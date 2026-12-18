@@ -6,20 +6,34 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
+	"manager/internal/direct"
 	"manager/runtime"
 )
 
 type signatureView struct {
-	live   bool
-	update *partnerBuild
-	team   *partnerTeam
+	filter         *tview.InputField // live Agent only
+	query          string
+	priorMenu      *chatMenu
+	priorInspector *signatureView
+	clarify        *direct.Clarification
+	versions       *versionReview
+	hits           []dialogHit
+	choice         int
+	signIn         *direct.SignInPause
+	connect        *actorConnection
+	question       *actorQuestion
+	source         direct.ModelSource
+	live           bool
+	team           *partnerTeam
 	partnerSignature
 	replay                runtime.ChatReplay
 	turnUsage             string
 	wasEditing            bool
 	page, confirm, notice string
 	scroll, index         int
+	timelineLast          int // preserve a scrolled live view when newer steps arrive
 }
 
 // A native CLI turn can include several inference requests. Do not equate
@@ -82,11 +96,26 @@ func (v *signatureView) at(i int) signatureRevision {
 func (ch *centerChat) signatureKey(key string) {
 	v := ch.inspect
 	v.notice = ""
-	if v.update != nil {
-		if key == "Esc" || key == "n" || key == "q" {
-			ch.inspect = nil
-			ch.editing = v.wasEditing
+	if v.signIn != nil {
+		ch.signInKey(key)
+		return
+	}
+	if ch.direct != nil && (v.connect != nil || v.question != nil) {
+		if key != "y" && key != "n" && key != "q" && key != "Esc" {
+			return
 		}
+		if v.connect != nil && key == "y" {
+			if err := ch.connectActor(v.connect); err != nil {
+				v.notice = err.Error()
+				return
+			}
+		}
+		if q := v.question; q != nil && q == ch.direct.question && q.ctx.Err() == nil && !q.answering && (key == "y" || key == "n") {
+			q.answering = true
+			q.allow <- key == "y"
+		}
+		ch.inspect = nil
+		ch.editing = v.wasEditing
 		return
 	}
 	if ch.direct != nil && v.team != nil {
@@ -95,7 +124,7 @@ func (ch *centerChat) signatureKey(key string) {
 				v.notice = err.Error()
 				return
 			}
-			ch.direct.team = v.team
+			ch.direct.selectTeam(v.team)
 		} else if key != "Esc" && key != "n" && key != "q" {
 			return
 		}
@@ -106,7 +135,8 @@ func (ch *centerChat) signatureKey(key string) {
 	if ch.direct != nil && v.confirm != "" {
 		if key == "y" {
 			session := ch.direct.session
-			if err := session.ChangeModel(v.confirm, session.Mode == "Live Bash"); err != nil {
+			_ = session.SavePanel(ch.direct.panelLayout())
+			if err := session.SelectModel(v.source, v.confirm, session.Mode == "Live Bash"); err != nil {
 				v.notice = err.Error()
 				return
 			}
@@ -155,6 +185,10 @@ func (ch *centerChat) signatureKey(key string) {
 	}
 	switch key {
 	case "Esc", "h", "q":
+		if v.live {
+			ch.focusChat(v.wasEditing)
+			return
+		}
 		ch.inspect = nil
 		ch.editing = v.wasEditing
 	case "a":
@@ -198,7 +232,7 @@ func cueText(id string) string {
 	}
 	return signatureCues[id]
 }
-func (c *center) drawSignature(v *signatureView, put func(int, tcell.Style, string), accent, warning tcell.Style, width, h int) {
+func (c *center) drawSignature(screen tcell.Screen, v *signatureView, put func(int, tcell.Style, string), accent, warning tcell.Style, x, width, h int) {
 	ch := c.chat
 	now := v.log.current()
 	sel := v.at(v.index)
@@ -222,22 +256,38 @@ func (c *center) drawSignature(v *signatureView, put func(int, tcell.Style, stri
 		if ch.direct != nil {
 			if v.live {
 				title = "◆ Partner · live inspection"
-				footer = "F3/Esc back · j/k scroll"
+				footer = "Esc back · j/k scroll"
 				if ch.direct.panelOpen {
-					footer = "F3 hide · Esc chat · j/k scroll"
+					footer = "Esc chat · j/k scroll"
 					if ch.editing || ch.inspect == nil {
-						footer = "F3 hide · wheel scroll"
+						footer = "Wheel to scroll"
 					}
 				}
-				add(normal, ch.inspectPartner())
+				if view := ch.direct.teamView; view.visible {
+					title = "◆ Team"
+					switch {
+					case ch.direct.team == nil:
+						add(normal, "Use /team NAME in live GoHand and confirm status sharing. Tab opens the local dashboard.")
+					case view.text == "":
+						add(normal, "Reading team status…")
+					default:
+						add(normal, view.text)
+					}
+				} else {
+					c.drawAgent(screen, v, put, accent, warning, x, width, h)
+					return
+				}
 				break
 			}
-			if v.update != nil {
-				title = "◆ Update Manager"
-				footer = "y restart · Esc cancel"
-				if ch.direct.session.Mode == "Live Bash" {
-					footer = "y restart + live Bash · Esc cancel"
-				}
+			if v.signIn != nil {
+				title = "◆ Sign-in paused"
+				footer = "y retry · Esc later · Ctrl-C stop"
+			} else if v.connect != nil {
+				title = "◆ Connect Actor"
+				footer = "y connect · Esc cancel"
+			} else if v.question != nil {
+				title = "◆ Actor question"
+				footer = "y reply · n decline · Esc later"
 			} else if v.team != nil {
 				title = "◆ Share Actor status"
 				footer = "y allow read-only · Esc cancel"
@@ -360,7 +410,9 @@ func (c *center) drawSignature(v *signatureView, put func(int, tcell.Style, stri
 		add(normal, v.instruction)
 		add(muted, "Excludes provider internals, history and tool definitions.")
 	}
-	put(1, accent, title)
+	if !v.live || ch.direct == nil || !ch.direct.panelOpen {
+		put(1, accent, title)
+	}
 	c.pageSize = h - 5
 	if v.notice != "" {
 		c.pageSize--
@@ -372,6 +424,14 @@ func (c *center) drawSignature(v *signatureView, put func(int, tcell.Style, stri
 	}
 	if v.page != "context" && width >= len(footer)+14 {
 		footer += "    j/k scroll"
+	}
+	if ch.direct != nil && v.live && !ch.direct.panelOpen {
+		c.controlsRow(put, x, h-2, width, "i write", "write", "← Chat", "chat", "Board", "focusBoard", "↑", "Up", "↓", "Down")
+		return
+	}
+	if ch.direct != nil && ch.inspect == v && !v.live {
+		c.controlsRow(put, x, h-2, width, "Esc back", "Esc", "↑", "Up", "↓", "Down")
+		return
 	}
 	put(h-2, muted, footer)
 }

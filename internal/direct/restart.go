@@ -1,6 +1,9 @@
 package direct
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 // RestartArgs reconstructs this chat, not the original launch (which could
 // have requested a fork, a different model or the latest available session).
@@ -59,4 +62,33 @@ func (chat *Chat) SaveForRestart() ([]string, error) {
 		return nil, err
 	}
 	return args, chat.c.session.save(chat.c.Harness)
+}
+
+// AutoRestartReady runs only between turns. Do not lose undo history or
+// transient grants, or leave the session for a login/setup prompt.
+func (chat *Chat) AutoRestartReady() bool {
+	if _, err := chat.RestartArgs(); err != nil {
+		return false
+	}
+	c := chat.c
+	if c.actorStatus != nil || c.messaging != nil || c.undo != nil && (len(c.undo.stack) > 0 || len(c.undo.current) > 0) {
+		return false
+	}
+	if c.launch.protocol == claudeProtocol {
+		if c.engine == nil || explicitAPI() {
+			return false
+		}
+		exe, err := claudeConnection(context.Background(), c.engine.key)
+		return err == nil && exe == c.engine.base
+	}
+	if c.launch.protocol == "chatgpt" {
+		account, err := chatGPTIdentity()
+		return err == nil && account != "" && c.engine != nil && c.engine.key == account && !explicitAPI()
+	}
+	if explicitAPI() {
+		return true
+	}
+	base, key := localGateway()
+	p, err := loadPreferences(false)
+	return err == nil && key != "" && validModelID(p.Model) && p.Gateway == fingerprint(p.dir, base, key)
 }

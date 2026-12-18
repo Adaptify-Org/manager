@@ -65,6 +65,9 @@ func TestPartnerStatusScope(t *testing.T) {
 	check := func(want string) {
 		t.Helper()
 		dashboard.refresh()
+		if got := team.panelText(t.Context()); !strings.Contains(got, "claude · "+want) || !strings.Contains(got, "codex · blocked") || !strings.Contains(got, "2 Actors") {
+			t.Fatal(got)
+		}
 		data, err := team.status(t.Context())
 		if err != nil {
 			t.Fatal(err)

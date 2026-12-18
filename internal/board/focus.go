@@ -15,7 +15,27 @@ func (v View) Focus(scope string) (View, error) {
 	if len(v.Needs) > 0 {
 		needs = focusMarks(v.Needs, scope)
 	}
+	var goals []Goal
+	for _, g := range v.Goals {
+		if covers(scope, g.Scope) {
+			if g.Holder != nil {
+				h := *g.Holder
+				g.Holder = &h
+			} else {
+				for _, claim := range v.Claims {
+					if claim.GoalID == g.GoalID {
+						h := claim
+						g.Holder = &h
+						break
+					}
+				}
+			}
+			g.Evidence = append([]Mark(nil), g.Evidence...)
+			goals = append(goals, g)
+		}
+	}
 	return View{
+		Goals:        goals,
 		Needs:        needs,
 		Claims:       focusMarks(v.Claims, scope),
 		Reservations: focusMarks(v.Reservations, scope),

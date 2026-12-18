@@ -72,6 +72,10 @@ func (c *center) handle(event tcell.Event) bool {
 	if c.confirm {
 		c.confirm = false
 		if key == "y" {
+			if c.selected().goal {
+				c.changeGoal(c.action, c.selected().id, "")
+				return false
+			}
 			id := c.selected().id
 			c.post("Resolved", board.Input{Resolve: &id})
 		}
@@ -80,6 +84,10 @@ func (c *center) handle(event tcell.Event) bool {
 	if c.problem != "" && !c.help && key != "q" && key != "Esc" && key != "h" {
 		c.pendingG, c.count = false, 0
 		return false
+	}
+	if c.chat == nil && c.task == nil && !c.help && !c.detail && key == "i" {
+		c.pendingG = false
+		c.count = 0
 	}
 	if c.pendingG {
 		c.pendingG = false
@@ -105,6 +113,13 @@ func (c *center) handle(event tcell.Event) bool {
 	case tcell.KeyCtrlD:
 		key = "halfDown"
 	}
+	if c.chat == nil && c.client == nil && c.task == nil && !c.confirm && c.editor == nil {
+		if key == "Left" {
+			key = "h"
+		} else if key == "Right" {
+			key = "l"
+		}
+	}
 	if c.motion(key, count) {
 		return false
 	}
@@ -128,7 +143,7 @@ func (c *center) handle(event tcell.Event) bool {
 	switch key {
 	case "q":
 		return true
-	case "i":
+	case "I":
 		if c.client == nil && !c.detail && (c.issues || len(c.unavailable) > 0) {
 			c.issues = !c.issues
 			c.filter = ""
@@ -187,13 +202,22 @@ func (c *center) handle(event tcell.Event) bool {
 			c.filter = ""
 			c.refresh()
 		}
-	case "/":
+	case "/", "i":
 		if !c.detail {
 			c.edit("Find")
 		}
 	case "b":
 		if c.client == nil && row.canOpen {
 			c.edit("Project")
+		}
+	case "o":
+		if c.client != nil && !c.detail {
+			c.edit("Goal scope")
+		}
+	case "P", "D", "O", "X":
+		if c.detail && row.goal {
+			c.action = map[string]string{"P": "park", "D": "done", "O": "reopen", "X": "forget"}[key]
+			c.confirm = true
 		}
 	case "n":
 		if c.client != nil && !c.detail {
@@ -239,13 +263,20 @@ func (c *center) submit() {
 			c.notice = err.Error()
 			return
 		}
-	case "Scope":
+	case "Scope", "Goal scope":
 		if !board.ValidScope(text) {
 			c.notice = "Use a relative scope like auth/login, or . for all."
 			return
 		}
 		c.scope = text
-		c.edit("Question")
+		if c.action == "Goal scope" {
+			c.edit("Goal")
+		} else {
+			c.edit("Question")
+		}
+		return
+	case "Goal":
+		c.changeGoal("goal", c.scope, text)
 		return
 	case "Question":
 		c.post("Asked", board.Input{Need: &text})
@@ -337,4 +368,22 @@ func (c *center) motion(key string, count int) bool {
 		ch.direct.follow = ch.scroll >= ch.bottom
 	}
 	return true
+}
+
+func (c *center) changeGoal(action, target, text string) {
+	m, err := c.client.OperatorGoal(c.address, action, target, board.Proposal{Text: text})
+	if err != nil {
+		c.notice = "Not changed: " + err.Error()
+		return
+	}
+	c.editor = nil
+	c.scope = ""
+	c.filter = ""
+	c.tab = workTab
+	c.detail = false
+	c.scroll = 0
+	c.rows = []centerRow{{id: m.GoalID}}
+	c.cursor = 0
+	c.refresh()
+	c.notice = action + " · #" + m.GoalID
 }

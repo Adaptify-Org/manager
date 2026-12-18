@@ -14,12 +14,14 @@ import (
 type Inspection struct {
 	transcript harness.Transcript
 	state      *engineState
+	protocol   string
 }
 
 func (chat *Chat) Inspection() Inspection {
 	c := chat.c
 	view := Inspection{transcript: c.Transcript()}
 	if c.engine != nil {
+		view.protocol = c.engine.protocol
 		view.state = &engineState{}
 		view.state.Items = c.engine.state.Items
 		view.state.Meta = c.engine.state.Meta
@@ -38,7 +40,7 @@ func (view Inspection) Read(command string) (string, error) {
 		return "", err
 	}
 	if view.state != nil {
-		c.engine = &engine{state: view.state}
+		c.engine = &engine{state: view.state, protocol: view.protocol}
 	}
 	return (&Chat{c: c}).Inspect(command)
 }

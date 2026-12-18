@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -16,6 +17,9 @@ import (
 func (o options) modelWindow(base, key, id string) (func(context.Context) int64, int64, error) {
 	var lookup func(context.Context) int64
 	var err error
+	if o.protocol == claudeProtocol {
+		return func(context.Context) int64 { return 0 }, 0, nil
+	}
 	if o.protocol == "chatgpt" {
 		var once sync.Once
 		var capacity int64
@@ -46,32 +50,75 @@ func (o options) modelWindow(base, key, id string) (func(context.Context) int64,
 	return lookup, estimate, err
 }
 
+func validModelID(id string) bool {
+	return id != "" && len(id) <= 512 && id == strings.TrimSpace(id) && display(id) == id && !strings.ContainsAny(id, "\r\n\t") && !strings.HasPrefix(id, "/")
+}
+
 // Ask before changing model, including when a previous launch already trusted
 // this directory. The old session's grant is never a grant to another model.
 func (chat *Chat) ModelChangePrompt(id string) (string, error) {
+	return chat.ReviewModel(ModelSource{}, id)
+}
+
+// ReviewModel and SelectModel both verify the source pinned when the picker
+// opened. A supplied catalog ID cannot change the route or grant tools.
+func (chat *Chat) ReviewModel(s ModelSource, id string) (string, error) {
 	c := chat.c
-	if c == nil || c.engine == nil || c.switchModel == nil {
+	if c == nil || c.engine == nil || c.switchTo == nil {
 		return "", errors.New("model switching requires GoHand")
 	}
 	if !c.live && c.Tools["shell"] != nil {
 		return "", errors.New("private Git copy: start a new session with --model ID")
 	}
-	if id == "" || len(id) > 512 || id != strings.TrimSpace(id) || display(id) != id || strings.ContainsAny(id, "\r\n\t") {
+	if !validModelID(id) {
 		return "", errors.New("invalid model ID")
 	}
-	if id == c.modelID {
+	active := chat.activeSource()
+	alternate := s.protocol != "" && s != active
+	if s.protocol != "" {
+		if active.protocol == "" {
+			return "", errors.New("use the current connection")
+		}
+		if _, _, err := s.resolve(); err != nil {
+			return "", err
+		}
+	}
+	if (!alternate && c.engine.protocol == claudeProtocol) || s.protocol == claudeProtocol {
+		if c.launch.trace || c.launch.autoCompact || c.launch.catalog != "" {
+			return "", errors.New("start manager --claude without trace, compaction or catalog overrides")
+		}
+		if !slices.Contains(claudeModels, id) {
+			return "", errors.New("Claude Code: choose sonnet, opus or haiku")
+		}
+	}
+	if !alternate && id == c.modelID {
 		return "", errors.New("already using this model")
 	}
 	if chat.Pending() != 0 {
 		return "", errors.New("withdraw queued messages before switching models")
 	}
 	text := fmt.Sprintf("Start a fresh chat with %s?", id)
+	if alternate {
+		text = fmt.Sprintf("%s → %s · fresh chat\nModel: %s", active, s, id)
+		if s.protocol == claudeProtocol {
+			text += "\n" + claudeNotice
+		} else if s.protocol == "openai-chat" {
+			text += "\nLocal gateway · requests may be billed."
+		} else {
+			text += "\nManager sign-in · OpenAI Responses."
+		}
+	} else if active.protocol != "" {
+		text = active.String() + " · " + text
+		if active.protocol == claudeProtocol {
+			text += "\n" + claudeNotice
+		}
+	}
 	if c.session == nil {
 		text += "\nThis replaces the ephemeral history."
 	} else {
 		text += "\nNo history is transferred. Saved chats stay on their original model."
 	}
-	if c.gateway != nil {
+	if c.gateway != nil && !alternate {
 		text += "\nRemember this model here after its first successful turn."
 	}
 	if c.live {
@@ -82,29 +129,38 @@ func (chat *Chat) ModelChangePrompt(id string) (string, error) {
 
 // ChangeModel runs between turns, following confirmation in the terminal.
 func (chat *Chat) ChangeModel(id string, allowLive bool) error {
-	if _, err := chat.ModelChangePrompt(id); err != nil {
+	return chat.SelectModel(ModelSource{}, id, allowLive)
+}
+
+func (chat *Chat) SelectModel(s ModelSource, id string, allowLive bool) error {
+	if _, err := chat.ReviewModel(s, id); err != nil {
 		return err
 	}
 	c := chat.c
 	if c.live && !allowLive {
 		return errors.New("confirm live Bash for the new model first")
 	}
-	if err := c.switchModel(id); err != nil {
-		return err
+	o := c.launch
+	e := *c.engine
+	alternate := s.protocol != "" && s != chat.activeSource()
+	if alternate {
+		base, key, err := s.resolve()
+		if err != nil {
+			return err
+		}
+		o.protocol, o.effort = s.protocol, ""
+		if o.protocol == "chatgpt" {
+			o.effort = "high"
+		}
+		e.base, e.key, e.protocol, e.effort = base, key, o.protocol, o.effort
 	}
-	chat.c.actorStatus = nil
-	chat.Model = id
-	if c.session != nil {
-		chat.ID = c.session.id
-	}
-	return nil
-}
-
-func (c *conversation) startModel(o options, bindingBase, id string) error {
-	e := c.engine
 	lookup, estimate, err := o.modelWindow(e.base, e.key, id)
 	if err != nil {
 		return err
+	}
+	bindingBase := c.bindingBase
+	if alternate {
+		bindingBase = o.bindingBase(e.base)
 	}
 	state := new(engineState)
 	if c.live {
@@ -125,8 +181,20 @@ func (c *conversation) startModel(o options, bindingBase, id string) error {
 		old.close()
 	}
 	c.Harness.Resume(harness.Transcript{})
+	if alternate {
+		c.gateway = nil
+	}
+	c.configureSwitch(o, bindingBase, e.key)
 	e.state, e.lookup, e.estimate = state, lookup, estimate
+	*c.engine = e
 	c.modelID = id
+	c.actorStatus = nil
+	c.messaging = nil
+	chat.Model = id
+	chat.describeRunner()
+	if c.session != nil {
+		chat.ID = c.session.id
+	}
 	if c.undo != nil {
 		c.undo = &undoLog{}
 	}

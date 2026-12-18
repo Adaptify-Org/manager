@@ -39,6 +39,12 @@ func (ch *centerChat) stageMessage() {
 	d := ch.direct
 	text := ch.draft.GetText()
 	if strings.TrimSpace(text) == "" {
+		if ch.run != nil && !d.stopping {
+			if d.session.Steer(d.batch.take()) {
+				ch.run.status = "Steering…"
+			}
+			return
+		}
 		ch.flushMessages()
 		return
 	}
@@ -81,10 +87,4 @@ func (ch *centerChat) recallMessage() {
 	} else {
 		ch.draft.SetText(d.session.TakeBack(), true)
 	}
-}
-
-func (d *harnessView) queuePreview(limit int) ([]string, int) {
-	parts := d.batch.parts
-	queued, total := d.session.QueuePreview(max(0, limit-len(parts)))
-	return append(queued, parts[max(0, len(parts)-limit):]...), total + len(parts)
 }

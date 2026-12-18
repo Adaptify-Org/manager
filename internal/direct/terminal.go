@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,9 @@ type Terminal func(context.Context, *Chat) error
 type Chat struct {
 	mu                       sync.Mutex
 	pending                  []string
+	abortRequest             func()
+	urgent                   bool
+	interrupted              bool
 	Model, Mode, ID, Runtime string
 	Connection               string
 	Verbose                  bool
@@ -27,12 +31,33 @@ type Chat struct {
 // Update carries public output only. Text is incremental; Activity is a
 // transient status, not part of the assistant's final reply.
 type Update struct {
+	Clarify        *Clarification
+	SignIn         *SignInPause
 	Text, Activity string
 	// FollowUp is user input picked up between model requests.
-	FollowUp string
-	Call     *harness.Call
-	ToolDone bool // completion only, never raw command output
-	Usage    *harness.Tokens
+	FollowUp  string
+	Call      *harness.Call
+	ToolDone  bool // completion only, never raw command output
+	ShellExit *int // nil unless the shell reported an exit code
+	TimedOut  bool
+	Usage     *harness.Tokens
+}
+
+// Extract only the shell wrapper's status, never a line of command output.
+func toolCompletion(name, output string) Update {
+	u := Update{ToolDone: true}
+	if name != "shell" {
+		return u
+	}
+	status, _, _ := strings.Cut(output, "\n")
+	if raw, ok := strings.CutPrefix(status, "exit="); ok {
+		if n, err := strconv.Atoi(raw); err == nil {
+			u.ShellExit = &n
+		}
+	} else if status == "command timed out" || strings.HasPrefix(status, "timeout=") {
+		u.TimedOut = true
+	}
+	return u
 }
 
 // Read conversation state only between turns. History includes exchanges
@@ -43,7 +68,7 @@ func (chat *Chat) Inspect(command string) (string, error) {
 	if command == "/usage" {
 		return chat.c.usage() + "\n", nil
 	}
-	if chat.c.engine != nil && (command == "/context" || command == "/context restore") {
+	if chat.c.engine != nil && chat.c.engine.protocol != claudeProtocol && (command == "/context" || command == "/context restore") {
 		return chat.c.engineContext(command)
 	}
 	var out strings.Builder
@@ -69,6 +94,19 @@ func (chat *Chat) SetActorStatus(read func(context.Context) (string, error)) err
 	return nil
 }
 
+// CanShareTerminal reports whether the active runner supports pane requests.
+func (chat *Chat) CanShareTerminal() bool {
+	return chat.CanInspectTeam() && chat.c.engine.protocol != claudeProtocol
+}
+
+// SetTerminal is a per-turn grant for the direct GoHand UI only.
+func (chat *Chat) SetTerminal(call func(context.Context, string) (string, error), propose bool) {
+	if !chat.CanShareTerminal() {
+		return
+	}
+	chat.c.pane, chat.c.paneWrite = call, propose
+}
+
 func (chat *Chat) Submit(ctx context.Context, prompt string, report func(Update)) (string, error) {
 	c := chat.c
 	// Keep opted-in diagnostics and private workspaces reachable if the first
@@ -91,7 +129,8 @@ func (chat *Chat) Submit(ctx context.Context, prompt string, report func(Update)
 	run := c.Turn
 	if c.engine != nil {
 		c.pending = chat.takePending
-		defer func() { c.pending = nil }()
+		c.requestAbort = chat.requestAbort
+		defer func() { c.pending = nil; c.requestAbort = nil; chat.requestAbort(nil) }()
 		run = c.submitEngine
 	}
 	answer, err := run(ctx, prompt)
@@ -160,6 +199,56 @@ func (chat *Chat) Queue(s string) {
 	defer chat.mu.Unlock()
 	chat.pending = append(chat.pending, s)
 }
+
+// Steer promotes the entire pending group, preserving order. Only the
+// provider's active request is interruptible, never a tool or the whole turn.
+func (chat *Chat) Steer(text string) bool {
+	chat.mu.Lock()
+	if text != "" {
+		chat.pending = append(chat.pending, text)
+	}
+	if len(chat.pending) == 0 {
+		chat.mu.Unlock()
+		return false
+	}
+	chat.urgent = true
+	abort := chat.abortRequest
+	if abort != nil {
+		chat.interrupted = true
+		chat.abortRequest = nil
+	}
+	chat.mu.Unlock()
+	if abort != nil {
+		abort()
+		return true
+	}
+	return false
+}
+
+// Register for one request only. An explicit steer that arrived while the
+// provider was starting must not have to wait for that response either.
+func (chat *Chat) requestAbort(abort func()) bool {
+	chat.mu.Lock()
+	if abort == nil {
+		interrupted := chat.interrupted
+		chat.abortRequest = nil
+		chat.interrupted = false
+		chat.mu.Unlock()
+		return interrupted
+	}
+	chat.abortRequest = abort
+	urgent := chat.urgent
+	if urgent {
+		chat.interrupted = true
+		chat.abortRequest = nil
+	}
+	chat.mu.Unlock()
+	if urgent {
+		abort()
+	}
+	return false
+}
+
 func (chat *Chat) Pending() int { chat.mu.Lock(); defer chat.mu.Unlock(); return len(chat.pending) }
 
 // QueuePreview snapshots the newest messages and total under the same lock.
@@ -176,8 +265,11 @@ func (chat *Chat) TakeBack() string {
 	chat.mu.Lock()
 	defer chat.mu.Unlock()
 	n := len(chat.pending)
-	if n == 0 {
+	if n == 0 || chat.interrupted {
 		return ""
+	}
+	if n == 1 {
+		chat.urgent = false
 	}
 	s := chat.pending[n-1]
 	chat.pending = chat.pending[:n-1]
@@ -187,6 +279,7 @@ func (chat *Chat) takePending() []string {
 	chat.mu.Lock()
 	defer chat.mu.Unlock()
 	q := chat.pending
+	chat.urgent = false
 	chat.pending = nil
 	return q
 }
@@ -196,6 +289,7 @@ func (chat *Chat) Next() string {
 	if len(chat.pending) == 0 {
 		return ""
 	}
+	chat.urgent = false
 	s := chat.pending[0]
 	chat.pending = chat.pending[1:]
 	return s

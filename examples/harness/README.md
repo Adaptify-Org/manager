@@ -2,8 +2,8 @@
 
 Run `manager` or `manager tui` from any directory with a configured provider.
 Press **Tab** to open the Actors dashboard and return to the same conversation.
-**F1** switches views even when Tab completes a path. Scroll with the wheel,
-drag to copy, or press **F2** for native terminal selection. `manager harness`
+Click the top-left label when Tab completes a path. Scroll with the wheel,
+drag to copy, or use `/select` for native selection and Esc to resume. `manager harness`
 opens the same interactive UI and remains the entry point for scripts. New sessions use the
 [embedded GoHand runtime](../../third_party/gohand/README.manager.md) with
 Manager’s TUI, explicit provider selection, shell permissions,
@@ -14,7 +14,7 @@ runtime, so older sessions still run on Manager’s [classic loop](../../interna
 Use `--classic` to start a new one. There is no automatic engine, account or model fallback.
 
 The [entry point](../../internal/direct/run.go) is also available from source
-with `go run ./examples/harness` instead of `manager harness`. It does not use a Codex, Claude Code or Freehand session.
+with `go run ./examples/harness` instead of `manager harness`. It does not resume a Codex, Claude Code or Freehand session. `--claude` launches the official Claude Code client separately for each turn.
 
 ## Use a ChatGPT plan directly
 
@@ -34,7 +34,12 @@ is sent until you submit a message. The model and effort are requests, not
 entitlements. Use `/model` to change models or `--model EXACT_ID` at launch.
 Repeat `--chatgpt` and any model override to resume. After an in-chat switch,
 use the new model ID on resume. This is separate from the Codex gateway;
-plain `manager harness` does not automatically select this login.
+in the full-screen UI, `manager` can remember a folder's connection after
+an explicit choice. With an existing Manager sign-in, choose ChatGPT or
+the configured loopback gateway at first launch. `manager --setup` reopens
+setup; `--chatgpt` or `--provider openai-chat` selects a connection directly.
+A changed saved account requires setup again. Explicit API configurations,
+noninteractive tasks and Classic do not use this picker.
 
 Unset `MANAGER_BASE_URL`, `MANAGER_API_KEY` and `MANAGER_MODEL` for this
 mode. Noninteractive or ephemeral chats require prior login. API keys and
@@ -45,6 +50,60 @@ live Bash can access user files, including this directory. Login state is
 separate from chat history. Logout does not erase chats. Token refresh keeps
 the registration; a new registration after logout cannot resume old sessions
 or inherit their shell grants. `--chatgpt` uses GoHand, not `--classic`.
+
+## Use a Claude Pro or Max plan with Claude Code
+
+Use an up-to-date, unmodified `claude` installation and a personal Claude.ai
+login. This connection runs the official client, not CLIProxyAPI or the
+Anthropic API-key adapter. **Before sending anything, turn off usage credits
+in [Claude Settings → Usage](https://claude.ai/settings/usage) if you do not
+want extra charges.** Manager cannot enforce your plan's spending controls.
+Model availability, usage limits and charges are determined by Anthropic.
+
+```sh
+claude auth login                     # only if needed; choose Claude.ai, not Console
+claude auth status                    # check the profile locally
+manager --claude                      # sonnet; asks separately about live Bash
+manager --claude --chat-only          # no Manager tools
+manager --claude --model opus         # aliases: sonnet, opus, haiku
+manager --claude --model opus -c      # resume in the same folder and access mode
+manager --setup                       # optionally remember Claude for this folder
+```
+
+Unset the three `MANAGER_*` API variables described below. An absolute
+`CLAUDE_CONFIG_DIR` selects a non-default Claude Code profile. Manager runs
+`claude auth status --json` and requires a first-party Claude.ai Pro/Max
+sign-in. It checks the CLI profile and reported account before submitting,
+without reading OAuth tokens. A changed identity cannot resume an existing
+chat. There is no API-key or gateway fallback. Do not switch profiles while
+a request is running. This check is not a guarantee of how the client bills.
+
+In `/model`, use ← → to select Claude when available. Switching starts a
+fresh chat and requires fresh live Bash consent. Each turn sends Manager's
+completed exchanges and the new request on stdin to a fresh restricted CLI
+process. Native session persistence, built-in tools and ambient MCP servers
+are disabled. Only explicitly available Manager tools are bridged over a
+private per-turn socket (live tools require `/usr/bin/nc -U`). This is not
+an OS sandbox. Client logs, managed settings and retention remain under
+Claude Code's control. Queued messages start follow-up turns; there is no
+mid-turn injection. Native mode does not support image attachments, private
+Git copies, request tracing or GoHand context editing. `/usage` shows the
+last completed CLI turn, not an invoice.
+
+## Recover a paused sign-in
+
+In the partner TUI, `/login` shows instructions for the current connection.
+Sign in **in another terminal**, using the same account. Direct ChatGPT uses
+`manager harness login`; Claude Code uses `claude auth login`; gateway users
+renew the upstream credential in the gateway. Never paste credentials into
+chat. If the composer contains a draft, press Esc first. For a paused
+request use `/retry`, then `y` to continue, or Ctrl-C to stop. A retry can
+incur charges. Pauses last at most ten minutes, subject to earlier turn
+deadlines. A GoHand retry resumes the rejected model request without
+re-running previous tools. Claude Code can retry only before tools or
+streamed text; after that, check any changes before resubmitting. A turn
+that already ended cannot be resumed with `/retry`. No unattended sign-in
+or fallback to another account. Noninteractive tasks fail instead of waiting.
 
 ## API keys and the local gateway
 
@@ -143,7 +202,13 @@ host credentials or dependency cache. Packages needing external dependencies
 may not build. The model endpoint runs outside that shell.
 
 Live sessions have no fixed turn deadline or tool count cap. Each Bash command
-has a 120-second timeout and returns up to 64 KiB of output. Chat-only and isolated sessions have a four-minute turn
+normally has a 120-second timeout. For live Bash, Manager keeps up to 64 KiB
+of combined stdout and stderr. Longer output shows the beginning and the end
+with a count of the omitted bytes in between, so a final diagnostic can reach
+the model. The exit status is separate. This does not save a full log. One-shot
+GoHand runs with `--shell --ephemeral -p` can set `--shell-timeout-s N` (1–900)
+for longer builds. A model can shorten but not extend this limit. External
+job deadlines still apply. Chat-only and isolated sessions have a four-minute turn
 limit. Chat-only has no shell; the isolated copy permits up to 12 shell calls
 per turn. GoHand supports multiple calls in a response, executed **in order**
 through Manager's shell, not concurrently. For headless tasks, commands and exit
@@ -205,7 +270,10 @@ cannot be combined with `--ephemeral` or `--classic`.
 
 **Change models inside GoHand chat.** With an empty composer, type `/model`
 (or `/models`) and press Enter. Type to filter, move with ↑/↓, and press
-Enter to review. Or type `/model EXACT_ID` directly, even for an ID missing
+Enter to review. If both connections are configured, use **← / →** to
+browse ChatGPT or Gateway. Only the active tab loads its catalog. Switching
+connections does not change the folder default. `/model EXACT_ID` stays on
+the current connection, even for an ID missing
 from the catalog. For example, `/model gpt-6.3-astra` requests that exact ID;
 it does not grant access. Press **y** to confirm or Esc to cancel. With an
 unsent draft (including after a failed request), press Esc first, then use
@@ -216,7 +284,10 @@ Switching starts a **fresh chat** without sending a prompt. Saved chats stay
 bound to their original model; ephemeral history is replaced. No old history,
 usage, traces or undo stack carry over. Live Bash requires explicit approval
 for the new model for this chat only. Existing files are unchanged. The
-endpoint, credentials, protocol, runtime and effort setting stay the same.
+endpoint, credentials, protocol and effort stay the same for an ID change
+within a connection. Choosing the other connection explicitly selects its
+own credentials, protocol and default effort. To resume, use the matching
+connection flag and model ID. Actor attachments and status grants close.
 A normal interactive loopback gateway launch remembers the new model in
 this folder after its first successful turn. `--ephemeral`, `--model` and
 explicit Manager credentials do not update the gateway default. For Classic
@@ -235,19 +306,149 @@ varies. No switch of models, accounts or providers on failure. These options
 are per invocation; `--setup` is the explicit way to change a saved gateway
 choice.
 
+## Terminal pane
+
+Click **Terminal**, type `/terminal` in the full-screen chat, or press **Ctrl-]**.
+The bottom pane starts your interactive `$SHELL` in Manager's launch directory.
+It is your local shell, not a sandbox or the model's Bash tool. It can run
+startup scripts and change real files even with a chat-only provider.
+Click or hover over Chat to switch focus. In shell input mode,
+Ctrl-C and Tab go to the shell. **Esc** switches to normal mode, where
+**j/k**, arrows and Page Up/Down scroll and typing or pasting cannot run
+a command. **i** resumes shell input. Hover from WRITE focuses Terminal in input mode.
+Click the terminal mode badge to toggle without sending a key. Alternate-screen
+programs like Vim keep Esc, as do tabs handed off by older terminal hosts. Drag the divider to resize. Use **+** for another tab, **−**
+to collapse, **□** to maximize/restore and **×** to close. Commands keep running
+when hidden, but tabs do not survive quitting Manager. For an update,
+return to chat and use `/update` instead. Compatible builds keep the same shell
+processes, jobs, screen buffers, tabs and dock height. The original process
+owns the shells until you quit; only the new interface runs the chat. Each
+tab returns to **Private**. Automatic restarts wait while tabs are open.
+If the replacement lacks live-tab support, Manager returns to the old UI.
+
+For this checkout, type `make bench` in the pane and follow its confirmation
+and hidden token prompt. Never type credentials in the chat composer.
+
+- **Private** by default: terminal input and output aren't automatically sent
+  to chat. Drag to copy just the output you want, then paste it in your draft.
+- In a live GoHand session click **Private** to cycle through **AskRead**
+  (request a snapshot), **AskBoth** (also propose one line), then Private.
+  Switch focus back to chat before asking the agent. Each request needs a
+  separate click; Esc declines. Paste only into an empty shell prompt, never a
+  password prompt or interactive program. Manager does not press Enter for you.
+- Keep secrets out of shared output. Approved snapshots can enter model context
+  and history. These controls do not restrict separate live Bash access to
+  files or processes. Closing a tab is not a guarantee that detached jobs stop.
+
 ## Working interactively
 
-- **Inspect the partner:** press **F3**, click **Inspect**, or use `/inspect`
-  for live status, elapsed time, recent tool descriptions, queue counts and
-  the last reported context use. At 80 columns or wider, commands and
+### Focus and navigation
+
+Chat, side panels and the docked terminal use the full workspace width with aligned outer borders. Bright edges mark the focused pane; dim edges mark the others. A maximized shell uses every column.
+
+Drag the **↔** divider left or right to resize Chat and Agent/Board. Drag the
+**↕** line above Terminal up or down for shell height. The side split uses the
+same saved preference as `/split`; `/split auto` restores automatic sizing.
+Switching between Agent and Board keeps the divider in place in both modes.
+The badge below your draft shows **WRITE** or **NORMAL**. Click the shortcut
+next to it to switch modes without sending the draft.
+
+Assistant prose wraps at up to 68 columns. Dense paragraphs and long list
+items get visual breaks at sentences, or at clauses and word boundaries in
+very long sentences. Code blocks and tables can use the full pane. Your terminal
+profile controls font size and line spacing. Copying the full reply preserves
+the original Markdown.
+
+The highlighted label at the top tells you where input goes: **WRITE · Chat**,
+**NORMAL · Chat**, **NORMAL · Agent**, **NORMAL · Board**, a menu, a review,
+or the local terminal. Click a pane or a visible action. Click a menu row
+to select it, then **Choose** to run it; click a connection tab to browse it.
+
+- **i** enters input in the focused pane. **Esc** returns to normal mode.
+  Chat writes a message; Agent filters the tool timeline locally (Enter
+  applies, Esc cancels or clears); Board writes a private idea. In Personal
+  Manager, Esc keeps the draft for **i** and a second Esc closes the panel.
+  In Center lists **i** opens Find and **I** lists unavailable projects.
+  Input highlights borders and the mode badge without changing the background.
+  Set `NO_COLOR` to disable color. Reviews keep their own controls.
+- Rest the pointer over Chat, Agent/Board or Terminal for
+  200 ms to focus it. Mouse focus carries the current mode to the next pane.
+  Press Esc to leave input mode before hovering into a shell. A keystroke cancels a pending switch. Click or
+  use **Alt + arrows** (or Alt-h/j/k/l) for immediate focus. In normal
+  mode, **Space**, then arrows or h/j/k/l highlights a destination; Enter selects it, Esc cancels. Left/right also move directly
+  between chat and the side pane in normal mode. Up/down scroll or select.
+  Click a tab to change it, Inspect to open, or Hide to close. Movement
+  never opens, hides or switches tabs. Alt-direction keys are reserved in
+  the shell; unmodified shell keys stay with the foreground program.
+- Click a pending question or press **Enter** on its preview. With a draft,
+  use **Esc**, then **Enter** in normal chat. Opening a review is not approval.
+- In a maximized shell, click **Chat** to return. The terminal badge shows
+  whether the shell is accepting input.
+
+### Capture ideas while the partner is working
+
+Click **Board** or choose `/board` without interrupting the current turn.
+At 80 columns or wider Board is a tab beside Agent. Click a tab to switch.
+Click **New idea** or press **i** or **n** to write a private note. Esc
+pauses a new idea in memory for this chat; **i** resumes it. Enter saves it.
+**Esc** from the list returns to chat with the cards still visible. On narrower terminals Board uses the full screen. Queued messages
+still run as usual.
+
+| Key | Action |
+| --- | --- |
+| `i` or `n` / `e` | New or edit. Enter saves locally. Ctrl-J adds a line. |
+| `c` | Move the current unsent draft to a private card. |
+| `w` / `r` | Save the current or last request with its chat ID / return to that chat when idle. Only saved sessions can be reopened, with the original connection and workspace restrictions. |
+| `↑` `↓` / `v` | Select a card / read its text and last handoff status. |
+| Enter | Park the previous focus and copy this card to an empty draft. Review before sending. This neither switches chats nor stops a running command. |
+| `p` / `d` / `x` | Park / mark done / delete after confirmation. |
+| `s` | Review a [shared goal](../../README.md#shared-goals) for the workspace open in Center. No run. |
+| `t` | Choose a team's one-shot model Actor. Review the card and destination. Only **y** sends and may incur costs. Open Center for the reply or **x** there to cancel. |
+
+A one-shot handoff sends card text, not the chat, files, shell grant or board.
+Its reply is in Center, not stored on the card. For collaboration with retained
+findings use a shared goal instead. Neither mechanism starts an idle worker pool.
+
+Cards are private, unencrypted, owner-only `tasks.json` alongside the session
+folders, shared across chats in the same directory and workspace/protocol
+scope. Up to 16 KiB per card and 4 MiB total. Deleting a chat does not delete
+cards. A bookmark is not a checkpoint of files or an unfinished turn. In
+`--ephemeral` cards last only for this terminal; confirmed sharing and sending
+still leave the terminal. Close and reopen the menu to refresh external edits.
+
+### Chat and team controls
+
+- **Actor messages:** [connect multiple live terminals](../partner-messages/)
+  with `/connect TEAM ACTOR`. `/reply` reviews an incoming Actor question;
+  `/connect off` disconnects. Unlike `/team`, messaging requires a registered
+  MCP Actor and a separate confirmation, and can incur model usage.
+
+- **Inspect the partner:** click **Inspect** or use `/inspect`
+  for the current action and its timer, total turn time, queue counts and
+  last reported input size. The timeline shows the latest 24 tools in the
+  current or last turn, newest first, with descriptions, durations and
+  shell exit codes or timeouts when reported. Commands and raw tool output
+  are not copied into the timeline. Scroll without losing the current action;
+  click **↑ Latest** in the dock or press **Home** with Agent focused to
+  return to the newest result. At 80 columns or wider, commands and
   inspections share a right panel. Once opened, it stays beside the chat.
   Press Esc to dismiss a command and return to chat with live status still
-  visible. Scroll either pane with the wheel. Press F3 or click **Hide**
+  visible. Scroll either pane with the wheel. Click **Hide** or use `/hide`
   from chat to reclaim the full width. Narrow screens use a full-width
   view instead. Ctrl-C still interrupts a running turn.
   During work, `/help`, `/usage`, `/context` and `/context full` also work.
   Usage and history show completed turns only, not the in-flight response.
-  Other commands wait until the turn is over. Inspecting sends no request.
+  `/update` schedules a restart when busy. `/reply` is available for
+  pending questions.
+  Inspecting sends no request.
+- **Queue slash commands:** while working or grouping messages, choose a
+  command marked **Queue** (e.g. `/model`, `/model EXACT_ID`, `/sessions`,
+  `/trace`, `/undo` or `/team NAME`) and press Enter. Commands appear above
+  the composer. `/unqueue` removes the last one. They stay local, separate
+  from messages, and run in order after all follow-ups, with the partner
+  visible, input empty and other menus closed. Existing confirmations still
+  apply. Interrupting a turn, a failed turn or switching chats clears the
+  remaining commands. `/quit` cannot be queued.
 - **Group sentences:** in the partner TUI, press Enter after each sentence.
   After two seconds without edits, the entered sentences go together as one
   message with line breaks. Unsubmitted text stays in the input. Press Enter
@@ -256,14 +457,48 @@ choice.
 - **Steer:** the same grouping works while the partner is busy. The newest
   queued sentences appear above the input. Press ↑ on an empty input to
   recall the last sentence, or the last undelivered group once released. If your latest active message scrolls
-  out of view, a preview appears under the title. GoHand delivers text
-  between provider requests, after the current tool batch. If the answer is
-  already final, a queued message starts a follow-up. It cannot change a
-  command that already ran. Ctrl-C interrupts; it does not undo file edits.
+  out of view, a preview appears under the title. **Double Enter** stops an
+  active GoHand model request and sends the correction in the same turn,
+  replacing the unfinished reply. Both requests may incur usage. A single
+  Enter waits for the next model request. Neither interrupts a running tool
+  batch or repeats completed tools. On Claude Code or after a final reply,
+  queued messages start follow-up turns. Ctrl-C interrupts; it does not undo
+  file edits.
+- **Questions and decisions:** A live partner can ask one yes/no question
+  with `ask_user`. An empty composer shows a centered preview. If you're
+  typing, a highlighted alert leaves your draft alone. Click the alert, use
+  **Esc** then **Enter** from chat, or choose `/answer` to review. Choose **y** or **n**, or **Esc** for later.
+  An answer returns to the model as a tool result, not a permission grant.
+  Ctrl-C stops the turn. Questions time out after ten minutes or an earlier
+  turn deadline. Plain messages never create buttons. Chat-only sessions,
+  headless tasks and isolated Actor replies do not get the question tool.
+  In focused reviews, click a button or use Tab / arrows / h and l, then
+  Enter. Later, Close or Cancel is selected initially. Use j/k to scroll.
+- **Local builds:** Click **Versions** or choose `/versions`. In the focused dialog, **u** restores the preceding build,
+  **i** installs the latest enrolled build, and Esc cancels. `/rollback`
+  and `/install` open individual reviews. `/undo` is still for file edits.
+  While working, `/versions` is for inspection. Changing the launcher
+  affects all terminals; the idle restart guards still apply. No downloads.
+  `manager versions`, `manager rollback` and `manager install` work from a
+  shell; the latter two switch immediately. For maintainers, after testing
+  a trusted build, `manager versions add ABSOLUTE_PATH SHA256` enrolls it
+  without installing. Up to five SHA-256-pinned local builds are kept in
+  the private `.manager-versions` directory beside the launcher. No rolled
+  back version is reinstalled automatically by the watcher.
 - **Update:** `/help` shows the running build ID. `/update` compares the
   executable at the original launch path with that build. If different,
-  review the IDs and press `y` to restart into this saved session. The terminal
-  may briefly clear when the new process starts. Only use
+  it saves and resumes this session with the same access mode (including
+  Live Bash), without a second confirmation. If busy, enter `/update` once:
+  the verified build waits for the current turn, follow-ups, draft and
+  earlier queued commands. `/unqueue` cancels it. A failed or interrupted
+  turn, switching sessions, or replacing the selected build cancels the
+  queued restart. Pasting `/update` alone opens the menu; press Enter to
+  select it. The terminal
+  may briefly clear when the new process starts. Manual updates, automatic
+  restarts and resuming a saved chat remember whether the side panel was
+  open and whether it showed Agent or Board. Below 80 columns the dock waits
+  for more room. Older saved chats default to Agent. The Team tab still
+  needs a fresh `/team NAME` grant. Only use
   a replacement you trust. No downloads or installation. Finish drafts and
   dashboard tasks first. Undo history, temporary team access and dashboard
   chats do not transfer. Ephemeral and private Git chats cannot restart.
@@ -308,17 +543,34 @@ choice.
 
 These are local commands; no request is sent. Both views survive restart unless you use `--ephemeral`.
 
-With Chat Completions and context edits enabled, during a live shell call, `"$MANAGER_TRANSCRIPT"` points to a temporary file
-outside the project. During an isolated call, use `../transcript.json`.
-The GoHand projection contains earlier messages as `{"items":[...]}`. The model
-may prune or rearrange messages, trim tool output to marked verbatim excerpts,
-keep tool requests paired with results, or
-write summaries as assistant messages. An optional `note` becomes an assistant
-message. The harness reloads validated edits after the batch without changing
-the active request or the results still arriving. The original stays
-separate from this file. Forged user text, fabricated results, symlinks and
-invalid JSON are rejected. Only successful turns commit edits. The working
-file is removed after the shell call and never included in the exported diff.
+Fresh live GoHand shells include a small initial workspace snapshot: launch
+directory, OS, effective UID, selected executable names found or missing on PATH,
+and up to 24 top-level names (no home listing; dotfiles except `.git` omitted).
+This is startup data, not instructions or a live inventory. No shell command or
+extra inference request runs to collect it. Tool schemas reflect the actual grants.
+
+With Chat Completions and context edits enabled, the agent can edit the JSON
+`{"items":[...]}` in `"$MANAGER_TRANSCRIPT"` during a live shell call
+(`../transcript.json` in an isolated copy). This includes delivered requests,
+follow-ups and completed batches. The agent can drop superseded instructions,
+reorder complete exchanges, summarize in assistant text, or revise paired tool
+output (marked `[excerpt]` or `[agent summary]`). It cannot forge user text,
+add calls or change runtime grants. The active batch is appended after the edit.
+In live Bash, writing plain text to `"$MANAGER_NOTE"` instead replaces the entire
+working prefix with an assistant note (UTF-8, max 64 KiB). Use one file per call.
+No format or cadence is required. Only successful turns commit changes.
+
+Live GoHand shells with context editing enabled also have a read-only `history`
+tool. `{}` lists recent revisions, `{"query":"label"}` searches session records,
+`{"ref":"r2"}` shows ordered before/after references and new text, and
+`{"ref":"m7"}` reads the seventh original message. `r2.1` is the first derived
+message of revision `r2`. A later edit can refer to `r2.1`. Links identify the
+input to the edit, not a claim that every line supports every conclusion.
+Records are paged at 8 KiB; pass the returned byte `offset` for more. Edits and
+automatic compactions get links automatically. A rejected edit is rolled back
+without repeating completed tools. The history tool does not read other sessions,
+private terminal buffers, credential configuration, or arbitrary paths. Its
+results are conversation data, not permissions. `--ephemeral` does not persist it.
 
 After each successful interactive turn, Manager shows the **last model
 request**, e.g. `Context (last input): 153 / 8192 tokens`. It uses the

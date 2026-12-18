@@ -29,7 +29,10 @@ const usage = `Manager registers Actors and runs their Processes.
 
 Everyday
   manager [tui] [options]                       partner chat · Tab for command center
-  manager [-c | --chatgpt | --model ID | --chat-only]
+  manager [-c | --chatgpt | --claude | --model ID | --chat-only]
+  manager versions [add ABSOLUTE_PATH SHA256]  list or enroll a verified local release
+  manager install | rollback                  latest or previous local release
+  manager auto-update on|off|status             idle partner restarts after local installs
   manager harness [options]                     same partner, also supports scripts
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
@@ -38,7 +41,8 @@ Everyday
   manager center [ACTOR PROJECT WORKSPACE_ID]   interactive command center
   manager -p TEAM center ACTOR [WORK_PROJECT]   open partner chat
   manager board ACTOR PROJECT WORKSPACE_ID [needs | need SCOPE | answer ID | resolve ID] [--json]
-    need and answer read one line from stdin
+  manager board ACTOR PROJECT WORKSPACE_ID [goals | goal SCOPE | park ID | reopen ID | done ID | forget ID] [--json]
+    need, answer and goal read one line from stdin
   manager session ACTOR [--detach | --resume ID | --close ID] [--json]
   manager down
   manager ps [-a] [--check] [--details] [-q | --json] [--filter FIELD=VALUE]
@@ -216,7 +220,7 @@ func partnerArgs(args []string) ([]string, bool) {
 	}
 	name, _, _ := strings.Cut(args[0], "=")
 	switch name {
-	case "-c", "--continue", "--resume", "--chatgpt", "--model", "--provider", "--chat-only", "--shell", "--setup", "--ephemeral":
+	case "-c", "--continue", "--resume", "--chatgpt", "--claude", "--model", "--provider", "--chat-only", "--shell", "--setup", "--ephemeral":
 		return args, true
 	}
 	return nil, false
@@ -224,6 +228,15 @@ func partnerArgs(args []string) ([]string, bool) {
 
 // Run dispatches one command using the arguments after the executable name.
 func Run(args []string) error {
+	if len(args) > 0 && args[0] == terminalUICommand {
+		return runTabUI(args[1:])
+	}
+	if len(args) > 0 && (args[0] == "versions" || args[0] == "rollback" || args[0] == "install") {
+		return versionsCommand(args)
+	}
+	if len(args) > 0 && args[0] == "auto-update" {
+		return autoUpdateCommand(args[1:])
+	}
 	if len(args) > 0 && args[0] == "harness" {
 		return runPartner(args[1:])
 	}

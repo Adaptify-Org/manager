@@ -13,8 +13,11 @@ import (
 
 // Store is auth.json: {"active": <subject>, "accounts": {<subject>: record}}, plus a stable per-install host ID.
 type Store struct {
-	Root string
-	Path string
+	// Preserve a Manager registration on a rejected refresh, but never
+	// preserve its bearer tokens or treat it as an active login.
+	Manager bool
+	Root    string
+	Path    string
 }
 
 // NewStore opens the store under root, or under Home() when root is empty.
@@ -262,6 +265,9 @@ func (s *Store) AccessToken(forceRefresh bool, timeout time.Duration) (string, e
 				code := ErrorCode(decodeReplace(he.Body))
 				if TerminalRefreshErrors[code] {
 					clearTokens(acct)
+					if s.Manager {
+						acct.Set("manager_renewal", true)
+					}
 					if err := s.Save(data); err != nil {
 						return err
 					}

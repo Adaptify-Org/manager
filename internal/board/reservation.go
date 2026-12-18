@@ -44,6 +44,7 @@ func (s *State) reserve(process string, in Input) (Mark, error) {
 			return Mark{}, errors.New("scope_busy")
 		}
 	}
+	claim.GoalID = ""
 	claim.Kind, claim.Scope, claim.At = "reserved", scope, time.Now().UTC()
 	s.Reservations = append(s.Reservations, claim)
 	s.record(claim)

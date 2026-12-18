@@ -152,12 +152,13 @@ func (chat *Chat) Switch(id string, fork bool) error {
 		return err
 	}
 	chat.c.actorStatus = nil
+	chat.c.messaging = nil
 	chat.ID = chat.c.session.id
 	return nil
 }
 
 func (c *conversation) configureSwitch(o options, base, key string) {
-	c.switchModel = func(id string) error { return c.startModel(o, base, id) }
+	c.launch, c.bindingBase = o, base
 	c.switchTo = func(target string, fork bool) error {
 		if o.repo != "" {
 			return errors.New("private workspace: reopen with --resume ID and the same workspace flags")

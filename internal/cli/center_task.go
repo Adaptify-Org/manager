@@ -17,6 +17,7 @@ import (
 // never to status rows, history or a board note. Only y dispatches it.
 // Satisfies: S2.7.2.
 type centerTask struct {
+	onFinish                           func(string)
 	destination, prompt, status, reply string
 	scroll                             int
 	cancel                             context.CancelFunc
@@ -77,7 +78,10 @@ func (c *center) startTask() {
 func (t *centerTask) stopAndWait() {
 	if t.done != nil {
 		t.cancel()
-		<-t.done
+		response := <-t.done
+		if t.onFinish != nil {
+			t.finish(response)
+		}
 	}
 }
 
@@ -86,6 +90,10 @@ func (t *centerTask) finish(response runtime.TaskResponse) {
 		t.cancel()
 	}
 	t.done, t.prompt, t.status, t.scroll = nil, "", response.Status, 0
+	if t.onFinish != nil {
+		t.onFinish(t.status)
+		t.onFinish = nil
+	}
 	if response.Error != "" {
 		t.reply = response.Error
 		return
@@ -137,5 +145,5 @@ func (c *center) drawTask(put func(int, tcell.Style, string), accent tcell.Style
 	for i, line := range lines[t.scroll:min(len(lines), t.scroll+c.pageSize)] {
 		put(3+i, tcell.StyleDefault, line)
 	}
-	put(height-2, accent, hint)
+	put(height-2, accent.Underline(true), hint)
 }

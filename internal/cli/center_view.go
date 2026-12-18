@@ -31,6 +31,7 @@ func line(s tcell.Screen, x, y, width int, style tcell.Style, text string) {
 }
 
 func (c *center) draw(s tcell.Screen) {
+	c.controls = c.controls[:0]
 	s.Clear()
 	s.HideCursor()
 	defer s.Show()
@@ -39,8 +40,7 @@ func (c *center) draw(s tcell.Screen) {
 		line(s, 0, 0, w, tcell.StyleDefault, "Resize to 38 × 11 or larger")
 		return
 	}
-	width := min(108, w-4)
-	x := (w - width) / 2
+	x, width := c.contentBounds(w)
 	normal := tcell.StyleDefault
 	bold := normal.Bold(true)
 	accent := bold
@@ -51,11 +51,34 @@ func (c *center) draw(s tcell.Screen) {
 	}
 	put := func(y int, style tcell.Style, text string) { line(s, x, y, width, style, text) }
 	if c.chat != nil {
+		if box := c.chat.dialog(); box.title != "" {
+			// Keep the existing dock behind the question, not another inspection pane.
+			v := c.chat.inspect
+			c.chat.inspect = nil
+			c.drawChat(s, put, accent, warning, x, width, h)
+			c.chat.inspect = v
+			c.controls = nil
+			c.drawDialog(s, box)
+			return
+		}
 		c.drawChat(s, put, accent, warning, x, width, h)
+		if c.chat.previewQuestion() {
+			c.drawQuestionPreview(s)
+		}
 		return
 	}
 	if c.task != nil {
 		c.drawTask(put, accent, width, h)
+		if c.task.done != nil {
+			c.control(x, h-2, "x cancel", "x")
+		} else if c.task.prompt != "" {
+			c.control(x, h-2, "y send", "y")
+			c.control(x+9, h-2, "Esc edit", "Esc")
+			c.control(x+20, h-2, "q discard", "q")
+		} else {
+			c.control(x, h-2, "h back", "h")
+			c.control(x+9, h-2, "q close", "q")
+		}
 		return
 	}
 	if c.help {
@@ -70,7 +93,9 @@ func (c *center) draw(s tcell.Screen) {
 		if c.pageSize < len(centerHelp) {
 			footer = fmt.Sprintf("j/k scroll   %d/%d   ? close", c.helpScroll+1, len(centerHelp)-c.pageSize+1)
 		}
-		put(h-2, accent, footer)
+		put(h-2, accent.Underline(true), footer)
+		c.control(x, h-2, "? close", "Esc")
+		c.control(x+9, h-2, "h back", "Esc")
 		return
 	}
 	title := "Actors"
@@ -111,7 +136,16 @@ func (c *center) draw(s tcell.Screen) {
 		put(3, normal, fmt.Sprintf("%d actors   %d working   %d waiting", len(c.rows), busy, waiting))
 	}
 	if c.client == nil && !c.issues && !c.detail && c.filter == "" && len(c.unavailable) > 0 {
-		put(3, normal, fmt.Sprintf("%d actors   i  %d unavailable projects", len(c.rows), len(c.unavailable)))
+		prefix := fmt.Sprintf("%d actors   ", len(c.rows))
+		label := fmt.Sprintf("I  %d unavailable projects", len(c.unavailable))
+		put(3, normal, prefix+label)
+		if c.editor == nil && !c.confirm {
+			c.control(x+len(prefix), 3, label, "I")
+		}
+	}
+	if !c.detail && c.editor == nil && c.filter == "" && !c.confirm && c.problem == "" {
+		line(s, x+width-6, 4, 6, normal.Underline(true), "i Find")
+		c.control(x+width-6, 4, "i Find", "i")
 	}
 	top, bottom := 5, h-3
 	if c.filter != "" && !c.detail {
@@ -119,7 +153,7 @@ func (c *center) draw(s tcell.Screen) {
 	}
 	if c.problem != "" {
 		put(top, warning, c.problem)
-		put(h-2, accent, "Esc back   q quit")
+		c.controlsRow(put, x, h-2, width, "Esc back", "Esc", "q quit", "q")
 		return
 	}
 	if c.notice != "" {
@@ -155,7 +189,7 @@ func (c *center) draw(s tcell.Screen) {
 	} else if len(c.rows) == 0 {
 		empty := "No actors. Register a team with manager up."
 		if c.client != nil {
-			empty = []string{"No open needs. Press n to ask.", "No active claims.", "No recent notes."}[c.tab]
+			empty = []string{"No open needs. Press n to ask.", "No work yet. Press o to add a goal.", "No recent notes."}[c.tab]
 		}
 		if c.issues {
 			empty = "No unavailable projects."
@@ -211,9 +245,23 @@ func (c *center) draw(s tcell.Screen) {
 	for _, hint := range strings.Split(c.hints(width), "  ") {
 		hint = strings.TrimSpace(hint)
 		key, rest, _ := strings.Cut(hint, " ")
-		line(s, x+offset, h-2, width-offset, accent, key)
+		if offset >= width {
+			break
+		}
+		if (len(key) == 1 || key == "Enter" || key == "Tab" || key == "Esc" || key == "gt") && offset+runewidth.StringWidth(hint) <= width {
+			action := key
+			if action == "gt" {
+				action = "Tab"
+			}
+			c.control(x+offset, h-2, hint, action)
+			line(s, x+offset, h-2, width-offset, accent.Underline(true), key)
+		} else {
+			line(s, x+offset, h-2, width-offset, accent, key)
+		}
 		offset += runewidth.StringWidth(key) + 1
-		line(s, x+offset, h-2, width-offset, normal, rest)
+		if offset < width {
+			line(s, x+offset, h-2, width-offset, normal, rest)
+		}
 		offset += runewidth.StringWidth(rest) + 2
 	}
 }
@@ -221,16 +269,21 @@ func (c *center) draw(s tcell.Screen) {
 func (c *center) hints(width int) string {
 	if c.editor != nil {
 		switch c.action {
-		case "Answer", "Question":
+		case "Answer", "Question", "Goal":
 			return "Enter post as @user   Esc cancel"
 		case "Task":
 			return "Enter review   Esc cancel"
+		case "Workspace ID":
+			return "Enter continue   Esc cancel"
 		case "Find":
 			return "Enter filter   Esc cancel"
 		}
 		return "Enter continue   Esc cancel"
 	}
 	if c.confirm {
+		if c.selected().goal {
+			return c.action + " goal?   y yes   Esc no"
+		}
 		return "Resolve?   y yes   Esc no"
 	}
 	if c.pendingG {
@@ -243,9 +296,15 @@ func (c *center) hints(width int) string {
 		return "l view   h back   / find   ? help"
 	}
 	if len(c.selected().workProjects) > 0 {
+		if c.detail {
+			return "h back  w work chat  b board  ?"
+		}
 		return "w work chat  b board  l view  ?"
 	}
 	if c.detail {
+		if c.selected().goal {
+			return "h back  P park  D done  O reopen  X forget"
+		}
 		if c.selected().canRun {
 			if c.selected().canOpen {
 				return "c chat  t task  b board  h back  ?"
@@ -262,7 +321,7 @@ func (c *center) hints(width int) string {
 	}
 	if len(c.rows) == 0 {
 		if c.client != nil {
-			return "c chat   Tab   t task   n ask   ?"
+			return "Tab  o goal  n ask  c chat  ?"
 		}
 		if c.filter != "" {
 			return "h clear   ? help   q quit"
@@ -271,7 +330,7 @@ func (c *center) hints(width int) string {
 	}
 	keys := "j/k move   l view   / find   ? help   q quit"
 	if c.client != nil {
-		keys = "gt tabs   c chat   t task   n ask   / find   h back   ? help   q quit"
+		keys = "gt tabs   o goal   c chat   t task   n ask   / find   h back   ? help   q quit"
 	} else if c.selected().canRun {
 		keys = "j/k move   l view   c chat   t task   / find   ? help   q quit"
 		if c.selected().canOpen {
@@ -284,7 +343,7 @@ func (c *center) hints(width int) string {
 		return keys
 	}
 	if c.client != nil {
-		return "gt tabs  c chat  t task  n ask  ?"
+		return "gt tabs  o goal  c chat  n ask  ?"
 	}
 	if c.selected().canRun {
 		if c.selected().canOpen {
@@ -334,21 +393,21 @@ func wrapCenter(text string, width int) []string {
 var centerHelp = [][2]string{
 	{"j k   ↓ ↑", "Move or scroll"},
 	{"Mouse", "Wheel scroll · drag to copy"},
-	{"F2", "Toggle terminal selection"},
 	{"p", "Resume saved Actor chat"},
 	{"h l", "Back / open"},
 	{"gg G", "First / last"},
 	{"5j  3G", "Down 5 / go to 3"},
 	{"Ctrl-d/u", "Half page down / up"},
-	{"/", "Filter current list"},
+	{"i /", "Filter current list"},
 	{"b", "Open actor board"},
-	{"i", "Unavailable projects"},
+	{"I", "Unavailable projects"},
 	{"c", "Chat / resume"},
 	{"w", "Private work chat"},
 	{"t", "Draft task · y to send"},
 	{"x", "Cancel running task"},
 	{"gt gT", "Next / previous tab"},
 	{"n", "Ask on board"},
+	{"o", "Share a goal on Work"},
 	{"a r", "Answer / resolve need"},
 	{"Enter Esc", "Open / back"},
 	{"? q", "Help / quit"},
@@ -361,5 +420,5 @@ func (c *center) boardTabs() []string {
 			n++
 		}
 	}
-	return []string{fmt.Sprintf("Needs %d", n), fmt.Sprintf("Work %d", len(c.view.Claims)), fmt.Sprintf("Recent %d", len(c.view.Notes))}
+	return []string{fmt.Sprintf("Needs %d", n), fmt.Sprintf("Work %d", len(c.view.Claims)+len(c.view.Goals)), fmt.Sprintf("Recent %d", len(c.view.Notes))}
 }

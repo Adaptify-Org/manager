@@ -188,13 +188,22 @@ func (m messenger) Board(in board.Input) (string, error) {
 // access to this board. Keep it off both the model and application MCP APIs.
 // Satisfies: S1.7.4.
 func (b *Inbox) OperatorNeed(address InboxAddress, scope string, in board.Input) (board.Mark, error) {
+	return b.operatorMark(address, func(state *board.State) (board.Mark, error) { return state.Operator(scope, in) })
+}
+
+// OperatorGoal uses the same pinned board access as an operator question.
+func (b *Inbox) OperatorGoal(address InboxAddress, action, target string, p board.Proposal) (board.Mark, error) {
+	return b.operatorMark(address, func(state *board.State) (board.Mark, error) { return state.OperatorGoal(action, target, p) })
+}
+
+func (b *Inbox) operatorMark(address InboxAddress, change func(*board.State) (board.Mark, error)) (board.Mark, error) {
 	var result board.Mark
 	err := b.locked(address, func(r *Registry, box mailbox) error {
 		state, err := b.host.loadBoard(r, box.board)
 		if err != nil {
 			return err
 		}
-		result, err = state.Operator(scope, in)
+		result, err = change(state)
 		if err != nil {
 			return err
 		}
@@ -204,4 +213,31 @@ func (b *Inbox) OperatorNeed(address InboxAddress, scope string, in board.Input)
 		return nil
 	})
 	return result, err
+}
+
+// BoardSnapshot is for passive terminal display. Recheck the pinned grants,
+// but never replay notifications, change a watch or advance an inbox cursor.
+func (b *Inbox) BoardSnapshot(address InboxAddress) (board.View, error) {
+	var v board.View
+	err := b.locked(address, func(r *Registry, box mailbox) error {
+		if box.board == "" {
+			return noBoard
+		}
+		s, err := board.Read(filepath.Join(b.host.home, box.board))
+		if err != nil {
+			return noBoard
+		}
+		s.Reconcile(func(id string) (string, time.Time) {
+			for i := len(r.Processes) - 1; i >= 0; i-- {
+				p := r.Processes[i]
+				if p.ID == id {
+					return p.Status, p.Started
+				}
+			}
+			return "", time.Time{}
+		})
+		v, err = s.Inspect("", &board.Watch{}, board.Input{})
+		return err
+	})
+	return v, err
 }

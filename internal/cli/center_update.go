@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
-
-	"manager/internal/direct"
 )
 
 // Capture the original build before a later install replaces its directory
@@ -79,23 +77,14 @@ type partnerRestart struct {
 
 func (*partnerRestart) Error() string { return "restart Manager" }
 
-func runPartner(args []string) error {
-	err := direct.RunUI(args, harnessScreen)
-	var restart *partnerRestart
-	if !errors.As(err, &restart) {
-		return err
-	}
-	// RunUI has restored the terminal and released the session lock. Do not
-	// spawn a second writer, leave a waiting process or replay a prompt.
-	if err := restart.build.verify(); err != nil {
-		return err
-	}
-	path := restart.build.path
-	return syscall.Exec(path, append([]string{path}, restart.args...), os.Environ())
-}
-
-func (ch *centerChat) checkUpdate(editing bool) error {
+func (ch *centerChat) checkUpdate() error {
 	d := ch.direct
+	if d.queuedUpdate != nil {
+		return errors.New("Update already queued · /unqueue to cancel")
+	}
+	if d.stopping {
+		return errors.New("Turn stopping · update cancelled")
+	}
 	next, err := readPartnerBuild(d.build.path)
 	if err != nil {
 		return err
@@ -103,23 +92,40 @@ func (ch *centerChat) checkUpdate(editing bool) error {
 	if next == d.build {
 		return fmt.Errorf("Already running installed build %s", next.id())
 	}
+	if ch.pendingTurn() || len(d.commands) > 0 || ch.draft.GetTextLength() != 0 || d.session.Pending() != 0 || d.question != nil {
+		// The worker still owns the session. Authorize this exact executable
+		// now, but checkpoint only after the turn and all follow-ups commit.
+		if len(d.commands) >= maxQueuedCommands {
+			return errors.New("Command queue full · /unqueue removes the last command")
+		}
+		d.queuedUpdate = &next
+		d.commands = append(d.commands, "update")
+		return nil
+	}
+	return ch.resumeInstalled(next)
+}
+
+func (ch *centerChat) resumeInstalled(next partnerBuild) error {
+	d := ch.direct
 	if err := ch.restartReady(); err != nil {
 		return err
 	}
-	if _, err := d.session.RestartArgs(); err != nil {
+	// Selecting /update is the restart request. Check the same build again
+	// before saving and again before starting the replacement UI.
+	if err := next.verify(); err != nil {
 		return err
 	}
-	d.inspection = fmt.Sprintf("Running:   %s\nInstalled: %s\n\nRestart with the installed build and resume this chat?\n%s · %s\n\nUndo history, temporary team access and dashboard chats will close. No download or installation.", d.build.id(), next.id(), d.session.Model, d.session.Mode)
-	if d.session.Mode == "Live Bash" {
-		d.inspection += "\nConfirm to allow live Bash again for this chat."
-	}
-	ch.inspect = &signatureView{page: "context", wasEditing: editing, update: &next}
-	ch.editing = false
-	return nil
+	return d.prepareRestart(next)
 }
 
 func (ch *centerChat) restartReady() error {
 	d := ch.direct
+	if ch.pausedIdea != nil {
+		return errors.New("Finish Board draft before updating · Board → i")
+	}
+	if len(d.commands) > 0 {
+		return errors.New("finish queued commands before updating")
+	}
 	if ch.run != nil || len(d.batch.parts) > 0 || ch.draft.GetTextLength() != 0 {
 		return errors.New("finish or save your message before updating")
 	}
@@ -136,21 +142,16 @@ func (ch *centerChat) restartReady() error {
 	return nil
 }
 
-func (ch *centerChat) confirmUpdate() bool {
-	v := ch.inspect
-	if err := ch.restartReady(); err != nil {
-		v.notice = err.Error()
-		return false
-	}
-	if err := v.update.verify(); err != nil {
-		v.notice = err.Error()
-		return false
-	}
-	args, err := ch.direct.session.SaveForRestart()
+// Both restart paths must save the layout of the exact session that was
+// checkpointed. Only set restart after both writes succeed.
+func (d *harnessView) prepareRestart(build partnerBuild) error {
+	args, err := d.session.SaveForRestart()
 	if err != nil {
-		v.notice = "Cannot save chat · update cancelled"
-		return false
+		return errors.New("cannot save chat")
 	}
-	ch.direct.restart = &partnerRestart{build: *v.update, args: args}
-	return true
+	if err = d.session.SavePanel(d.panelLayout()); err != nil {
+		return errors.New("cannot save panel layout")
+	}
+	d.restart = &partnerRestart{build: build, args: args}
+	return nil
 }

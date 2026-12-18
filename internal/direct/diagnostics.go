@@ -23,8 +23,8 @@ func (o options) models(p preferences, interactive bool) error {
 	base, key := os.Getenv("MANAGER_BASE_URL"), os.Getenv("MANAGER_API_KEY")
 	if base == "" && key == "" && interactive && os.Getenv("MANAGER_MODEL") == "" && o.protocol == "openai-chat" {
 		// Discovery must not implicitly borrow an unconfirmed local credential.
-		local, token := os.Getenv("KB_OPENAI_BASE_URL"), os.Getenv("KB_API_KEY_OPENAI")
-		if p.Model != "" && p.Gateway == fingerprint(p.dir, local, token) {
+		local, token := localGateway()
+		if validModelID(p.Model) && p.Gateway == fingerprint(p.dir, local, token) {
 			base, key = local, token
 		}
 	}
@@ -91,7 +91,7 @@ func modelList(ctx context.Context, base, key, protocol string) ([]string, error
 	seen := map[string]bool{}
 	for _, entry := range result.Data {
 		id := entry.ID
-		if id != "" && len(id) <= 512 && display(id) == id && !strings.ContainsAny(id, "\r\n\t") && !seen[id] {
+		if validModelID(id) && !seen[id] {
 			ids = append(ids, id)
 			seen[id] = true
 		}
@@ -104,14 +104,11 @@ func modelList(ctx context.Context, base, key, protocol string) ([]string, error
 }
 
 func (chat *Chat) Models(ctx context.Context) ([]string, error) {
-	if chat.c == nil || chat.c.engine == nil {
+	lookup := chat.Catalog(ModelSource{})
+	if lookup == nil {
 		return nil, errors.New("model discovery needs GoHand")
 	}
-	e := chat.c.engine
-	if e.protocol == "chatgpt" {
-		return chatGPTModels(ctx, e.key)
-	}
-	return modelList(ctx, e.base, e.key, e.protocol)
+	return lookup(ctx)
 }
 
 // Capture model bodies, not headers. Omit known non-public fields, inline

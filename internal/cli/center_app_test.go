@@ -138,7 +138,8 @@ func TestMouseCopiesVisibleCellsAndFullReply(t *testing.T) {
 	if got := string(s.GetClipboardData()); got != "wor" {
 		t.Fatalf("composer %q", got)
 	}
-	a.input(tcell.NewEventKey(tcell.KeyF2, 0, 0))
+	s.SetSize(116, 22)
+	focusClick(t, a, "nativeCopy")
 	drag(2, 7, 5, 7)
 	a.input(tcell.NewEventPaste(true))
 	a.input(tcell.NewEventKey(tcell.KeyEscape, 0, 0))
@@ -146,5 +147,66 @@ func TestMouseCopiesVisibleCellsAndFullReply(t *testing.T) {
 	a.input(tcell.NewEventPaste(false))
 	if !a.native || a.active != a.partner || string(s.GetClipboardData()) != "wor" {
 		t.Fatal("captured mouse in native mode")
+	}
+}
+
+func TestNoManagerFunctionKeys(t *testing.T) {
+	a, s := testApp(t)
+	s.SetSize(126, 30)
+	ch := a.partner.chat
+	ch.draft.SetText("preserved", true)
+	check := func() {
+		t.Helper()
+		a.draw()
+		owner := a.partner.inputOwner()
+		focus := a.focusLabel()
+		tab := ch.direct.taskTab
+		dock := ch.direct.dock
+		for k := tcell.KeyF1; k <= tcell.KeyF64; k++ {
+			if a.input(tcell.NewEventKey(k, 0, 0)) || a.active != a.partner || a.native || a.focusLabel() != focus || a.partner.inputOwner() != owner || ch.direct.taskTab != tab || ch.direct.dock != dock || ch.draft.GetText() != "preserved" {
+				t.Fatalf("unexpected action on %v in %s", k, focus)
+			}
+		}
+	}
+	check()
+	a.click(a.boardX, 0)
+	check()
+	a.input(tcell.NewEventKey(tcell.KeyEscape, 0, 0))
+	check()
+	focusClick(t, a, "newIdea")
+	if ch.menu == nil || ch.menu.tasks.editor == nil {
+		t.Fatal("new idea did not open")
+	}
+	check()
+	a.input(tcell.NewEventKey(tcell.KeyEscape, 0, 0))
+	paneType(a, "?")
+	if ch.menu.tasks.review == "" {
+		t.Fatal("no review")
+	}
+	check()
+}
+func TestSelectionAndHideCommands(t *testing.T) {
+	a, _ := testApp(t)
+	ch := a.partner.chat
+	a.draw()
+	paneType(a, "/select\r")
+	if !a.native || ch.direct.dock != nil {
+		t.Fatal("select did not freeze chat")
+	}
+	a.input(tcell.NewEventKey(tcell.KeyEscape, 0, 0))
+	if a.native {
+		t.Fatal("native mode still active")
+	}
+	paneType(a, "/inspect\r")
+	a.draw()
+	a.input(tcell.NewEventKey(tcell.KeyEscape, 0, 0))
+	a.draw()
+	if ch.direct.dock == nil {
+		t.Fatal("missing panel")
+	}
+	paneType(a, "/hide\r")
+	a.draw()
+	if ch.direct.dock != nil || ch.direct.panelOpen {
+		t.Fatal("panel still open")
 	}
 }

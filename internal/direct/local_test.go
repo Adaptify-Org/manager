@@ -107,3 +107,54 @@ func TestLocalCommand(t *testing.T) {
 		t.Fatal("cancel failed", err)
 	}
 }
+
+func TestLocalCommandScriptNotInArgv(t *testing.T) {
+	// Capture the shell's own argv, not the test runner or any other process.
+	script := `ps -ww -p "$$" -o command= || exit 1
+if read -r unexpected; then exit 2; fi
+cat <<'EOF'
+unique-tool-marker $HOME
+EOF
+printf 'last line'`
+	got, err := localCommand(t.Context(), t.TempDir(), "", script)
+	if err != nil || !strings.HasPrefix(got, "exit=0\n") || strings.Count(got, "unique-tool-marker") != 1 || !strings.HasSuffix(got, "unique-tool-marker $HOME\nlast line") {
+		t.Fatalf("script exposed in argv or consumed as stdin: %q, %v", got, err)
+	}
+}
+
+func TestOneShotShellLimit(t *testing.T) {
+	for _, args := range [][]string{
+		{"--shell", "--ephemeral", "--shell-timeout-s", "901", "-p", "task"},
+		{"--shell", "--ephemeral", "--shell-timeout-s", "-1", "-p", "task"},
+		{"--shell", "--shell-timeout-s", "900", "-p", "task"},
+		{"--shell", "--ephemeral", "--shell-timeout-s", "900"},
+		{"--chat-only", "--ephemeral", "--shell-timeout-s", "900", "-p", "task"},
+	} {
+		if err := Run(args); err == nil || !strings.Contains(err.Error(), "--shell-timeout-s") {
+			t.Fatal(args, err)
+		}
+	}
+	for _, tc := range []struct{ limit, request, want string }{
+		{"900", "1", "command timed out"},
+		{"1", "900", "timeout=1s"},
+	} {
+		t.Run(tc.limit, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			_, count := testEngine(t, func(n int, body string) string {
+				if n == 1 {
+					if !strings.Contains(body, "time out after "+tc.limit+" seconds") {
+						t.Error("missing configured limit")
+					}
+					return strings.Replace(batch("echo progress; sleep 6; echo too-late"), `\"command\":`, `\"timeout_s\":`+tc.request+`,\"command\":`, 1)
+				}
+				if !strings.Contains(body, tc.want+`\nprogress`) || strings.Contains(body, `progress\ntoo-late`) {
+					t.Error("lost partial output or wrong timeout")
+				}
+				return doneReply
+			})
+			if err := Run([]string{"--shell", "--ephemeral", "--shell-timeout-s", tc.limit, "-p", "task"}); err != nil || count.Load() != 2 {
+				t.Fatal(err, count.Load())
+			}
+		})
+	}
+}

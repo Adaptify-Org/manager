@@ -265,8 +265,7 @@ func (a *Agent) Submit(text string, images []any, clearCancel bool, onCancel fun
 		a.flushNotes()
 		a.items = append(a.items, a.provider.User(append([]any{obj("type", "input_text", "text", text)}, images...)))
 		if a.host != nil {
-			a.host.request = a.items[len(a.items)-1]
-			a.host.archive = append(a.host.archive, a.host.request)
+			a.host.archive = append(a.host.archive, a.items[len(a.items)-1])
 		}
 		a.journal("user", "text", text, "images", int64(len(images)))
 		a.meta.Set("status", "running")

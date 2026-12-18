@@ -31,6 +31,8 @@ func ValidScope(scope string) bool {
 
 // Mark attributes activity to its Process or the local operator (@user).
 type Mark struct {
+	GoalID    string    `json:"goal_id,omitempty"`
+	Parent    string    `json:"parent,omitempty"`
 	Kind      string    `json:"kind"`
 	Scope     string    `json:"scope"`
 	Actor     string    `json:"actor"`
@@ -50,6 +52,9 @@ func (m Mark) Notification() string {
 	if m.ProcessID != "" {
 		body += " (" + m.ProcessID + ")"
 	}
+	if m.GoalID != "" {
+		body += " #" + m.GoalID
+	}
 	if m.NeedID != "" {
 		body += " #" + m.NeedID
 	}
@@ -61,6 +66,7 @@ func (m Mark) Notification() string {
 
 // View omits replay state and other Actors' watches.
 type View struct {
+	Goals        []Goal `json:"goals,omitempty"`
 	Claims       []Mark `json:"claims"`
 	Reservations []Mark `json:"reservations,omitempty"`
 	Notes        []Mark `json:"notes"`
@@ -72,6 +78,7 @@ type View struct {
 // State is private to the registry. Keep observations independently of
 // claim traffic so a burst of short runs cannot erase all the findings.
 type State struct {
+	Goals        []Goal `json:"goals,omitempty"`
 	Claims       []Mark `json:"claims"`
 	Reservations []Mark `json:"reservations,omitempty"`
 	Notes        []Mark `json:"notes"`
@@ -82,10 +89,15 @@ type State struct {
 
 // Read checks the on-disk bounds before loading a board under the registry lock.
 func Read(path string) (*State, error) {
-	s, err := privatejson.Read[State](path, 1<<20)
-	if err != nil || len(s.Claims) > maxClaims || len(s.Reservations) > len(s.Claims) || len(s.Notes) > maxNotes || len(s.Needs) > maxNeeds*(1+maxAnswers) ||
+	s, err := privatejson.Read[State](path, 2<<20)
+	if err != nil || len(s.Goals) > maxGoals || len(s.Claims) > maxClaims || len(s.Reservations) > len(s.Claims) || len(s.Notes) > maxNotes || len(s.Needs) > maxNeeds*(1+maxAnswers) ||
 		uint64(len(s.Changes)) != min(s.Sequence, maxChanges) {
 		return nil, errors.New("board_unavailable")
+	}
+	for _, g := range s.Goals {
+		if g.Holder != nil || len(g.Evidence) > maxEvidence || g.GoalID == "" || !ValidScope(g.Scope) || !validText(g.Text) || g.State != "open" && g.State != "parked" && g.State != "done" {
+			return nil, errors.New("board_unavailable")
+		}
 	}
 	return s, nil
 }
@@ -127,6 +139,7 @@ func (s *State) Reconcile(status func(string) (string, time.Time)) bool {
 		if state == "" {
 			// A missing registry entry cannot keep a reservation alive.
 			if m.Kind == "claim" {
+				s.dropGoal(m.ProcessID, time.Now().UTC())
 				s.unreserve(m.ProcessID, "", time.Now().UTC())
 			}
 			changed = true
@@ -141,12 +154,15 @@ func (s *State) Reconcile(status func(string) (string, time.Time)) bool {
 			live = append(live, m)
 			continue
 		}
+		s.dropGoal(m.ProcessID, ended)
 		s.unreserve(m.ProcessID, "", ended)
 		m.At, m.Kind = ended, "released"
 		if state != "succeeded" {
 			m.Kind, m.Text = "trail", state
+			s.evidence(m)
+		} else {
+			s.record(m)
 		}
-		s.record(m)
 		changed = true
 	}
 	s.Claims = live
@@ -155,27 +171,33 @@ func (s *State) Reconcile(status func(string) (string, time.Time)) bool {
 
 // Input gives an Actor no way to choose the writer, recipient or workspace.
 type Input struct {
-	Finding *string `json:"finding,omitempty"`
-	Need    *string `json:"need,omitempty"`
-	Answer  *Answer `json:"answer,omitempty"`
-	Resolve *string `json:"resolve,omitempty"`
-	Trail   *string `json:"trail,omitempty"`
-	Watch   *string `json:"watch,omitempty"`
-	Focus   *string `json:"focus,omitempty"`
-	Reserve *string `json:"reserve,omitempty"`
-	Release *string `json:"release,omitempty"`
+	Goal    *Proposal `json:"goal,omitempty"`
+	Take    *string   `json:"take,omitempty"`
+	Drop    *string   `json:"drop,omitempty"`
+	Finding *string   `json:"finding,omitempty"`
+	Need    *string   `json:"need,omitempty"`
+	Answer  *Answer   `json:"answer,omitempty"`
+	Resolve *string   `json:"resolve,omitempty"`
+	Trail   *string   `json:"trail,omitempty"`
+	Watch   *string   `json:"watch,omitempty"`
+	Focus   *string   `json:"focus,omitempty"`
+	Reserve *string   `json:"reserve,omitempty"`
+	Release *string   `json:"release,omitempty"`
 }
 
 // IsView selects the private watch/snapshot path. Mixed requests must go
 // through Publish so a write cannot silently change the subscriber's watch.
 func (in Input) IsView() bool {
-	return !in.isNeed() && in.Finding == nil && in.Trail == nil && in.Reserve == nil && in.Release == nil
+	return !in.isGoal() && !in.isNeed() && in.Finding == nil && in.Trail == nil && in.Reserve == nil && in.Release == nil
 }
 
 // Publish accepts one observation or reservation change on a live claim.
 func (s *State) Publish(process string, in Input) (Mark, error) {
 	if in.Focus != nil {
 		return Mark{}, errors.New("invalid_mark")
+	}
+	if in.isGoal() {
+		return s.changeGoal(process, in)
 	}
 	if in.isNeed() {
 		claim, ok := s.liveClaim(process)
@@ -202,8 +224,7 @@ func (s *State) Publish(process string, in Input) (Mark, error) {
 		return Mark{}, errors.New("claim_required")
 	}
 	m.Kind, m.Text, m.At = kind, *text, time.Now().UTC()
-	s.record(m)
-	return m, nil
+	return s.evidence(m), nil
 }
 
 func validText(text string) bool {
@@ -247,7 +268,7 @@ func (s *State) Inspect(process string, watch *Watch, in Input) (View, error) {
 	}
 	claim, _ := s.liveClaim(process)
 	view := View{
-		Claims: s.Claims, Notes: s.Notes, Reservations: s.Reservations, Needs: s.Needs,
+		Goals: s.Goals, Claims: s.Claims, Notes: s.Notes, Reservations: s.Reservations, Needs: s.Needs,
 		Watching: watch.Scope, OwnScope: claim.Scope,
 	}
 	return view.Focus(focus)

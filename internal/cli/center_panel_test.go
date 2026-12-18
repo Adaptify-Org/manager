@@ -26,17 +26,25 @@ func TestPartnerSidePanel(t *testing.T) {
 	}
 	s.SetSize(120, 24)
 	a.draw()
-	press(c, "idraft text")
+	press(c, "hidraft text")
 	a.draw()
 	if got := screenText(t, c, 120, 24); !strings.Contains(got, "draft text") || !strings.Contains(got, "streamed answer") || !strings.Contains(got, "live inspection") {
 		t.Fatal(got)
 	}
 	s.SetSize(60, 22)
 	a.draw()
-	if ch.editing {
+	if !ch.editing || ch.inspect != nil || !strings.Contains(screenText(t, c, 60, 22), "draft text") {
+		t.Fatal("write mode should keep the composer visible after resize")
+	}
+	// When the inspector owns focus it replaces the chat on a narrow screen.
+	a.draw()
+	a.click(a.inspectX, 0)
+	a.draw()
+	if ch.editing || ch.inspect == nil {
 		t.Fatal("typing into hidden composer")
 	}
-	a.input(tcell.NewEventKey(tcell.KeyF3, 0, 0))
+	a.draw()
+	a.click(a.inspectX, 0)
 	if ch.draft.GetText() != "draft text" || ch.inspect != nil || !ch.editing {
 		t.Fatal("draft lost on resize")
 	}
@@ -94,15 +102,10 @@ func TestPartnerUpdateBesideChat(t *testing.T) {
 	if got := screenText(t, c, 100, 24); !strings.Contains(got, "last response") || !strings.Contains(got, "/update") {
 		t.Fatal(got)
 	}
-	ch.menu = nil
-	ch.inspect = &signatureView{page: "context", update: &partnerBuild{}, wasEditing: true}
-	ch.direct.inspection = "Restart this session?"
-	if got := screenText(t, c, 100, 24); !strings.Contains(got, "last response") || !strings.Contains(got, "Restart this session?") {
-		t.Fatal(got)
-	}
-	press(c, "in")
-	if ch.inspect != nil || ch.draft.GetText() != "" || ch.direct.restart != nil || !ch.editing {
-		t.Fatal("confirmation bypassed or chat changed")
+	// A failed build check must return directly to the existing draft.
+	press(c, "te\r")
+	if ch.inspect != nil || ch.menu != nil || ch.direct.restart != nil || !ch.editing || c.notice == "" {
+		t.Fatal("failed update left a confirmation or changed chat")
 	}
 }
 
@@ -154,9 +157,268 @@ func TestPartnerDockStaysPut(t *testing.T) {
 	if ch.draft.GetText() != "draft" {
 		t.Fatal("draft lost")
 	}
-	a.input(tcell.NewEventKey(tcell.KeyF3, 0, 0))
+	a.draw()
+	a.click(a.inspectX, 0)
 	a.draw()
 	if ch.width != original || !ch.editing || ch.inspect != nil {
-		t.Fatal("F3 did not hide dock and keep focus")
+		t.Fatal("Hide did not hide dock and keep focus")
+	}
+}
+
+// Verifies: S2.7.6.
+func TestPartnerNormalPaneNavigation(t *testing.T) {
+	a, _ := testApp(t)
+	ch := a.partner.chat
+	ch.turns = []chatTurn{{Prompt: "start", Reply: strings.Repeat("long line\n", 70)}}
+	a.draw()
+	press(a.partner, "\x1bk")
+	a.draw()
+	if ch.scroll != ch.bottom-1 || ch.direct.follow {
+		t.Fatal("k should pause following and move one row")
+	}
+	press(a.partner, "j")
+	a.draw()
+	if ch.scroll != ch.bottom || !ch.direct.follow {
+		t.Fatal("j should resume at bottom")
+	}
+	ch.direct.dock = &signatureView{live: true, page: "context"}
+	a.draw()
+	press(a.partner, "l")
+	a.draw()
+	if ch.inspect == nil || !ch.inspect.live {
+		t.Fatal("l should focus panel")
+	}
+	pos := ch.scroll
+	press(a.partner, "jl")
+	a.draw()
+	if ch.direct.taskTab != nil || ch.scroll != pos {
+		t.Fatal("panel focus moved chat")
+	}
+	press(a.partner, "h")
+	a.draw()
+	if ch.inspect != nil || !ch.direct.panelOpen {
+		t.Fatal("h should return to chat")
+	}
+	press(a.partner, "h")
+	a.draw()
+	if !ch.direct.panelOpen {
+		t.Fatal("navigation hid dock")
+	}
+	press(a.partner, "ihjkl")
+	if ch.draft.GetText() != "hjkl" {
+		t.Fatal("navigation swallowed draft")
+	}
+}
+
+// Verifies: S2.7.6. Restoring a tab must never restore the grant, a modal,
+// or a full-screen overlay. Narrow windows temporarily suppress the dock.
+func TestRestorePartnerPanel(t *testing.T) {
+	for _, layout := range []direct.PanelLayout{{}, {Team: true}, {Hidden: true}, {Hidden: true, Team: true}, {Tasks: true}, {Tasks: true, ChatPercent: 35}, {Hidden: true, Tasks: true}} {
+		a, s := testApp(t)
+		ch := a.partner.chat
+		d := ch.direct
+		d.restorePanel(layout)
+		for _, w := range []int{120, 60, 80, 120} {
+			s.SetSize(w, 26)
+			a.draw()
+			if d.panelLayout() != layout || d.panelOpen != (w >= 80 && !layout.Hidden) || !ch.editing || ch.menu != nil || ch.inspect != nil || d.team != nil || d.link != nil || d.teamView.pending != nil {
+				t.Fatalf("width %d layout %+v", w, layout)
+			}
+			got := screenText(t, a.partner, w, 26)
+			if strings.Contains(got, "live inspection") != (d.panelOpen && !layout.Team && !layout.Tasks) || strings.Contains(got, "Manage board") != (d.panelOpen && (layout.Tasks || layout.Team)) {
+				t.Fatal(got)
+			}
+		}
+		press(a.partner, "still typing")
+		if ch.draft.GetText() != "still typing" {
+			t.Fatal("lost focus")
+		}
+	}
+}
+
+// Verifies: S2.7.6. Drawing the slash menu for /update must
+// not change the layout passed to the next build.
+func TestUpdatePreservesPriorDock(t *testing.T) {
+	for _, layout := range []direct.PanelLayout{{Hidden: true}, {}, {Team: true}} {
+		a, _ := testApp(t)
+		ch := a.partner.chat
+		d := ch.direct
+		d.restorePanel(layout)
+		a.draw()
+		press(a.partner, "/upda")
+		a.draw()
+		if d.dock == nil {
+			t.Fatal("menu was not shown in the side pane")
+		}
+		press(a.partner, "te\r") // no executable in the simulation
+		a.draw()
+		if d.panelLayout() != layout || !ch.editing || ch.inspect != nil {
+			t.Fatalf("update changed %+v to %+v", layout, d.panelLayout())
+		}
+	}
+}
+
+func TestPartnerTasksTab(t *testing.T) {
+	a, s := testApp(t)
+	c := a.partner
+	ch := c.chat
+	ch.turns = []chatTurn{{Prompt: "work", Reply: "visible response"}}
+	ch.draft.SetText("chat draft", true)
+	key := func(k tcell.Key) { a.input(tcell.NewEventKey(k, 0, 0)); a.draw() }
+	s.SetSize(100, 24)
+	a.draw()
+	a.click(a.inspectX, 0)
+	a.draw()
+	p, ok := c.panel(100)
+	if !ok {
+		t.Fatal("not docked")
+	}
+	a.click(p.right+10, 1)
+	a.draw()
+	if ch.menu == nil || ch.menu.tasks == nil {
+		t.Fatal("Tasks tab not clickable")
+	}
+	press(c, "?")
+	if got := screenText(t, c, 100, 24); !strings.Contains(got, "new idea") {
+		t.Fatal(got)
+	}
+	press(c, "\x1bnfirst card")
+	a.draw()
+	p, _ = c.panel(100)
+	a.click(p.right, 1)
+	a.draw()
+	if ch.menu == nil {
+		a.click(p.right+10, 1)
+		a.draw()
+	}
+	if ch.menu == nil || ch.menu.tasks.editor == nil || ch.menu.tasks.editor.GetText() != "first card" {
+		t.Fatal("tab switch discarded editor")
+	}
+	key(tcell.KeyEnter)
+	key(tcell.KeyEscape)
+	if ch.menu != nil || !ch.editing || ch.direct.taskTab == nil {
+		t.Fatal("no passive panel")
+	}
+	a.draw()
+	a.click(a.inspectX, 0)
+	a.draw()
+	a.click(a.inspectX, 0)
+	a.draw()
+	if ch.menu == nil || ch.menu.tasks == nil {
+		t.Fatal("reopening forgot task tab")
+	}
+	key(tcell.KeyEscape)
+	press(c, " text")
+	for _, width := range []int{80, 102, 150, 60, 115} {
+		got := screenText(t, c, width, 23)
+		if !strings.Contains(got, "chat draft text") || !strings.Contains(got, "visible response") || strings.Contains(got, "first card") != (width >= 80) {
+			t.Fatal(got)
+		}
+	}
+	a.draw()
+	p, _ = c.panel(100)
+	a.click(p.right, 1)
+	if ch.direct.panelTab() != agentTab {
+		t.Fatal("Agent not selected")
+	}
+	a.draw()
+	p, _ = c.panel(100)
+	a.click(p.right+10, 1)
+	a.draw()
+	if ch.menu == nil || ch.menu.tasks == nil {
+		t.Fatal("Agent to Board")
+	}
+	p, _ = c.panel(100)
+	a.click(p.right, 1)
+	a.draw()
+	if ch.direct.panelTab() != agentTab || ch.menu != nil {
+		t.Fatal("Board to Agent")
+	}
+	p, _ = c.panel(100)
+	a.click(p.right+10, 1)
+	a.draw()
+	key(tcell.KeyEscape)
+	p, _ = c.panel(100)
+	a.click(p.right+1, 3)
+	if ch.menu == nil || ch.menu.tasks == nil || ch.draft.GetText() != "chat draft text" {
+		t.Fatal("lost draft or did not focus task list")
+	}
+}
+
+func TestBoardSplitCommand(t *testing.T) {
+	a, s := testApp(t)
+	c := a.partner
+	ch := c.chat
+	s.SetSize(120, 26)
+	ch.run = &centerTask{prompt: "current work"}
+	ch.started = time.Now()
+	press(c, "/board\r")
+	a.draw() // A panel docks only after a wide frame has been painted.
+	press(c, "\x1b")
+	check := func(width, chat, panel int) {
+		t.Helper()
+		s.SetSize(width, 26)
+		a.draw()
+		p, ok := c.panel(width)
+		if !ok || p.chatWidth != chat || p.panelWidth != panel || ch.width != chat {
+			t.Fatalf("width %d: %+v", width, p)
+		}
+	}
+	check(120, 67, 46)
+	press(c, "/split 35\r")
+	check(120, 40, 73)
+	check(80, 38, 35)
+	check(207, 70, 130)
+	press(c, "/split 5\r")
+	check(207, 70, 130)
+	if ch.direct.panelLayout().ChatPercent != 35 || len(ch.direct.commands) > 0 || !ch.editing || ch.run == nil {
+		t.Fatal("wrong split or interrupted turn")
+	}
+	press(c, "/split 50%\r")
+	check(207, 100, 100)
+	press(c, "/split auto\r")
+	check(207, 119, 81)
+}
+
+func TestPanelTabSwitchKeepsSplit(t *testing.T) {
+	a, s := testApp(t)
+	c := a.partner
+	ch := c.chat
+	ch.turns = []chatTurn{{Prompt: "work", Reply: strings.Repeat("A long reply that wraps across rows. ", 180)}}
+	ch.draft.SetText("preserve this", true)
+	mouse := func(x, y int, b tcell.ButtonMask) { a.input(tcell.NewEventMouse(x, y, b, 0)); a.draw() }
+	for _, w := range []int{80, 120, 207} {
+		s.SetSize(w, 28)
+		ch.direct.restorePanel(direct.PanelLayout{})
+		a.draw()
+		ch.direct.follow = false
+		ch.scroll = 5
+		check := func() {
+			t.Helper()
+			before, ok := c.panel(w)
+			if !ok {
+				t.Fatal("no panel")
+			}
+			percent := ch.direct.chatPercent
+			for _, tab := range []int{boardTab, agentTab, boardTab, agentTab} {
+				x := before.right + tab*9 + 1
+				mouse(x, 1, tcell.Button1)
+				mouse(x, 1, tcell.ButtonNone)
+				after, ok := c.panel(w)
+				if !ok || after != before || ch.direct.panelTab() != tab || ch.direct.chatPercent != percent || ch.width != before.chatWidth || ch.scroll != 5 || ch.draft.GetText() != "preserve this" {
+					t.Fatalf("width %d, tab %d: %+v -> %+v, scroll %d", w, tab, before, after, ch.scroll)
+				}
+			}
+		}
+		check()
+		p, _ := c.panel(w)
+		mouse(p.right-2, 6, tcell.Button1)
+		mouse(w/3, 6, tcell.Button1)
+		mouse(w/3, 6, tcell.ButtonNone)
+		if ch.direct.chatPercent == 0 {
+			t.Fatal("drag did not set a split")
+		}
+		ch.scroll = 5
+		check()
 	}
 }

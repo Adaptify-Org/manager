@@ -163,6 +163,15 @@ func WithProjection(dir, raw string, run func() (string, error)) (string, string
 		return "", "", err
 	}
 	defer os.Remove(file.path)
+	note := transcriptFile{path: filepath.Join(dir, "context.txt"), transcriptSha: sha256.Sum256(nil)}
+	f, err := os.OpenFile(note.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return "", "", err
+	}
+	defer os.Remove(note.path)
+	if err := f.Close(); err != nil {
+		return "", "", err
+	}
 	output, err := run()
 	if err != nil {
 		return "", "", err
@@ -170,6 +179,13 @@ func WithProjection(dir, raw string, run func() (string, error)) (string, string
 	edit, err := file.edits()
 	if err != nil {
 		return output + "\n[harness] unsafe transcript edit rejected", "", nil
+	}
+	text, err := note.edits()
+	if err != nil || len(text) > 0 && (len(edit) > 0 || !utf8.Valid(text) || len(bytes.TrimSpace(text)) == 0 || len(text) > 65536) {
+		return output + "\n[harness] edit rejected: use one working file; notes must be nonempty UTF-8 up to 64 KiB", "", nil
+	}
+	if len(text) > 0 {
+		edit, _ = json.Marshal(map[string]any{"items": []any{}, "note": string(text)})
 	}
 	return output, string(edit), nil
 }

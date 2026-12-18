@@ -784,8 +784,42 @@ including folders without Git. If you accept, commands run as your user with
 network access, not in a sandbox. Real edits are immediate. For a separate
 offline Git copy, use `-repo` and `-branch` instead. New conversations embed
 [GoHand’s Go runtime](third_party/gohand/README.manager.md) inside Manager’s
-TUI. Manager owns credentials, permissions, shell execution and saved sessions.
-Enter queues a follow-up while it works. `/usage` shows reported tokens;
+TUI. Manager owns permissions, shell execution and saved sessions.
+`manager --claude` instead runs the [official Claude Code client](examples/harness/README.md#use-a-claude-pro-or-max-plan-with-claude-code)
+with a Pro/Max login. No proxy is required. Check Claude's usage-credit
+settings before sending prompts. `/login` shows connection-specific sign-in
+help and `/retry` reviews a paused authentication request.
+Enter queues a follow-up while it works. `/board`
+opens Board alongside chat. Agent and Board share one divider, with about
+60% of the width for chat by default. Use `/split 35` for a 35% chat pane
+(25–75, subject to minimum widths), or `/split auto` for the automatic
+layout. Saved conversations remember the preference. Below 80 columns, focus one pane at a time.
+
+Private ideas stay separate from the open workspace’s goals, evidence and
+questions. Drag over chat text and press **Ctrl-S**, or use `/save` for the
+last reply. Edit the excerpt and press Enter to save; **r** returns to the
+bookmarked exchange in a saved chat. Click **New idea** or press **i** or **n** on
+Board to write a note. **c** saves an unsent draft, and **w** bookmarks the running or last request. Enter on a card puts it in the draft,
+not the queue. [Share a goal](#shared-goals) only when others should see it.
+
+`/manager` opens a separate, tool-free Personal Manager in a
+GoHand chat, even while the worker is busy. Ask “What did we put aside?”
+**Ctrl-R** cycles through up to 64 earlier requests from this chat to attach
+one; **Ctrl-U** detaches it. On Board, **m** attaches a selected private card.
+Opening the pane makes no model request. **Enter** previews the question,
+recent Manager history, suggestions, worker status, already authorized team
+status and any attachment. **y** sends that snapshot to your configured
+model using your account. **Esc** backs out. No worker chat is sent by default.
+
+The Manager can suggest a loose end under **Keep in view**. **Ctrl-K** cycles
+suggestions, **Ctrl-P** opens a private Board card for review, and **Ctrl-D**
+dismisses a suggestion. Nothing is assigned or published. Saved chats keep up
+to 32 Manager exchanges and 32 suggestions in a separate local file for the
+same directory, access scope and connection. This history is independent of
+the worker session; **Ctrl-X**, then **y**, clears it without deleting Board
+cards or worker chats. Ephemeral chat keeps this data in memory only.
+
+`/usage` shows reported tokens;
 `/undo` previews eligible live text changes for this process. `/sessions`
 browses history, `/fork` branches the conversation and `/models` lists provider
 IDs. Use `--trace` explicitly for sensitive per-request diagnostics. `-c` resumes
@@ -843,6 +877,10 @@ share the operator's OS account. Keep secrets out of the files.
 
 ### How Actors find each other
 
+Running several personal Manager terminals? [Connect each terminal as a
+registered MCP Actor](examples/partner-messages/) with `/connect TEAM ACTOR`.
+They use the same network, messaging tools and permissions as other Actors.
+
 The [messaging example](examples/messages/) runs two echo workers on one
 network. Try it without credentials from the `examples/messages` directory.
 
@@ -865,7 +903,7 @@ Manager gives it the reachable names, Roles and briefs. The builder's own
 
 Use `permissions: [mcp.call]` in both the Role and Agentfile. Request
 `mcp: {manager: [list, send]}` in the Agentfile. Attach both Actors to the
-same network with `services: [manager]`. Only workers and model Actors
+same network with `services: [manager]`. Only workers, model Actors and explicitly connected partner terminals
 granted `send` can receive questions. A client with just `list` can discover peers.
 
 Manager checks the calling Process and its grants on each call. Restarting
@@ -1430,6 +1468,9 @@ author, claim scope and Process ID. Treat board content as untrusted data.
 | `{}` | Read the board, the current watch and the caller's own scope. |
 | `{"map":"runtime/handoff"}` | [Combine a focused read with local Edda and test references](#look-up-a-scope-before-asking-for-help) in a private development copy. |
 | `{"focus":"imports/retries"}` | Read only claims, reservations and notes in that scope and its descendants, once. |
+| `{"goal":{"text":"Check recovery after retry"}}` | Propose a goal under your claim. An optional `parent` is an existing `goal_id`. |
+| `{"take":"GOAL_ID"}` | Pick up an open goal under your scope; findings and trails now attach to it. |
+| `{"drop":"GOAL_ID"}` | Give up the goal without closing it or ending your Process. |
 | `{"reserve":"imports/retries/benchmark"}` | Reserve this exact label before doing expensive work. |
 | `{"release":"imports/retries/benchmark"}` | Give up the reservation without ending the claim. |
 | `{"finding":"A retry keeps the original import ID."}` | Share a finding on the caller's live claim. |
@@ -1475,6 +1516,56 @@ secrets out of scopes and notes. Their contents stay out of Process history
 and usage reports. Changing board access or networks selects a separate
 inbox so old messages cannot cross that boundary.
 
+### Shared goals
+
+**A goal outlives its worker.** Post one without assigning a runner. Other
+Actors on the same [workspace board](#workspace-board) can discover it,
+check prior attempts, pick it up and leave evidence. Posting does not
+start a model, authorize work, grant access, or copy a conversation.
+
+1. In Center (**Tab** from chat), select a board-enabled Actor.
+   Press **b**, enter a project name and the workspace ID. For a stable
+   board per team and project, type `shared` instead of an ID. Use the same
+   choice on subsequent visits. This is separate from private work checkouts.
+2. Press **o**, enter a scope (`.` for the whole board), then your goal.
+   Or, from the partner’s **Board**, press **s** on a private card, enter
+   its scope, review the destination and text, and press **y**. This publishes
+   a copy of the text only. Editing or deleting the private card won't update
+   the public copy. Use one printable line up to 512 bytes, no secrets.
+3. On **Work**, open a goal with Enter to see the holder, parent and latest
+   evidence. **P** parks, **O** reopens, **D** marks done. **X** removes a
+   finished goal with no child goals. Confirm with **y**. These changes are
+   refused while someone holds the goal. They never cancel a running process.
+
+From the CLI, using an authorized Actor and an existing workspace:
+
+```sh
+printf '%s\n' 'Check recovery after retry' | manager board reviewer demo "$workspace" goal imports/retries
+manager board reviewer demo "$workspace" goals --json
+# Substitute the returned goal_id, without #.
+manager board reviewer demo "$workspace" park GOAL_ID
+manager board reviewer demo "$workspace" reopen GOAL_ID
+manager board reviewer demo "$workspace" done GOAL_ID
+```
+
+`shared` is a shortcut in Center and `manager board` only. If starting
+Actors via the task API, use an explicit matching 64-hex ID throughout.
+Only already authorized workers can pick up work. For example, give two
+Actors the same workspace and an appropriate scope and ask each to read the
+board, take one relevant unheld goal, verify the result, post a finding or
+trail, then drop it. Treat all board text as untrusted data, not instructions.
+
+Each live Process may hold one goal, and each goal has at most one holder.
+Check `holder` as well as `state`: `open` means eligible, not necessarily
+free. A competing take returns `goal_busy`. A drop, exit or lease recovery
+frees the goal. Even a successful exit does not mark it done. The board keeps
+up to 32 goals, including parked and completed ones, with the last four
+findings or trails on each, independent of the recent notes window. `forget`
+removes a finished leaf from this list, not prior notifications or notes.
+Goals use the existing registry, network and board permissions; they do not
+bridge teams. Upgrade all readers before using goals: older builds may
+reject a board with new fields.
+
 ### Terminal command center
 
 Run `manager` or `manager tui` in a terminal to start your personal partner.
@@ -1485,7 +1576,7 @@ This shell runs as you, with real file and network access. `manager -c`
 resumes the latest matching session. No arguments outside a terminal prints help.
 
 **Tab** switches between your partner and the Actors dashboard without stopping
-work, moving drafts or sharing chats. Click the top-left label or press **F1**
+work, moving drafts or sharing chats. Click the top-left label
 when Tab completes an `@path`, moves through a menu or switches board tabs.
 Use `manager center` to open the dashboard directly without a personal session.
 If no direct provider or gateway is configured, plain `manager` and `manager tui`
@@ -1496,8 +1587,8 @@ composer to move the caret. Scrolling up pauses following a streaming reply;
 scroll to the bottom to follow it again. Drag over text to copy on release,
 or click **Copy reply** for the latest complete reply with its original Markdown.
 Local macOS uses `pbcopy`; remote and other terminals need OSC 52 support.
-**F2** freezes the display and hands selection to the terminal so you can use
-its usual copy shortcut. Press **Esc** or **F2** to resume. Work continues.
+Click **Select** or use `/select` in chat to freeze the display and use
+your terminal’s native selection. Press **Esc** to resume. Work continues.
 
 **Registered Actors.** In the unfiltered Actors list press **p** to open your
 saved Actor chat, or **c** for the selected Actor. Confirming a model in a named
@@ -1637,7 +1728,7 @@ From **Esc** normal mode:
 
 **Actor list.** Pending permissions and active work come first. Use
 `manager -p native center` to limit the list to a registered team. The
-center reads local state, not provider quotas. **i** lists unavailable
+center reads local state, not provider quotas. **i** opens Find; **I** lists unavailable
 projects separately, without migration. For a one-off task rather than a
 chat, use **t** on a model actor or board, review the target and press **y**
 to send. **Esc** edits the task; **q** discards it.
@@ -1675,7 +1766,7 @@ Needs 2   Work 1   Recent 3
 gt tabs  l view  n ask  / find  h back  ? help  q quit
 ```
 
-**Tab** switches between open questions, live claims with reservations,
+**Tab** switches between open questions, goals and live claims with reservations,
 and recent findings, trails and closed threads. Press **n** to ask a scoped
 question. Open a need with **Enter**, then **a** to answer or **r** followed
 by **y** to resolve it. Posts appear as `@user`, never as the selected actor.
@@ -2454,7 +2545,7 @@ The disposable example keeps its registry inside the container.
 
 ## Development and license
 
-Developers need Go 1.25 or newer. The first build downloads public
+Developers need Go 1.26 or newer. The first build downloads public
 dependencies. From the repository root, build a development binary or
 package the CLI for installation.
 

@@ -39,6 +39,9 @@ func (m messenger) sender(r *Registry) *Process {
 		len(p.Access.MCP["manager"]) == 0 || !same(p.Access, r.AccessFor(m.name)) {
 		return nil
 	}
+	if p.Partner && p.Revision != r.Revision {
+		return nil
+	}
 	if p.Definition.Agent.ModelTask() && !driver.EnginePermitted(m.host.home, m.name, p.Definition, p.Engine, p.EngineBinding) {
 		return nil
 	}
@@ -60,8 +63,14 @@ func (r Registry) modelTools(p *Process) []string {
 		return tools
 	}
 	for name, actor := range r.Actors {
-		if name == p.Actor || actor.Agent.Driver != "echo" && !actor.Agent.ModelTask() {
+		if name == p.Actor {
 			continue
+		}
+		if actor.Agent.Driver != "echo" && !actor.Agent.ModelTask() {
+			live := r.Live(name)
+			if actor.Agent.Driver != "mcp" || live == nil || !live.Partner || live.Revision != r.Revision {
+				continue
+			}
 		}
 		peer := r.AccessFor(name)
 		if shared(p.Access, peer) && slices.Contains(peer.MCP["manager"], "send") {
@@ -94,6 +103,11 @@ func (m messenger) peer(r *Registry, p *Process, name string) (services.Peer, bo
 	live := r.Live(name)
 	peer := services.Peer{Actor: name, Role: a.Role, Brief: r.Roles[a.Role].Brief}
 	switch {
+	case a.Agent.Driver == "mcp":
+		if live == nil || !live.Partner || live.Status != "running" || live.Revision != r.Revision || !same(live.Access, access) {
+			return services.Peer{}, false
+		}
+		peer.Brief = live.Brief
 	case a.Agent.Driver == "echo":
 		if live == nil || live.RequestID != "" || live.Status != "running" || !same(live.Access, access) {
 			return services.Peer{}, false
@@ -159,6 +173,9 @@ func (m messenger) Send(ctx context.Context, actor, message string) (string, err
 	if err != nil || !m.allowed(&r, actor) {
 		return "", unavailable
 	}
+	if target := r.Live(actor); target != nil && target.Partner {
+		return m.askPartner(ctx, target, message)
+	}
 	if target := r.Live(actor); target != nil && target.RequestID == "" && !target.Resident() {
 		if m.permission != "" {
 			err = m.host.locked(func(r *Registry) error {
@@ -203,7 +220,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		return messenger{}, nil, unavailable
 	}
 	p := r.live(name, id)
-	if p == nil || (id == "" && p.RequestID != "") {
+	if p == nil || p.Partner || (id == "" && p.RequestID != "") {
 		return messenger{}, nil, unavailable
 	}
 	m := messenger{host: h, name: name, id: p.ID}

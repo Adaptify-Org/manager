@@ -342,6 +342,9 @@ func (a *Agent) setAbort(fn func()) {
 	a.abort = fn
 	c := a.cancelled
 	a.mu.Unlock()
+	if h := a.host; h != nil && !a.compacting && h.RequestAbort != nil && h.Pending != nil && h.RequestAbort(fn) {
+		h.interrupted = true
+	}
 	if fn != nil && c {
 		fn()
 	}
@@ -1020,6 +1023,9 @@ func (a *Agent) sendRequest(token, kind string) (*jsonx.Object, error) {
 			return nil, err
 		}
 		out, err := a.sendOnce(token, kind)
+		if a.host != nil && a.host.interrupted {
+			return out, err
+		}
 		if err == nil {
 			return out, nil
 		}
@@ -1029,6 +1035,9 @@ func (a *Agent) sendRequest(token, kind string) (*jsonx.Object, error) {
 				return nil, err
 			}
 			me := NewModelError(hse.Status, hse.Body)
+			if a.host != nil && me.needsLogin() {
+				return nil, err
+			}
 			// Some servers report an overflow as a 5xx; resending cannot make it fit.
 			if hse.Status < 500 || NonRetryableCodes[me.Code] || overflow(me.Status, me.Code, me.Body) || attempt == limit {
 				return nil, err
@@ -1203,6 +1212,13 @@ func (a *Agent) callModel() (*jsonx.Object, error) {
 			var ae *auth.AuthError
 			switch {
 			case errors.As(err, &nl):
+				if h := a.host; h != nil && h.ChatGPT != nil && h.RecoverAuth != nil && h.RecoverAuth(0, false) {
+					// A fresh login must pass the original account check. Don't force
+					// rotation of a credential the operator just renewed.
+					h.failure = nil
+					forceRefresh, refreshed = false, false
+					continue
+				}
 				return nil, err
 			case errors.As(err, &ae):
 				if cerr := a.checkCancel(); cerr != nil {
@@ -1226,6 +1242,9 @@ func (a *Agent) callModel() (*jsonx.Object, error) {
 		forceRefresh = false
 		a.meta.Set("auth", kind)
 		resp, err := a.sendRequest(token, kind)
+		if a.host != nil && a.host.interrupted {
+			return resp, err
+		}
 		if err == nil {
 			return resp, nil
 		}
@@ -1256,6 +1275,13 @@ func (a *Agent) callModel() (*jsonx.Object, error) {
 			if hse.Status == 401 && (kind == "chatgpt" || kind == "google") && !refreshed {
 				refreshed, forceRefresh = true, true
 				continue
+			}
+			if h := a.host; h != nil && me.needsLogin() {
+				if h.RecoverAuth != nil && !a.responseStarted && h.RecoverAuth(me.Status, me.rejectedGrant()) {
+					refreshed = false
+					continue
+				}
+				return nil, me
 			}
 			if NonRetryableCodes[me.Code] {
 				return nil, me
@@ -1575,6 +1601,10 @@ func (a *Agent) compactContext(force bool) (bool, error) {
 	}
 	a.items = replacement
 	if a.host != nil {
+		a.host.recordEdit("compact", original, replacement, original)
+		if a.host.History != nil {
+			a.appendNote(a.host.historyNotice())
+		}
 		a.host.changed = true
 	}
 	a.reqEnds = nil
@@ -1963,6 +1993,9 @@ func (a *Agent) runTurn(interactive bool) (string, string, error) {
 		for _, q := range a.takePending(-1) {
 			a.items = append(a.items, a.provider.User(append([]any{obj("type", "input_text", "text", q.text)}, q.images...)))
 			if a.host != nil {
+				if a.host.rollback != nil {
+					a.host.rollback = append(a.host.rollback, a.items[len(a.items)-1])
+				}
 				a.host.archive = append(a.host.archive, a.items[len(a.items)-1])
 			}
 			a.journal("user", "text", q.text, "queued", true, "images", int64(len(q.images)))
@@ -1992,6 +2025,17 @@ func (a *Agent) runTurn(interactive bool) (string, string, error) {
 			checkpoint = compaction.UsageCheckpoint(a.compactionContext())
 		}
 		resp, err := a.callModel()
+		if h := a.host; h != nil && h.interrupted {
+			h.interrupted = false
+			if h.ctx.Err() != nil {
+				return "", "", h.ctx.Err()
+			}
+			// Discard the superseded answer (including any proposed tool calls).
+			// The next loop drains Pending into the same transcript, with all
+			// completed tool results intact. Never replay a turn or its tools.
+			h.account(resp)
+			continue
+		}
 		if err != nil {
 			var me *ModelError
 			var nl *auth.NeedLogin
@@ -2004,9 +2048,9 @@ func (a *Agent) runTurn(interactive bool) (string, string, error) {
 			case !errors.As(err, &me):
 				panic(err)
 			}
-			// Report a missing model without exposing the provider's raw error body.
-			if a.host != nil && me.Code == "model_not_found" {
-				return "", "", fmt.Errorf("model not found (HTTP %d) · check /models", me.Status)
+			// Do not retry a rejected account or model as a transcript error.
+			if a.host != nil && (me.Code == "model_not_found" || me.needsLogin()) {
+				return "", "", a.host.providerError(me)
 			}
 			exc := me
 			// An effort validation error cannot be repaired by rewriting the conversation or dropping thinking.
@@ -2042,6 +2086,12 @@ func (a *Agent) runTurn(interactive bool) (string, string, error) {
 					panic(&pyx.Error{Type: "KeyError", Msg: msg})
 				}
 				a.items = l
+				if h := a.host; h != nil && h.rollback != nil {
+					// Restore the prefix *and* completed side effects/steering.
+					a.items = h.rollback
+					h.rollback = nil
+					h.log.Revisions = h.log.Revisions[:h.rollbackRev]
+				}
 				reason := "stream validation"
 				if exc.Status == 400 || exc.Status == 422 {
 					reason = fmt.Sprintf("HTTP %d", exc.Status)
@@ -2088,9 +2138,15 @@ func (a *Agent) runTurn(interactive bool) (string, string, error) {
 				s, t := a.contextFull()
 				return s, t, nil
 			}
+			if a.host != nil {
+				return "", "", a.host.providerError(exc)
+			}
 			return "error", a.FailureText(exc), nil
 		}
 		a.editedPending = false // the API accepted what we sent
+		if a.host != nil {
+			a.host.rollback = nil
+		}
 		if st, ok := get(resp, "_steered").([]any); ok && len(st) > 0 {
 			a.steered(st) // steering enters the loop here: the transport reports what the running response took in
 		}
@@ -2144,8 +2200,11 @@ func (a *Agent) runTurn(interactive bool) (string, string, error) {
 		}
 		a.items = append(a.items, newItems...)
 		if a.host != nil {
+			a.host.archiveEnd = len(a.host.archive)
 			a.host.archive = append(a.host.archive, newItems...)
+			a.host.batchStart = len(a.items) - len(newItems)
 			a.host.projection = nil
+			a.host.edited = false
 		}
 		if get(resp, "status") == "incomplete" {
 			a.notes = append(a.notes, "[harness] the model response was cut off: "+dumpsASCII(get(resp, "incomplete_details")))
@@ -2226,8 +2285,22 @@ func (a *Agent) runTurn(interactive bool) (string, string, error) {
 			}
 			a.observe("tool_end", "name", name, "args", args, "result", result)
 		}
-		a.loadTranscriptIfEdited("mid-turn") // edited through bash during this turn: keep the edit
-		a.flushNotes()                       // so transcript.json is exactly what the next call sends
+		if h := a.host; h != nil && h.edited {
+			// Include steering delivered before this response, even if unsaved.
+			a.savedLen = h.batchStart
+			before := a.items
+			a.loadTranscriptIfEdited("mid-turn")
+			if a.editedPending {
+				h.recordEdit("edit", before[:h.batchStart], h.projection, before)
+				h.log.rebind(h.projection, a.items)
+				if h.History != nil {
+					a.notes = append(a.notes, h.historyNotice())
+				}
+			}
+		} else {
+			a.loadTranscriptIfEdited("mid-turn")
+		}
+		a.flushNotes() // so transcript.json is exactly what the next call sends
 		if v, has := a.cfg.Get("status_line"); !has || truthy(v) {
 			a.appendNote(a.StatusLine())
 			if a.host != nil {

@@ -124,7 +124,7 @@ func TestGoHandEditRestore(t *testing.T) {
 		case 2:
 			return batch(`printf '%s' '{"items":[],"note":"keep green"}' > "$MANAGER_TRANSCRIPT"`)
 		case 3:
-			if strings.Contains(body, "older-label") || !strings.Contains(body, "keep green") || !strings.Contains(body, "edit now") {
+			if strings.Contains(body, "older-label") || !strings.Contains(body, "keep green") || strings.Contains(body, "edit now") {
 				t.Error("edit not applied correctly")
 			}
 		case 4:
@@ -383,7 +383,17 @@ func TestActorStatusTool(t *testing.T) {
 						t.Error(err)
 					}
 					enabled := mode != "off" && mode != "chat-only" && mode != "revoked"
-					if (len(req.Tools) == 2 && req.Tools[1].Function.Name == "actor_status") != enabled || mode == "chat-only" && len(req.Tools) > 0 {
+					var tools []string
+					for _, tool := range req.Tools {
+						tools = append(tools, tool.Function.Name)
+					}
+					want := "bash history"
+					if enabled {
+						want += " actor_status"
+					} else if mode == "chat-only" {
+						want = ""
+					}
+					if strings.Join(tools, " ") != want {
 						t.Error("wrong tool set", req.Tools)
 					}
 					return `{"choices":[{"message":{"role":"assistant","content":"Checking.","tool_calls":[{"id":"id0","type":"function","function":{"name":"actor_status","arguments":"` + args + `"}}]},"finish_reason":"tool_calls"}]}`
@@ -422,5 +432,68 @@ func TestActorStatusTool(t *testing.T) {
 				t.Fatal("ungranted read", err, reads)
 			}
 		})
+	}
+}
+
+func TestWorkingNoteWithinTask(t *testing.T) {
+	c, _ := testEngine(t, func(i int, body string) string {
+		switch i {
+		case 1:
+			return batch("first")
+		case 2:
+			return batch("refresh", "check")
+		case 3:
+			for _, v := range []string{"current finding", "fresh-result", "checked-result"} {
+				if strings.Count(body, v) != 1 {
+					t.Errorf("missing or duplicated %s", v)
+				}
+			}
+			if strings.Contains(body, "obsolete-result") || strings.Contains(body, "live-") {
+				t.Error("kept stale output")
+			}
+		}
+		return doneReply
+	})
+	c.live = true
+	queued := false
+	c.pending = func() []string {
+		if queued {
+			return nil
+		}
+		queued = true
+		return []string{"live-followup"}
+	}
+	dir := c.Boundaries.TranscriptDir
+	c.Tools = harness.Tools{"shell": func(ctx context.Context, s string) (string, error) {
+		b, err := os.ReadFile(filepath.Join(dir, "transcript.json"))
+		if err != nil {
+			return "", err
+		}
+		view := string(b)
+		if strings.Contains(view, "fresh-result") {
+			t.Error("protected item exposed")
+		}
+		switch s {
+		case "first":
+			return "obsolete-result", nil
+		case "refresh":
+			if !strings.Contains(view, "obsolete-result") || !strings.Contains(view, "live-request") || !strings.Contains(view, "live-followup") {
+				t.Error("completed batch missing")
+			}
+			return "fresh-result", os.WriteFile(filepath.Join(dir, "context.txt"), []byte("current finding"), 0600)
+		default:
+			if !strings.Contains(view, "current finding") {
+				t.Error("not staged")
+			}
+			return "checked-result", nil
+		}
+	}}
+	if _, err := c.submitEngine(t.Context(), "live-request"); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"obsolete-result", "live-request", "live-followup"} {
+		if strings.Count(c.engine.state.Original, v) != 1 {
+			t.Errorf("archive lost or duplicated %s", v)
+		}
 	}
 }

@@ -52,7 +52,7 @@ func TestHarnessComposer(t *testing.T) {
 	ch.newDraft()
 	press(c, "please stop after tests\r")
 	queued := screenText(t, c, 90, 24)
-	if d.session.Pending() != 0 || len(d.batch.parts) != 1 || !strings.Contains(queued, "1 queued") || !strings.Contains(queued, "Queued · please stop after tests") {
+	if d.session.Pending() != 0 || len(d.batch.parts) != 1 || !strings.Contains(queued, "Queued · grouping") || !strings.Contains(queued, "please stop after tests") {
 		t.Fatal(queued)
 	}
 	c.handle(tcell.NewEventKey(tcell.KeyUp, 0, 0))
@@ -117,7 +117,7 @@ func TestPartnerMessagesWhileWorking(t *testing.T) {
 	ch.draft.SetText("chỉ đọc\n你好", true)
 	press(c, "\r")
 	got := screen()
-	if !strings.Contains(got, "You · check this") || !strings.Contains(got, "Queued · also look here") || !strings.Contains(got, "Queued · chỉ đọc 你好") || !strings.Contains(got, "2 queued") {
+	if !strings.Contains(got, "You · check this") || !strings.Contains(got, "also look here") || !strings.Contains(got, "chỉ đọc") || !strings.Contains(got, "你好") || !strings.Contains(got, "grouping 2 parts") || strings.Count(got, "Queued") != 1 {
 		t.Fatal(got)
 	}
 	c.motion("Up", 3)
@@ -127,7 +127,7 @@ func TestPartnerMessagesWhileWorking(t *testing.T) {
 		t.Fatal(got)
 	}
 	c.handle(tcell.NewEventKey(tcell.KeyUp, 0, 0))
-	if got := screen(); ch.draft.GetText() != "last message" || strings.Count(got, "last message") != 1 || !strings.Contains(got, "Queued · also look here") {
+	if got := screen(); ch.draft.GetText() != "last message" || strings.Count(got, "last message") != 1 || !strings.Contains(got, "also look here") {
 		t.Fatal(got)
 	}
 }
@@ -142,7 +142,7 @@ func TestPartnerPicksUpFollowUp(t *testing.T) {
 	ch.updateHarness(harnessEvent{Update: direct.Update{Call: &harness.Call{Progress: "Reading the test."}}})
 	press(c, "only read\r")
 	screen := func() string { return screenText(t, c, 80, 22) }
-	if got := screen(); !strings.Contains(got, "Queued · only read") {
+	if got := screen(); !strings.Contains(got, "Queued · grouping") || !strings.Contains(got, "only read") {
 		t.Fatal(got)
 	}
 	press(c, "\r") // flush the group at once

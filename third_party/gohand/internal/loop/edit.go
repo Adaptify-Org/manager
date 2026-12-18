@@ -6,19 +6,9 @@ import (
 	"github.com/SARTHAK2511/GoHand/internal/jsonx"
 )
 
-// Only the prefix from earlier turns is editable. The current prompt and
-// later calls/results are never taken from the shell's working file. As in
-// Manager's classic loop, an edit can remove/reorder history and supply
-// assistant summaries, but cannot create user requests, grants or tool data.
-func prior(items []any, request any) int {
-	for i, v := range items {
-		if v == request {
-			return i
-		}
-	}
-	return 0
-}
-
+// A request may be dropped or replaced with assistant prose, never forged.
+// Preserve authentic calls and pair results with their own batch, not merely
+// their ID: providers can reuse the same ID in subsequent responses.
 func checkedEdit(raw string, old []any) ([]any, bool) {
 	decoded, err := jsonx.Unmarshal(raw)
 	if err != nil {
@@ -35,23 +25,20 @@ func checkedEdit(raw string, old []any) ([]any, bool) {
 	}
 	// Retain original objects, even if an editor reformats/reorders JSON keys.
 	existing := map[string][]any{}
-	// A shorter observation must be a verbatim excerpt of the paired result.
-	// Do not infer identity when the provider recycled an ID across turns.
-	results := map[string]*jsonx.Object{}
+	results := map[any]map[string]*jsonx.Object{}
+	var group map[string]*jsonx.Object
 	for _, item := range old {
 		m := item.(*jsonx.Object)
-		if get(m, "role") == "tool" {
-			id := str(get(m, "tool_call_id"))
-			if _, dup := results[id]; dup {
-				results[id] = nil
-			} else {
-				results[id] = m
-			}
+		if calls, ok := get(m, "tool_calls").([]any); ok && len(calls) > 0 {
+			group = make(map[string]*jsonx.Object, len(calls))
+			results[item] = group
+		} else if get(m, "role") == "tool" && group != nil {
+			group[str(get(m, "tool_call_id"))] = m
 		}
 		key := jsonx.MustMarshal(item, jsonx.NoASCIISorted)
 		existing[key] = append(existing[key], item)
 	}
-	pending := map[string]bool{}
+	var pending map[string]*jsonx.Object
 	for i, v := range next {
 		m := v.(*jsonx.Object)
 		role, _ := get(m, "role").(string)
@@ -60,27 +47,38 @@ func checkedEdit(raw string, old []any) ([]any, bool) {
 		}
 		if role == "assistant" && m.Len() == 2 {
 			if text, ok := get(m, "content").(string); ok && strings.TrimSpace(text) != "" {
+				key := jsonx.MustMarshal(v, jsonx.NoASCIISorted)
+				if found := existing[key]; len(found) > 0 {
+					next[i] = found[0]
+					existing[key] = found[1:]
+				}
 				continue
 			}
 		}
 		key := jsonx.MustMarshal(v, jsonx.NoASCIISorted)
 		matches := existing[key]
-		if len(matches) == 0 && role == "tool" && m.Len() == 3 {
+		if role == "tool" {
 			id, hasID := get(m, "tool_call_id").(string)
-			excerpt, isText := get(m, "content").(string)
-			if prior := results[id]; hasID && isText && prior != nil && pending[id] {
-				original, ok := get(prior, "content").(string)
-				if ok && len(excerpt) < len(original) && strings.Contains(original, excerpt) {
-					originalKey := jsonx.MustMarshal(prior, jsonx.NoASCIISorted)
-					if len(existing[originalKey]) == 0 {
-						return nil, false
-					}
-					delete(existing, originalKey)
-					m.Set("content", "[excerpt]\n"+excerpt)
-					delete(pending, id)
-					continue
-				}
+			prior := pending[id]
+			if !hasID || prior == nil {
+				return nil, false
 			}
+			if key == jsonx.MustMarshal(prior, jsonx.NoASCIISorted) {
+				next[i] = prior
+			} else {
+				text, ok := get(m, "content").(string)
+				original, isText := get(prior, "content").(string)
+				if !ok || !isText || m.Len() != 3 || strings.TrimSpace(text) == "" {
+					return nil, false
+				}
+				label := "[agent summary]\n"
+				if strings.Contains(original, text) {
+					label = "[excerpt]\n"
+				}
+				m.Set("content", label+text)
+			}
+			delete(pending, id)
+			continue
 		}
 		if len(matches) == 0 {
 			return nil, false
@@ -90,19 +88,10 @@ func checkedEdit(raw string, old []any) ([]any, bool) {
 		switch role {
 		case "assistant":
 			calls, _ := get(m, "tool_calls").([]any)
-			for _, c := range calls {
-				id := str(get(c.(*jsonx.Object), "id"))
-				if pending[id] {
-					return nil, false
-				}
-				pending[id] = true
-			}
-		case "tool":
-			id := str(get(m, "tool_call_id"))
-			if !pending[id] {
+			pending = results[next[i]]
+			if len(calls) != len(pending) {
 				return nil, false
 			}
-			delete(pending, id)
 		case "user":
 		default:
 			return nil, false
