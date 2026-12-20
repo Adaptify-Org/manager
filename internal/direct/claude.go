@@ -7,11 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -361,6 +363,11 @@ func claudePrint(ctx context.Context, exe string, h gohand.Host, parts []string,
 	}
 	waitErr := cmd.Wait()
 	if readErr != nil {
+		// A client that had already exited reports its own status; a killed one reports none.
+		var exit *exec.ExitError
+		if errors.Is(readErr, errClaudeEnded) && errors.As(waitErr, &exit) && exit.ExitCode() > 0 {
+			return "", fmt.Errorf("%w · exit %d", readErr, exit.ExitCode())
+		}
 		return "", readErr
 	}
 	if waitErr != nil {
@@ -422,12 +429,31 @@ func claudeInput(parts []string, images []string, mark bool) ([]byte, error) {
 // A provider that rejects the cache marker has run nothing yet.
 var errClaudeMarker = errors.New("Claude Code rejected the cache marker")
 
-var errClaudeReply = errors.New("Claude Code returned an incomplete or unexpected reply")
+// Kept short: the chat shows a failure on one line, and the reason follows.
+var errClaudeReply = errors.New("Claude Code reply rejected")
+var errClaudeEnded = claudeReply("output ended without a result")
+
+// Name the check that rejected the stream. Only fixed words and the client's
+// own short enum values are shown, never reply text, which can be private.
+func claudeReply(reason string) error { return fmt.Errorf("%w · %s", errClaudeReply, reason) }
+
+// One of the client's enum words, or a placeholder for anything else.
+func claudeWord(s string) string {
+	if s == "" {
+		return "none"
+	}
+	if len(s) > 40 || strings.ContainsFunc(s, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') }) {
+		return "other"
+	}
+	return s
+}
 
 func (b *claudeTools) read(r io.Reader) (string, error) {
-	scan := bufio.NewScanner(io.LimitReader(r, 32<<20))
+	limit := &io.LimitedReader{R: r, N: 32 << 20}
+	scan := bufio.NewScanner(limit)
 	scan.Buffer(nil, 4<<20)
-	var session, answer string
+	var session, answer, apiError, apiType, ended string
+	var apiStatus int
 	for scan.Scan() {
 		var e struct {
 			Type, Subtype, Error, Result string
@@ -438,6 +464,9 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 			ParentTool                   json.RawMessage `json:"parent_tool_use_id"`
 			Failed                       *bool           `json:"is_error"`
 			Stop                         string          `json:"stop_reason"`
+			Status                       json.RawMessage `json:"api_error_status"`
+			Kind                         json.RawMessage `json:"api_error_type"`
+			Ended                        json.RawMessage `json:"terminal_reason"`
 			Event                        struct {
 				Type  string
 				Delta struct{ Type, Text string }
@@ -449,8 +478,18 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 				Output int64 `json:"output_tokens"`
 			}
 		}
-		if json.Unmarshal(scan.Bytes(), &e) != nil || answer != "" {
-			return "", errClaudeReply
+		if err := json.Unmarshal(scan.Bytes(), &e); err != nil {
+			var shape *json.UnmarshalTypeError
+			switch {
+			case errors.As(err, &shape):
+				return "", claudeReply("a line had an unexpected field type")
+			case limit.N == 0:
+				return "", claudeReply("output exceeded 32 MB")
+			}
+			return "", claudeReply("a line was not JSON")
+		}
+		if answer != "" {
+			return "", claudeReply("output continued after the result: " + claudeWord(e.Type))
 		}
 		if e.Error == "authentication_failed" || e.Error == "oauth_org_not_allowed" {
 			b.mu.Lock()
@@ -472,8 +511,25 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 			session = e.ID
 			continue
 		}
+		if e.ID == "" {
+			return "", claudeReply("event without a session ID: " + claudeWord(e.Type))
+		}
 		if e.ID != session {
-			return "", errClaudeReply
+			return "", claudeReply("event from another session: " + claudeWord(e.Type))
+		}
+		// The API error of an earlier message explains a failed result. These
+		// optional fields are read loosely: an odd one must not fail a good turn.
+		if e.Error != "" {
+			apiError = e.Error
+		}
+		if s := ""; json.Unmarshal(e.Kind, &s) == nil && s != "" {
+			apiType = s
+		}
+		if s := ""; json.Unmarshal(e.Ended, &s) == nil && s != "" {
+			ended = s
+		}
+		if n, err := strconv.Atoi(string(e.Status)); err == nil && n >= 100 && n <= 599 {
+			apiStatus = n
 		}
 		switch e.Type {
 		case "assistant":
@@ -497,14 +553,35 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 					return "", errClaudeMarker
 				}
 			}
-			if e.Failed == nil || *e.Failed || e.Subtype != "success" || e.Stop != "end_turn" || strings.TrimSpace(e.Result) == "" {
-				return "", errClaudeReply
+			if e.Failed == nil || *e.Failed || e.Subtype != "success" || e.Stop != "end_turn" {
+				reason := "result " + claudeWord(e.Subtype) + ", stop " + claudeWord(e.Stop)
+				if e.Failed == nil {
+					reason += ", no error flag"
+				} else if *e.Failed {
+					reason += ", marked as error"
+				}
+				if ended != "" {
+					reason += ", ended " + claudeWord(ended)
+				}
+				if apiError != "" {
+					reason += ", API error " + claudeWord(apiError)
+				}
+				if apiType != "" {
+					reason += ", type " + claudeWord(apiType)
+				}
+				if apiStatus != 0 {
+					reason += ", HTTP " + strconv.Itoa(apiStatus)
+				}
+				return "", claudeReply(reason)
+			}
+			if strings.TrimSpace(e.Result) == "" {
+				return "", claudeReply("final message had no text")
 			}
 			answer = e.Result
 			u := e.Usage
 			for _, n := range []int64{u.Input, u.Output, u.Read, u.Write} {
 				if n < 0 || n > 1<<40 {
-					return "", errClaudeReply
+					return "", claudeReply("usage out of range")
 				}
 			}
 			b.mu.Lock()
@@ -515,8 +592,17 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 			b.mu.Unlock()
 		}
 	}
-	if scan.Err() != nil || answer == "" {
-		return "", errClaudeReply
+	if err := scan.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return "", claudeReply("a line exceeded 4 MB")
+		}
+		return "", claudeReply("output could not be read")
+	}
+	if answer == "" {
+		if limit.N == 0 {
+			return "", claudeReply("output exceeded 32 MB")
+		}
+		return "", errClaudeEnded
 	}
 	return answer, nil
 }
