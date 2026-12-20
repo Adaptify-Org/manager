@@ -97,7 +97,7 @@ func runUI(args []string, terminal Terminal, owner, adopt string) error {
 	flagset.BoolVar(&o.plain, "plain", false, "use line-based interactive chat instead of the full-screen TUI")
 	flagset.BoolVar(&o.verbose, "verbose", false, "show raw shell commands and successful exit codes while chatting")
 	flagset.BoolVar(&o.setup, "setup", false, "choose model and shell access again for this folder")
-	flagset.IntVar(&o.shellTimeout, "shell-timeout-s", 0, "per-command limit in seconds for one-shot --shell --ephemeral -p (default 120, maximum 900)")
+	flagset.IntVar(&o.shellTimeout, "shell-timeout-s", 0, "per-command limit in seconds for one-shot --shell --ephemeral -p (default 120, maximum 900; above 300 applies only when a command asks with timeout_s)")
 	flagset.BoolVar(&o.shell, "shell", false, "authorize live Bash as your user and include local AGENTS.md")
 	flagset.BoolVar(&o.chatOnly, "chat-only", false, "chat without a shell or a shell prompt")
 	flagset.StringVar(&o.repo, "repo", "", "optional isolated Git copy (macOS; use with -branch)")

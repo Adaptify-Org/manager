@@ -298,10 +298,14 @@ func (c *conversation) submitEngine(ctx context.Context, prompt string) (string,
 				}
 				var observation shellObservation
 				output, edit, err := route.shell(context.WithValue(ctx, shellObservationKey{}, &observation), raw, func(toolCtx context.Context) (string, error) {
-					if cmd.Timeout == 0 {
+					limit := cmd.Timeout
+					if host := c.launch.shellTimeout; limit == 0 && host > unrequestedShellSeconds {
+						limit, observation.hostLimit = unrequestedShellSeconds*time.Second, host
+					}
+					if limit == 0 {
 						return tool(toolCtx, cmd.Command)
 					}
-					child, cancel := context.WithTimeoutCause(toolCtx, cmd.Timeout, errToolTimeout)
+					child, cancel := context.WithTimeoutCause(toolCtx, limit, errToolTimeout)
 					defer cancel()
 					result, err := tool(child, cmd.Command)
 					if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {

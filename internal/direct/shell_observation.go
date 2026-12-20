@@ -18,6 +18,7 @@ type shellObservation struct {
 	signal         syscall.Signal
 	wait           time.Duration
 	marker         int
+	hostLimit      int // set when the unrequested default applied
 	requestExpired bool
 	hostExpired    bool
 }
@@ -27,6 +28,8 @@ func (o shellObservation) render(raw string, cmd gohand.Invocation) string {
 	switch {
 	case o.requestExpired && cmd.Timeout > 0:
 		detail = fmt.Sprintf("requested timeout_s=%d elapsed", cmd.Timeout/time.Second)
+	case o.requestExpired && o.hostLimit > 0:
+		detail = fmt.Sprintf("default %ds limit elapsed; timeout_s allows up to %d", unrequestedShellSeconds, o.hostLimit)
 	case o.hostExpired && cmd.IgnoredTimeout != "":
 		detail = cmd.IgnoredTimeout
 	case o.signal != 0:
