@@ -326,7 +326,7 @@ func TestClaudeReplyReason(t *testing.T) {
 	const done = `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","result":"ok"}` + "\n"
 	for _, tc := range []struct{ stream, want string }{
 		{start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"refusal","result":"private text"}`, "result success, stop refusal"},
-		{start + `{"type":"assistant","session_id":"1","error":"max_output_tokens","api_error_status":400}` + "\n" + `{"type":"result","session_id":"1","is_error":true,"subtype":"error_during_execution","result":"private text"}`, "result error_during_execution, stop none, marked as error, API error max_output_tokens, HTTP 400"},
+		{start + `{"type":"assistant","session_id":"1","error":"max_output_tokens","api_error_status":400}` + "\n" + `{"type":"result","session_id":"1","is_error":true,"subtype":"error_during_execution","terminal_reason":"model_error","api_error_type":"invalid_request_error","result":"private text"}`, "result error_during_execution, stop none, marked as error, ended model_error, API error max_output_tokens, type invalid_request_error, HTTP 400"},
 		{start + `{"type":"result","session_id":"1","subtype":"success","stop_reason":"Private Text","result":"x"}`, "result success, stop other, no error flag"},
 		{start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","result":" "}`, "final message had no text"},
 		{start + done + `{"type":"system","session_id":"1"}`, "output continued after the result: system"},
@@ -343,7 +343,8 @@ func TestClaudeReplyReason(t *testing.T) {
 			t.Fatalf("want %q, got %v", tc.want, err)
 		}
 	}
-	if out, err := new(claudeTools).read(strings.NewReader(start + done)); err != nil || out != "ok" {
+	// Optional fields of an unexpected type never fail a good turn.
+	if out, err := new(claudeTools).read(strings.NewReader(start + strings.Replace(done, `"result":"ok"`, `"result":"ok","api_error_status":"x","api_error_type":7,"terminal_reason":{}`, 1))); err != nil || out != "ok" {
 		t.Fatal(out, err)
 	}
 	home := fakeClaude(t)

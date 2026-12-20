@@ -452,7 +452,7 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 	limit := &io.LimitedReader{R: r, N: 32 << 20}
 	scan := bufio.NewScanner(limit)
 	scan.Buffer(nil, 4<<20)
-	var session, answer, apiError string
+	var session, answer, apiError, apiType, ended string
 	var apiStatus int
 	for scan.Scan() {
 		var e struct {
@@ -465,6 +465,8 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 			Failed                       *bool           `json:"is_error"`
 			Stop                         string          `json:"stop_reason"`
 			Status                       json.RawMessage `json:"api_error_status"`
+			Kind                         json.RawMessage `json:"api_error_type"`
+			Ended                        json.RawMessage `json:"terminal_reason"`
 			Event                        struct {
 				Type  string
 				Delta struct{ Type, Text string }
@@ -515,9 +517,16 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 		if e.ID != session {
 			return "", claudeReply("event from another session: " + claudeWord(e.Type))
 		}
-		// The API error of an earlier message explains a failed result.
+		// The API error of an earlier message explains a failed result. These
+		// optional fields are read loosely: an odd one must not fail a good turn.
 		if e.Error != "" {
 			apiError = e.Error
+		}
+		if s := ""; json.Unmarshal(e.Kind, &s) == nil && s != "" {
+			apiType = s
+		}
+		if s := ""; json.Unmarshal(e.Ended, &s) == nil && s != "" {
+			ended = s
 		}
 		if n, err := strconv.Atoi(string(e.Status)); err == nil && n >= 100 && n <= 599 {
 			apiStatus = n
@@ -551,8 +560,14 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 				} else if *e.Failed {
 					reason += ", marked as error"
 				}
+				if ended != "" {
+					reason += ", ended " + claudeWord(ended)
+				}
 				if apiError != "" {
 					reason += ", API error " + claudeWord(apiError)
+				}
+				if apiType != "" {
+					reason += ", type " + claudeWord(apiType)
 				}
 				if apiStatus != 0 {
 					reason += ", HTTP " + strconv.Itoa(apiStatus)
