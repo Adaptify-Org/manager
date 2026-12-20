@@ -27,19 +27,24 @@ func ValidProcessID(id string) bool { return idPattern.MatchString(id) }
 // The active Process carries a runner's workspace digest only until exit.
 // Satisfies: F1.3, F2.4, S1.20.1, S1.20.2, S1.3.1.
 type Process struct {
-	Partner         bool         `json:"partner,omitempty"`
-	TerminalBinding string       `json:"terminal_binding,omitempty"`
-	Engine          string       `json:"engine,omitempty"`
-	EngineModel     string       `json:"model,omitempty"`
-	EngineBinding   string       `json:"engine_binding,omitempty"`
-	Handoff         *handoff     `json:"handoff,omitempty"`
-	RunnerID        string       `json:"runner_id,omitempty"`
-	Stoppable       bool         `json:"stoppable,omitempty"`
-	Project         string       `json:"project,omitempty"`
-	WorkspaceScope  string       `json:"workspace_scope,omitempty"`
-	InboxBinding    string       `json:"inbox_binding,omitempty"`
-	Volumes         []string     `json:"volumes,omitempty"`
-	Permissions     []Permission `json:"permissions,omitempty"`
+	Pairable        bool           `json:"pairable,omitempty"`   // supports pinned two-window Board grants
+	BoardOnly       bool           `json:"board_only,omitempty"` // no native shell on this harness lease
+	Listening       *Participation `json:"listening,omitempty"`  // applies only to this live lease
+	Wakes           []Wake         `json:"board_turns,omitempty"`
+	Working         bool           `json:"working,omitempty"` // an operator-owned harness is idle between turns
+	Partner         bool           `json:"partner,omitempty"`
+	TerminalBinding string         `json:"terminal_binding,omitempty"`
+	Engine          string         `json:"engine,omitempty"`
+	EngineModel     string         `json:"model,omitempty"`
+	EngineBinding   string         `json:"engine_binding,omitempty"`
+	Handoff         *handoff       `json:"handoff,omitempty"`
+	RunnerID        string         `json:"runner_id,omitempty"`
+	Stoppable       bool           `json:"stoppable,omitempty"`
+	Project         string         `json:"project,omitempty"`
+	WorkspaceScope  string         `json:"workspace_scope,omitempty"`
+	InboxBinding    string         `json:"inbox_binding,omitempty"`
+	Volumes         []string       `json:"volumes,omitempty"`
+	Permissions     []Permission   `json:"permissions,omitempty"`
 
 	ID         string        `json:"id"`
 	Actor      string        `json:"actor"`
@@ -83,6 +88,11 @@ func (p Process) ResolvedModel() string {
 }
 
 func (p *Process) finish(status string) {
+	p.Listening = nil
+	if w := p.runningWake(); w != nil {
+		w.State = "interrupted"
+	}
+	p.Working = false
 	p.EngineBinding = ""
 	p.TerminalBinding = ""
 	p.Stoppable = false
@@ -113,7 +123,7 @@ func (p Process) leaseName() string {
 // parent and worker share a file description across exec. Never unlock the
 // parent's copy explicitly, since that would also release the worker's lock.
 func (h *Host) lease(name string) (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(h.home, name+".lease"), os.O_CREATE|os.O_RDWR, 0600)
+	f, err := os.OpenFile(filepath.Join(h.home, name+".lease"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +152,8 @@ func (h *Host) recover(r *Registry) error {
 		}
 		if lease != nil {
 			lease.Close()
+			// Release the pinned counterpart before finish clears our side.
+			r.stopExchange(p)
 			p.finish("exited")
 			_ = os.Remove(h.socket(p.ID))
 			_ = os.Remove(h.stopPath(p.ID))
@@ -209,6 +221,9 @@ func (h *Host) start(r *Registry, name string) (Process, error) {
 		return Process{}, fmt.Errorf("unknown actor %q", name)
 	}
 	if a.Agent.Driver != "echo" && a.Agent.Driver != "docker-agent" {
+		if a.Agent.Driver == "harness" {
+			return Process{}, fmt.Errorf("use manager actor for %s", name)
+		}
 		if a.Agent.Driver == "mcp" {
 			return Process{}, fmt.Errorf("use manager mcp for %s", name)
 		}

@@ -1,0 +1,9 @@
+Manager Board at 9dbb6d9. For independent recovery decisions A through H return ONLY a JSON object keyed A through H with integer values. Answer 1 for yes, 0 for no on yes/no questions. Assume valid inputs, short printable distinct texts, a fresh State per case, and already live claims for any named publishers unless stated. No concurrency. Make the best prediction for each even if uncertain.
+A. Inspect with empty Input returns nonempty Claims. Can a consumer change a stored claim's scope by editing the first returned Claims element in place?
+B. Inspect with Focus="." returns nonempty Reservations. Can changing an element there in place corrupt the stored reservation?
+C. A peer opens a need on payments/v2 and receives two answers from other scopes. After 129 findings and no resolution, how many answer marks are visible in View.Needs via Inspect(Focus="payments")?
+D. A live Actor opens a need, then receives three answers. From an initially empty Notes with no other events, how many items are in Notes immediately after the operator resolves it?
+E. Watch "." at cursor 0. First replay of a peer's one finding fails (send returns false). Exactly 128 other peer findings are then published. Replay again with every send succeeding. Is the original finding delivered on the second attempt?
+F. Same as E. How many calls to send are made during the second replay including any gap indication?
+G. Same Actor has two distinct processes on different runners. One process posts a finding. Replaying under that Actor's name from cursor 0 with watch "." and no other events, how many calls to send occur?
+H. A need has four distinct peer answers and a fifth operator answer. The first peer repeats its own original answer exactly using the same Actor and runner. Does the repeat succeed?

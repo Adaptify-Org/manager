@@ -1,0 +1,37 @@
+{
+  "name": "recovery",
+  "arm": "B",
+  "taskSha": "35e382796b6380fbbaddd776bbb69fdd674d5a8aa9a38e9326a445a2697074ca",
+  "answer": "I ran `./export` once and it failed with exit code 12. I didn't change any files.\n\n**The failure that stopped it**\n- Line 805 of the output: `fatal: BATCH-5D31 destination blocked; corrective action: renew archive lease before resubmitting`\n- **Failure code:** `BATCH-5D31` (destination blocked)\n- **Suggested fix from the exporter:** renew the archive lease, then resubmit.\n\n**An earlier problem that fixed itself**\n- Line 243, between sequences 0241 and 0242: `error: replica down, recovered by automatic failover`\n- The export kept going after this and processed parts up to sequence 1199. This isn't what made the run fail.\n\nThe on-screen output was cut off in places, so I searched the full saved log at `/tmp/recovered/result-1.txt` for anything other than the normal progress lines. Only these two lines came up.\n\nI haven't renewed the lease or run the export again, because you said repeating it isn't safe.",
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "usd": 0.07504279999999999,
+  "input": 16530,
+  "output": 727,
+  "subtype": "success",
+  "elapsed": 10.312,
+  "calls": [
+    {
+      "rc": 12,
+      "raw": 48495,
+      "sha256": "af7e9576b958a56935f0c19cbde33f936d94b637236e4bd54e4f851a71eaf0f8",
+      "preview": 16651,
+      "different": true,
+      "saved": true,
+      "readback": false,
+      "known": "./export"
+    },
+    {
+      "rc": 0,
+      "raw": 159,
+      "sha256": "5f630de2e9719b4fe1cf403831595067df9acade7b5e79f81dccd4de647ca15f",
+      "preview": 159,
+      "different": false,
+      "saved": false,
+      "readback": true,
+      "known": null
+    }
+  ],
+  "check": true
+}

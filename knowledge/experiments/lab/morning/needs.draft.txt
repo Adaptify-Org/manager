@@ -1,0 +1,9 @@
+# Board Needs: Exact Behavior Reference
+
+- **Input shape:** each call must carry exactly one of Need, Answer or Resolve. Any extra field returns `invalid_mark`. Publish rejects Focus first. Need operations require a live `claim` for that process, otherwise `claim_required`.
+- **Operator:** a scope is allowed only when opening a need. Answer or Resolve with a scope returns `invalid_scope`.
+- **Text:** at most 512 bytes, valid UTF‑8, not blank, all printable. Newlines and tabs are rejected.
+- **Open:** a matching need (same Actor, RunnerID, Scope and Text) returns the original mark. This happens before the cap check, even when the board is full. The 8-need cap is board-wide, and a 9th need fails with `needs_full`. Deduplicated returns don't bump Sequence.
+- **Answer:** the answer's scope is overwritten with the question's scope. Each need holds 5 answers, and the 5th is reserved for `@user`. Others hit `answers_full` at 4. A repeated identical answer returns the existing one.
+- **Resolve:** allowed for the operator or the matching Actor+RunnerID, not ProcessID, so a successor process can resolve. Others get `not_requester`.
+- **Archive:** on resolve, the question and its answers move to Notes, plus the `resolved` mark. Notes are capped at maxNotes, so this can evict older findings. Until resolve, answers appear only in Changes, which is capped at maxChanges.

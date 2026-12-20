@@ -37,9 +37,10 @@ type Boundaries struct {
 }
 
 type Exchange struct {
-	Prompt  string   `json:"prompt"`
-	Answer  string   `json:"answer"`
-	Results []Result `json:"results,omitempty"` // ordered observations, never grants or actions to repeat
+	BoardEvent bool     `json:"board_event,omitempty"`
+	Prompt     string   `json:"prompt"`
+	Answer     string   `json:"answer"`
+	Results    []Result `json:"results,omitempty"` // ordered observations, never grants or actions to repeat
 }
 type Call struct {
 	Name, Input string

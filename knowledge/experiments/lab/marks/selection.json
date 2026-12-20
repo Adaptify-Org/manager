@@ -1,0 +1,14 @@
+{
+  "topic": "handoff",
+  "arm": "inline",
+  "edits": {
+    "labels.js": "// State to display text; these values are shown literally.\nexport const labels = {\n  \"pending\": \"Waiting\",\n  \"accepted\": \"Accepted\",\n  \"archived\": \"Archived\",\n  \"deferred\": \"Later\"\n};\n"
+  },
+  "marks": [
+    {
+      "path": "labels.js",
+      "text": "knowledge/status.md says `pending` renders as `Queued`, but labels.js and ui.test.js both use `Waiting`. The doc looks out of date.",
+      "revision": "3314866b7d1fa582881617be82ecc7fd804165bf183a6e2084724bd085d28f93"
+    }
+  ]
+}

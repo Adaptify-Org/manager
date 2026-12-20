@@ -121,7 +121,9 @@ func (h *Harness) Transcript() Transcript {
 }
 
 func (h *Harness) Resume(t Transcript) error {
-	if t.Hidden < 0 || t.Hidden > 0 && t.Hidden >= len(t.History) || t.Edited == nil && (t.Hidden == 0) != (t.Note == "") || t.Last.Input < 0 || t.Last.Window < 0 {
+	// A provider switch can checkpoint an explicit working edit between
+	// turns, before the next request has appended a new exchange.
+	if t.Hidden < 0 || t.Hidden > len(t.History) || t.Hidden > 0 && t.Hidden == len(t.History) && t.Edited == nil || t.Edited == nil && (t.Hidden == 0) != (t.Note == "") || t.Last.Input < 0 || t.Last.Window < 0 {
 		return errors.New("invalid saved context")
 	}
 	if t.Edited != nil && !matchesHistory(t.Edited, t.History[:t.Hidden]) {

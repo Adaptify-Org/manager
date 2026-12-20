@@ -1,0 +1,77 @@
+package direct
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestPreviewEvidence(t *testing.T) {
+	path := os.Getenv("PREVIEW_DATA")
+	if path == "" {
+		t.Skip()
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inputs []string
+	if err = json.Unmarshal(contents, &inputs); err != nil {
+		t.Fatal(err)
+	}
+	rows := []map[string]string{}
+	for _, text := range inputs {
+		raw := []byte(text)
+		var original, folded shellOutput
+		var candidate compactOutput
+		original.Write(raw)
+		folded.Write(foldLines(raw))
+		candidate.Write(raw)
+		rows = append(rows, map[string]string{"manager": original.preview(), "fold": folded.preview(), "center": excerpt(raw, false), "compact": candidate.preview()})
+	}
+	out, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path+".result", out, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPreviewLimits(t *testing.T) {
+	for _, raw := range []string{"", "abc\n", strings.Repeat("tiny repeat\n", 300), strings.Repeat("\xff\x00", 60000), strings.Repeat("long line\n", 29000), "first\n" + strings.Repeat("界🌳", 4000) + "\nerror: bad path\n" + strings.Repeat("ᚠx", 17000) + "last"} {
+		var baseline shellOutput
+		baseline.Write([]byte(raw))
+		var want string
+		for _, step := range []int{1, 37, 8192, len(raw) + 1} {
+			var out compactOutput
+			for p := 0; p < len(raw); p += step {
+				chunk := raw[p:min(len(raw), p+step)]
+				n, err := out.Write([]byte(chunk))
+				if err != nil || n != len(chunk) {
+					t.Fatal("short write")
+				}
+			}
+			got := out.preview()
+			if len(out.raw) > previewCap || len(got) > shellOutputLimit || !utf8.ValidString(got) {
+				t.Fatal("invalid preview")
+			}
+			if step == 1 {
+				want = got
+			} else if want != got {
+				t.Fatal("changed with pipe read size")
+			}
+			if (len(raw) <= 16384 || len(raw) > previewCap || !utf8.ValidString(raw)) && got != baseline.preview() {
+				t.Fatal("fallback changed")
+			}
+			if strings.HasPrefix(raw, "first") && (!strings.Contains(got, "error: bad path") || !strings.HasSuffix(got, "last")) {
+				t.Fatal("lost diagnostic")
+			}
+		}
+	}
+	if got := string(foldLines([]byte(strings.Repeat("identical line\n", 50) + "end"))); got != "identical line\n[previous line repeated 49 more times]\nend" {
+		t.Fatal(got)
+	}
+}

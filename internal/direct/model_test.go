@@ -23,7 +23,7 @@ func TestSwitchHarnessModel(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &req); err != nil {
 			t.Error(err)
 		}
-		if i == 1 && req.Model != "fixture" || i == 2 && (req.Model != target || strings.Contains(body, "private-old") || !strings.Contains(body, "new-guidance")) {
+		if i == 1 && req.Model != "fixture" || i == 2 && (req.Model != target || strings.Count(body, "private-old") != 1 || !strings.Contains(body, "finished") || strings.Contains(body, "new-guidance")) {
 			t.Errorf("wrong model or history in request %d", i)
 		}
 		return doneReply
@@ -48,10 +48,13 @@ func TestSwitchHarnessModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldUndo := c.undo
+	e.state.Desk = "working label"
+	before := *e.state
+	binding := s.saved.Binding
 	if err := os.WriteFile("AGENTS.md", []byte("new-guidance"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if question, err := chat.ModelChangePrompt(target); err != nil || !strings.Contains(question, "live Bash") {
+	if question, err := chat.ModelChangePrompt(target); err != nil || !strings.Contains(question, "live Bash") || !strings.Contains(question, "Continue this chat") {
 		t.Fatal(question, err)
 	}
 	if chat.ChangeModel(target, false) == nil || chat.ChangeModel("bad\nname", true) == nil {
@@ -64,11 +67,31 @@ func TestSwitchHarnessModel(t *testing.T) {
 	if chat.ID != s.id || len(chat.History()) != 1 || chat.Meter().Window != 8192 {
 		t.Fatal("changed before confirmation")
 	}
+	// Force an atomic rename failure, leaving the old binding and live state untouched.
+	path := filepath.Join(s.dir, "session.json")
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if chat.ChangeModel(target, true) == nil || s.saved.Binding != binding || chat.Model != "fixture" || chat.Meter().Window != 8192 || *e.state != before {
+		t.Fatal("failed save changed the live chat")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".old", path); err != nil {
+		t.Fatal(err)
+	}
 	if err := chat.ChangeModel(target, true); err != nil {
 		t.Fatal(err)
 	}
-	if calls.Load() != 1 || chat.Model != target || chat.ID == s.id || len(chat.History()) != 0 || chat.Meter().Input != 0 || oldUndo == c.undo || e.state.Items != "" {
-		t.Fatal("stale model state or automatic request")
+	if calls.Load() != 1 || chat.Model != target || chat.ID != s.id || len(chat.History()) != 1 || chat.Meter() != (harness.Tokens{}) || oldUndo != c.undo || *e.state != before || s.saved.Binding == binding || len(s.usage.Recent) != 1 {
+		t.Fatal("switch lost state, retained meter or submitted a request")
+	}
+	if _, err := openSession(o.scope(), "", s.id, false); err == nil {
+		t.Fatal("released live chat lock")
 	}
 	if _, err := chat.Submit(t.Context(), "new prompt", nil); err != nil {
 		t.Fatal(err)
@@ -76,8 +99,8 @@ func TestSwitchHarnessModel(t *testing.T) {
 	if chat.Meter().Window != 0 || calls.Load() != 2 {
 		t.Fatal("stale window or fallback")
 	}
-	if err := chat.Switch(s.id, false); err == nil {
-		t.Fatal("opened another model's history")
+	if err := chat.Switch("", true); err != nil || c.session.saved.Model != target || len(chat.History()) != 2 {
+		t.Fatal("fork lost new binding", err)
 	}
 	old, err := openSession(o.scope(), "", s.id, false)
 	if err != nil {
@@ -85,11 +108,14 @@ func TestSwitchHarnessModel(t *testing.T) {
 	}
 	defer old.close()
 	var h harness.Harness
-	if err := old.bind(&h, e.base, e.key, "fixture"); err != nil || len(h.Context) != 1 || h.Context[0].Prompt != "private-old" {
-		t.Fatal("old session changed", err)
+	if old.bind(&h, e.base, e.key, "fixture") == nil {
+		t.Fatal("old model binding survived")
 	}
-	if err := chat.Switch("", true); err != nil || c.session.saved.Model != target || len(chat.History()) != 1 {
-		t.Fatal("fork lost new binding", err)
+	if err := old.bind(&h, e.base, e.key, target); err != nil || len(h.Context) != 2 || h.Context[0].Prompt != "private-old" || old.saved.Engine.Desk != "working label" || len(old.usage.Recent) != 2 {
+		t.Fatal("resume lost prior chat", err)
+	}
+	if err := chat.Clear(); err != nil || len(chat.History()) != 0 || e.state.Items != "" || e.state.Desk != "" {
+		t.Fatal("explicit clear failed", err)
 	}
 }
 

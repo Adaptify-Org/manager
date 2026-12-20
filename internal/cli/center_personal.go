@@ -16,6 +16,8 @@ import (
 // The Manager can talk while the worker is occupied. Only the UI owns this
 // view; the isolated responder receives one frozen, explicitly reviewed input.
 type managerView struct {
+	work                      *workPane
+	provider                  *direct.PersonalManager
 	actor                     *direct.PersonalManager
 	memory                    direct.ManagerMemory
 	draft                     *tview.TextArea
@@ -183,6 +185,11 @@ func (c *center) managerKey(k *tcell.EventKey) {
 			v.normal = true
 			return
 		}
+		if v.work != nil {
+			ch.direct.keepWork(workDraft{ref: v.work.ref, kind: "private"}, v.draft.GetText())
+			ch.menu = &chatMenu{wasEditing: ch.menu.wasEditing, tasks: ch.direct.taskTab}
+			return
+		}
 		ch.editing = ch.menu.wasEditing
 		ch.menu = nil
 		return
@@ -225,6 +232,13 @@ func (c *center) managerKey(k *tcell.EventKey) {
 		if key != tcell.KeyRune || k.Rune() != 'y' || k.Modifiers()&(tcell.ModAlt|tcell.ModCtrl) != 0 {
 			return
 		}
+		if v.work != nil {
+			if err := v.checkWork(ch.direct); err != nil {
+				v.review = direct.ManagerReview{}
+				v.notice = err.Error()
+				return
+			}
+		}
 		ctx, cancel := context.WithTimeout(ch.direct.ctx, 4*time.Minute)
 		out := make(chan direct.ManagerReply, 1)
 		v.pending = out
@@ -242,13 +256,25 @@ func (c *center) managerKey(k *tcell.EventKey) {
 			v.notice = "Type a question first"
 			return
 		}
-		r, err := v.memory.Review(v.draft.GetText(), ch.managerStatus(), v.attached)
+		var r direct.ManagerReview
+		var err error
+		if w := v.work; w != nil {
+			if err = v.checkWork(ch.direct); err == nil {
+				r, err = v.memory.ReviewWork(v.draft.GetText(), w.goals[w.index].GoalRevision, v.attached)
+			}
+		} else {
+			r, err = v.memory.Review(v.draft.GetText(), ch.managerStatus(), v.attached)
+		}
 		if err != nil {
 			v.notice = err.Error()
 			return
 		}
 		v.review = r
 	case tcell.KeyCtrlR:
+		if w := v.work; w != nil {
+			v.attached = workExcerpt(w.goals[w.index])
+			return
+		}
 		v.cursor = (v.cursor + 1) % (len(v.earlier) + 1)
 		v.attached = ""
 		if v.cursor > 0 {
@@ -300,7 +326,11 @@ func (c *center) drawManager(s tcell.Screen, put func(int, tcell.Style, string),
 	ch := c.chat
 	v := ch.managerView()
 	normal := tcell.StyleDefault
-	put(1, accent, "Personal Manager · "+ch.direct.session.Model)
+	if v.work != nil {
+		put(1, accent, "Private Manager · #"+v.work.ref.Goal+" · "+ch.direct.session.Model)
+	} else {
+		put(1, accent, "Personal Manager · "+ch.direct.session.Model)
+	}
 	if v.pending != nil {
 		put(3, accent, "Thinking · no tools")
 		put(h-2, warning, "Ctrl-C stops Manager only")
@@ -352,7 +382,11 @@ func (c *center) drawManager(s tcell.Screen, put func(int, tcell.Style, string),
 		}
 	}
 	for _, e := range v.memory.Exchanges {
-		add("You · " + e.Question)
+		if e.Intent != 0 {
+			add(fmt.Sprintf("r%d · You · %s", e.Intent, e.Question))
+		} else {
+			add("You · " + e.Question)
+		}
 		add("Manager · " + e.Reply)
 		add("")
 	}
@@ -365,6 +399,9 @@ func (c *center) drawManager(s tcell.Screen, put func(int, tcell.Style, string),
 	}
 	if v.attached != "" {
 		label := "Board card"
+		if v.work != nil {
+			label = "Work excerpt · selected only"
+		}
 		if v.cursor > 0 {
 			label = fmt.Sprintf("Chat request %d/%d", v.cursor, len(v.earlier))
 		}
@@ -385,7 +422,9 @@ func (c *center) drawManager(s tcell.Screen, put func(int, tcell.Style, string),
 		c.controlsRow(put, x, h-2, width, "i write", "i", "Esc chat", "Esc")
 		return
 	}
-	if v.attached != "" {
+	if v.work != nil {
+		put(h-4, normal, "Ctrl-R excerpt · Ctrl-U detach")
+	} else if v.attached != "" {
 		put(h-4, normal, "Ctrl-R older · Ctrl-U detach")
 	} else if len(v.memory.Suggestions) > 0 {
 		put(h-4, accent, "^R attach  ^K next  ^P pin  ^D drop")
@@ -396,4 +435,58 @@ func (c *center) drawManager(s tcell.Screen, put func(int, tcell.Style, string),
 	}
 	put(h-3, normal.Dim(true), "PgUp/Dn history · Ctrl-X clear")
 	c.controlsRow(put, x, h-2, width, "Enter review", "Enter", "Esc normal", "Esc")
+}
+
+func (v *managerView) checkWork(d *harnessView) error {
+	if v.provider != d.personal || d.taskTab == nil || d.taskTab.work != v.work {
+		return fmt.Errorf("Partner changed · draft kept")
+	}
+	if err := v.work.refresh(d, true); err != nil {
+		return err
+	}
+	mem, err := v.actor.Load()
+	if err != nil || mem.Revision != v.memory.Revision {
+		return fmt.Errorf("History changed · reopen to review")
+	}
+	return nil
+}
+
+// A fresh work discussion starts with only this objective. Ctrl-R deliberately
+// adds a small revision-labelled selection; Ctrl-U detaches it all.
+func (c *center) discussWork() {
+	ch := c.chat
+	m, d := ch.menu.tasks, ch.direct
+	w := m.work
+	if err := w.refresh(d, true); err != nil {
+		m.notice = err.Error()
+		return
+	}
+	if d.personal == nil {
+		m.notice = "Private discussion needs a configured model"
+		return
+	}
+	if d.workStores == nil {
+		d.workStores = map[direct.WorkRef]*direct.PersonalManager{}
+	}
+	actor := d.workStores[w.ref]
+	if actor == nil {
+		actor = d.personal.ForWork(w.ref)
+		if actor == nil {
+			m.notice = "Work unavailable"
+			return
+		}
+		d.workStores[w.ref] = actor
+	}
+	memory, err := actor.Load()
+	if err != nil {
+		m.notice = err.Error()
+		return
+	}
+	g := w.goals[w.index]
+	v := &managerView{work: w, actor: actor, provider: d.personal, memory: memory, selected: max(0, len(memory.Suggestions)-1), attached: fmt.Sprintf("#%s r%d · %s · %s", g.GoalID, g.GoalRevision, g.State, g.Text)}
+	v.draft = tview.NewTextArea().SetMaxLength(chatLimit).SetTextStyle(tcell.StyleDefault).SetPlaceholder("Ask privately · no Board post…").SetText(d.workDrafts[workDraft{ref: w.ref, kind: "private"}], true)
+	v.draft.SetBackgroundColor(tcell.ColorDefault)
+	v.draft.Focus(nil)
+	ch.menu = &chatMenu{manager: v, wasEditing: ch.menu.wasEditing}
+	ch.editing = false
 }

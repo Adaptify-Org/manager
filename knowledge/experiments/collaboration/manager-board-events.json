@@ -1,0 +1,52 @@
+[
+  {
+    "kind": "claim",
+    "scope": "board/focus",
+    "actor": "claude",
+    "at": "2026-12-16T17:55:13.885283Z"
+  },
+  {
+    "kind": "claim",
+    "scope": "board/focus",
+    "actor": "codex",
+    "at": "2026-12-16T17:55:13.900374Z"
+  },
+  {
+    "kind": "finding",
+    "scope": "board/focus",
+    "actor": "claude",
+    "at": "2026-12-16T17:55:19.917853Z",
+    "text": "Contributing board/focus/implementation: View.Focus in focus.go"
+  },
+  {
+    "kind": "reserved",
+    "scope": "board/focus/tests",
+    "actor": "codex",
+    "at": "2026-12-16T17:55:24.340959Z"
+  },
+  {
+    "kind": "released",
+    "scope": "board/focus",
+    "actor": "claude",
+    "at": "2026-12-16T17:55:25.183951Z"
+  },
+  {
+    "kind": "finding",
+    "scope": "board/focus",
+    "actor": "codex",
+    "at": "2026-12-16T17:55:27.15823Z",
+    "text": "Contributing board/focus/tests in focus_test.go covering segment boundaries, order, metadata, slice isolation, invalid scopes and empty JSON arrays."
+  },
+  {
+    "kind": "unreserved",
+    "scope": "board/focus/tests",
+    "actor": "codex",
+    "at": "2026-12-16T17:55:44.635453Z"
+  },
+  {
+    "kind": "released",
+    "scope": "board/focus",
+    "actor": "codex",
+    "at": "2026-12-16T17:55:44.635453Z"
+  }
+]

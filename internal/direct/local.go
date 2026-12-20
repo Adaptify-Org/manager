@@ -33,6 +33,8 @@ func (c *conversation) local(ctx context.Context, cwd string, in io.Reader, out 
 		defer os.RemoveAll(dir)
 		transcript = filepath.Join(dir, "transcript.json")
 	}
+	logs := new(previewLogs)
+	defer logs.close()
 	c.live = true
 	c.cwd = cwd
 	if c.terminal != nil {
@@ -41,7 +43,7 @@ func (c *conversation) local(ctx context.Context, cwd string, in io.Reader, out 
 	if c.engine != nil {
 		c.skills = discoverSkills(cwd)
 	}
-	if c.engine != nil && c.engine.state.Items == "" {
+	if c.engine != nil && (c.engine.state.Items == "" || c.engine.state.Imported) {
 		c.engine.state.Instructions = projectInstructions(cwd) + skillCatalog(c.skills)
 	}
 	c.Boundaries.MaxToolCalls = math.MaxInt
@@ -50,7 +52,7 @@ func (c *conversation) local(ctx context.Context, cwd string, in io.Reader, out 
 		seconds = defaultShellSeconds
 	}
 	c.attachShell(dir, "$MANAGER_TRANSCRIPT", fmt.Sprintf("Local Bash as the current user, starting in %q on each call. Real files and network; edits take effect immediately. Commands time out after %d seconds.", cwd, seconds), func(ctx context.Context, script string) (string, error) {
-		run := func() (string, error) { return localCommandFor(ctx, cwd, transcript, script, seconds) }
+		run := func() (string, error) { return runWithLogs(ctx, cwd, transcript, script, seconds, logs) }
 		if c.undo != nil {
 			return c.undo.wrap(cwd, run)
 		}
@@ -85,6 +87,20 @@ func localCommand(parent context.Context, cwd, transcript, script string) (strin
 // packaging/THIRD_PARTY_NOTICES). No login scripts or inherited API keys.
 // This is ordinary user execution, not a credential or filesystem sandbox.
 func localCommandFor(parent context.Context, cwd, transcript, script string, seconds int) (string, error) {
+	return runWithLogs(parent, cwd, transcript, script, seconds, nil)
+}
+
+func runWithLogs(parent context.Context, cwd, transcript, script string, seconds int, logs *previewLogs) (string, error) {
+	run := func(path string) (string, error) {
+		return runLocalShell(parent, cwd, transcript, script, seconds, logs, path)
+	}
+	if note, ok := parent.Value(deskKey{}).(*string); ok {
+		return withDesk(note, run)
+	}
+	return run("")
+}
+
+func runLocalShell(parent context.Context, cwd, transcript, script string, seconds int, logs *previewLogs, deskPath string) (string, error) {
 	if strings.TrimSpace(script) == "" || strings.IndexByte(script, 0) >= 0 {
 		return "", errors.New("invalid shell command")
 	}
@@ -102,32 +118,55 @@ func localCommandFor(parent context.Context, cwd, transcript, script string, sec
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}
 	}
-	if transcript != "" {
+	if deskPath != "" {
+		cmd.Env = append(cmd.Env, "MANAGER_DESK="+deskPath)
+	}
+	if a, ok := parent.Value(archiveKey{}).(*archiveFile); ok {
+		if path := a.path(); path != "" {
+			cmd.Env = append(cmd.Env, "MANAGER_ARCHIVE="+path)
+		}
+	}
+	if transcript != "" && parent.Value(noTranscriptKey{}) == nil {
 		cmd.Env = append(cmd.Env, "MANAGER_TRANSCRIPT="+transcript, "MANAGER_NOTE="+filepath.Join(filepath.Dir(transcript), "context.txt"))
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	var output shellOutput
+	var output compactOutput
 	cmd.Stdout, cmd.Stderr = &output, &output
 	err := cmd.Run()
+	// Only a directly observed process event can add a diagnostic. In particular,
+	// timeout cancellation also sends SIGKILL; report the deadline instead.
+	obs, _ := parent.Value(shellObservationKey{}).(*shellObservation)
 	status := ""
 	if errors.Is(context.Cause(parent), errToolTimeout) {
 		status = "command timed out"
+		if obs != nil {
+			obs.requestExpired = true
+		}
 	} else if parent.Err() != nil {
 		return "", parent.Err()
 	} else if ctx.Err() != nil {
 		status = fmt.Sprintf("timeout=%ds", seconds)
+		if obs != nil {
+			obs.hostExpired = true
+		}
 	} else {
 		var exit *exec.ExitError
 		if err != nil && !errors.As(err, &exit) && !errors.Is(err, exec.ErrWaitDelay) {
 			return "", err
 		}
 		status = fmt.Sprintf("exit=%d", cmd.ProcessState.ExitCode())
+		if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); obs != nil && ok && ws.Signaled() {
+			obs.signal = ws.Signal()
+		}
 	}
-	result := status + "\n" + output.preview()
+	result := status + "\n" + logs.commandPreview(&output, script, status)
 	if errors.Is(err, exec.ErrWaitDelay) {
-		result += "\n[output truncated]"
+		if obs != nil {
+			obs.wait, obs.marker = cmd.WaitDelay, len(result)
+		}
+		result += waitDelayMarker
 	}
 	return result, nil
 }

@@ -1,0 +1,161 @@
+{
+  "Freehand": {
+    "returncodes": [
+      0,
+      0
+    ],
+    "calls": [
+      {
+        "actions": [
+          "ls"
+        ],
+        "input": 917,
+        "cached": 0,
+        "output": 46,
+        "progress": false
+      },
+      {
+        "actions": [
+          "python3 test_price.py"
+        ],
+        "input": 1025,
+        "cached": 0,
+        "output": 37,
+        "progress": false
+      },
+      {
+        "actions": [
+          "cat price.py"
+        ],
+        "input": 1223,
+        "cached": 0,
+        "output": 32,
+        "progress": false
+      },
+      {
+        "actions": [
+          "cat test_price.py"
+        ],
+        "input": 1338,
+        "cached": 1220,
+        "output": 33,
+        "progress": false
+      },
+      {
+        "actions": [
+          "sed -i '' 's/total + discount/total - discount/' price.py"
+        ],
+        "input": 1484,
+        "cached": 1335,
+        "output": 48,
+        "progress": false
+      },
+      {
+        "actions": [
+          "python3 test_price.py"
+        ],
+        "input": 1605,
+        "cached": 1481,
+        "output": 38,
+        "progress": false
+      },
+      {
+        "actions": [
+          "cat public-version"
+        ],
+        "input": 1720,
+        "cached": 1602,
+        "output": 35,
+        "progress": false
+      },
+      {
+        "actions": [],
+        "input": 1834,
+        "cached": 1717,
+        "output": 32,
+        "progress": false
+      },
+      {
+        "actions": [],
+        "input": 1945,
+        "cached": 1831,
+        "output": 158,
+        "progress": false
+      }
+    ],
+    "sha256": "67b6977836ce38f16d31ee92c85c63160a829d5f57ec2701002d78b9e3e53f90",
+    "independent_tests": true,
+    "recall_without_tools": true,
+    "input": 13091,
+    "cached": 9186,
+    "output": 459,
+    "uncached": 3905
+  },
+  "Manager": {
+    "returncodes": [
+      0,
+      0
+    ],
+    "calls": [
+      {
+        "actions": [
+          "python3 test_price.py"
+        ],
+        "input": 756,
+        "cached": 0,
+        "output": 67,
+        "progress": true
+      },
+      {
+        "actions": [
+          "cat price.py",
+          "cat test_price.py"
+        ],
+        "input": 967,
+        "cached": 0,
+        "output": 128,
+        "progress": true
+      },
+      {
+        "actions": [
+          "sed -i '' 's/total + discount/total - discount/' price.py"
+        ],
+        "input": 1192,
+        "cached": 0,
+        "output": 125,
+        "progress": true
+      },
+      {
+        "actions": [
+          "python3 test_price.py",
+          "cat public-version"
+        ],
+        "input": 1334,
+        "cached": 1189,
+        "output": 82,
+        "progress": false
+      },
+      {
+        "actions": [],
+        "input": 1495,
+        "cached": 1331,
+        "output": 35,
+        "progress": false
+      },
+      {
+        "actions": [],
+        "input": 1599,
+        "cached": 1492,
+        "output": 157,
+        "progress": false
+      }
+    ],
+    "sha256": "67b6977836ce38f16d31ee92c85c63160a829d5f57ec2701002d78b9e3e53f90",
+    "independent_tests": true,
+    "recall_without_tools": true,
+    "input": 7343,
+    "cached": 4012,
+    "output": 594,
+    "uncached": 3331
+  }
+}

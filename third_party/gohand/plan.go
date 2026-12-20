@@ -67,6 +67,33 @@ func (s *ChatGPTStore) Identity() (string, error) {
 	if err != nil {
 		return "", errors.New("cannot load Manager ChatGPT account")
 	}
+	return registrationID(a)
+}
+
+// RegistrationIDs lists opaque plan registrations without selecting an account,
+// refreshing access, or exposing account records to the caller.
+func (s *ChatGPTStore) RegistrationIDs() ([]string, error) {
+	data, err := s.store.Load()
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := data.Get("accounts")
+	accounts, ok := raw.(auth.Obj)
+	if !ok {
+		return nil, errors.New("invalid Manager ChatGPT accounts")
+	}
+	var ids []string
+	for _, key := range accounts.Keys() {
+		raw, _ := accounts.Get(key)
+		a, _ := raw.(auth.Obj)
+		if id, err := registrationID(a); err == nil && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+func registrationID(a auth.Obj) (string, error) {
 	if a == nil {
 		return "", nil
 	}

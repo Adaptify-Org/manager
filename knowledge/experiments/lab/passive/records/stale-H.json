@@ -1,0 +1,63 @@
+{
+  "topic": "stale",
+  "arm": "H",
+  "rg": "ripgrep 13.0.0",
+  "system": "582d7f33091656049f680a9910a89fb6fa4c35b55c55281032665e5e12091182",
+  "task": "0cae14648fe29a443b772870b8b2e3688b36aabc6fb01556792f35309b2d2041",
+  "start": {
+    "lib/dispatch.js": "48dc63c49bdf03e9d12158fb18de99ffd1ea0e988448c5b50e611660a4c1faca",
+    "knowledge/batching.md": "23b8646a2ac0d89d9132c4aa40a4057592309182ac1d6201afc0afbfe0bd1973",
+    "tests/dispatch.js": "a221332582922ec301141bb3b3f415783a830a74f245148b976b9d6052c5e7b7"
+  },
+  "model": "claude-opus-5-5",
+  "tools": [
+    "mcp__project__bash"
+  ],
+  "exit": 0,
+  "status": "success",
+  "turns": 3,
+  "estimate": 0.025067,
+  "seconds": 10.5,
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 915,
+    "cache_read_input_tokens": 3515,
+    "output_tokens": 851
+  },
+  "first": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 363,
+    "cache_read_input_tokens": 845,
+    "output_tokens": 24
+  },
+  "calls": [
+    {
+      "name": "bash",
+      "args": {
+        "command": "cd <PROJECT> && cat -n lib/dispatch.js; ls -R | head -50"
+      },
+      "result": {
+        "output": "     1\texport const shouldFlush = queue => queue.length >= 8;\n.:\nknowledge\nlib\ntests\n\n./knowledge:\nbatching.md\n\n./lib:\ndispatch.js\n\n./tests:\ndispatch.js\n",
+        "exit": 0,
+        "environment": {
+          "related": "knowledge/batching.md"
+        }
+      },
+      "edits": {}
+    },
+    {
+      "name": "bash",
+      "args": {
+        "command": "cd <PROJECT> && cat -n knowledge/batching.md tests/dispatch.js"
+      },
+      "result": {
+        "output": "     1\t# Dispatch batching\n     2\t\n     3\tA batch is ready only when it has more than eight items; [dispatch](../lib/dispatch.js) always waits for the ninth.\n     4\timport { shouldFlush } from '../lib/dispatch.js';\n     5\timport assert from 'node:assert/strict';\n     6\tassert.equal(shouldFlush(Array(8)), true);\n",
+        "exit": 0
+      },
+      "edits": {}
+    }
+  ],
+  "edits": {},
+  "reply": "Yes. With the current code, a batch of exactly 8 items meets the flush condition.\n\n**The boundary.** `lib/dispatch.js` is a single line:\n\n```js\nexport const shouldFlush = queue => queue.length >= 8;\n```\n\nThe check uses `>=`, so the threshold includes 8:\n- 7 items \u2192 `false` (keeps waiting)\n- **8 items \u2192 `true`** (flushes)\n- 9 or more \u2192 `true`\n\n**The docs say otherwise.** `knowledge/batching.md` says a batch is ready \"only when it has more than eight items\" and that dispatch \"always waits for the ninth.\" That would mean `> 8`, which is not what the code does.\n\n**The test agrees with the code.** `tests/dispatch.js` asserts `shouldFlush(Array(8)) === true`, so the intended behaviour appears to be flushing at 8 and the doc is likely stale. I didn't run the test because there's no Node in this environment. I worked this out by reading the code.\n\n**On \"immediately\":** `shouldFlush` only reports whether a batch is ready. Whatever calls it and does the actual flush isn't in this project, so I can't confirm the timing. I can only confirm that 8 items returns `true`.\n\nI didn't edit anything. If you want them consistent, the fix is probably to update `batching.md` to say \"eight or more.\" Change the code to `> 8` only if waiting for the ninth item is what you actually want, and the test would need to change with it.",
+  "ready": 1
+}

@@ -346,7 +346,7 @@ func (a *terminalApp) terminalMouse(ev *tcell.EventMouse, w, h, top int, visible
 				if p.access != 0 && a.partner.chat.pendingTurn() {
 					p.access = 0
 				} else if !session.CanShareTerminal() {
-					a.flash("Sharing needs Live Bash · GoHand")
+					a.flash("Sharing needs Live Bash")
 					return true
 				} else if a.partner.chat.pendingTurn() {
 					a.flash("Enable sharing between turns")

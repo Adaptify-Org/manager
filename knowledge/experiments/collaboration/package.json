@@ -1,0 +1,12 @@
+{
+  "name": "manager-collaboration-trial",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node trial.mjs ../../../../edda && node handoff.mjs ../../../../edda && node awareness-test.mjs && node commitments-test.mjs && node realtime-test.mjs"
+  },
+  "dependencies": {
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
+  }
+}

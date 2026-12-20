@@ -287,7 +287,7 @@ func (a *terminalApp) click(x, y int) {
 		}
 		if p, ok := c.panel(w); ok && ch.movableInput() {
 			if y == 1 {
-				tab := (x - p.right) / 9
+				tab := (x - p.right) / p.tabWidth()
 				if tab < len(panelLabels) {
 					write := inputLabel(a.focusLabel())
 					if tab == ch.direct.panelTab() && a.pane() == sidePane {
@@ -295,7 +295,9 @@ func (a *terminalApp) click(x, y int) {
 					}
 					ch.suspendSideInput()
 					c.selectPanel(tab)
-					if write && a.pane() == sidePane {
+					// Agent is read-only. Switching through it must not strand
+					// the Board editor that was suspended on the previous tab.
+					if (write || tab == boardTab && ch.pausedIdea != nil) && a.pane() == sidePane {
 						ch.enterPaneInput()
 					}
 				} else if x >= p.right+p.panelWidth-6 {
@@ -320,6 +322,9 @@ func (a *terminalApp) click(x, y int) {
 		}
 		if ch.menu != nil && ch.menu.tasks != nil {
 			m := ch.menu.tasks
+			if m.work != nil {
+				return
+			}
 			if picker := m.picker; picker != nil && picker.task == nil && y >= 4 && y < h-3 {
 				idx := max(0, picker.cursor-picker.pageSize+1) + y - 4
 				if idx < len(picker.rows) {
@@ -328,10 +333,13 @@ func (a *terminalApp) click(x, y int) {
 				return
 			}
 			if m.editor == nil && m.picker == nil && m.review == "" && y >= 3 && y < h-4 {
-				index, ok := m.hits[y]
+				target, ok := m.hits[y]
 				m.manual = !ok
 				if ok {
-					m.index = index
+					m.selectTarget(target)
+					if target.work.Goal != "" {
+						m.openWork(ch.direct, target.work, 0)
+					}
 				}
 			}
 			return

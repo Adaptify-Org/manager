@@ -1,0 +1,55 @@
+diff --git a/lib.rb b/lib.rb
+index de4117725772bdcc035eec24657c63365d097f2c..355bad831f1800733e228e197b4f3aecc9b5942e 100644
+--- a/lib.rb
++++ b/lib.rb
+@@ -1,3 +1,49 @@
+ def overlay(base, patch)
+-  base.merge(patch) { |_, old, value| old.is_a?(Hash) ? old.merge(value) : value }.compact
++  copy = nil
++  copy = lambda do |value|
++    case value
++    when Hash
++      result = {}
++      value.each do |key, item|
++        copied_key = key.is_a?(String) ? key.dup : key
++        result[copied_key] = copy.call(item)
++      end
++      result
++    when Array
++      value.map { |item| copy.call(item) }
++    when String
++      value.dup
++    else
++      value
++    end
++  end
++
++  same_key = lambda do |left, right|
++    if (left.is_a?(String) || left.is_a?(Symbol)) &&
++       (right.is_a?(String) || right.is_a?(Symbol))
++      left.to_s == right.to_s
++    else
++      left == right
++    end
++  end
++
++  merge = nil
++  merge = lambda do |original, changes|
++    result = copy.call(original)
++    changes.each do |key, value|
++      existing_key = result.keys.find { |candidate| same_key.call(candidate, key) }
++      if value.nil?
++        result.delete(existing_key) unless existing_key.nil?
++      elsif !existing_key.nil? && result[existing_key].is_a?(Hash) && value.is_a?(Hash)
++        result[existing_key] = merge.call(result[existing_key], value)
++      elsif value.is_a?(Hash)
++        result[existing_key || (key.is_a?(String) ? key.dup : key)] = merge.call({}, value)
++      else
++        result[existing_key || (key.is_a?(String) ? key.dup : key)] = copy.call(value)
++      end
++    end
++    result
++  end
++
++  merge.call(base, patch)
+ end

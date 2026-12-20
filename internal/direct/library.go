@@ -36,7 +36,50 @@ func (o options) scope() string {
 	if o.protocol != "openai-chat" && o.protocol != "" {
 		scope = o.protocol + ":" + scope
 	}
+	if o.owner != "" {
+		scope = "actor:" + o.owner + ":" + scope
+	}
 	return scope
+}
+
+// Import only a closed live session from the same directory, protocol,
+// provider, key and model. Fork its replay, not its approvals or usage ledger.
+func (c *conversation) adoptSession(o options, base, key, model string) error {
+	if o.owner == "" || !o.shell || !sessionID.MatchString(o.adopt) {
+		return errors.New("expected full private live session ID")
+	}
+	o.owner = ""
+	source, err := openSession(o.scope(), o.branch, o.adopt, false)
+	if err != nil {
+		return err
+	}
+	defer source.close()
+	if source.saved.Engine == nil {
+		return errors.New("only live GoHand or Claude chats can be adopted")
+	}
+	if err := source.bind(c.Harness, base, key, model); err != nil {
+		return err
+	}
+	copied := *source.saved.Engine
+	if err := copied.ResetRoutingID(); err != nil {
+		return err
+	}
+	c.session.saved.Engine = &copied
+	return nil
+}
+
+// Pin one terminal to one Actor and one saved session. A new provider or
+// history must go through admission, not silently lose the Actor binding.
+func (chat *Chat) Owned() bool { return chat.c != nil && chat.c.launch.owner != "" }
+
+var errActorPinned = errors.New("Actor session pinned · quit and relaunch with manager actor")
+
+// Checkpoint after exclusive admission, including before the first turn.
+func (chat *Chat) CheckpointActor() error {
+	if !chat.Owned() || chat.c.session == nil || !chat.CanInspectTeam() && !chat.BoardOnly() {
+		return errActorPinned
+	}
+	return chat.c.session.save(chat.c.Harness)
 }
 
 func sessionRows(root string) ([]SessionInfo, error) {
@@ -132,6 +175,60 @@ func (chat *Chat) Sessions() ([]SessionInfo, error) {
 	return sessionRows(filepath.Dir(chat.c.session.dir))
 }
 
+type sessionAction int
+
+const (
+	resumeSession sessionAction = iota
+	forkSession
+	freshSession
+)
+
+// Clear starts a new conversation on the same connection. Never overwrite
+// the previous transcript or reuse its provider-side conversation state.
+func (chat *Chat) Clear() error {
+	if chat.Owned() {
+		return errActorPinned
+	}
+	c := chat.c
+	if c == nil || c.switchTo == nil {
+		return errors.New("no open chat")
+	}
+	if c.launch.repo != "" {
+		return errors.New("private Git copy: start a new session instead")
+	}
+	if chat.Pending() != 0 {
+		return errors.New("finish queued messages before clearing")
+	}
+	if c.session != nil {
+		// Retry checkpointing before switching if the last turn failed to save.
+		if len(c.Context) > len(c.session.saved.Transcript.History) || c.session.saveFailed {
+			if err := c.session.save(c.Harness); err != nil {
+				return fmt.Errorf("cannot save current chat: %w", err)
+			}
+		}
+		if err := c.switchTo("", freshSession); err != nil {
+			return err
+		}
+		chat.ID = c.session.id
+	} else {
+		if err := c.Resume(harness.Transcript{}); err != nil {
+			return err
+		}
+		c.classicRouteID = ""
+		if c.engine != nil {
+			c.engine.state = new(engineState)
+			if c.live {
+				c.engine.state.Instructions = projectInstructions(c.cwd) + skillCatalog(c.skills)
+			}
+		}
+		if c.undo != nil {
+			c.undo = &undoLog{}
+		}
+	}
+	c.actorStatus, c.messaging, c.pane, c.paneWrite = nil, nil, nil, false
+	return nil
+}
+
 // Open a fresh locked session before releasing the old one. A fork shares
 // neither the mutable history nor an authorization fingerprint with its parent.
 func (c *conversation) switchSession(id string, fork bool) error {
@@ -141,10 +238,16 @@ func (c *conversation) switchSession(id string, fork bool) error {
 	if !fork && id == c.session.id {
 		return nil
 	}
-	return c.switchTo(id, fork)
+	if fork {
+		return c.switchTo(id, forkSession)
+	}
+	return c.switchTo(id, resumeSession)
 }
 
 func (chat *Chat) Switch(id string, fork bool) error {
+	if chat.Owned() {
+		return errActorPinned
+	}
 	if chat.c == nil {
 		return errors.New("no open chat")
 	}
@@ -159,17 +262,18 @@ func (chat *Chat) Switch(id string, fork bool) error {
 
 func (c *conversation) configureSwitch(o options, base, key string) {
 	c.launch, c.bindingBase = o, base
-	c.switchTo = func(target string, fork bool) error {
+	c.switchTo = func(target string, action sessionAction) error {
+		fork := action == forkSession
 		if o.repo != "" {
 			return errors.New("private workspace: reopen with --resume ID and the same workspace flags")
 		}
-		if !fork && !sessionID.MatchString(target) {
+		if action == resumeSession && !sessionID.MatchString(target) {
 			return errors.New("select a full session ID")
 		}
 		if fork && len(c.Context) == 0 {
 			return errors.New("nothing to fork yet")
 		}
-		if fork {
+		if action != resumeSession {
 			target = ""
 		}
 		next, err := openSession(o.scope(), o.branch, target, false)
@@ -186,12 +290,18 @@ func (c *conversation) configureSwitch(o options, base, key string) {
 		if err := next.bind(&state, base, key, c.modelID); err != nil {
 			return err
 		}
+		if action == freshSession && c.engine != nil {
+			next.saved.Engine = new(engineState)
+		}
 		if fork {
 			if err := state.Resume(c.Transcript()); err != nil {
 				return err
 			}
 			if c.engine != nil {
 				copied := *c.engine.state
+				if err := copied.ResetRoutingID(); err != nil {
+					return err
+				}
 				next.saved.Engine = &copied
 			}
 			if err := next.save(&state); err != nil {
@@ -205,7 +315,7 @@ func (c *conversation) configureSwitch(o options, base, key string) {
 			return err
 		}
 		if c.engine != nil {
-			if c.live && next.saved.Engine.Items == "" {
+			if c.live && (next.saved.Engine.Items == "" || next.saved.Engine.Imported) {
 				next.saved.Engine.Instructions = projectInstructions(c.cwd) + skillCatalog(c.skills)
 			}
 			c.engine.state = next.saved.Engine

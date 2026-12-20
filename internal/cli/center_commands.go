@@ -93,6 +93,9 @@ func (ch *centerChat) commandChoices() []chatCommand {
 		if q == "models" {
 			q = "model"
 		}
+		if strings.HasPrefix(q, "effort ") {
+			return effortChoices(q, ch.direct.session.Effort(), ch.direct.session.EffortChoices())
+		}
 		if strings.HasPrefix(q, "split ") {
 			return []chatCommand{{q, "Chat width · 25–75% or auto", ""}}
 		}
@@ -111,14 +114,21 @@ func (ch *centerChat) commandChoices() []chatCommand {
 		}
 		for _, cmd := range harnessCommands {
 			if strings.HasPrefix(cmd.name, q) {
+				if cmd.name == "effort" {
+					if level := ch.direct.session.Effort(); level != "" {
+						cmd.description = "Current: " + level
+					} else {
+						cmd.description = "Unavailable"
+					}
+				}
 				matches = append(matches, cmd)
 			}
 		}
 		if ch.direct.session.CanInspectTeam() {
-			if strings.HasPrefix(q, "connect ") {
+			if !ch.direct.session.Owned() && strings.HasPrefix(q, "connect ") {
 				return []chatCommand{{"connect " + strings.TrimSpace(ch.menu.query[len("connect "):]), "Attach MCP Actor · off to leave", ""}}
 			}
-			if strings.HasPrefix("connect", q) {
+			if !ch.direct.session.Owned() && strings.HasPrefix("connect", q) {
 				matches = append(matches, chatCommand{"connect", "Attach TEAM ACTOR for messaging", ""})
 			}
 			if strings.HasPrefix(q, "team ") {
@@ -218,7 +228,13 @@ func (c *center) drawCommands(put func(int, tcell.Style, string), accent tcell.S
 				put(3, normal, menu.catalogError)
 			}
 		} else {
-			put(3, normal, "No matching command")
+			if strings.HasPrefix(strings.ToLower(menu.query), "effort ") {
+				put(3, normal, "Unknown effort · /effort for levels")
+			} else if menu.queueMode && menu.query == "clear" {
+				put(3, normal, "Finish queued work before clearing")
+			} else {
+				put(3, normal, "No matching command")
+			}
 		}
 	}
 	for i := start; i < min(len(items), start+limit); i++ {
@@ -344,7 +360,7 @@ func (c *center) menuKey(k *tcell.EventKey) bool {
 		if ch.direct != nil {
 			// Rendering the slash menu itself can dock the panel. Don't save
 			// a temporary command pane as the preferred layout on restart/quit.
-			if !m.wasDocked && (cmd.name == "terminal" || cmd.name == "select" || cmd.name == "update" || cmd.name == "quit" || cmd.name == "versions" || cmd.name == "install" || cmd.name == "rollback") {
+			if !m.wasDocked && (cmd.name == "clear" || cmd.name == "effort" || strings.HasPrefix(cmd.name, "effort ") || cmd.name == "terminal" || cmd.name == "select" || cmd.name == "update" || cmd.name == "quit" || cmd.name == "versions" || cmd.name == "install" || cmd.name == "rollback") {
 				ch.direct.dock = nil
 			}
 			if m.queueMode && queueableCommand(cmd.name) {
@@ -425,6 +441,7 @@ func (c *center) menuKey(k *tcell.EventKey) bool {
 	case m.models == nil && m.providerIDs == nil && key == "/" && m.query == "" && (ch.direct == nil || ch.direct.sessions == nil):
 		ch.menu = nil
 		ch.editing = true
+		ch.literalSlash = true
 		ch.draft.InputHandler()(k, nil)
 		return false
 	case typing && k.Key() == tcell.KeyRune && unicode.IsPrint(k.Rune()) && utf8.RuneCountInString(m.query) < limit:

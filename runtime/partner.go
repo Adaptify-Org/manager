@@ -50,7 +50,7 @@ func (h *Host) AttachPartner(parent context.Context, name string, revision uint6
 	}
 	ctx, cancel := context.WithCancel(parent)
 	p := &Partner{stop: cancel}
-	proc, lease, err := h.beginClient(name, func(r *Registry, proc *Process) error {
+	proc, lease, err := h.beginClient(name, "mcp", func(r *Registry, proc *Process) error {
 		if r.Revision != revision {
 			return unavailable
 		}

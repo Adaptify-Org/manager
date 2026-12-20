@@ -1,0 +1,38 @@
+package main
+
+import (
+	"fmt"
+	"manager/internal/inbox"
+	"time"
+)
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func main() {
+	for _, ack := range []bool{false, true} {
+		var q inbox.Queue
+		now := time.Unix(100, 0)
+		m := inbox.Message{ID: "seed", Body: "report", Topic: "jobs", Mode: "later"}
+		_, err := q.Notify(m, now)
+		must(err)
+		if ack {
+			must(q.Ack(m.ID))
+		}
+		for i := 1; i <= 128; i++ {
+			id := fmt.Sprintf("other-%d", i)
+			dup, err := q.Notify(inbox.Message{ID: id, Body: "job"}, now)
+			must(err)
+			if dup {
+				panic(id)
+			}
+			must(q.Ack(id))
+		}
+		duplicate, err := q.Notify(m, now)
+		must(err)
+		s, _ := q.Inspect(now, true)
+		fmt.Printf("seed initially acknowledged=%t: retry duplicate=%t; pending after retry=%d\n", ack, duplicate, s.Pending)
+	}
+}

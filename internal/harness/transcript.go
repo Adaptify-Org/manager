@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"unicode/utf8"
 )
@@ -105,6 +106,11 @@ func (f transcriptFile) loadTranscriptIfEdited(pending *fold, history Context) s
 	return fmt.Sprintf("\n[harness] loaded your edited transcript.json (%d -> %d exchanges).", len(old.Context), len(items.Items))
 }
 
+// A stub marks a removed observation without imitating command output.
+func trimmed(stub, original string) bool {
+	return strings.HasPrefix(stub, "[trimmed]") && len(stub) <= 240 && len(stub) < len(original) && !strings.ContainsAny(stub, "\n\x00")
+}
+
 func matchesHistory(items, history Context) bool {
 	type pair struct{ prompt, answer string }
 	available := make(map[pair][]Exchange, len(history))
@@ -116,9 +122,14 @@ func matchesHistory(items, history Context) bool {
 		k := pair{item.Prompt, item.Answer}
 		matches := available[k]
 		i := slices.IndexFunc(matches, func(x Exchange) bool {
+			if x.BoardEvent != item.BoardEvent {
+				return false
+			}
 			rest := x.Results
 			for _, result := range item.Results {
-				j := slices.Index(rest, result)
+				j := slices.IndexFunc(rest, func(r Result) bool {
+					return r.Call == result.Call && (r.Output == result.Output || trimmed(result.Output, r.Output))
+				})
 				if j < 0 {
 					return false
 				}
@@ -188,4 +199,33 @@ func WithProjection(dir, raw string, run func() (string, error)) (string, string
 		edit, _ = json.Marshal(map[string]any{"items": []any{}, "note": string(text)})
 	}
 	return output, string(edit), nil
+}
+
+// EditView validates a staged next-turn replay against the previously visible
+// exchanges, never the whole archive. A projection cannot revive hidden or
+// independent Board messages, add user text, or change historical actions.
+func EditView(dir string, view *View, run func() (string, error)) (string, bool, error) {
+	items := view.Context
+	if items == nil {
+		items = Context{}
+	}
+	raw, err := json.Marshal(workingItems{items, view.Note})
+	if err != nil {
+		return "", false, err
+	}
+	out, edit, err := WithProjection(dir, string(raw), run)
+	if err != nil || edit == "" {
+		return out, false, err
+	}
+	if !strings.HasPrefix(out, "exit=0\n") {
+		return out + "\n[harness] Failed command; replay edit ignored.", false, nil
+	}
+	next, err := itemsOf([]byte(edit), *view)
+	// A native replay imported between providers can be larger than the
+	// prose limit. Retaining it byte-for-byte is not authoring a new note.
+	if err != nil || next.Note != view.Note && (len(next.Note) > 65536 || strings.ContainsRune(next.Note, 0)) {
+		return out + "\n[harness] Replay edit rejected. Keep original exchanges; omit results or stub an Output with one line starting [trimmed]. Prose belongs in the Desk.", false, nil
+	}
+	view.Context, view.Note = next.Items, next.Note
+	return out + "\n[harness] Replay staged for the next turn. This exchange will be appended.", true, nil
 }

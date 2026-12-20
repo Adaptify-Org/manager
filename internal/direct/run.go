@@ -27,6 +27,7 @@ import (
 )
 
 type options struct {
+	owner, adopt                                        string
 	shellTimeout                                        int
 	providerSet                                         bool
 	planBinding                                         string
@@ -48,8 +49,19 @@ var ErrNoProvider = errors.New("set MANAGER_BASE_URL, MANAGER_API_KEY and MANAGE
 func Run(args []string) error { return RunUI(args, nil) }
 
 // RunUI uses Manager's terminal only for interactive chat, never for pipes or -p.
-func RunUI(args []string, terminal Terminal) error {
-	if len(args) == 1 {
+func RunUI(args []string, terminal Terminal) error { return runUI(args, terminal, "", "") }
+
+// RunActorUI selects a separate saved history. Only the operator's launch
+// can supply a binding, never a saved chat, model message or project file.
+func RunActorUI(args []string, terminal Terminal, owner, adopt string) error {
+	if terminal == nil || owner == "" || adopt != "" && !sessionID.MatchString(adopt) {
+		return errors.New("expected an Actor binding and optional full session ID")
+	}
+	return runUI(args, terminal, owner, adopt)
+}
+
+func runUI(args []string, terminal Terminal, owner, adopt string) error {
+	if owner == "" && len(args) == 1 {
 		switch args[0] {
 		case "login", "logout", "status":
 			return chatGPTAction(args[0], os.Stdout)
@@ -64,8 +76,8 @@ func RunUI(args []string, terminal Terminal) error {
 		fmt.Fprintln(flagset.Output(), "Use --shell for live session history. Discover models with manager harness models.")
 		flagset.PrintDefaults()
 	}
-	var o options
-	claude := flagset.Bool("claude", false, "use the installed Claude Code client with a Pro/Max subscription (sonnet, opus or haiku)")
+	o := options{owner: owner, adopt: adopt}
+	claude := flagset.Bool("claude", false, "use the installed Claude Code client with a Pro/Max subscription (sonnet, opus, haiku, fable or a full claude-… model ID)")
 	plan := flagset.Bool("chatgpt", false, "use Manager’s ChatGPT sign-in directly (gpt-6.3-astra, high effort by default)")
 	if len(args) > 0 {
 		switch args[0] {
@@ -77,7 +89,7 @@ func RunUI(args []string, terminal Terminal) error {
 	flagset.BoolVar(&o.yes, "yes", false, "confirm deleting an exact session ID")
 	flagset.BoolVar(&o.fork, "fork", false, "continue a copy with -c or --resume (live/chat only)")
 	flagset.BoolVar(&o.trace, "trace", false, "save sensitive model request and response traces privately (GoHand)")
-	flagset.StringVar(&o.effort, "effort", "", "request reasoning effort: none, minimal, low, medium, high or xhigh")
+	flagset.StringVar(&o.effort, "effort", "", "request reasoning effort (model-dependent): "+strings.Join(EffortLevels(), ", "))
 	flagset.StringVar(&o.protocol, "provider", "openai-chat", "connection: openai-chat, openai-responses, anthropic, chatgpt, claude-code")
 	o.terminal = terminal
 	flagset.BoolVar(&o.classic, "classic", false, "start a session using the previous single-call runtime")
@@ -132,19 +144,20 @@ func RunUI(args []string, terminal Terminal) error {
 }
 
 type conversation struct {
-	messaging    *ActorMessaging
-	bindingBase  string
-	launch       options
-	actorStatus  func(context.Context) (string, error)
-	pane         func(context.Context, string) (string, error)
-	paneWrite    bool
-	switchTo     func(string, bool) error
-	gateway      *preferences
-	undo         *undoLog
-	cwd          string
-	skills       []Skill
-	pending      func() []string
-	requestAbort func(func()) bool
+	classicRouteID string // ephemeral Classic chats only
+	messaging      *ActorMessaging
+	bindingBase    string
+	launch         options
+	actorStatus    func(context.Context) (string, error)
+	pane           func(context.Context, string) (string, error)
+	paneWrite      bool
+	switchTo       func(string, sessionAction) error
+	gateway        *preferences
+	undo           *undoLog
+	cwd            string
+	skills         []Skill
+	pending        func() []string
+	requestAbort   func(func()) bool
 	*harness.Harness
 	session                          *session
 	engine                           *engine
@@ -162,12 +175,18 @@ func (o options) run() error {
 	if o.protocol == "" {
 		o.protocol = "openai-chat"
 	}
+	if o.owner != "" && (o.shell == o.chatOnly || o.setup || o.action != "" || o.plain || o.classic || o.ephemeral || o.prompt != "" || o.repo != "" || o.fork || o.adopt != "" && (!o.shell || o.latest || o.resume != "") || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd()))) {
+		return errors.New("Actor requires interactive --shell or --board-only; use --adopt FULL_ID, --resume ID or -c separately")
+	}
 	if o.shellTimeout != 0 && (o.shellTimeout < 1 || o.shellTimeout > 900 || !o.shell || !o.ephemeral || o.prompt == "" || o.classic || o.protocol == claudeProtocol) {
 		return errors.New("--shell-timeout-s requires 1–900 seconds and one-shot GoHand --shell --ephemeral -p")
 	}
 	if o.protocol == claudeProtocol {
 		if o.setup || !o.claudeOptions() {
-			return errors.New("Claude Code supports live and chat-only sessions without Classic, trace, compaction, effort or catalog overrides")
+			return errors.New("Claude Code supports live and chat-only sessions without Classic, trace, compaction or catalog overrides")
+		}
+		if o.effort != "" && !slices.Contains(claudeEfforts, o.effort) {
+			return errClaudeEffort
 		}
 	} else if o.protocol != "openai-chat" {
 		if o.protocol != "openai-responses" && o.protocol != "anthropic" && o.protocol != "chatgpt" {
@@ -186,13 +205,11 @@ func (o options) run() error {
 	if o.trace && o.ephemeral {
 		return errors.New("tracing requires a saved session")
 	}
-	switch o.effort {
-	case "", "none", "minimal", "low", "medium", "high", "xhigh":
-	default:
+	if o.effort != "" && !slices.Contains(EffortLevels(), o.effort) {
 		return errors.New("invalid reasoning effort")
 	}
 	if o.effort != "" && o.protocol == "anthropic" {
-		return errors.New("--effort is supported for OpenAI Chat and Responses only")
+		return errors.New("--effort is supported for OpenAI Chat, Responses and Claude Code only")
 	}
 	if o.shell && o.chatOnly || o.repo != "" && (o.shell || o.chatOnly) {
 		return errors.New("choose only one of --shell, --chat-only and --repo")
@@ -256,19 +273,23 @@ func (o options) run() error {
 		if !o.claudeOptions() {
 			return errors.New("Claude Code does not support these overrides")
 		}
+		// A saved folder choice selects Claude after the flag checks above.
+		if o.effort != "" && !slices.Contains(claudeEfforts, o.effort) {
+			return errClaudeEffort
+		}
 		if explicitAPI() {
 			return errors.New("unset MANAGER_BASE_URL, MANAGER_API_KEY and MANAGER_MODEL for Claude Code")
 		}
 		if o.action == "models" {
-			fmt.Println(strings.Join(claudeModels, "\n"))
+			fmt.Println(strings.Join(claudeCatalog(context.Background()), "\n"))
 			return nil
 		}
 		id = o.model
 		if id == "" {
 			id = "sonnet"
 		}
-		if !slices.Contains(claudeModels, id) {
-			return errors.New("Claude Code: choose sonnet, opus or haiku")
+		if !claudeModel(id) {
+			return errClaudeModel
 		}
 		var err error
 		base, key, err = claudeIdentity(context.Background())
@@ -294,7 +315,7 @@ func (o options) run() error {
 		if o.planBinding != "" && account != o.planBinding {
 			return errors.New("ChatGPT account changed; run manager --setup")
 		}
-		if account == "" && interactive && o.action == "" && !o.ephemeral {
+		if account == "" && interactive && o.action == "" && !o.ephemeral && o.owner == "" {
 			if err := chatGPTAction("login", os.Stdout); err != nil {
 				return err
 			}
@@ -372,6 +393,11 @@ func (o options) run() error {
 		if err := c.session.bind(c.Harness, bindingBase, key, id); err != nil {
 			return err
 		}
+		if o.adopt != "" {
+			if err := c.adoptSession(o, bindingBase, key, id); err != nil {
+				return err
+			}
+		}
 	}
 	c.configureSwitch(o, bindingBase, key)
 	if o.protocol == "openai-chat" && interactive && !o.ephemeral && o.model == "" && os.Getenv("MANAGER_BASE_URL") == "" {
@@ -402,7 +428,8 @@ func (o options) run() error {
 		if c.streaming {
 			emit = c.stream
 		}
-		model, err := provider.ChatStream(base, key, id, emit)
+		promptKey, sessionHeader := cacheRouting(base, key, id)
+		model, err := provider.ChatStreamRouted(base, key, id, emit, provider.ChatRouting{PromptKey: promptKey, SessionHeader: sessionHeader, ID: c.classicRoutingID})
 		if err != nil {
 			return err
 		}
@@ -457,7 +484,10 @@ func (o options) run() error {
 		return c.local(ctx, cwd, os.Stdin, os.Stdout)
 	}
 	if o.repo == "" {
-		if interactive {
+		if o.owner != "" {
+			// No call to local(): no shell, workspace instructions, skills or images.
+			c.Boundaries.MaxToolCalls = 12
+		} else if interactive {
 			fmt.Fprintln(os.Stdout, "Chat only · no shell")
 		}
 		return c.chat(ctx, os.Stdin, os.Stdout)
@@ -576,6 +606,8 @@ func (c *conversation) chat(ctx context.Context, in io.Reader, out io.Writer) er
 	chat.describeRunner()
 	if c.live {
 		chat.Mode = "Live Bash"
+	} else if chat.BoardOnly() {
+		chat.Mode = "Board only"
 	} else if c.Tools["shell"] != nil {
 		chat.Mode = "Private Git copy"
 	}
@@ -619,7 +651,7 @@ func (c *conversation) chat(ctx context.Context, in io.Reader, out io.Writer) er
 		if prompt == "/models" || prompt == "/model" || strings.HasPrefix(prompt, "/model ") {
 			id := strings.TrimSpace(strings.TrimPrefix(prompt, "/model"))
 			if prompt == "/models" || id == "" {
-				fmt.Fprintf(out, "Current: %s · /model ID for a fresh chat\n", display(chat.Model))
+				fmt.Fprintf(out, "Current: %s · /model ID to continue this chat\n", display(chat.Model))
 				ids, err := chat.Models(ctx)
 				if err != nil {
 					fmt.Fprintln(out, err)
@@ -649,7 +681,7 @@ func (c *conversation) chat(ctx context.Context, in io.Reader, out io.Writer) er
 			}
 			continue
 		}
-		if prompt == "/usage" || prompt == "/context" || strings.HasPrefix(prompt, "/context ") {
+		if prompt == "/desk" || prompt == "/usage" || prompt == "/context" || strings.HasPrefix(prompt, "/context ") {
 			text, err := (&Chat{c: c}).Inspect(prompt)
 			if err != nil {
 				return err

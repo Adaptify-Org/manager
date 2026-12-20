@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"unicode"
@@ -26,8 +27,29 @@ const (
 	boardLimit = 4 << 20
 )
 
+// WorkRef is a private bookmark, never a capability. A persisted link must
+// match the active registration, Board and reader before resolving the ID.
+// Value fields preserve card comparison and snapshot ownership.
+type WorkRef struct {
+	Team, Actor, Project, Workspace, Goal string
+	Registration                          uint64
+}
+
+var (
+	workTeam    = regexp.MustCompile(`^(legacy|p-[0-9a-f]{16})$`)
+	workActor   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`)
+	workProject = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	workSpace   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	workGoal    = regexp.MustCompile(`^[A-Z2-7]{12}$`)
+)
+
+func (r WorkRef) Valid() bool {
+	return r.Registration > 0 && workTeam.MatchString(r.Team) && workActor.MatchString(r.Actor) && workProject.MatchString(r.Project) && workSpace.MatchString(r.Workspace) && workGoal.MatchString(r.Goal)
+}
+
 type TaskCard struct {
-	Turn        int `json:"turn,omitempty"`
+	Work        WorkRef `json:"work,omitzero"`
+	Turn        int     `json:"turn,omitempty"`
 	ID          int
 	Text, State string
 	Session     string `json:",omitempty"` // a bookmark, not part of the task text
@@ -81,6 +103,9 @@ func validText(text string) bool {
 func (b TaskBoard) valid() bool {
 	focused, prev := false, 0
 	for _, c := range b.Cards {
+		if c.Work != (WorkRef{}) && !c.Work.Valid() {
+			return false
+		}
 		if c.Turn < 0 || c.Turn > 0 && c.Session == "" || c.ID <= prev || c.ID > b.NextID || !validText(c.Text) || c.Session != "" && !sessionID.MatchString(c.Session) || c.Handoff != "" && !validText(c.Handoff) {
 			return false
 		}

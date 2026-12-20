@@ -1,0 +1,3 @@
+{
+  "build_output":"python setup.py build", "cargo_build":"cargo build", "curl":"curl", "docker_build":"docker build .", "docker_logs":"docker logs", "eslint":"eslint .", "git_blame":"git blame", "git_diff":"git diff", "git_log":"git log", "go_build":"go build ./...", "grep":"grep -n", "kubectl":"kubectl", "lint_output":"ruff check", "ls":"ls", "make_cmake":"make", "mvn_gradle":"mvn test", "mypy_pyright":"mypy", "npm_build":"npm run build", "npm_install":"npm install", "pip_install":"pip install", "read_file":"cat", "terraform":"terraform", "test_output":"python -m pytest", "tsc":"tsc", "type_check":"mypy"
+}

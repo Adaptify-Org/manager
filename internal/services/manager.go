@@ -14,6 +14,7 @@ import (
 
 // Peer is the entire directory entry visible to an Actor.
 type Peer struct {
+	Board bool   `json:"board,omitempty"` // addressed Board needs, not direct sends
 	Actor string `json:"actor"`
 	Role  string `json:"role"`
 	Brief string `json:"brief"`

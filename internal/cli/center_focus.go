@@ -24,12 +24,7 @@ func (ch *centerChat) enterPaneInput() {
 	case ch.menu != nil:
 		ch.writeIdea()
 	case ch.inspect != nil:
-		if ch.pausedFilter != nil {
-			ch.inspect.filter = ch.pausedFilter
-			ch.pausedFilter = nil
-		} else {
-			ch.inspect.startFilter()
-		}
+		return // Agent, Lab and Usage are read-only.
 	default:
 		ch.focusChat(true)
 	}
@@ -93,6 +88,8 @@ func (a *terminalApp) focusLabel() string {
 			switch {
 			case b.editor != nil || b.review == taskScope:
 				return "WRITE · Board"
+			case b.work != nil && b.work.preview != "":
+				return "REVIEW · Work"
 			case b.review != "" || b.picker != nil:
 				return "REVIEW · Board"
 			}
@@ -109,13 +106,13 @@ func (a *terminalApp) focusLabel() string {
 	if (ch.inspect != nil && !ch.inspect.live) || ch.diff != nil || ch.reset {
 		return "REVIEW · Chat"
 	}
-	if ch.filteringAgent() {
-		return "WRITE · Agent"
-	}
 	if ch.editing {
 		return "WRITE · Chat"
 	}
 	if ch.inspect != nil {
+		if ch.direct != nil {
+			return "NORMAL · " + panelLabels[ch.direct.panelTab()]
+		}
 		return "NORMAL · Agent"
 	}
 	return "NORMAL · Chat"
@@ -175,9 +172,6 @@ func (c *center) inputOwner() focusOwner {
 	o := focusOwner{chat: ch, run: c.task, editor: c.editor, review: c.action, selection: c.cursor, confirm: c.confirm, tab: c.tab}
 	if ch != nil {
 		o.menu, o.inspect, o.run, o.editing = ch.menu, ch.inspect, ch.run, ch.editing
-		if ch.filteringAgent() {
-			o.editor = ch.inspect.filter
-		}
 		if m := ch.menu; m != nil {
 			o.selection, o.tab = m.index, m.tab
 			o.review = m.query
@@ -188,6 +182,12 @@ func (c *center) inputOwner() focusOwner {
 			}
 			if b := m.tasks; b != nil {
 				o.selection, o.review, o.editor = b.index, b.review, b.editor
+				if w := b.work; w != nil {
+					o.selection, o.review = w.index, w.preview
+					if b.editor == nil {
+						o.editor = w
+					}
+				}
 				if b.picker != nil {
 					o.run = b.picker.task
 					o.selection = b.picker.cursor
@@ -266,7 +266,7 @@ func (c *center) partnerFooter(put func(int, tcell.Style, string), x, y, width i
 		return
 	}
 	if !ch.editing {
-		c.controlsRow(put, x, y, width, "/ commands", "commands", "Space panes", "pick", "↑", "Up", "↓", "Down")
+		c.controlsRow(put, x, y, width, "c Copy", "c", "/ commands", "commands", "Space panes", "pick", "↑", "Up", "↓", "Down")
 		return
 	}
 	if ch.scroll < ch.bottom && ch.run == nil && len(d.batch.parts) == 0 {
@@ -348,13 +348,10 @@ func (a *terminalApp) clickControl(x, y int) bool {
 			a.workspace.picking = true
 			a.workspace.candidate = a.pane()
 			a.workspace.above = a.pane()
-		case "agentFilter":
-			if ch.inspect == nil {
-				a.focusPane(sidePane)
-			}
-			if ch.inspect != nil && ch.inspect.live {
-				ch.inspect.startFilter()
-			}
+		case "checkPlans":
+			ch.reviewPlans()
+		case "agentDetails":
+			ch.direct.agentDetails = !ch.direct.agentDetails
 		case "agentLatest":
 			if v := ch.inspect; v != nil && v.live {
 				v.scroll = 0

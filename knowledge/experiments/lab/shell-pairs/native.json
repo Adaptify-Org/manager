@@ -1,0 +1,118 @@
+{
+  "samples": [
+    {
+      "name": "pass",
+      "bytes": 1176,
+      "tokens": 299,
+      "lost": [],
+      "rendered": true
+    },
+    {
+      "name": "clean",
+      "bytes": 55,
+      "tokens": 12,
+      "lost": [],
+      "rendered": false
+    },
+    {
+      "name": "install",
+      "bytes": 26,
+      "tokens": 11,
+      "lost": [],
+      "rendered": false
+    },
+    {
+      "name": "status",
+      "bytes": 481,
+      "tokens": 127,
+      "lost": [],
+      "rendered": false
+    },
+    {
+      "name": "porcelain",
+      "bytes": 101,
+      "tokens": 29,
+      "lost": [],
+      "rendered": false
+    },
+    {
+      "name": "diff",
+      "bytes": 989,
+      "tokens": 371,
+      "lost": [],
+      "rendered": true
+    },
+    {
+      "name": "small-diff",
+      "bytes": 163,
+      "tokens": 68,
+      "lost": [],
+      "rendered": false
+    },
+    {
+      "name": "rg",
+      "bytes": 251,
+      "tokens": 85,
+      "lost": [],
+      "rendered": false
+    },
+    {
+      "name": "no-match",
+      "bytes": 0,
+      "tokens": 0,
+      "lost": [],
+      "rendered": false
+    },
+    {
+      "name": "wide-rg",
+      "bytes": 447,
+      "tokens": 155,
+      "lost": [],
+      "rendered": true
+    },
+    {
+      "name": "fail",
+      "bytes": 1549,
+      "tokens": 413,
+      "lost": [],
+      "rendered": true
+    },
+    {
+      "name": "json",
+      "bytes": 9481,
+      "tokens": 3156,
+      "lost": [],
+      "rendered": false
+    },
+    {
+      "name": "build",
+      "bytes": 84,
+      "tokens": 25,
+      "lost": [],
+      "rendered": false
+    },
+    {
+      "name": "module",
+      "bytes": 55,
+      "tokens": 12,
+      "lost": [],
+      "rendered": false
+    }
+  ],
+  "controls": [
+    "numeric anomaly",
+    "irregular",
+    "mixed",
+    "piped",
+    "redirect",
+    "unavailable",
+    "control",
+    "oversize",
+    "json",
+    "porcelain",
+    "equal width",
+    "unequal blocks",
+    "trailing error",
+    "multiline trace"
+  ]
+}

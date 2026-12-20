@@ -1,0 +1,44 @@
+package loop
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+	"unicode/utf8"
+)
+
+// The probe receives messages and a query only. Ground truth stays in the caller.
+func TestLabHistoryWindow(t *testing.T) {
+	var rows []struct {
+		Query    string
+		Messages []string
+	}
+	data, err := os.ReadFile(os.Getenv("LAB_INPUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &rows); err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	for _, row := range rows {
+		h := Host{archiveEnd: len(row.Messages)}
+		for _, text := range row.Messages {
+			h.archive = append(h.archive, obj("role", "user", "content", text))
+		}
+		// A pending message is not part of the readable archive, even on an exact hit.
+		h.archive = append(h.archive, obj("role", "user", "content", row.Query+" PRIVATE-PENDING"))
+		answer := h.lookupHistory(obj("query", row.Query))
+		if !utf8.ValidString(answer) {
+			t.Fatal("invalid UTF-8 excerpt")
+		}
+		results = append(results, answer)
+	}
+	data, err = json.Marshal(results)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(os.Getenv("LAB_OUTPUT"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}

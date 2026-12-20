@@ -1,0 +1,100 @@
+// Voluntary offline checks for an explicitly selected local development image.
+package shell
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestDevelopmentKit(t *testing.T) {
+	c := Config{Executable: os.Getenv("MANAGER_TEST_DOCKER"), Socket: os.Getenv("MANAGER_TEST_SOCKET"), Image: os.Getenv("MANAGER_TEST_IMAGE"), Persist: true}
+	if !c.Valid() {
+		t.Fatal("select the local Docker CLI, socket, and full image ID")
+	}
+	c = c.Bind(t.TempDir(), sha256.Sum256([]byte("kit")))
+	var first, resumed Session
+	defer first.Close()
+	defer resumed.Close()
+	check := func(s *Session, command, want string) {
+		t.Helper()
+		got, err := s.Run(t.Context(), c, command)
+		if err != nil || got != "exit=0\n"+want {
+			t.Fatalf("unexpected result %q: %v", got, err)
+		}
+	}
+	check(&first, `set -eu
+test "$(id -u)" = 65534 && test "$PWD" = /work && test "$(ls /sys/class/net)" = lo || exit 1
+for p in git rg bash go gofmt python3 node npm jq diff patch shellcheck shfmt;do command -v "$p" >/dev/null;done
+printf 'present\n' > note
+printf '#!/bin/sh\necho ok\n' > run.sh
+shellcheck run.sh
+shfmt -d run.sh
+git init -q; git add note
+rg -q present note
+python3 -c 'import sqlite3,tomllib'
+node -e 'if (1+1!==2) process.exit(1)'
+`, "")
+	if os.Getenv("KIT_MINIMAL") == "1" {
+		return
+	}
+	check(&first, `set -eu
+printf 'test:\n\t@echo verified\n' > Makefile
+make test
+test "$(find . -maxdepth 1 -name note -printf '%s')" = 8
+grep -Pq '^pres(?=ent)' note
+sed -n '1p' note
+du --max-depth=1 . >/dev/null
+ps -p $$ -o pid=,rss=,etime= >/dev/null
+pgrep -x sh >/dev/null
+free -m >/dev/null
+file -b note | grep -q text
+sqlite3 :memory: 'select 21*2;'
+curl -fsS file:///work/note
+printf '{"ready":true}' |jq -e .ready
+`, "verified\npresent\n42\npresent\ntrue\n")
+	if os.Getenv("KIT_JOBS") == "1" {
+		check(&first, `set -eu
+command -v tmux >/dev/null
+if pgrep -x pueued >/dev/null;then exit 1;fi
+pueued -d >/dev/null
+for n in $(seq 40);do if pueue status >/dev/null 2>&1;then break;fi;sleep 0.05;done
+pueue parallel 2 >/dev/null
+pueue add -p 'echo progress; sleep 1; exit 17'
+pueue add -p 'exit 137'
+pueue add -p 'kill -9 $$'
+`, "0\n1\n2\n")
+		check(&first, `set -eu
+timeout 6 pueue wait -q
+echo waited
+pueue status -j > /tmp/kit-status
+jq -e '.tasks["0"].status.Done.result.Failed==17 and .tasks["1"].status.Done.result.Failed==137 and .tasks["2"].status.Done.result=="Killed"' /tmp/kit-status
+test -f /tmp/pueue/state.json && test ! -e /work/.local/share/pueue && test ! -e /work/.config/pueue || exit 1
+pueue shutdown >/dev/null
+`, "waited\ntrue\n")
+	} else {
+		check(&first, `if command -v pueued || test -n "${PUEUE_CONFIG_PATH:-}";then exit 1;fi`, "")
+	}
+	first.Close()
+	check(&resumed, `test ! -e /tmp/pueue && test ! -e /work/.local/share/pueue && test ! -e /work/.config/pueue && cat note`, "present\n")
+	if os.Getenv("KIT_CGO") == "1" {
+		c.Persist = false
+		c.Terminal = Terminal{Workspace: strings.Repeat("a", 64), Memory: "1g"}
+		var build Session
+		defer build.Close()
+		for _, cmd := range []string{`set -eu
+mkdir src && cd src
+printf 'module example.local/kit\n\ngo 1.26.0\n' >go.mod
+printf '%s\n' 'package kit' 'func Eligible(c int) bool { return c >= 5000 }' > kit.go
+printf '%s\n' 'package kit' 'import "testing"' 'func TestBoundary(t *testing.T){if !Eligible(5000)||Eligible(4999){t.Fatal("wrong boundary")}}' >kit_test.go
+printf 'test:\n\tgo vet ./...\n\tgo test -race -count=1 ./...\n' >Makefile
+command -v gcc >/dev/null && test "$(go env CGO_ENABLED)" = 1`, `cd src && GOPROXY=off GOTOOLCHAIN=local make test`} {
+			out, e := build.Run(t.Context(), c, cmd)
+			if e != nil || !strings.HasPrefix(out, "exit=0\n") {
+				t.Fatal(fmt.Sprintf("build %v %q", e, out))
+			}
+		}
+	}
+}

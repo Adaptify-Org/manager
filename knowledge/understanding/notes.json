@@ -1,0 +1,109 @@
+[
+  {
+    "id": "continuity",
+    "author": "Manager research assistant",
+    "question": "What survives a change of focus?",
+    "interpretation": "A new Actor can recover evidence without the old chat. That does not mean someone is still working.",
+    "limit": "The handoff used a fictional policy. It tested recovery of evidence, not survival of a running job.",
+    "open": "When the last worker leaves, how should we show the next unanswered question?",
+    "evidence": [
+      {
+        "role": "design",
+        "source": "decisions/lazy-swarm.md",
+        "from": 102,
+        "to": 105,
+        "revision": "c027edd5029541ac703de83f9c8ad5cb221c2020326c06c5ae90453925d02f9b"
+      },
+      {
+        "role": "observation",
+        "source": "experiments/working-context/README.md",
+        "from": 15,
+        "to": 22,
+        "revision": "73b57e2db69a28bbf135ee8392b5b4fd1da1d4cbe71935cdab764b4d5904a49b"
+      },
+      {
+        "role": "observation",
+        "source": "experiments/collaboration/manager-board.md",
+        "from": 12,
+        "to": 17,
+        "revision": "589b054b39855f85580f4393a4f2b2385c14d0d00504dbbc258636229917c9b4"
+      },
+      {
+        "role": "limit",
+        "source": "decisions/needs.md",
+        "from": 5,
+        "to": 5,
+        "revision": "0e2a97112bdd639f8e8d9dc1394ae59e4eefed27d680310b24789e9f7014df44"
+      }
+    ]
+  },
+  {
+    "id": "permission",
+    "author": "Manager research assistant",
+    "question": "What did the human agree to?",
+    "interpretation": "Agreement with a diagnosis is not permission to edit. The proposal that preceded the reply matters.",
+    "limit": "Two prompt variants made the same mistake in one test. This does not predict every Actor’s behavior.",
+    "open": "Can a reviewer recover exactly which action was authorized without seeing a private conversation?",
+    "evidence": [
+      {
+        "role": "design",
+        "source": "decisions/needs.md",
+        "from": 3,
+        "to": 3,
+        "revision": "0e2a97112bdd639f8e8d9dc1394ae59e4eefed27d680310b24789e9f7014df44"
+      },
+      {
+        "role": "counterexample",
+        "source": "experiments/partner-intent/README.md",
+        "from": 7,
+        "to": 11,
+        "revision": "488c9568f94e2c0e72e45d8e4124ebc7fd4dc228084f6a5eb24ae56a0ae44e37"
+      },
+      {
+        "role": "observation",
+        "source": "experiments/working-context/README.md",
+        "from": 19,
+        "to": 22,
+        "revision": "73b57e2db69a28bbf135ee8392b5b4fd1da1d4cbe71935cdab764b4d5904a49b"
+      }
+    ]
+  },
+  {
+    "id": "ownership",
+    "author": "Manager research assistant",
+    "question": "Does visible intent mean someone owns the work?",
+    "interpretation": "Seeing another writer’s intention can lead both writers to hold back. An accepted claim clarifies responsibility, not completion.",
+    "limit": "The voluntary claims experiment used a single host. The Board trial did not establish why either Actor chose its contribution.",
+    "open": "What signal would help another Actor notice an abandoned claim without automatically assigning it?",
+    "evidence": [
+      {
+        "role": "counterexample",
+        "source": "experiments/collaboration/awareness.md",
+        "from": 3,
+        "to": 5,
+        "revision": "2846a5c743aed24cadea4029360fadb360405a48f21757ecf2680747becbfb3c"
+      },
+      {
+        "role": "observation",
+        "source": "experiments/collaboration/commitments.md",
+        "from": 3,
+        "to": 7,
+        "revision": "d27483a2665aa48c3f43164964eae1c1ad6186b2f9fa4cd3e4ed82eea57e7d9f"
+      },
+      {
+        "role": "limit",
+        "source": "experiments/collaboration/commitments.md",
+        "from": 35,
+        "to": 39,
+        "revision": "d27483a2665aa48c3f43164964eae1c1ad6186b2f9fa4cd3e4ed82eea57e7d9f"
+      },
+      {
+        "role": "observation",
+        "source": "experiments/collaboration/manager-board.md",
+        "from": 12,
+        "to": 17,
+        "revision": "589b054b39855f85580f4393a4f2b2385c14d0d00504dbbc258636229917c9b4"
+      }
+    ]
+  }
+]

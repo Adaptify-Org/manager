@@ -1,0 +1,31 @@
+diff --git a/lib.rb b/lib.rb
+index a7fffe4e40f0544d0638e4becb24ee8eaeb171c9..699fbd271b3946f19bfefc24479bf8505fcec521 100644
+--- a/lib.rb
++++ b/lib.rb
+@@ -1,3 +1,25 @@
+ def each_line(chunks)
+-  chunks.to_a.join.split(/\r?\n/).each { |line| yield line }
++  return enum_for(:each_line, chunks) unless block_given?
++
++  line = +""
++  skip_lf = false
++
++  chunks.each do |chunk|
++    chunk.each_char do |character|
++      if skip_lf
++        skip_lf = false
++        next if character == "\n"
++      end
++
++      if character == "\r" || character == "\n"
++        yield line
++        line = +""
++        skip_lf = character == "\r"
++      else
++        line << character
++      end
++    end
++  end
++
++  yield line unless line.empty?
+ end

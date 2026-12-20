@@ -1,0 +1,87 @@
+{
+  "model": "gpt-6.3-astra",
+  "prompt": "ea479c04b321b7231aa634cda700e4aa91ef2254dfeb6afdd653a841cdd77596",
+  "instructions": "3d5098a3a5e5201b6ff45eceb8042a414efcf503c7566f463c6759c8645903e8",
+  "documents": {
+    "README.md": "017cdf791af6a145c369c5a8e979c9e3cf9de8d749878a7a9a242c59c33680c6",
+    "internal/inbox/inbox.go": "c36614857e1607491fd82da758d38ebdf615861fa869caac9ed0a882d8cf11da",
+    "knowledge/understanding/inbox.md": "a749edd4cfdc45787fbf2f9b5f0e23318d90e84ae843fb005d1fa46476d64cad"
+  },
+  "calls": [
+    {
+      "tool": "desk",
+      "action": "find",
+      "target": null,
+      "returned": [
+        "README.md",
+        "internal/inbox/inbox.go",
+        "knowledge/understanding/inbox.md"
+      ],
+      "status": "completed"
+    },
+    {
+      "tool": "desk",
+      "action": "read",
+      "target": "internal/inbox/inbox.go",
+      "returned": [
+        "internal/inbox/inbox.go"
+      ],
+      "status": "completed"
+    }
+  ],
+  "usage": {
+    "input_tokens": 30067,
+    "cached_input_tokens": 21547,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 232,
+    "reasoning_output_tokens": 0
+  },
+  "answers": {
+    "A": [
+      1,
+      [
+        "b"
+      ]
+    ],
+    "B": [
+      2,
+      [
+        "b",
+        "c"
+      ]
+    ],
+    "C": [
+      0,
+      []
+    ],
+    "D": [
+      1,
+      [
+        "b"
+      ]
+    ],
+    "E": [
+      1,
+      [
+        "a"
+      ]
+    ],
+    "F": [
+      0,
+      []
+    ],
+    "G": [
+      0,
+      []
+    ],
+    "H": [
+      1,
+      [
+        "b",
+        "c"
+      ]
+    ]
+  },
+  "seconds": 12.73,
+  "exit": 0
+}

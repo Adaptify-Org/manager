@@ -33,6 +33,10 @@ func (ch *centerChat) dialog() partnerDialog {
 	cancel := dialogButton{"Esc", "cancel"}
 	later := dialogButton{"Esc", "later"}
 	switch {
+	case v.checkPlans:
+		return partnerDialog{"Allow plan checks for this chat?", []dialogButton{{"y", "allow"}, cancel}}
+	case v.clearChat:
+		return partnerDialog{"Clear chat?", []dialogButton{{"y", "clear"}, cancel}}
 	case v.versions != nil:
 		review := v.versions
 		box := partnerDialog{title: "Manager versions"}
@@ -119,6 +123,24 @@ func (c *center) dialogAction(key string) {
 		ch.editing = v.wasEditing
 		ch.inspect = nil
 		d.undo = false
+		return
+	}
+	if v.checkPlans {
+		if key == "y" {
+			ch.inspect = nil
+			ch.editing = v.wasEditing
+			if v.priorInspector != nil {
+				v.priorInspector.scroll = 0
+			}
+			d.usage.approved = true
+			d.checkPlans()
+		}
+		return
+	}
+	if v.clearChat {
+		if key == "y" {
+			c.clearChat()
+		}
 		return
 	}
 	if q := v.clarify; q != nil {

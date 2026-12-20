@@ -448,6 +448,9 @@ func (a *Agent) fallbackHTTP(detail string) {
 
 // sending is called by the provider with the request exactly as it is about to go out.
 func (a *Agent) sending(body *jsonx.Object, key string, points []int) {
+	if a.host != nil && a.host.RequestStart != nil {
+		a.host.RequestStart(a.contextBudget())
+	}
 	if a.host != nil && a.host.Trace != nil {
 		a.host.traceBody = jsonx.MustMarshal(body, jsonx.Compact)
 	}
@@ -1844,6 +1847,9 @@ func (a *Agent) StatusLine() string {
 		}
 		window = " / " + commas(n)
 	}
+	if a.host != nil && !a.editedPending && a.host.replayHint != "" {
+		return fmt.Sprintf("[harness] turn %d | context %s%s | %s%s | %s min elapsed", a.metaInt("turn"), commas(a.metaInt("last_context_tokens")), window, a.host.replayHint, cost, fmtF((now()-a.metaFloat("t0"))/60, 1))
+	}
 	return fmt.Sprintf("[harness] turn %d | context %s%s tokens | total in %s (cached %s) out %s%s | %s min elapsed",
 		a.metaInt("turn"), commas(a.metaInt("last_context_tokens")), window, commas(a.metaInt("input_tokens")),
 		commas(a.metaInt("cached_tokens")), commas(a.metaInt("output_tokens")), cost, fmtF((now()-a.metaFloat("t0"))/60, 1))
@@ -1996,7 +2002,7 @@ func (a *Agent) runTurn(interactive bool) (string, string, error) {
 				if a.host.rollback != nil {
 					a.host.rollback = append(a.host.rollback, a.items[len(a.items)-1])
 				}
-				a.host.archive = append(a.host.archive, a.items[len(a.items)-1])
+				a.host.archiveInput(a.items[len(a.items)-1])
 			}
 			a.journal("user", "text", q.text, "queued", true, "images", int64(len(q.images)))
 			a.observe("delivered", "text", q.text, "images", q.imagesList())
@@ -2291,6 +2297,7 @@ func (a *Agent) runTurn(interactive bool) (string, string, error) {
 			before := a.items
 			a.loadTranscriptIfEdited("mid-turn")
 			if a.editedPending {
+				a.reqEnds = nil // previous cache breakpoints refer to the unedited order
 				h.recordEdit("edit", before[:h.batchStart], h.projection, before)
 				h.log.rebind(h.projection, a.items)
 				if h.History != nil {

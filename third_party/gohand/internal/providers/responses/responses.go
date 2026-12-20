@@ -352,6 +352,8 @@ func (r Responses) Send(a Agent, token string, kind string) (*jsonx.Object, erro
 			return nil, err
 		}
 		headers = append(headers, [2]string{"session_id", u})
+	} else if id, ok := common.Get(cfg, "manager_session_id").(string); ok && common.Truthy(common.Get(cfg, "manager")) {
+		headers = append(headers, [2]string{"X-Session-ID", id})
 	}
 	base, _ := cfg.Get("api_base")
 	url := strings.TrimRight(common.PyStr(base), "/") + "/responses"

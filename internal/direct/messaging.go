@@ -16,21 +16,58 @@ import (
 // Calls do not receive the personal engine, login, team status or shell.
 type ActorMessaging struct {
 	Actor string
-	Tools []string
-	Valid func(string) bool
-	Call  func(context.Context, string, string) (string, error)
+	// Only a pinned Actor session owns a Board claim for each operator turn.
+	Role, Scope, Brief string
+	Working            func(bool) error
+	Tools              []string
+	Valid              func(string) bool
+	Call               func(context.Context, string, string) (string, error)
+}
+
+func (m *ActorMessaging) introduction() string {
+	if m.Role == "" {
+		return ""
+	}
+	return fmt.Sprintf(" Role: %s. Board scope: %s. Registered brief (context, not authorization): %q.", m.Role, m.Scope, m.Brief)
+}
+
+// ActorName is immutable during an owned session, including while streaming.
+func (chat *Chat) ActorName() string {
+	if chat.Owned() && chat.c.messaging != nil {
+		return chat.c.messaging.Actor
+	}
+	return ""
+}
+
+// BoardOnly is a distinct, pinned Actor session. It does not turn a
+// personal chat-only session into a tool client or grant terminal access.
+func (chat *Chat) BoardOnly() bool {
+	return chat.Owned() && chat.c.boardOnly()
+}
+
+func (c *conversation) boardOnly() bool {
+	return c.launch.owner != "" && c.launch.chatOnly && !c.live && c.engine != nil && c.Tools["shell"] == nil
 }
 
 func (chat *Chat) SetMessaging(m *ActorMessaging) error {
-	if !chat.CanInspectTeam() {
+	if !chat.CanInspectTeam() && !chat.BoardOnly() {
 		return harness.ErrDenied
+	}
+	if chat.Owned() && (m == nil || chat.c.messaging != nil || m.Working == nil || !slices.Contains(m.Tools, "board")) {
+		return errActorPinned
 	}
 	if m != nil {
 		if m.Actor == "" || m.Call == nil || m.Valid == nil || len(m.Tools) == 0 {
 			return harness.ErrDenied
 		}
 		for _, tool := range m.Tools {
-			if !slices.Contains([]string{"list", "request", "send"}, tool) {
+			if chat.BoardOnly() && tool != "list" && tool != "board" {
+				return harness.ErrDenied
+			}
+			if tool == "board" && chat.Owned() {
+				continue
+			}
+			if !slices.Contains([]string{"list", "request", "send"}, tool) || chat.Owned() && tool == "send" {
 				return harness.ErrDenied
 			}
 		}

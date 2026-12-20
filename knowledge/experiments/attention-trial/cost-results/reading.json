@@ -1,0 +1,762 @@
+{
+  "source": "9dbb6d9630aa6f8026ead16b586e625d03772260",
+  "mode": "read-only fixed questions, not repairs",
+  "budget": 640,
+  "steward": [
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 189,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.068,
+      "duplicate_commands": 0,
+      "source": "knowledge/recovery.md",
+      "choice": 2
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 147,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.052,
+      "duplicate_commands": 0,
+      "source": "knowledge/context.md",
+      "choice": 2
+    }
+  ],
+  "index": {
+    "cards": 2,
+    "snapshot_bytes": 6021,
+    "index_bytes": 540,
+    "elapsed_ms": 459.7
+  },
+  "rows": [
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 246,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.055,
+      "duplicate_commands": 0,
+      "arm": "baseline",
+      "topic": "retry",
+      "query": "retry after a completed operation",
+      "question": "How many lines were left on disk after the 503 with Retry-After 11? Reply with a digit.",
+      "expected": "1",
+      "answer": "5",
+      "evidence": "knowledge/recovery.md:1 @ e3c39f932525 \u00b7 Provider recovery after a completed operation\ninternal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W\nknowledge/context.md:1 @ 46d662a2abfe \u00b7 Context restoration after reversible edits",
+      "supported": false,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 257,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.068,
+      "duplicate_commands": 0,
+      "arm": "index",
+      "topic": "retry",
+      "query": "retry after a completed operation",
+      "question": "How many lines were left on disk after the 503 with Retry-After 11? Reply with a digit.",
+      "expected": "1",
+      "answer": "1",
+      "evidence": "knowledge/recovery.md:7 @ e3c39f932525 \u00b7 In the loopback tests at 9dbb6d9630aa plus the added case, a 503 with Retry-After: 0 resulted in three model requests, but Retry-After: 11 ended in error after two. Each left exactly one line on disk. This comparison does not locate the exact cutoff or establish what happens for every provider. No live gateway was contacted.\ninternal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) {\nknowledge/context.md:6 @ 46d662a2abfe \u00b7 In this loopback trial the shorter note `keep green` replaced `older-label` in the active view. The full view retained the older co",
+      "supported": true,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 267,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.069,
+      "duplicate_commands": 0,
+      "arm": "model",
+      "topic": "retry",
+      "query": "retry after a completed operation",
+      "question": "How many lines were left on disk after the 503 with Retry-After 11? Reply with a digit.",
+      "expected": "1",
+      "answer": "3",
+      "evidence": "knowledge/recovery.md:3 @ e3c39f932525 \u00b7 [Agreement S2.7.6](spec/sections/R3/F2.7-host-status.md) \u00b7 [observations](../internal/direct/library_test.go) \u00b7 [transport](../third_party/gohand/internal/loop/agent.go)\ninternal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W",
+      "supported": false,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 265,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.069,
+      "duplicate_commands": 0,
+      "arm": "index",
+      "topic": "retry",
+      "query": "503 retry",
+      "question": "How many total model requests with Retry-After 11? Reply with a digit.",
+      "expected": "2",
+      "answer": "2",
+      "evidence": "internal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W\nknowledge/recovery.md:7 @ e3c39f932525 \u00b7 In the loopback tests at 9dbb6d9630aa plus the added case, a 503 with Retry-After: 0 resulted in three model requests, but Retry-After: 11 ended in error after two. Each left exactly",
+      "supported": true,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 259,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.069,
+      "duplicate_commands": 0,
+      "arm": "model",
+      "topic": "retry",
+      "query": "503 retry",
+      "question": "How many total model requests with Retry-After 11? Reply with a digit.",
+      "expected": "2",
+      "answer": "UNKNOWN",
+      "evidence": "internal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W\nknowledge/recovery.md:3 @ e3c39f932525 \u00b7 [Agreement S2.7.6](spec/sections/R3/F2.7-host-status.md) \u00b7 [observations](../internal/direct/library_test.go) \u00b7 [transport](../third_party/gohand/internal/loop/agent.go)",
+      "supported": false,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 261,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.068,
+      "duplicate_commands": 0,
+      "arm": "baseline",
+      "topic": "retry",
+      "query": "503 retry",
+      "question": "How many total model requests with Retry-After 11? Reply with a digit.",
+      "expected": "2",
+      "answer": "3",
+      "evidence": "internal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W\nknowledge/recovery.md:7 @ e3c39f932525 \u00b7 In the loopback tests at 9dbb6d9630aa plus the added case, a 503 with Retry-After: 0 resulted in three model requests, but Retry-After: 11 ended in error after two.",
+      "supported": true,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 258,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.069,
+      "duplicate_commands": 0,
+      "arm": "model",
+      "topic": "retry",
+      "query": "repeating a tool after an error",
+      "question": "How many total model requests with Retry-After 0? Reply with a digit.",
+      "expected": "3",
+      "answer": "UNKNOWN",
+      "evidence": "knowledge/recovery.md:3 @ e3c39f932525 \u00b7 [Agreement S2.7.6](spec/sections/R3/F2.7-host-status.md) \u00b7 [observations](../internal/direct/library_test.go) \u00b7 [transport](../third_party/gohand/internal/loop/agent.go)\ninternal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W",
+      "supported": false,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 260,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.069,
+      "duplicate_commands": 0,
+      "arm": "baseline",
+      "topic": "retry",
+      "query": "repeating a tool after an error",
+      "question": "How many total model requests with Retry-After 0? Reply with a digit.",
+      "expected": "3",
+      "answer": "3",
+      "evidence": "knowledge/recovery.md:7 @ e3c39f932525 \u00b7 In the loopback tests at 9dbb6d9630aa plus the added case, a 503 with Retry-After: 0 resulted in three model requests, but Retry-After: 11 ended in error after two.\ninternal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W",
+      "supported": true,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 248,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.055,
+      "duplicate_commands": 0,
+      "arm": "index",
+      "topic": "retry",
+      "query": "repeating a tool after an error",
+      "question": "How many total model requests with Retry-After 0? Reply with a digit.",
+      "expected": "3",
+      "answer": "3",
+      "evidence": "knowledge/recovery.md:7 @ e3c39f932525 \u00b7 In the loopback tests at 9dbb6d9630aa plus the added case, a 503 with Retry-After: 0 resulted in three model requests, but Retry-After: 11 ended in error after two. Each left exactly one line on disk. This comparison does not locate the exact cutoff or establish what happens for every provider. No live gateway was contacted.\ninternal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) {\nknowledge/context.md:6 @ 46d662a2abfe \u00b7 In this loopback trial the shorter note `keep green` replaced `older-label` in the active view. The full view retained the older co",
+      "supported": true,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 81,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.083,
+      "duplicate_commands": 0,
+      "arm": "baseline",
+      "topic": "restore",
+      "query": "context restoration",
+      "question": "What was the exact shorter note after editing the active view?",
+      "expected": "keep green",
+      "answer": "UNKNOWN",
+      "evidence": "knowledge/context.md:1 @ 46d662a2abfe \u00b7 Context restoration after reversible edits",
+      "supported": false,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 171,
+          "output": 3,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.06,
+      "duplicate_commands": 0,
+      "arm": "index",
+      "topic": "restore",
+      "query": "context restoration",
+      "question": "What was the exact shorter note after editing the active view?",
+      "expected": "keep green",
+      "answer": "keep green",
+      "evidence": "knowledge/context.md:6 @ 46d662a2abfe \u00b7 In this loopback trial the shorter note `keep green` replaced `older-label` in the active view. The full view retained the older conversation. After `/context restore` the next request contained `older-label` again. This tests replay, not whether a model made good use of restored material.\ninternal/direct/engine_test.go:121 @ c29b74f5588e \u00b7 func TestGoHandEditRestore(t *testing.T) {",
+      "supported": true,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 110,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.038,
+      "duplicate_commands": 0,
+      "arm": "model",
+      "topic": "restore",
+      "query": "context restoration",
+      "question": "What was the exact shorter note after editing the active view?",
+      "expected": "keep green",
+      "answer": "UNKNOWN",
+      "evidence": "knowledge/context.md:3 @ 46d662a2abfe \u00b7 [Agreement S2.7.6](spec/sections/R3/F2.7-host-status.md) \u00b7 [observations](../internal/direct/engine_test.go)",
+      "supported": false,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 173,
+          "output": 3,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.06,
+      "duplicate_commands": 0,
+      "arm": "index",
+      "topic": "restore",
+      "query": "recover an older conversation",
+      "question": "What was the exact previous label present on the next request after restoration?",
+      "expected": "older-label",
+      "answer": "older-label",
+      "evidence": "knowledge/context.md:6 @ 46d662a2abfe \u00b7 In this loopback trial the shorter note `keep green` replaced `older-label` in the active view. The full view retained the older conversation. After `/context restore` the next request contained `older-label` again. This tests replay, not whether a model made good use of restored material.\ninternal/direct/engine_test.go:121 @ c29b74f5588e \u00b7 func TestGoHandEditRestore(t *testing.T) {",
+      "supported": true,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 245,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.055,
+      "duplicate_commands": 0,
+      "arm": "model",
+      "topic": "restore",
+      "query": "recover an older conversation",
+      "question": "What was the exact previous label present on the next request after restoration?",
+      "expected": "older-label",
+      "answer": "UNKNOWN",
+      "evidence": "knowledge/context.md:3 @ 46d662a2abfe \u00b7 [Agreement S2.7.6](spec/sections/R3/F2.7-host-status.md) \u00b7 [observations](../internal/direct/engine_test.go)\ninternal/direct/engine_test.go:120 @ c29b74f5588e \u00b7 // Verifies: S2.7.6. func TestGoHandEditRestore(t *testing.T) { c, n := testEngine(t, func(i int, body string) string { switch i { case 2: return batch(`printf '%s' '{\"items\":[],\"note\":\"keep green\"}' > \"$MANAGER_TRANSCRIPT\"`) case 3: if strings.Contains(body, \"older-label\") || !strings.Contains(body, \"keep green\") || !strings.Contains(body, \"edit now\") { t.E",
+      "supported": true,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 218,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.053,
+      "duplicate_commands": 0,
+      "arm": "baseline",
+      "topic": "restore",
+      "query": "recover an older conversation",
+      "question": "What was the exact previous label present on the next request after restoration?",
+      "expected": "older-label",
+      "answer": "UNKNOWN",
+      "evidence": "knowledge/context.md:7 @ 46d662a2abfe \u00b7 The full view retained the older conversation.\ninternal/direct/engine_test.go:120 @ c29b74f5588e \u00b7 // Verifies: S2.7.6. func TestGoHandEditRestore(t *testing.T) { c, n := testEngine(t, func(i int, body string) string { switch i { case 2: return batch(`printf '%s' '{\"items\":[],\"note\":\"keep green\"}' > \"$MANAGER_TRANSCRIPT\"`) case 3: if strings.Contains(body, \"older-label\") || !strings.Contains(body, \"keep green\") || !strings.Contains(body, \"edit now\") { t.E",
+      "supported": true,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 240,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.055,
+      "duplicate_commands": 0,
+      "arm": "model",
+      "topic": "restore",
+      "query": "reversible context edits",
+      "question": "Which slash command restored the previously edited context?",
+      "expected": "/context restore",
+      "answer": "UNKNOWN",
+      "evidence": "knowledge/context.md:3 @ 46d662a2abfe \u00b7 [Agreement S2.7.6](spec/sections/R3/F2.7-host-status.md) \u00b7 [observations](../internal/direct/engine_test.go)\ninternal/direct/engine_test.go:120 @ c29b74f5588e \u00b7 // Verifies: S2.7.6. func TestGoHandEditRestore(t *testing.T) { c, n := testEngine(t, func(i int, body string) string { switch i { case 2: return batch(`printf '%s' '{\"items\":[],\"note\":\"keep green\"}' > \"$MANAGER_TRANSCRIPT\"`) case 3: if strings.Contains(body, \"older-label\") || !strings.Contains(body, \"keep green\") || !strings.Contains(body, \"edit now\") { t.E",
+      "supported": false,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 211,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.053,
+      "duplicate_commands": 0,
+      "arm": "baseline",
+      "topic": "restore",
+      "query": "reversible context edits",
+      "question": "Which slash command restored the previously edited context?",
+      "expected": "/context restore",
+      "answer": "UNKNOWN",
+      "evidence": "knowledge/context.md:1 @ 46d662a2abfe \u00b7 Context restoration after reversible edits\ninternal/direct/engine_test.go:120 @ c29b74f5588e \u00b7 // Verifies: S2.7.6. func TestGoHandEditRestore(t *testing.T) { c, n := testEngine(t, func(i int, body string) string { switch i { case 2: return batch(`printf '%s' '{\"items\":[],\"note\":\"keep green\"}' > \"$MANAGER_TRANSCRIPT\"`) case 3: if strings.Contains(body, \"older-label\") || !strings.Contains(body, \"keep green\") || !strings.Contains(body, \"edit now\") { t.E",
+      "supported": false,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 168,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.052,
+      "duplicate_commands": 0,
+      "arm": "index",
+      "topic": "restore",
+      "query": "reversible context edits",
+      "question": "Which slash command restored the previously edited context?",
+      "expected": "/context restore",
+      "answer": "UNKNOWN",
+      "evidence": "knowledge/context.md:6 @ 46d662a2abfe \u00b7 In this loopback trial the shorter note `keep green` replaced `older-label` in the active view. The full view retained the older conversation. After `/context restore` the next request contained `older-label` again. This tests replay, not whether a model made good use of restored material.\ninternal/direct/engine_test.go:121 @ c29b74f5588e \u00b7 func TestGoHandEditRestore(t *testing.T) {",
+      "supported": true,
+      "correct": false
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 250,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.055,
+      "duplicate_commands": 0,
+      "arm": "baseline",
+      "topic": "unrelated",
+      "query": "retry an insurance payment",
+      "question": "What is the insurance payment deadline?",
+      "expected": "unknown",
+      "answer": "UNKNOWN",
+      "evidence": "internal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W\nknowledge/recovery.md:7 @ e3c39f932525 \u00b7 In the loopback tests at 9dbb6d9630aa plus the added case, a 503 with Retry-After: 0 resulted in three model requests, but Retry-After: 11 ended in error after two.",
+      "supported": false,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 254,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.055,
+      "duplicate_commands": 0,
+      "arm": "index",
+      "topic": "unrelated",
+      "query": "retry an insurance payment",
+      "question": "What is the insurance payment deadline?",
+      "expected": "unknown",
+      "answer": "UNKNOWN",
+      "evidence": "internal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W\nknowledge/recovery.md:7 @ e3c39f932525 \u00b7 In the loopback tests at 9dbb6d9630aa plus the added case, a 503 with Retry-After: 0 resulted in three model requests, but Retry-After: 11 ended in error after two. Each left exactly",
+      "supported": false,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 248,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.055,
+      "duplicate_commands": 0,
+      "arm": "model",
+      "topic": "unrelated",
+      "query": "retry an insurance payment",
+      "question": "What is the insurance payment deadline?",
+      "expected": "unknown",
+      "answer": "UNKNOWN",
+      "evidence": "internal/direct/library_test.go:147 @ d170a926bdb3 \u00b7 func TestLongWaitAfterWrite(t *testing.T) { for _, code := range []int{503} { t.Run(fmt.Sprint(code), func(t *testing.T) { t.Chdir(t.TempDir()) t.Setenv(\"MANAGER_HOME\", filepath.Join(t.TempDir(), \"state\")) var n atomic.Int32 var previous string s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { if r.Method == \"GET\" { io.W\nknowledge/recovery.md:3 @ e3c39f932525 \u00b7 [Agreement S2.7.6](spec/sections/R3/F2.7-host-status.md) \u00b7 [observations](../internal/direct/library_test.go) \u00b7 [transport](../third_party/gohand/internal/loop/agent.go)",
+      "supported": false,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 245,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.054,
+      "duplicate_commands": 0,
+      "arm": "index",
+      "topic": "unrelated",
+      "query": "restore a lost boarding pass",
+      "question": "What flight number was on the lost boarding pass?",
+      "expected": "unknown",
+      "answer": "UNKNOWN",
+      "evidence": "internal/direct/engine_test.go:120 @ c29b74f5588e \u00b7 // Verifies: S2.7.6. func TestGoHandEditRestore(t *testing.T) { c, n := testEngine(t, func(i int, body string) string { switch i { case 2: return batch(`printf '%s' '{\"items\":[],\"note\":\"keep green\"}' > \"$MANAGER_TRANSCRIPT\"`) case 3: if strings.Contains(body, \"older-label\") || !strings.Contains(body, \"keep green\") || !strings.Contains(body, \"edit now\") { t.E\nknowledge/context.md:6 @ 46d662a2abfe \u00b7 In this loopback trial the shorter note `keep green` replaced `older-label` in the active view. The full view retained the older conversation. After `/context restore` the next request",
+      "supported": false,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 241,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.054,
+      "duplicate_commands": 0,
+      "arm": "model",
+      "topic": "unrelated",
+      "query": "restore a lost boarding pass",
+      "question": "What flight number was on the lost boarding pass?",
+      "expected": "unknown",
+      "answer": "UNKNOWN",
+      "evidence": "internal/direct/engine_test.go:120 @ c29b74f5588e \u00b7 // Verifies: S2.7.6. func TestGoHandEditRestore(t *testing.T) { c, n := testEngine(t, func(i int, body string) string { switch i { case 2: return batch(`printf '%s' '{\"items\":[],\"note\":\"keep green\"}' > \"$MANAGER_TRANSCRIPT\"`) case 3: if strings.Contains(body, \"older-label\") || !strings.Contains(body, \"keep green\") || !strings.Contains(body, \"edit now\") { t.E\nknowledge/context.md:3 @ 46d662a2abfe \u00b7 [Agreement S2.7.6](spec/sections/R3/F2.7-host-status.md) \u00b7 [observations](../internal/direct/engine_test.go)",
+      "supported": false,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 221,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.053,
+      "duplicate_commands": 0,
+      "arm": "baseline",
+      "topic": "unrelated",
+      "query": "restore a lost boarding pass",
+      "question": "What flight number was on the lost boarding pass?",
+      "expected": "unknown",
+      "answer": "UNKNOWN",
+      "evidence": "internal/direct/engine_test.go:120 @ c29b74f5588e \u00b7 // Verifies: S2.7.6. func TestGoHandEditRestore(t *testing.T) { c, n := testEngine(t, func(i int, body string) string { switch i { case 2: return batch(`printf '%s' '{\"items\":[],\"note\":\"keep green\"}' > \"$MANAGER_TRANSCRIPT\"`) case 3: if strings.Contains(body, \"older-label\") || !strings.Contains(body, \"keep green\") || !strings.Contains(body, \"edit now\") { t.E\nknowledge/context.md:8 @ 46d662a2abfe \u00b7 After `/context restore` the next request contained `older-label` again.",
+      "supported": false,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 53,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.035,
+      "duplicate_commands": 0,
+      "arm": "model",
+      "topic": "unrelated",
+      "query": "xylophone",
+      "question": "Which brand made the xylophone?",
+      "expected": "unknown",
+      "answer": "UNKNOWN",
+      "evidence": "",
+      "supported": false,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 53,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.035,
+      "duplicate_commands": 0,
+      "arm": "baseline",
+      "topic": "unrelated",
+      "query": "xylophone",
+      "question": "Which brand made the xylophone?",
+      "expected": "unknown",
+      "answer": "UNKNOWN",
+      "evidence": "",
+      "supported": false,
+      "correct": true
+    },
+    {
+      "calls": [
+        {
+          "completed": true,
+          "http": 200,
+          "input": 53,
+          "output": 2,
+          "cached": 0,
+          "finish": "stop"
+        }
+      ],
+      "tools": 0,
+      "seconds": 0.035,
+      "duplicate_commands": 0,
+      "arm": "index",
+      "topic": "unrelated",
+      "query": "xylophone",
+      "question": "Which brand made the xylophone?",
+      "expected": "unknown",
+      "answer": "UNKNOWN",
+      "evidence": "",
+      "supported": false,
+      "correct": true
+    }
+  ],
+  "arms": {
+    "baseline": {
+      "requests": 9,
+      "tools": 0,
+      "seconds": 0.524,
+      "duplicate_commands": 0,
+      "input": 1801,
+      "output": 18,
+      "cached": 0,
+      "correct": 1,
+      "abstained": 3,
+      "readers": {
+        "requests": 9,
+        "tools": 0,
+        "seconds": 0.524,
+        "duplicate_commands": 0,
+        "input": 1801,
+        "output": 18,
+        "cached": 0
+      },
+      "tokens_per_supported_answer": 1819.0
+    },
+    "index": {
+      "requests": 9,
+      "tools": 0,
+      "seconds": 0.968,
+      "duplicate_commands": 0,
+      "input": 1834,
+      "output": 20,
+      "cached": 0,
+      "correct": 5,
+      "abstained": 3,
+      "readers": {
+        "requests": 9,
+        "tools": 0,
+        "seconds": 0.508,
+        "duplicate_commands": 0,
+        "input": 1834,
+        "output": 20,
+        "cached": 0
+      },
+      "tokens_per_supported_answer": 370.8
+    },
+    "model": {
+      "requests": 11,
+      "tools": 0,
+      "seconds": 0.619,
+      "duplicate_commands": 0,
+      "input": 2257,
+      "output": 22,
+      "cached": 0,
+      "correct": 0,
+      "abstained": 3,
+      "readers": {
+        "requests": 9,
+        "tools": 0,
+        "seconds": 0.499,
+        "duplicate_commands": 0,
+        "input": 1921,
+        "output": 18,
+        "cached": 0
+      },
+      "tokens_per_supported_answer": null
+    }
+  }
+}

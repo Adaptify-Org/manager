@@ -1,0 +1,101 @@
+--- history.go
++++ history.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"encoding/json"
+ 	"fmt"
++	"regexp"
+ 	"slices"
+ 	"strconv"
+ 	"strings"
+@@ -145,6 +146,37 @@
+ 	}
+ 	return text[offset:end] + fmt.Sprintf("\n[more: offset=%d]", end)
+ }
++
++// Keep literal hits first, including when the latest request echoes the query.
++// A longer phrase may have changed at either end. Require at least two
++// remaining words and match them together, not as scattered keywords.
++func relatedHistoryPattern(query string) func(string) []int {
++	anchor := query
++	pattern := regexp.QuoteMeta(query)
++	if words := strings.Fields(query); len(words) >= 3 {
++		anchor = words[len(words)/2]
++		for _, part := range [][]string{words[1:], words[:len(words)-1]} {
++			phrase := strings.Join(part, " ")
++			if len(phrase) >= 8 {
++				pattern += `|(?:^|[^\pL\pN_])` + regexp.QuoteMeta(phrase) + `(?:$|[^\pL\pN_])`
++			}
++		}
++	}
++	re := regexp.MustCompile("(?i)" + pattern)
++	// All alternatives contain the same inner word. Avoid the Unicode
++	// expression on long ASCII misses; never use folded offsets for excerpts.
++	if utf8.RuneCountInString(anchor) != len(anchor) {
++		return re.FindStringIndex
++	}
++	anchor = strings.ToLower(anchor)
++	return func(text string) []int {
++		if utf8.RuneCountInString(text) == len(text) && !strings.Contains(strings.ToLower(text), anchor) {
++			return nil
++		}
++		return re.FindStringIndex(text)
++	}
++}
++
+ func (h *Host) lookupHistory(args *jsonx.Object) string {
+ 	ref, _ := get(args, "ref").(string)
+ 	query, _ := get(args, "query").(string)
+@@ -174,17 +206,33 @@
+ 			fmt.Fprintf(&out, "%s %s: %d → %d messages, %d new\n", r.ID, r.Kind, len(r.Before), len(r.After), len(r.Added))
+ 		}
+ 	} else {
++		var related strings.Builder
++		fallback := relatedHistoryPattern(query)
++		remaining := 3
+ 		match := func(id, text string) {
+-			if i := strings.Index(text, query); i >= 0 {
+-				lo, hi := max(0, i-80), min(len(text), i+len(query)+120)
+-				for !utf8.RuneStart(text[lo]) {
+-					lo--
++			dst := &out
++			start := strings.Index(text, query)
++			end := start + len(query)
++			if start < 0 {
++				if remaining == 0 {
++					return
+ 				}
+-				for hi < len(text) && !utf8.RuneStart(text[hi]) {
+-					hi++
++				loc := fallback(text)
++				if loc == nil {
++					return
+ 				}
+-				fmt.Fprintf(&out, "%s %s\n", id, text[lo:hi])
+-			}
++				start, end = loc[0], loc[1]
++				dst = &related
++				remaining--
++			}
++			lo, hi := max(0, start-80), min(len(text), end+120)
++			for !utf8.RuneStart(text[lo]) {
++				lo--
++			}
++			for hi < len(text) && !utf8.RuneStart(text[hi]) {
++				hi++
++			}
++			fmt.Fprintf(dst, "%s %s\n", id, text[lo:hi])
+ 		}
+ 		for _, r := range slices.Backward(revs) {
+ 			for _, id := range r.After {
+@@ -196,6 +244,10 @@
+ 		for i, item := range slices.Backward(archive) {
+ 			match("m"+strconv.Itoa(i+1), jsonx.MustMarshal(item, jsonx.Compact))
+ 		}
++		if related.Len() != 0 {
++			out.WriteString("[related] case-insensitive or partial phrase matches:\n")
++			out.WriteString(related.String())
++		}
+ 	}
+ 	return page(out.String())
+ }

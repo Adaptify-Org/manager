@@ -16,7 +16,7 @@ func queueableCommand(name string) bool {
 	case "model", "models", "sessions", "fork", "trace", "context restore", "undo", "team", "connect":
 		return true
 	}
-	for _, prefix := range []string{"model ", "team ", "connect ", "skill "} {
+	for _, prefix := range []string{"effort ", "model ", "team ", "connect ", "skill "} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}

@@ -332,6 +332,10 @@ func (p Provider) Send(a Agent, token, kind string) (Obj, error) {
 		return nil, err
 	}
 
+	if id, ok := get(cfg, "manager_session_id").(string); ok && truthy(get(cfg, "manager")) {
+		rq.headers = append(rq.headers, [2]string{"X-Session-ID", id})
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.SetAbort(cancel)

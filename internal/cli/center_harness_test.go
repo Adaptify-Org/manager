@@ -45,7 +45,19 @@ func TestHarnessComposer(t *testing.T) {
 	ch.updateHarness(harnessEvent{Update: direct.Update{Text: "Inspecting..."}})
 	ch.updateHarness(harnessEvent{Update: direct.Update{Call: &harness.Call{Progress: "Inspecting...", Description: "Read fixture", Name: "shell", Input: "cat note"}}})
 	running := screenText(t, c, 90, 24)
-	if strings.Count(running, "Inspecting...") != 1 || !strings.Contains(running, "Read fixture") || strings.Contains(running, "cat note") {
+	// Streaming text must be replaced, not repeated, in Chat. Agent
+	// independently displays the public progress note with its action.
+	pane, _ := c.panel(90)
+	chatNotes, agentNotes := 0, 0
+	for _, row := range strings.Split(running, "\n") {
+		cells := []rune(row)
+		if len(cells) < pane.right {
+			continue
+		}
+		chatNotes += strings.Count(string(cells[:pane.right]), "Inspecting...")
+		agentNotes += strings.Count(string(cells[pane.right:]), "Inspecting...")
+	}
+	if chatNotes != 1 || agentNotes != 1 || !strings.Contains(running, "Now · Read fixture") || strings.Contains(running, "cat note") {
 		t.Fatal(running)
 	}
 	press(c, "i")
@@ -129,6 +141,37 @@ func TestPartnerMessagesWhileWorking(t *testing.T) {
 	c.handle(tcell.NewEventKey(tcell.KeyUp, 0, 0))
 	if got := screen(); ch.draft.GetText() != "last message" || strings.Count(got, "last message") != 1 || !strings.Contains(got, "also look here") {
 		t.Fatal(got)
+	}
+}
+
+func TestConsecutiveFollowUpsShareLabel(t *testing.T) {
+	a, _ := testApp(t)
+	ch := a.partner.chat
+	ch.run = &centerTask{prompt: "first"}
+	check := func(want string) {
+		t.Helper()
+		ch.layout(60, tcell.StyleDefault)
+		var rows []string
+		for _, line := range ch.lines {
+			rows = append(rows, line.text)
+		}
+		if got := strings.Join(rows, "\n"); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	for _, text := range []string{"second\nline", "third"} {
+		ch.updateHarness(harnessEvent{Update: direct.Update{FollowUp: text}})
+	}
+	const group = "You\nfirst\nsecond\nline\nthird"
+	check(group)
+	ch.updateHarness(harnessEvent{Update: direct.Update{Activity: "Reading"}})
+	ch.updateHarness(harnessEvent{Update: direct.Update{FollowUp: "fourth"}})
+	ch.updateHarness(harnessEvent{Update: direct.Update{FollowUp: "fifth"}})
+	check(group + "\n\nfixture\nReading\n\nYou\nfourth\nfifth")
+	ch.updateHarness(harnessEvent{Update: direct.Update{Text: "Answer"}})
+	ch.layout(60, tcell.StyleDefault)
+	if ch.lines[len(ch.lines)-2].text != "fixture" || ch.direct.lastMessage != "fifth" {
+		t.Fatal("lost reply label or latest preview")
 	}
 }
 

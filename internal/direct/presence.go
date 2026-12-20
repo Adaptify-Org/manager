@@ -14,16 +14,32 @@ import (
 // ActiveSessions lists only saved session identifiers. Never open a transcript
 // or use a PID as proof that a session still has an owner.
 func ActiveSessions() ([]string, error) {
+	var ids []string
+	err := walkSessions(func(path string) {
+		f, err := os.OpenFile(filepath.Join(path, "lock"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return
+		}
+		info, err := f.Stat()
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0 && info.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) && syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == syscall.EWOULDBLOCK {
+			ids = append(ids, filepath.Base(path))
+		}
+		f.Close()
+	})
+	slices.Sort(ids)
+	return ids, err
+}
+
+func walkSessions(visit func(string)) error {
 	dir, err := stateDir("preferences", "")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	root := filepath.Dir(dir)
 	scopes, err := os.ReadDir(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var ids []string
 	for _, scope := range scopes {
 		if !scope.IsDir() || len(scope.Name()) != 64 {
 			continue
@@ -47,17 +63,8 @@ func ActiveSessions() ([]string, error) {
 			if project.CheckHome(path) != nil {
 				continue
 			}
-			f, err := os.OpenFile(filepath.Join(path, "lock"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-			if err != nil {
-				continue
-			}
-			info, err := f.Stat()
-			if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0 && info.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) && syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == syscall.EWOULDBLOCK {
-				ids = append(ids, row.Name())
-			}
-			f.Close()
+			visit(path)
 		}
 	}
-	slices.Sort(ids)
-	return ids, nil
+	return nil
 }

@@ -99,29 +99,87 @@ func TestHistoryAcrossRestart(t *testing.T) {
 }
 func TestHistoryGrant(t *testing.T) {
 	for _, tc := range []struct {
-		name, raw     string
+		name          string
 		live, enabled bool
-	}{{"isolated", `{}`, false, true}, {"disabled", `{}`, true, false}, {"path", `{"path":"/tmp"}`, true, true}, {"invalid offset", `{"offset":-1}`, true, true}, {"ambiguous", `{"ref":"r1","query":"task"}`, true, true}} {
+	}{{"isolated", false, true}, {"disabled", true, false}} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := testEngine(t, func(i int, b string) string {
-				if i > 1 {
-					t.Error("unexpected execution")
-					return doneReply
-				}
-				if strings.Contains(b, `"history"`) != (tc.live && tc.enabled) {
+			c, n := testEngine(t, func(i int, b string) string {
+				if strings.Contains(b, `"history"`) {
 					t.Error("wrong tool grant")
 				}
-				return historyCall(tc.raw)
+				return historyCall(`{}`)
 			})
 			c.live = tc.live
 			c.Boundaries.AllowCompact = tc.enabled
 			c.Tools = harness.Tools{"shell": func(context.Context, string) (string, error) { t.Error("history used shell"); return "", nil }}
-			if _, err := c.submitEngine(t.Context(), "task"); err == nil || len(c.Context) > 0 {
-				t.Error("invalid lookup committed")
+			if _, err := c.submitEngine(t.Context(), "task"); err == nil || !strings.Contains(err.Error(), "history is not enabled") || len(c.Context) > 0 || n.Load() != 1 {
+				t.Fatal("ungranted lookup not rejected", err)
 			}
 		})
 	}
 }
+
+func TestHistoryOptionalSelectors(t *testing.T) {
+	for _, raw := range []string{`{"query":"","ref":"m1","offset":0}`, `{"query":"original","ref":"","offset":null}`, `{"query":null,"ref":null,"offset":0}`} {
+		t.Run(raw, func(t *testing.T) {
+			c, n := testEngine(t, func(i int, body string) string {
+				if i == 1 {
+					return historyCall(raw)
+				}
+				return doneReply
+			})
+			c.live = true
+			c.Tools = harness.Tools{"shell": func(context.Context, string) (string, error) { t.Error("unexpected shell"); return "", nil }}
+			if _, err := c.submitEngine(t.Context(), "original prompt"); err != nil {
+				t.Fatal(err)
+			}
+			if n.Load() != 2 || len(c.Context) != 1 || len(c.Context[0].Results) != 1 || !strings.Contains(c.Context[0].Results[0].Output, "original") {
+				t.Fatalf("history lookup failed: %+v", c.Context)
+			}
+		})
+	}
+}
+
+func TestHistoryCorrection(t *testing.T) {
+	for _, raw := range []string{`{"path":"/tmp"}`, `{"offset":-1}`, `{"ref":"r1","query":"task"}`, `{"query":42}`} {
+		t.Run(raw, func(t *testing.T) {
+			c, n := testEngine(t, func(i int, body string) string {
+				switch i {
+				case 1:
+					// A bad lookup rejects even an earlier, otherwise valid, shell call.
+					_, tail, _ := strings.Cut(historyCall(raw), `"tool_calls":[`)
+					lookup, _, _ := strings.Cut(tail, `]},"finish_reason"`)
+					return strings.Replace(batch("never run"), `]},"finish_reason"`, `,`+lookup+`]},"finish_reason"`, 1)
+				case 2:
+					if strings.Count(body, "Batch not run: invalid history arguments") != 2 {
+						t.Error("missing paired correction results")
+					}
+					return historyCall(`{"ref":"m1"}`)
+				default:
+					return doneReply
+				}
+			})
+			c.live = true
+			c.Tools = harness.Tools{"shell": func(context.Context, string) (string, error) { t.Error("rejected batch ran shell"); return "", nil }}
+			if _, err := c.submitEngine(t.Context(), "task"); err != nil {
+				t.Fatal(err)
+			}
+			if n.Load() != 3 || len(c.Context) != 1 || len(c.Context[0].Results) != 1 || c.Context[0].Results[0].Call.Input != `{"ref":"m1"}` {
+				t.Fatalf("unexpected calls: %+v", c.Context)
+			}
+		})
+	}
+}
+
+func TestHistoryRepeatedInvalidIsBounded(t *testing.T) {
+	c, n := testEngine(t, func(i int, body string) string { return historyCall(`{"offset":-1}`) })
+	c.live = true
+	c.Tools = harness.Tools{"shell": func(context.Context, string) (string, error) { t.Error("unexpected shell"); return "", nil }}
+	if _, err := c.submitEngine(t.Context(), "task"); err == nil || !strings.Contains(err.Error(), "repeatedly") || n.Load() != 3 || len(c.Context) != 0 {
+		t.Fatal(n.Load(), err)
+	}
+}
+
 func TestEditRollbackKeepsExecutedBatch(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

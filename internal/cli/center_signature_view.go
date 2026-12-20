@@ -4,17 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/tview"
 
 	"manager/internal/direct"
 	"manager/runtime"
 )
 
 type signatureView struct {
-	filter         *tview.InputField // live Agent only
-	query          string
+	clearChat      bool
+	checkPlans     bool
 	priorMenu      *chatMenu
 	priorInspector *signatureView
 	clarify        *direct.Clarification
@@ -263,7 +263,36 @@ func (c *center) drawSignature(screen tcell.Screen, v *signatureView, put func(i
 						footer = "Wheel to scroll"
 					}
 				}
-				if view := ch.direct.teamView; view.visible {
+				if usage := ch.direct.usage; usage.visible {
+					title = "◆ Usage · all accounts"
+					add(accent, "Plan availability · 7d & 5h")
+					switch {
+					case usage.plans != nil:
+						add(normal, "Checking account limits…")
+					case usage.report == "":
+						add(normal, "Check plans for capacity left.")
+					default:
+						if time.Since(usage.checked) > 5*time.Minute {
+							add(warning, "Old snapshot · r to recheck")
+						}
+						add(muted, "As of "+usage.checked.Format("Jan 02 15:04")+" · resets local")
+						add(normal, usage.report)
+					}
+					add(normal, "")
+					add(accent, "Saved chat tokens · rolling 7d")
+					if usage.text == "" {
+						add(muted, "Reading local usage…")
+					} else {
+						add(normal, usage.text)
+					}
+				} else if lab := ch.direct.lab; lab.visible {
+					title = "◆ Lab · local results"
+					if lab.text == "" {
+						add(muted, "Reading lab results…")
+					} else {
+						add(normal, lab.text)
+					}
+				} else if view := ch.direct.teamView; view.visible {
 					title = "◆ Team"
 					switch {
 					case ch.direct.team == nil:
@@ -424,6 +453,14 @@ func (c *center) drawSignature(screen tcell.Screen, v *signatureView, put func(i
 	}
 	if v.page != "context" && width >= len(footer)+14 {
 		footer += "    j/k scroll"
+	}
+	if ch.direct != nil && v.live && ch.direct.usage.visible && ch.direct.usage.plans == nil {
+		action := "r Check plans"
+		if ch.direct.usage.approved {
+			action = "r Recheck"
+		}
+		c.controlsRow(put, x, h-2, width, action, "checkPlans", "← Chat", "chat", "↑", "Up", "↓", "Down")
+		return
 	}
 	if ch.direct != nil && v.live && !ch.direct.panelOpen {
 		c.controlsRow(put, x, h-2, width, "i write", "write", "← Chat", "chat", "Board", "focusBoard", "↑", "Up", "↓", "Down")

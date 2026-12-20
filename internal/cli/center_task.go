@@ -17,6 +17,7 @@ import (
 // never to status rows, history or a board note. Only y dispatches it.
 // Satisfies: S2.7.2.
 type centerTask struct {
+	boardEvent                         bool
 	onFinish                           func(string)
 	destination, prompt, status, reply string
 	scroll                             int

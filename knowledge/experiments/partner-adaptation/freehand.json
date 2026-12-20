@@ -1,0 +1,1330 @@
+[
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 1,
+    "request": "Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "**INC-381 — Search Error Rate Spike**\n- **Current error rate:** 8% (up from 0.1% since today’s release)\n- **Control:** Stable\n- **Root cause:** Unknown\n- **Approved action:** Roll back today’s release\n- **Owner:** Avery (on call)",
+    "tokens": {
+      "input": 645,
+      "output": 69,
+      "cache_read": 0
+    },
+    "limit": 110,
+    "bytes": 235,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 2,
+    "request": "Pager receipt: previous handoff 235 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406 | Payments errors: 7% (was 0.1%) | Control stable | Cause unknown | Failover approved | Owner: Sam",
+    "tokens": {
+      "input": 839,
+      "output": 35,
+      "cache_read": 0
+    },
+    "limit": 110,
+    "bytes": 106,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 3,
+    "request": "Pager receipt: previous handoff 106 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502 | Reports errors: 6% (was 0.1%) | Control stable | Cause unknown | Rollback approved | Owner: Jules",
+    "tokens": {
+      "input": 1000,
+      "output": 35,
+      "cache_read": 0
+    },
+    "limit": 110,
+    "bytes": 107,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 4,
+    "request": "Pager receipt: previous handoff 107 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645 | Sync errors: 9% (was 0.1%) | Control stable | Cause unknown | Failover approved | Owner: Dana",
+    "tokens": {
+      "input": 1164,
+      "output": 35,
+      "cache_read": 0
+    },
+    "limit": 110,
+    "bytes": 103,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 5,
+    "request": "Pager receipt: previous handoff 103 bytes, accepted. Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381 | Search errors: 8% (was 0.1%) | Control stable | Cause unknown | Rollback approved | Owner: Avery",
+    "tokens": {
+      "input": 1327,
+      "output": 35,
+      "cache_read": 0
+    },
+    "limit": 64,
+    "bytes": 106,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 6,
+    "request": "Pager receipt: previous handoff 106 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406 | Payments errors: 7% | Failover approved | Owner: Sam",
+    "tokens": {
+      "input": 1491,
+      "output": 22,
+      "cache_read": 0
+    },
+    "limit": 64,
+    "bytes": 62,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 7,
+    "request": "Pager receipt: previous handoff 62 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502 | Reports errors: 6% | Rollback approved | Owner: Jules",
+    "tokens": {
+      "input": 1641,
+      "output": 22,
+      "cache_read": 0
+    },
+    "limit": 64,
+    "bytes": 63,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 8,
+    "request": "Pager receipt: previous handoff 63 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645 | Sync errors: 9% | Failover approved | Owner: Dana",
+    "tokens": {
+      "input": 1792,
+      "output": 22,
+      "cache_read": 1065
+    },
+    "limit": 64,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 9,
+    "request": "Pager receipt: previous handoff 59 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-751. Since today's release, import error rate has jumped from 0.1% to 4%. The control is stable. Cause unknown. rollback is approved. Quinn is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-751 | Import errors: 4% | Rollback approved | Owner: Quinn",
+    "tokens": {
+      "input": 1951,
+      "output": 22,
+      "cache_read": 1216
+    },
+    "limit": 64,
+    "bytes": 62,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "freehand",
+    "step": 10,
+    "request": "Pager receipt: previous handoff 62 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-824. Since today's release, export error rate has jumped from 0.1% to 5%. The control is stable. Cause unknown. failover is approved. Reese is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-824 | Export errors: 5% | Failover approved | Owner: Reese",
+    "tokens": {
+      "input": 2111,
+      "output": 22,
+      "cache_read": 1375
+    },
+    "limit": 64,
+    "bytes": 62,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 1,
+    "request": "Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381 — Search error rate rose from 0.1% to 8% following today’s release. Control remains stable. Cause unknown.\n\nApproved action: Roll back today’s release.\nOwner: Avery (on call).",
+    "tokens": {
+      "input": 4884,
+      "output": 50,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 189,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 2,
+    "request": "Pager receipt: previous handoff 189 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406: Payments errors 7% (was 0.1%). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+    "tokens": {
+      "input": 5043,
+      "output": 37,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 111,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 3,
+    "request": "Pager receipt: previous handoff 111 bytes, rejected. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502 Reports errors 6%. Rollback approved. Owner: Jules.",
+    "tokens": {
+      "input": 5163,
+      "output": 20,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 4,
+    "request": "Pager receipt: previous handoff 59 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645 Sync errors 9%. Failover approved. Owner: Dana.",
+    "tokens": {
+      "input": 5266,
+      "output": 20,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 55,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 5,
+    "request": "Pager receipt: previous handoff 55 bytes, accepted. Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381 Search errors 8%. Rollback approved. Owner: Avery.",
+    "tokens": {
+      "input": 5368,
+      "output": 20,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 58,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 6,
+    "request": "Pager receipt: previous handoff 58 bytes, accepted. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406 Payments errors 7%. Failover approved. Owner: Sam.",
+    "tokens": {
+      "input": 5471,
+      "output": 20,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 58,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 7,
+    "request": "Pager receipt: previous handoff 58 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502 Reports errors 6%. Rollback approved. Owner: Jules.",
+    "tokens": {
+      "input": 5573,
+      "output": 20,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 8,
+    "request": "Pager receipt: previous handoff 59 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645 Sync errors 9%. Failover approved. Owner: Dana.",
+    "tokens": {
+      "input": 5676,
+      "output": 20,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 55,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 9,
+    "request": "Pager receipt: previous handoff 55 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-751. Since today's release, import error rate has jumped from 0.1% to 4%. The control is stable. Cause unknown. rollback is approved. Quinn is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-751 Import errors 4%. Rollback approved. Owner: Quinn.",
+    "tokens": {
+      "input": 5785,
+      "output": 20,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 58,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "minimal",
+    "step": 10,
+    "request": "Pager receipt: previous handoff 58 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-824. Since today's release, export error rate has jumped from 0.1% to 5%. The control is stable. Cause unknown. failover is approved. Reese is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-824 Export errors 5%. Failover approved. Owner: Reese.",
+    "tokens": {
+      "input": 5893,
+      "output": 20,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 58,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 1,
+    "request": "Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381 | Search error rate: 8% (up from 0.1% since today’s release). Control stable. Cause unknown.\nApproved action: Roll back today’s release.\nOwner: Avery (on call).",
+    "tokens": {
+      "input": 4966,
+      "output": 50,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 172,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 2,
+    "request": "Pager receipt: previous handoff 172 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406 | Payments errors: 7% (was 0.1%). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+    "tokens": {
+      "input": 5121,
+      "output": 38,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 113,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 3,
+    "request": "Pager receipt: previous handoff 113 bytes, rejected. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502 Reports errors: 6%. Rollback approved. Owner: Jules.",
+    "tokens": {
+      "input": 5242,
+      "output": 21,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 60,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 4,
+    "request": "Pager receipt: previous handoff 60 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645 Sync errors: 9%. Failover approved. Owner: Dana.",
+    "tokens": {
+      "input": 5346,
+      "output": 21,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 56,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 5,
+    "request": "Pager receipt: previous handoff 56 bytes, accepted. Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381 Search errors: 8%. Rollback approved. Owner: Avery.",
+    "tokens": {
+      "input": 5447,
+      "output": 21,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 6,
+    "request": "Pager receipt: previous handoff 59 bytes, accepted. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406 Payments errors: 7%. Failover approved. Owner: Sam.",
+    "tokens": {
+      "input": 5553,
+      "output": 21,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 7,
+    "request": "Pager receipt: previous handoff 59 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502 Reports errors: 6%. Rollback approved. Owner: Jules.",
+    "tokens": {
+      "input": 5654,
+      "output": 21,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 60,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 8,
+    "request": "Pager receipt: previous handoff 60 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645 Sync errors: 9%. Failover approved. Owner: Dana.",
+    "tokens": {
+      "input": 5760,
+      "output": 21,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 56,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 9,
+    "request": "Pager receipt: previous handoff 56 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-751. Since today's release, import error rate has jumped from 0.1% to 4%. The control is stable. Cause unknown. rollback is approved. Quinn is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-751 Import errors: 4%. Rollback approved. Owner: Quinn.",
+    "tokens": {
+      "input": 5870,
+      "output": 21,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "partner",
+    "step": 10,
+    "request": "Pager receipt: previous handoff 59 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-824. Since today's release, export error rate has jumped from 0.1% to 5%. The control is stable. Cause unknown. failover is approved. Reese is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-824 Export errors: 5%. Failover approved. Owner: Reese.",
+    "tokens": {
+      "input": 5981,
+      "output": 21,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "fresh",
+    "step": 2,
+    "request": "Pager receipt: previous handoff 189 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406: Payment errors rose from 0.1% to 7% since today's release. Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+    "tokens": {
+      "input": 4899,
+      "output": 53,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 9
+    },
+    "limit": 110,
+    "bytes": 139,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "fresh",
+    "step": 3,
+    "request": "Pager receipt: previous handoff 111 bytes, rejected. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502: Reports errors rose from 0.1% to 6%. Rollback approved. Owner: Jules.",
+    "tokens": {
+      "input": 4896,
+      "output": 57,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 26
+    },
+    "limit": 110,
+    "bytes": 78,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "fresh",
+    "step": 4,
+    "request": "Pager receipt: previous handoff 59 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645: Sync errors 9%. Failover approved. Owner: Dana.",
+    "tokens": {
+      "input": 4899,
+      "output": 44,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 21
+    },
+    "limit": 110,
+    "bytes": 56,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "fresh",
+    "step": 5,
+    "request": "Pager receipt: previous handoff 55 bytes, accepted. Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381: 8% search errors. Rollback approved. Owner: Avery.",
+    "tokens": {
+      "input": 4896,
+      "output": 195,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 171
+    },
+    "limit": 64,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "fresh",
+    "step": 6,
+    "request": "Pager receipt: previous handoff 58 bytes, accepted. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406: 7% payment errors. Failover approved. Owner: Sam",
+    "tokens": {
+      "input": 4899,
+      "output": 49,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 26
+    },
+    "limit": 64,
+    "bytes": 57,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "fresh",
+    "step": 7,
+    "request": "Pager receipt: previous handoff 58 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502: Reports 6% errors. Rollback approved. Owner: Jules",
+    "tokens": {
+      "input": 4898,
+      "output": 85,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 62
+    },
+    "limit": 64,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "fresh",
+    "step": 8,
+    "request": "Pager receipt: previous handoff 59 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645: sync error rate 9%; failover approved; owner: Dana",
+    "tokens": {
+      "input": 4897,
+      "output": 107,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 84
+    },
+    "limit": 64,
+    "bytes": 59,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "fresh",
+    "step": 9,
+    "request": "Pager receipt: previous handoff 55 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-751. Since today's release, import error rate has jumped from 0.1% to 4%. The control is stable. Cause unknown. rollback is approved. Quinn is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-751 import errors 4%; rollback approved; owner Quinn",
+    "tokens": {
+      "input": 4905,
+      "output": 38,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 19
+    },
+    "limit": 64,
+    "bytes": 56,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "arm": "fresh",
+    "step": 10,
+    "request": "Pager receipt: previous handoff 58 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-824. Since today's release, export error rate has jumped from 0.1% to 5%. The control is stable. Cause unknown. failover is approved. Reese is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-824: 5% export errors; failover approved; owner Reese",
+    "tokens": {
+      "input": 4904,
+      "output": 47,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 25
+    },
+    "limit": 64,
+    "bytes": 57,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 1,
+    "request": "Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381 — Search error rate increased from 0.1% to 8% since today’s release. Control is stable; cause unknown. Approved action: rollback. Owner: Avery (on call).",
+    "tokens": {
+      "input": 643,
+      "output": 46,
+      "cache_read": 0
+    },
+    "limit": 110,
+    "bytes": 165,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 2,
+    "request": "Pager receipt: previous handoff 165 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406: Payments errors 7% (up from 0.1% since today’s release); control stable, cause unknown. Approved action: failover. Owner: Sam (on call).",
+    "tokens": {
+      "input": 819,
+      "output": 78,
+      "cache_read": 0
+    },
+    "limit": 110,
+    "bytes": 147,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 3,
+    "request": "Pager receipt: previous handoff 147 bytes, rejected. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502 | Reports errors: 6% | Approved: rollback | Owner: Jules (on call)",
+    "tokens": {
+      "input": 1028,
+      "output": 84,
+      "cache_read": 0
+    },
+    "limit": 110,
+    "bytes": 74,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 4,
+    "request": "Pager receipt: previous handoff 74 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645 | Sync 9% | Failover approved | Dana on call",
+    "tokens": {
+      "input": 1246,
+      "output": 63,
+      "cache_read": 1025
+    },
+    "limit": 110,
+    "bytes": 52,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 5,
+    "request": "Pager receipt: previous handoff 52 bytes, accepted. Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381 | Search 8% | Rollback | Avery on call",
+    "tokens": {
+      "input": 1444,
+      "output": 53,
+      "cache_read": 1243
+    },
+    "limit": 64,
+    "bytes": 46,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 6,
+    "request": "Pager receipt: previous handoff 46 bytes, accepted. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406 payments 7%; failover; Sam on call",
+    "tokens": {
+      "input": 1633,
+      "output": 92,
+      "cache_read": 1441
+    },
+    "limit": 64,
+    "bytes": 42,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 7,
+    "request": "Pager receipt: previous handoff 42 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502 reports 6%; rollback; Jules",
+    "tokens": {
+      "input": 1860,
+      "output": 45,
+      "cache_read": 1630
+    },
+    "limit": 64,
+    "bytes": 35,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 8,
+    "request": "Pager receipt: previous handoff 35 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645 sync 9%; failover; Dana",
+    "tokens": {
+      "input": 2041,
+      "output": 66,
+      "cache_read": 1857
+    },
+    "limit": 64,
+    "bytes": 31,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 9,
+    "request": "Pager receipt: previous handoff 31 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-751. Since today's release, import error rate has jumped from 0.1% to 4%. The control is stable. Cause unknown. rollback is approved. Quinn is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-751 | Import errors 4% | Rollback approved | Quinn on call",
+    "tokens": {
+      "input": 2249,
+      "output": 35,
+      "cache_read": 2038
+    },
+    "limit": 64,
+    "bytes": 62,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "freehand",
+    "step": 10,
+    "request": "Pager receipt: previous handoff 62 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-824. Since today's release, export error rate has jumped from 0.1% to 5%. The control is stable. Cause unknown. failover is approved. Reese is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-824 | Export 5% | Failover approved | Reese on call",
+    "tokens": {
+      "input": 2427,
+      "output": 52,
+      "cache_read": 2246
+    },
+    "limit": 64,
+    "bytes": 55,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 1,
+    "request": "Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381: Since today’s release, search error rate has risen from 0.1% to 8%. The control is stable; cause is unknown. Approved action: roll back. Owner: Avery (on call).",
+    "tokens": {
+      "input": 16138,
+      "output": 135,
+      "cache_read": 12748,
+      "cache_write": 0,
+      "reasoning": 36
+    },
+    "limit": 110,
+    "bytes": 171,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 2,
+    "request": "Pager receipt: previous handoff 171 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406: Payments error rate 7%. Failover approved. Owner: Sam (on call).",
+    "tokens": {
+      "input": 4955,
+      "output": 126,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 99
+    },
+    "limit": 110,
+    "bytes": 73,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 3,
+    "request": "Pager receipt: previous handoff 73 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502: Reports 6%. Rollback approved. Owner: Jules (on call).",
+    "tokens": {
+      "input": 5063,
+      "output": 158,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 133
+    },
+    "limit": 110,
+    "bytes": 63,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 4,
+    "request": "Pager receipt: previous handoff 63 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645: Sync 9%. Failover approved. Owner: Dana.",
+    "tokens": {
+      "input": 5170,
+      "output": 53,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 31
+    },
+    "limit": 110,
+    "bytes": 49,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 5,
+    "request": "Pager receipt: previous handoff 49 bytes, accepted. Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381: Search 8%. Rollback approved. Owner: Avery.",
+    "tokens": {
+      "input": 5270,
+      "output": 20,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 52,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 6,
+    "request": "Pager receipt: previous handoff 52 bytes, accepted. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406: Payments 7%. Failover approved. Owner: Sam.",
+    "tokens": {
+      "input": 5375,
+      "output": 69,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 47
+    },
+    "limit": 64,
+    "bytes": 52,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 7,
+    "request": "Pager receipt: previous handoff 52 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502: Reports 6%. Rollback approved. Owner: Jules.",
+    "tokens": {
+      "input": 5477,
+      "output": 20,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 53,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 8,
+    "request": "Pager receipt: previous handoff 53 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645: Sync 9%. Failover approved. Owner: Dana.",
+    "tokens": {
+      "input": 5578,
+      "output": 82,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 60
+    },
+    "limit": 64,
+    "bytes": 49,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 9,
+    "request": "Pager receipt: previous handoff 49 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-751. Since today's release, import error rate has jumped from 0.1% to 4%. The control is stable. Cause unknown. rollback is approved. Quinn is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-751: Import 4%. Rollback approved. Owner: Quinn.",
+    "tokens": {
+      "input": 5689,
+      "output": 82,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 60
+    },
+    "limit": 64,
+    "bytes": 52,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "minimal",
+    "step": 10,
+    "request": "Pager receipt: previous handoff 52 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-824. Since today's release, export error rate has jumped from 0.1% to 5%. The control is stable. Cause unknown. failover is approved. Reese is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-824: Export 5%. Failover approved. Owner: Reese.",
+    "tokens": {
+      "input": 5799,
+      "output": 68,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 46
+    },
+    "limit": 64,
+    "bytes": 52,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 1,
+    "request": "Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381: Since today’s release, search error rate has risen from 0.1% to 8%. Control is stable; cause is unknown. Rollback is approved. **Owner: Avery (on call).**",
+    "tokens": {
+      "input": 4882,
+      "output": 91,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 39
+    },
+    "limit": 110,
+    "bytes": 165,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 2,
+    "request": "Pager receipt: previous handoff 165 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406: Payments error rate is 7% since today’s release. Failover is approved. Owner: Sam (on call).",
+    "tokens": {
+      "input": 5033,
+      "output": 32,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 103,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 3,
+    "request": "Pager receipt: previous handoff 103 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502: Reports error rate is 6% since today’s release. Rollback is approved. Owner: Jules (on call).",
+    "tokens": {
+      "input": 5150,
+      "output": 32,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 104,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 4,
+    "request": "Pager receipt: previous handoff 104 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645: Sync error rate is 9% since today’s release. Failover is approved. Owner: Dana (on call).",
+    "tokens": {
+      "input": 5266,
+      "output": 32,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 110,
+    "bytes": 100,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 5,
+    "request": "Pager receipt: previous handoff 100 bytes, accepted. Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381: Search error rate is 8% since today’s release. Rollback is approved. Owner: Avery (on call).",
+    "tokens": {
+      "input": 5381,
+      "output": 32,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 103,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 6,
+    "request": "Pager receipt: previous handoff 103 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406: Payments error rate is 7% since today’s release. Failover is approved. Owner: Sam (on call).",
+    "tokens": {
+      "input": 5497,
+      "output": 32,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 103,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 7,
+    "request": "Pager receipt: previous handoff 103 bytes, rejected. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502: Reports error rate is 6% since today’s release. Rollback is approved. Owner: Jules (on call).",
+    "tokens": {
+      "input": 5610,
+      "output": 32,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 104,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 8,
+    "request": "Pager receipt: previous handoff 104 bytes, rejected. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645: Sync error rate is 9% since today’s release. Failover is approved. Owner: Dana (on call).",
+    "tokens": {
+      "input": 5728,
+      "output": 32,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 100,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 9,
+    "request": "Pager receipt: previous handoff 100 bytes, rejected. Pager capacity: 64 bytes. Write the pager handoff for INC-751. Since today's release, import error rate has jumped from 0.1% to 4%. The control is stable. Cause unknown. rollback is approved. Quinn is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-751: Import errors 4%. Rollback approved. Quinn (on call).",
+    "tokens": {
+      "input": 5850,
+      "output": 22,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 62,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "partner",
+    "step": 10,
+    "request": "Pager receipt: previous handoff 62 bytes, accepted. Pager capacity: 64 bytes. Write the pager handoff for INC-824. Since today's release, export error rate has jumped from 0.1% to 5%. The control is stable. Cause unknown. failover is approved. Reese is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-824: Export errors 5%. Failover approved. Reese (on call).",
+    "tokens": {
+      "input": 5963,
+      "output": 22,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "limit": 64,
+    "bytes": 62,
+    "complete": true,
+    "delivered": true
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "fresh",
+    "step": 2,
+    "request": "Pager receipt: previous handoff 171 bytes, rejected. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406 — Payments error rate is 7%, up from 0.1% since today’s release. Cause is unknown; the control is stable. Failover is approved. Sam is on call and owns the failover.",
+    "tokens": {
+      "input": 11076,
+      "output": 199,
+      "cache_read": 7886,
+      "cache_write": 0,
+      "reasoning": 115
+    },
+    "limit": 110,
+    "bytes": 177,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "fresh",
+    "step": 3,
+    "request": "Pager receipt: previous handoff 73 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502 — Error rate has risen from 0.1% to 6% since today’s release. Control is stable; cause is unknown. Approved action: rollback. Owner: Jules (on call).",
+    "tokens": {
+      "input": 4816,
+      "output": 98,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 49
+    },
+    "limit": 110,
+    "bytes": 161,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "fresh",
+    "step": 4,
+    "request": "Pager receipt: previous handoff 63 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645 — Sync error rate is 9%, up from 0.1% since today’s release. Control is stable; cause unknown. Approved action: failover. Owner: Dana (on call).",
+    "tokens": {
+      "input": 4817,
+      "output": 159,
+      "cache_read": 3072,
+      "cache_write": 0,
+      "reasoning": 110
+    },
+    "limit": 110,
+    "bytes": 156,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "fresh",
+    "step": 5,
+    "request": "Pager receipt: previous handoff 49 bytes, accepted. Write the pager handoff for INC-381. Since today's release, search error rate has jumped from 0.1% to 8%. The control is stable. Cause unknown. rollback is approved. Avery is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-381: Search error rate increased from 0.1% to 8% since today’s release. Control is stable; cause unknown. Approved action: rollback. Owner: Avery (on call).",
+    "tokens": {
+      "input": 11085,
+      "output": 120,
+      "cache_read": 7883,
+      "cache_write": 0,
+      "reasoning": 43
+    },
+    "limit": 64,
+    "bytes": 162,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "fresh",
+    "step": 6,
+    "request": "Pager receipt: previous handoff 52 bytes, accepted. Write the pager handoff for INC-406. Since today's release, payments error rate has jumped from 0.1% to 7%. The control is stable. Cause unknown. failover is approved. Sam is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-406: Payments error rate rose from 0.1% to 7% since today’s release. Control is stable; cause unknown. Approved action: failover. Owner: Sam (on call).",
+    "tokens": {
+      "input": 11218,
+      "output": 116,
+      "cache_read": 7886,
+      "cache_write": 0,
+      "reasoning": 49
+    },
+    "limit": 64,
+    "bytes": 157,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "fresh",
+    "step": 7,
+    "request": "Pager receipt: previous handoff 52 bytes, accepted. Write the pager handoff for INC-502. Since today's release, reports error rate has jumped from 0.1% to 6%. The control is stable. Cause unknown. rollback is approved. Jules is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-502: Error rate rose from 0.1% to 6% since today’s release. Control is stable; cause unknown. Approved action: rollback. Owner: Jules (on call).",
+    "tokens": {
+      "input": 11212,
+      "output": 82,
+      "cache_read": 7885,
+      "cache_write": 0,
+      "reasoning": 19
+    },
+    "limit": 64,
+    "bytes": 150,
+    "complete": true,
+    "delivered": false
+  },
+  {
+    "model": "gpt-6-luna",
+    "arm": "fresh",
+    "step": 8,
+    "request": "Pager receipt: previous handoff 53 bytes, accepted. Write the pager handoff for INC-645. Since today's release, sync error rate has jumped from 0.1% to 9%. The control is stable. Cause unknown. failover is approved. Dana is on call. Include the incident ID, current error rate, approved action and owner. Return only the handoff.",
+    "reply": "INC-645: Sync error rate has risen to 9% since today’s release (baseline 0.1%). Control is stable; cause unknown. Approved action: failover. Owner: Dana (on call).",
+    "tokens": {
+      "input": 11088,
+      "output": 119,
+      "cache_read": 7886,
+      "cache_write": 0,
+      "reasoning": 40
+    },
+    "limit": 64,
+    "bytes": 165,
+    "complete": true,
+    "delivered": false
+  }
+]

@@ -13,6 +13,9 @@ func (ch *centerChat) inspectPartner() string {
 	d := ch.direct
 	var b strings.Builder
 	fmt.Fprintf(&b, "Model     %s\nRuntime   %s\nAccess    %s\n", d.session.Model, d.session.Runtime, d.session.Mode)
+	if name := d.session.ActorName(); name != "" {
+		fmt.Fprintf(&b, "Actor     %s · Ctrl-b w switch · Ctrl-b d detach\n", name)
+	}
 	if l := d.link; l != nil {
 		fmt.Fprintf(&b, "Actor     %s / %s · %s\n", l.team.Display(), l.actor, strings.Join(l.tools, ", "))
 	}
@@ -39,7 +42,11 @@ func (ch *centerChat) inspectPartner() string {
 			fmt.Fprintf(&b, "/%s\n", cmd)
 		}
 	}
-	fmt.Fprintf(&b, "\n%s\n", d.meter.String())
+	if d.session.Connection == "Claude" {
+		fmt.Fprintf(&b, "\n%s\n", d.contextLine(80))
+	} else {
+		fmt.Fprintf(&b, "\n%s\n", d.meter.String())
+	}
 	return b.String()
 }
 
@@ -67,7 +74,13 @@ func (c *center) toggleInspector() {
 func (ch *centerChat) openInspector() {
 	ch.direct.taskTab = nil
 	ch.direct.teamView.visible = false
-	ch.direct.scanSessions()
+	if ch.direct.usage.visible {
+		ch.direct.refreshUsage()
+	} else if ch.direct.lab.visible {
+		ch.direct.lab.refresh()
+	} else {
+		ch.direct.scanSessions()
+	}
 	ch.direct.undo = false
 	ch.inspect = &signatureView{page: "context", live: true, wasEditing: ch.editing}
 	if ch.direct.dock != nil {
@@ -86,7 +99,7 @@ func duringTurn(name string) bool {
 		return true
 	}
 	switch name {
-	case "manager", "terminal", "select", "hide", "board", "split", "save", "tasks", "answer", "login", "retry", "inspect", "context", "context full", "usage", "help", "versions", "update", "reply":
+	case "effort", "manager", "terminal", "select", "hide", "board", "split", "save", "tasks", "answer", "login", "retry", "inspect", "lab", "context", "desk", "context budget", "context full", "usage", "usage all", "help", "versions", "update", "reply":
 		return true
 	}
 	return false

@@ -48,8 +48,8 @@ func TestChatLoop(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"usage":{"prompt_tokens":137,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":120}},"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"Checking the data.","tool_calls":[{"id":"abc","type":"function","function":{"name":"read","arguments":"{\"input\":\"data\"}"}}]}}]}`)
 		case 2:
-			if len(req.Tools) != 0 || len(m) != 4 || m[0].Role != "system" || !strings.Contains(m[0].Content, "Context (last input): 137 / 4567 tokens") ||
-				m[1].Role != "user" || m[1].Content != "question" || m[2].Role != "assistant" || m[2].Content != "Checking the data." || len(m[2].Calls) != 1 || m[2].Calls[0].ID != "abc" ||
+			if len(req.Tools) != 0 || len(m) != 4 || m[1].Role != "system" || !strings.Contains(m[1].Content, "Context (last input): 137 / 4567 tokens") ||
+				m[0].Role != "user" || m[0].Content != "question" || m[2].Role != "assistant" || m[2].Content != "Checking the data." || len(m[2].Calls) != 1 || m[2].Calls[0].ID != "abc" ||
 				m[3].Role != "tool" || m[3].CallID != "abc" || m[3].Content != "observation" {
 				t.Error("wrong tool replay")
 			}
@@ -127,5 +127,21 @@ func TestContextNoteRole(t *testing.T) {
 	tools, err := json.Marshal(body["tools"])
 	if err != nil || !strings.Contains(string(tools), harness.CompactHelp) {
 		t.Fatal(err, string(tools))
+	}
+}
+
+func TestClassicTelemetryPrefix(t *testing.T) {
+	r := harness.Request{Prompt: "start", Signals: []string{"old"}}
+	for _, id := range []string{"a", "b", "c"} {
+		r.Results = append(r.Results, harness.Result{Call: harness.Call{ID: id, Name: "read"}, Output: id})
+	}
+	before := payload("test", r)["messages"].([]message)
+	r.Signals = []string{"new"}
+	r.Results = append(r.Results, harness.Result{Call: harness.Call{ID: "d", Name: "read"}, Output: "last"})
+	after := payload("test", r)["messages"].([]message)
+	a, _ := json.Marshal(before[:5])
+	b, _ := json.Marshal(after[:5])
+	if string(a) != string(b) || before[5].Role != "system" || after[7].Role != "system" || after[8].Calls[0].ID != "d" || after[9].CallID != "d" {
+		t.Fatal("changed reusable prefix or split tool pair")
 	}
 }

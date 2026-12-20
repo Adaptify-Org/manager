@@ -1,0 +1,117 @@
+--- handles/desk.mjs
++++ passive/desk.mjs
+@@ -5,16 +5,15 @@
+ import {createInterface} from 'node:readline';
+ import {pathToFileURL} from 'node:url';
+ import {createHash} from 'node:crypto';
+-import {environment} from '../objects/store.mjs';
+-import {tasks,peer} from './tasks.mjs';
+-import {tools} from './tools.mjs';
++import {cases,tools} from './trial.mjs';
++import {hints} from './hints.mjs';
+ export const hash=s=>createHash('sha256').update(s).digest('hex');
+ const valid=id=>typeof id==='string'&&id.length<=200&&id.split('/').every(p=>/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(p));
+-function desk({topic,arm,container,transport,intervene},create){
+-  if(!/^manager-handles-[a-f0-9]{16}$/.test(container))throw Error('Missing lab container');
+-  const initial=(topic==='peer'?peer:tasks[topic]).files;
+-  const grants=tools(arm);
+-  const project=environment(create,initial,()=>true),client=project.attach('reader');
++function desk({topic,arm,container,transport},create){
++  if(!/^manager-passive-[a-f0-9]{16}$/.test(container))throw Error('Missing lab container');
++  const initial=cases[topic].files;
++  const grants=tools;
++  const decorate=arm==='H'?hints(create,initial,id=>Object.hasOwn(initial,id)):result=>result;
+   const run=(script,input='',args=[])=>execFileSync('docker',['exec','-i',container,'/bin/bash','-c',script,'lab',...args],{input,encoding:'utf8',timeout:8500,maxBuffer:4*1024*1024,stdio:['pipe','pipe','pipe']});
+   function put(id,text){
+     if(!valid(id))throw Error('Invalid ID');
+@@ -26,86 +25,27 @@
+     for(let i=0;i<data.length-1;i+=2)files[data[i]]=Buffer.from(data[i+1],'base64').toString('utf8');
+     return files;
+   }
+-  let files={...initial},injected=false;
++  let files={...initial};
+   for(const [id,text] of Object.entries(initial))put(id,text);
+   function log(row){appendFileSync(transport,JSON.stringify(row)+'\n');}
+   log({ready:true,tools:grants.map(t=>t.name)});
+-  let synchronized=true;
+   function act(name,args){
+-    const {id}=args;
+     if(!grants.some(t=>t.name===name))return {error:'unavailable'};
+     if(name==='bash'){
+       if(!args.command||typeof args.command!=='string'||args.command.length>32768)return {error:'invalid command'};
+       const raw=run('timeout -k 1 5 /bin/bash -c "$1" 2>&1 | { head -c 8192; cat >/dev/null; }; printf "\\0%s" "${PIPESTATUS[0]}"','',[args.command]);
+       const at=raw.lastIndexOf('\0');
+       const current=snapshot();
+-      for(const path of Object.keys(initial)){
+-        if(!Object.hasOwn(current,path))synchronized=false;
+-        else if(current[path]!==files[path])project.external(path,current[path]);
+-      }
+       files=current;
+-      return {output:raw.slice(0,at),exit:Number(raw.slice(at+1))};
++      return decorate({output:raw.slice(0,at),exit:Number(raw.slice(at+1))},files);
+     }
+-    if(!valid(id)||!synchronized)return {error:'unavailable: use bash'};
+-    if(name==='read'){
+-      if(!Object.hasOwn(files,id))return {error:'not found'};
+-      const r=client.read({...args,context:arm==='C'&&args.context!==false});
+-      if(arm==='B')delete r.revision;
+-      return r;
+-    }
+-    if(arm==='C'){
+-      const r=client.write(args);
+-      if(r.changed){
+-        const reader=project.attach('transport');
+-        let text='',start=1;
+-        do {
+-          const part=reader.read({id,start,context:false});
+-          if(part.error)throw Error('Unable to materialize update');
+-          text+=part.text;start=part.next;
+-        } while(start);
+-        put(id,text);files[id]=text;
+-      }
+-      return r;
+-    }
+-    const {create,replace,edits}=args;
+-    if([create,replace,edits].filter(x=>x!==undefined).length!==1)return {error:'choose one operation'};
+-    if((create!==undefined)===Object.hasOwn(files,id))return {error:'unexpected file existence'};
+-    let next=create??replace;
+-    if(edits!==undefined){
+-      if(!Array.isArray(edits)||!edits.length||edits.length>16)return {error:'invalid edits'};
+-      const spans=[];
+-      for(const e of edits){
+-        if(!e?.old||typeof e.old!=='string'||typeof e.new!=='string')return {error:'invalid edit'};
+-        const index=files[id].indexOf(e.old);
+-        if(index<0)return {error:'not found'};
+-        if(files[id].indexOf(e.old,index+1)>=0)return {error:'ambiguous: include more context'};
+-        spans.push({...e,index});
+-      }
+-      next=files[id];let end=next.length;
+-      for(const {old,new:value,index} of spans.sort((a,b)=>b.index-a.index)){
+-        if(index+old.length>end)return {error:'overlapping edits'};
+-        next=next.slice(0,index)+value+next.slice(index+old.length);end=index;
+-      }
+-    }
+-    if(typeof next!=='string'||Buffer.byteLength(next)>1024*1024)return {error:'invalid text'};
+-    const changed=next!==files[id];
+-    if(changed){
+-      if(create!==undefined)client.write({id,create});else project.external(id,next);
+-      put(id,next);files[id]=next;
+-    }
+-    return {id,changed};
++    return {error:'unavailable'};
+   }
+   function call(name,args){
+     const before={...files};
+     const result=act(name,args);
+-    const shown=result.output??result.text??'';
+-    let peerSave=false;
+-    const file='queue.json';
+-    if(topic==='race'&&!injected&&files[file]===initial[file]&&shown.includes('"delay": 90')){
+-      files[file]=intervene;put(file,intervene);project.external(file,intervene);peerSave=injected=true;
+-    }
+     const edits=Object.fromEntries([...new Set([...Object.keys(before),...Object.keys(files)])].filter(k=>before[k]!==files[k]).map(k=>[k,files[k]??null]));
+-    log({name,args,result,peerSave,edits});
++    log({name,args,result,edits});
+     return {isError:!!(result.error||result.exit),content:[{type:'text',text:JSON.stringify(result)}]};
+   }
+   return {call,grants};

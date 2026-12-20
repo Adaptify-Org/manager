@@ -254,7 +254,7 @@ func (c Chat) Send(agent Agent, token string) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if strings.Contains(host, "openrouter.ai") {
+	if host == "openrouter.ai" || strings.HasSuffix(host, ".openrouter.ai") || truthy(getAny(cfg, "manager_session_header")) {
 		id, err := normalizeUUID(agent.SessionID())
 		if err != nil {
 			return nil, err
@@ -331,6 +331,9 @@ func captureUsage(reply, raw *Object) {
 		if n, ok := getAny(raw, "input_tokens").(int64); ok && n > 0 {
 			usage.Set("input_tokens", n)
 		}
+	}
+	if n, ok := getAny(getAny(raw, "completion_tokens_details"), "reasoning_tokens").(int64); ok {
+		reply.Set("_manager_reasoning", n)
 	}
 	cached := getAny(getAny(raw, "prompt_tokens_details"), "cached_tokens")
 	if cached == nil {

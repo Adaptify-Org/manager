@@ -1,0 +1,10 @@
+version: 1
+connections:
+  improvement-review:
+    actor: improver
+    identity: manager
+    role: improvement
+    driver: codex-cli
+    model: openai/gpt-6.3-astra
+    executable: /absolute/path/to/codex
+    config_dir: /absolute/path/to/.codex

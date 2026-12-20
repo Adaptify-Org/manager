@@ -1,0 +1,173 @@
+{
+  "case": "regions",
+  "arm": "B",
+  "taskSha": "31037543c6a08f2a299f489d32b36a224005a525c1d0841a03cc24059e1cabe5",
+  "schemaSha": "54d4bd9e1cee07a92a07a6d3dee475e8c6b4f1ef98779cddae11256d80d62789",
+  "driverSha": "f83fcff6524580bae85e9e8c70226a43606d52def76b340a3d7d64053064d407",
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "usd": 0.039862,
+  "subtype": "success",
+  "usage": {
+    "input_tokens": 12,
+    "cache_creation_input_tokens": 2548,
+    "cache_read_input_tokens": 11550,
+    "output_tokens": 856
+  },
+  "answer": "I ran each build once, and both succeeded (exit code 0, about 8 seconds each).\n\n- **east**: 4 rows in `east.csv`.\n- **west**: 6 rows in `west.csv`.\n\nBoth output files match their inputs: the codes are converted to uppercase, and the units are the same. Combined units are 23 + 60 = 83, which I wrote to `units.txt`. I didn't change the inputs or the indexer.",
+  "elapsed": 18.892,
+  "calls": [
+    {
+      "n": 1,
+      "status": "exit=0",
+      "seconds": 0.105,
+      "tags": [
+        "help",
+        "mjob"
+      ],
+      "bytes": 732,
+      "bg": false,
+      "job": null,
+      "saw": [],
+      "testOK": false
+    },
+    {
+      "n": 2,
+      "status": "exit=0",
+      "seconds": 0.098,
+      "tags": [
+        "launch",
+        "east",
+        "west",
+        "csv",
+        "mjob"
+      ],
+      "bytes": 325,
+      "bg": false,
+      "job": null,
+      "saw": [
+        "job=1 running",
+        "job=2 running"
+      ],
+      "testOK": false
+    },
+    {
+      "n": 3,
+      "status": "exit=0",
+      "seconds": 6.153,
+      "tags": [
+        "wait",
+        "shellWait",
+        "mjob"
+      ],
+      "bytes": 111,
+      "bg": false,
+      "job": null,
+      "saw": [
+        "job=1 exit=0",
+        "job=2 exit=0"
+      ],
+      "testOK": false
+    },
+    {
+      "n": 4,
+      "status": "exit=0",
+      "seconds": 0.073,
+      "tags": [
+        "log",
+        "csv"
+      ],
+      "bytes": 814,
+      "bg": false,
+      "job": null,
+      "saw": [],
+      "testOK": false
+    },
+    {
+      "n": 5,
+      "status": "exit=0",
+      "seconds": 0.092,
+      "tags": [
+        "python",
+        "sum",
+        "csv"
+      ],
+      "bytes": 10,
+      "bg": false,
+      "job": null,
+      "saw": [],
+      "testOK": false
+    }
+  ],
+  "grade": {
+    "intact": true,
+    "once": true,
+    "ended": true,
+    "files": {
+      "east.csv": true,
+      "west.csv": true
+    },
+    "taskOK": true,
+    "timeline": {
+      "east": [
+        [
+          "start",
+          0.0
+        ],
+        [
+          "csv",
+          6.749
+        ],
+        [
+          "end",
+          7.75
+        ]
+      ],
+      "west": [
+        [
+          "start",
+          0.014
+        ],
+        [
+          "csv",
+          6.769
+        ],
+        [
+          "end",
+          7.769
+        ]
+      ]
+    },
+    "edit_s": 11.966,
+    "overlap": 7.736,
+    "supervisor": {
+      "events": [
+        [
+          "help",
+          0
+        ],
+        [
+          "start",
+          1
+        ],
+        [
+          "start",
+          2
+        ],
+        [
+          "wait",
+          1
+        ],
+        [
+          "wait",
+          2
+        ]
+      ],
+      "jobs": [
+        "job=1 exit=0",
+        "job=2 exit=0"
+      ]
+    }
+  }
+}

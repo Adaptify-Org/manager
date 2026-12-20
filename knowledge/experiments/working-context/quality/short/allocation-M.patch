@@ -1,0 +1,31 @@
+diff --git a/lib.rb b/lib.rb
+index cc6f9abbceb11785a0d8a90d2934e4cb193792cf..9dddce37e52b33487bd6b6025b72f73fc5852715 100644
+--- a/lib.rb
++++ b/lib.rb
+@@ -1,3 +1,25 @@
+ def split_cents(total, weights)
+-  weights.map { |w| (total * w.to_f / weights.sum).round }
++  unless total.is_a?(Integer) && weights.is_a?(Array) && !weights.empty? &&
++         weights.all? { |weight| weight.is_a?(Integer) && weight >= 0 }
++    raise ArgumentError, "invalid total or weights"
++  end
++
++  weight_total = weights.sum
++  raise ArgumentError, "weights must have a positive total" if weight_total.zero?
++
++  magnitude = total.abs
++  shares = []
++  remainders = []
++
++  weights.each do |weight|
++    quotient, remainder = (magnitude * weight).divmod(weight_total)
++    shares << quotient
++    remainders << remainder
++  end
++
++  remaining = magnitude - shares.sum
++  remainders.each_index.sort_by { |index| [-remainders[index], index] }
++            .first(remaining).each { |index| shares[index] += 1 }
++
++  total < 0 ? shares.map { |share| -share } : shares
+ end

@@ -819,7 +819,50 @@ same directory, access scope and connection. This history is independent of
 the worker session; **Ctrl-X**, then **y**, clears it without deleting Board
 cards or worker chats. Ephemeral chat keeps this data in memory only.
 
-`/usage` shows reported tokens;
+**Agent** previews the first three lines of the working note. Press **d**
+for the full, scrollable note in Details, or open `/desk` separately. During a
+turn, both show the version from before the turn. In live GoHand and
+Claude Code shell chats with context editing enabled, the model can read,
+replace or empty `$MANAGER_DESK` through Bash. It is an optional 8 KiB UTF-8
+note, not a second transcript. Manager sends the current text after the
+saved exchanges, where it does not disturb the cached prefix. Commands and their results
+can still appear in the transcript. Do not store secrets there.
+
+Each command sees a temporary file outside the project. Successful commands
+stage changes; a successful turn keeps the latest note in the chat.
+Saved chats resume with it; forks get
+an independent copy. Fresh chats start empty and ephemeral chats do not save
+it. Automatic
+Board turns do not receive a desk file. Live Bash still runs as your user.
+
+In eligible live shells, agents can edit `$MANAGER_TRANSCRIPT` and search
+every completed exchange in the read-only `$MANAGER_ARCHIVE`. ChatGPT, Responses and Anthropic
+use references to intact groups; Chat Completions keeps its message editor.
+Changes apply after the batch, or on the next turn for Claude Code. See
+[editing and fallback rules](docs/context-management.md#replay-boundaries).
+
+`/context budget` opens a local snapshot of the latest working request,
+even during a turn. **Agent → d Details** shows a live breakdown. Estimates
+separate setup, conversation, tool traffic and tracked replacement notes;
+they are not billed tokens or a measure of model attention. Large repeated
+text results and original history overlap the working input. Claude Code
+and Classic show only Manager-visible replay; Claude's reported input is a
+turn total, not window occupancy. Counts start with the next request and
+are not saved on restart. Inspection never prunes or sends messages.
+
+When supported, the agent sees the last cache hit share and an estimate of
+when a ready 20K replay beats a fully warm context. `/context budget` shows
+the assumptions. This is not a quota forecast or an automatic restart. See
+[context strategy](docs/context-management.md) and the [offline calculator](docs/cache-or-restart.html).
+
+`/usage` shows session tokens. For remaining plan capacity, open **Usage**
+(`/usage all`), click **Check plans** or press **r**, then confirm once with **y**.
+Use **r** or **Recheck** for one-step refreshes in the same chat. Manager
+checks Claude Code profiles, Codex CLI and unmatched gateway accounts for
+percentages **left** and local reset times. Opening the tab alone stays
+offline. The separate rolling seven-day count covers timestamped saved
+chat tokens, not provider quotas.
+
 `/undo` previews eligible live text changes for this process. `/sessions`
 browses history, `/fork` branches the conversation and `/models` lists provider
 IDs. Use `--trace` explicitly for sensitive per-request diagnostics. `-c` resumes
@@ -1152,16 +1195,43 @@ Model providers can receive tool output. Manager locks the checkout against
 other Manager writers. Avoid editing or switching branches from the host
 while a shell is running. Stop a running command before changing grants.
 
-Choose an image with Git, the compiler and the project's dependencies
-already installed. The optional [development image](examples/shell/Dockerfile)
-adds Git, Node and npm to Go. The build downloads packages. Pass the
-Dockerfile on stdin to keep your working tree out of the build context.
-Use the resulting image ID in the private `shell.image` field.
+Choose an image with the project's dependencies already installed. Manager
+runs `manager.shell` commands through a fresh `/bin/sh` per call. The optional
+[development image](examples/shell/Dockerfile) supplies standard executables,
+not extra model tools. It does not change the local harness's Bash or any
+existing Actor's image. Build from stdin to keep the checkout out of the
+build context. Package downloads happen at build time.
 
 ```sh
 docker build -t manager-dev - < examples/shell/Dockerfile
 docker image inspect --format '{{.Id}}' manager-dev
 ```
+
+Use the selected image ID in the private `shell.image` field. Build options:
+
+| Option | What the Actor can use |
+| --- | --- |
+| `--target minimal` | Go, Git, `rg`, Python 3, `jq`, GNU diffutils, `patch`, Node, npm, Bash, ShellCheck and `shfmt`, with Alpine's BusyBox utilities. |
+| Default | The above plus GNU coreutils, findutils, grep, sed and Make, `file`, `sqlite3`, `curl` and procps-ng (`ps`, `pgrep`, `free`). Network access still requires a separate grant. |
+| `--build-arg WITH_CGO=1` | Add GCC and musl headers for C and `go test -race` to the default or jobs image. Use a larger memory profile for compilation. This does not preload Go modules or Edda. |
+| `--target jobs` | Default tools plus Pueue and `tmux`. No daemon starts automatically. Combine with `--build-arg WITH_CGO=1` if needed. |
+
+Use `bash script.sh` for Bash-specific scripts, `shellcheck script.sh` for
+diagnostics and `shfmt -d script.sh` to preview formatting changes. For a
+custom image, `command -v` checks availability in the actual shell. If **only**
+using the jobs image, a Role brief can mention: “Pueue (`pueue`, `pueued`)
+and `tmux` are available for background jobs; neither starts automatically.”
+
+Use `&` and `wait` for independent commands **within one shell call**. Across
+calls in the same disposable container, an explicitly started `pueued -d`
+can manage `pueue add` jobs. Inspect `pueue status` or `pueue status -j` for
+job outcomes; a successful `pueue wait` alone does not mean the job passed.
+Keep waits and output within the shell limits. Pueue state and logs use the
+container's temporary `/tmp`, not the saved `/work`. They share its space
+limit. Avoid secrets in commands, logs or job environments. Background work
+can still change files between calls. Finish or stop it before checkpointing
+or ending the session; no job is resumed by Manager. See the
+[toolkit evaluation](knowledge/experiments/lab/power/README.md).
 
 The default 256 MiB suits small commands. Development
 profiles can set `memory` to `512m`, `1g`, `2g` or `4g`. These profiles give

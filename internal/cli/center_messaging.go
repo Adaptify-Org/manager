@@ -31,6 +31,10 @@ type actorQuestion struct {
 func (c *center) connectCommand(target string, editing bool) {
 	ch := c.chat
 	d := ch.direct
+	if d.session.Owned() {
+		c.notice = "This chat belongs to its Actor · /quit to release"
+		return
+	}
 	if target == "off" {
 		if err := d.session.SetMessaging(nil); err != nil {
 			c.notice = err.Error()

@@ -1,0 +1,241 @@
+"""Disposable Linux lab only. Jobs are owned children, not inferred from a PID."""
+
+import ctypes
+import json
+import os
+import signal
+import socket
+import socketserver
+import struct
+import subprocess as sp
+import sys
+import threading
+import time
+
+arm = sys.argv[1]
+limit = int(sys.argv[2])
+root = "/tmp/observed"
+path = root + "/run.sock"
+# The separate setup UID owns these files. All programs (including jobs) run
+# as 65534. Open before the controller revokes all new writes and seals the
+# directory; no need to run untrusted code under the controller UID.
+assert os.getuid() == 65534
+if ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE
+    raise RuntimeError("cannot close proc access")
+logs = [os.open(root + f"/{i}.log", os.O_WRONLY | os.O_NOFOLLOW) for i in range(1, 5)]
+lock = threading.Lock()
+jobs = {}
+events = []
+
+
+def note(op, id=0):
+    if len(events) < 128:
+        events.append([op, id, time.time_ns()])
+
+
+class Job:
+    def __init__(self, id, kind, cwd, args, seconds):
+        self.seconds = seconds
+        self.id = id
+        self.start = time.monotonic()
+        self.done = threading.Event()
+        self.end = None
+        self.file = root + f"/{id}.log"
+        self.count = 0
+        self.clipped = False
+        self.bad = False
+        self.drained = False
+        self.state = "running"
+        self.rc = None
+        if kind == "submit":
+            argv = [
+                "/bin/bash",
+                "--noprofile",
+                "--norc",
+                "-c",
+                "source /dev/fd/3 3<&0 </dev/null",
+            ]
+            script = args[0].encode()
+        else:
+            argv = args
+            script = None
+        fd = os.dup(logs[id - 1])
+        try:
+            self.p = sp.Popen(
+                argv,
+                stdin=sp.PIPE if script is not None else sp.DEVNULL,
+                stdout=sp.PIPE,
+                stderr=sp.STDOUT,
+                start_new_session=True,
+                cwd=cwd,
+                env={**os.environ, "PWD": cwd},
+            )
+        except Exception:
+            os.close(fd)
+            raise
+        threading.Thread(target=self.drain, args=(fd,), daemon=True).start()
+        if script is not None:
+            threading.Thread(target=self.feed, args=(script,), daemon=True).start()
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def feed(self, s):
+        try:
+            with self.p.stdin as f:
+                f.write(s)
+        except BrokenPipeError:
+            pass
+
+    def drain(self, fd):
+        with os.fdopen(fd, "wb", buffering=0) as f:
+            while True:
+                block = os.read(self.p.stdout.fileno(), 8192)
+                if not block:
+                    break
+                keep = block[: 65536 - self.count]
+                if len(keep) != len(block):
+                    self.clipped = True
+                if keep and not self.bad:
+                    try:
+                        n = f.write(keep)
+                        self.count += n
+                        if n != len(keep):
+                            self.bad = True
+                    except OSError:
+                        self.bad = True
+        self.drained = True
+
+    def watch(self):
+        try:
+            rc = self.p.wait(timeout=self.seconds)
+            state = "exit" if rc >= 0 else "signal"
+        except sp.TimeoutExpired:
+            try:
+                os.killpg(self.p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            rc = self.p.wait()
+            state = "deadline"
+        with lock:
+            self.end = time.monotonic()
+            self.state = state
+            self.rc = rc
+            self.done.set()
+
+    def show(self):
+        fact = {
+            "exit": f"exit={self.rc}",
+            "deadline": f"deadline_s={self.seconds}",
+            "signal": f"signal={abs(self.rc or 0)}",
+            "running": "running",
+        }[self.state]
+        text = f"job={self.id} {fact} elapsed_s={(self.end or time.monotonic()) - self.start:.2f} log={self.file}"
+        if self.clipped:
+            text += " [log limited to first 65536 bytes]"
+        if self.bad:
+            text += " [log write error]"
+        if self.done.is_set() and not self.drained:
+            text += " [log stream still open]"
+        return text
+
+
+def handle(uid, req):
+    op = req["op"]
+    args = req.get("args", [])
+    cwd = req.get("cwd", "/tmp/project")
+    if not isinstance(args, list) or not all(
+        isinstance(s, str) and "\0" not in s for s in args
+    ):
+        raise ValueError
+    if op == "audit" and uid == 65533:
+        with lock:
+            return json.dumps(
+                {"events": events, "jobs": [j.show() for j in jobs.values()]}
+            )
+    if (arm == "B" and uid == 65534 and op == "start") or (
+        arm == "C" and uid == 65533 and op == "submit"
+    ):
+        if (
+            not args
+            or not args[0].strip()
+            or not os.path.isabs(cwd)
+            or (op == "submit" and len(args) != 1)
+        ):
+            raise ValueError
+        with lock:
+            if len(jobs) >= 4:
+                return "error: session job limit (4)"
+            n = len(jobs) + 1
+            seconds = (req.get("seconds") or limit) if op == "submit" else limit
+            if type(seconds) is not int or not 1 <= seconds <= limit:
+                raise ValueError
+            j = Job(n, op, cwd, args, seconds)
+            jobs[n] = j
+            note(op, n)
+            return (
+                j.show()
+                + f"\nInspect: mjob status {n}; mjob wait {n} --timeout 10; mjob list."
+            )
+    if op == "help":
+        with lock:
+            note("help")
+        return (
+            (
+                "mjob start -- PROGRAM [ARG ...]  (direct child, current directory, no stdin)\n"
+                if arm == "B"
+                else ""
+            )
+            + f"mjob list\nmjob status ID\nmjob wait ID [--timeout SECONDS] (0 to 10; default 10; does not stop job)\nReports the owned process outcome, not descendants. Query exit 0 means the query succeeded. Log: first 64 KiB, combined stdout/stderr. At most four jobs per session, {limit} s each. Session end removes jobs and logs."
+        )
+    if op == "list" and not args:
+        with lock:
+            note(op)
+            return "\n".join(j.show() for j in jobs.values()) or "No jobs"
+    if op not in ("status", "wait") or not args:
+        raise ValueError
+    n = int(args[0])
+    seconds = 10
+    if op == "wait" and len(args) == 3 and args[1] == "--timeout":
+        seconds = int(args[2])
+    elif len(args) != 1:
+        raise ValueError
+    if not 0 <= seconds <= 10:
+        raise ValueError
+    with lock:
+        if n not in jobs:
+            return "error: unknown job"
+        j = jobs[n]
+        note(op, n)
+    if op == "wait":
+        j.done.wait(timeout=seconds)
+    with lock:
+        return j.show()
+
+
+class Request(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.connection.settimeout(3)
+        try:
+            _, uid, _ = struct.unpack(
+                "3i",
+                self.connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12),
+            )
+            data = self.rfile.readline(135000)
+            if not data.endswith(b"\n"):
+                raise ValueError
+            text = handle(uid, json.loads(data))
+        except (TypeError, KeyError, ValueError, OSError, OverflowError):
+            text = "error: request not accepted; see mjob --help"
+        try:
+            self.wfile.write((text + "\n").encode())
+        except OSError:
+            pass
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+with Server(path, Request) as server:
+    os.chmod(path, 0o666)
+    open(root + "/.ready", "x").close()
+    server.serve_forever()

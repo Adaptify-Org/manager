@@ -1,0 +1,79 @@
+package direct
+
+import (
+	"encoding/json"
+	"os"
+	"regexp"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestPreviewResearch(t *testing.T) {
+	dir := os.Getenv("LAB_INPUT")
+	data, err := os.ReadFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct{ Name, Text, Session string }
+	if err = json.Unmarshal(data, &rows); err != nil {
+		t.Fatal(err)
+	}
+	var s *previewLogs
+	var session string
+	result := map[string]any{}
+	// Normalize the private random path for paired byte/token comparison only.
+	name := regexp.MustCompile(`(\[session output: [0-9]+ bytes, )"[^"]+"\]$`)
+	for _, row := range rows {
+		if s != nil && (row.Session == "" || row.Session != session) {
+			s.close()
+			s = nil
+		}
+		if s == nil {
+			s = new(previewLogs)
+			session = row.Session
+		}
+		raw := []byte(row.Text)
+		var first string
+		for _, step := range []int{len(raw) + 1, 37, 8192} {
+			var w compactOutput
+			for p := 0; p < len(raw); p += step {
+				w.Write(raw[p:min(len(raw), p+step)])
+			}
+			current := w.preview()
+			if !utf8.ValidString(current) || len(current) > shellOutputLimit {
+				t.Fatal(row.Name)
+			}
+			if step == len(raw)+1 {
+				first = current
+			} else if first != current {
+				t.Fatal(row.Name, "chunk dependent")
+			}
+		}
+		var w compactOutput
+		w.Write(raw)
+		before := s.count
+		observed := s.preview(&w)
+		if s.count > before {
+			m := name.FindStringSubmatchIndex(observed)
+			if m == nil {
+				t.Fatal(row.Name, "missing path")
+			}
+			original, e := os.ReadFile(observed[m[3]+1 : len(observed)-2])
+			if e != nil || string(original) != row.Text {
+				t.Fatal(row.Name, "invalid recovery")
+			}
+		}
+		observed = name.ReplaceAllString(observed, `${1}"/tmp/manager-output-1234567890/ABCDEFGHIJKLMNOPQRSTUVWXY1.log"]`)
+		result[row.Name] = map[string]any{"same": observed == row.Text, "saved": s.count > before, "text": observed, "count": s.count}
+	}
+	if s != nil {
+		s.close()
+	}
+	data, err = json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(dir+".result", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}

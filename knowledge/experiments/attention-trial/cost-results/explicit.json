@@ -1,0 +1,344 @@
+{
+  "binary": "40b97bba2a90a7deab6409855b81e6fadefe90ac2bddb55ebb8798ef84624f9e",
+  "model": "qwen3",
+  "condition": "explicit",
+  "developer": {
+    "baseline": [
+      {
+        "first": "43087e11bc314298ccc98b0a6071bd5f1fd80f462ff4ae8f3a864f349a524844",
+        "status": 0,
+        "relay_error": null,
+        "requests": 5,
+        "tools": 4,
+        "seconds": 4.851,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 934,
+            "output": 59,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1290,
+            "output": 53,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1422,
+            "output": 52,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1553,
+            "output": 94,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1726,
+            "output": 105,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 2,
+        "tool_result_bytes": 951,
+        "task": "retry",
+        "verified": false
+      },
+      {
+        "first": "0a70976e3e597b9adba1cc262daf9fad421d170c2415a5fde2bdcc8f83c8c749",
+        "status": 0,
+        "relay_error": null,
+        "requests": 1,
+        "tools": 0,
+        "seconds": 0.946,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 923,
+            "output": 54,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 0,
+        "tool_result_bytes": 0,
+        "task": "restore",
+        "verified": false
+      }
+    ],
+    "index": [
+      {
+        "first": "43087e11bc314298ccc98b0a6071bd5f1fd80f462ff4ae8f3a864f349a524844",
+        "status": 0,
+        "relay_error": null,
+        "requests": 5,
+        "tools": 4,
+        "seconds": 4.243,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 934,
+            "output": 59,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1294,
+            "output": 55,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1428,
+            "output": 39,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1535,
+            "output": 94,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1708,
+            "output": 54,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 1,
+        "tool_result_bytes": 946,
+        "task": "retry",
+        "verified": false
+      },
+      {
+        "first": "0a70976e3e597b9adba1cc262daf9fad421d170c2415a5fde2bdcc8f83c8c749",
+        "status": 0,
+        "relay_error": null,
+        "requests": 1,
+        "tools": 0,
+        "seconds": 0.951,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 923,
+            "output": 54,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 0,
+        "tool_result_bytes": 0,
+        "task": "restore",
+        "verified": false
+      }
+    ],
+    "model": [
+      {
+        "first": "43087e11bc314298ccc98b0a6071bd5f1fd80f462ff4ae8f3a864f349a524844",
+        "status": 0,
+        "relay_error": null,
+        "requests": 5,
+        "tools": 4,
+        "seconds": 4.734,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 934,
+            "output": 59,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1290,
+            "output": 53,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1422,
+            "output": 52,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1553,
+            "output": 94,
+            "cached": 0,
+            "finish": "tool_calls"
+          },
+          {
+            "completed": true,
+            "http": 200,
+            "input": 1726,
+            "output": 105,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 2,
+        "tool_result_bytes": 951,
+        "task": "retry",
+        "verified": false
+      },
+      {
+        "first": "0a70976e3e597b9adba1cc262daf9fad421d170c2415a5fde2bdcc8f83c8c749",
+        "status": 0,
+        "relay_error": null,
+        "requests": 1,
+        "tools": 0,
+        "seconds": 0.926,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 923,
+            "output": 54,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 0,
+        "tool_result_bytes": 0,
+        "task": "restore",
+        "verified": false
+      }
+    ]
+  },
+  "arms": {
+    "baseline": {
+      "requests": 6,
+      "tools": 4,
+      "seconds": 5.797,
+      "duplicate_commands": 2,
+      "input": 7848,
+      "output": 417,
+      "cached": 0,
+      "verified": 0,
+      "developer": {
+        "requests": 6,
+        "tools": 4,
+        "seconds": 5.797,
+        "duplicate_commands": 2,
+        "input": 7848,
+        "output": 417,
+        "cached": 0
+      },
+      "tokens_per_verified": null
+    },
+    "index": {
+      "requests": 6,
+      "tools": 4,
+      "seconds": 5.43,
+      "duplicate_commands": 1,
+      "input": 7822,
+      "output": 355,
+      "cached": 0,
+      "verified": 0,
+      "developer": {
+        "requests": 6,
+        "tools": 4,
+        "seconds": 5.194,
+        "duplicate_commands": 1,
+        "input": 7822,
+        "output": 355,
+        "cached": 0
+      },
+      "tokens_per_verified": null
+    },
+    "model": {
+      "requests": 7,
+      "tools": 4,
+      "seconds": 6.394,
+      "duplicate_commands": 2,
+      "input": 8748,
+      "output": 448,
+      "cached": 0,
+      "verified": 0,
+      "developer": {
+        "requests": 6,
+        "tools": 4,
+        "seconds": 5.66,
+        "duplicate_commands": 2,
+        "input": 7848,
+        "output": 417,
+        "cached": 0
+      },
+      "tokens_per_verified": null
+    }
+  },
+  "index": {
+    "cards": 2,
+    "snapshot_bytes": 6021,
+    "index_bytes": 540,
+    "elapsed_ms": 236.3
+  },
+  "steward": {
+    "first": "e315e1b54789ab8d94432ded94426a3ce7db12bc9dbc3bc00779c372401d5b8b",
+    "status": 0,
+    "relay_error": null,
+    "requests": 1,
+    "tools": 0,
+    "seconds": 0.734,
+    "calls": [
+      {
+        "completed": true,
+        "http": 200,
+        "input": 900,
+        "output": 31,
+        "cached": 0,
+        "finish": "stop"
+      }
+    ],
+    "patch_bytes": 0,
+    "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "duplicate_commands": 0,
+    "tool_result_bytes": 0,
+    "guide_used": false
+  }
+}

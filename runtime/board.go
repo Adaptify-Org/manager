@@ -10,7 +10,6 @@ import (
 
 	"manager/agent"
 	"manager/internal/board"
-	"manager/internal/driver"
 	"manager/internal/inbox"
 	"manager/internal/volume"
 )
@@ -54,6 +53,23 @@ func (p *Process) mailbox() mailbox {
 	return b.mailbox(p.Project, p.WorkspaceScope)
 }
 
+func (r *Registry) boardStatus(id string) (string, time.Time) {
+	for i := len(r.Processes) - 1; i >= 0; i-- {
+		p := &r.Processes[i]
+		if p.ID == id {
+			if p.Definition.Agent.Driver == "harness" && p.Status == "running" && !p.Working {
+				// The terminal stays online, but it no longer holds work.
+				return "succeeded", time.Now().UTC()
+			}
+			if p.Ended != nil {
+				return p.Status, *p.Ended
+			}
+			return p.Status, p.Started
+		}
+	}
+	return "", time.Time{}
+}
+
 // The registry is authoritative even when the previous command died
 // between the board write and the registry commit. Caller holds its lock.
 func (h *Host) loadBoard(r *Registry, file string) (*board.State, error) {
@@ -64,18 +80,7 @@ func (h *Host) loadBoard(r *Registry, file string) (*board.State, error) {
 	if err != nil {
 		return nil, noBoard
 	}
-	changed := state.Reconcile(func(id string) (string, time.Time) {
-		for i := len(r.Processes) - 1; i >= 0; i-- {
-			p := &r.Processes[i]
-			if p.ID == id {
-				if p.Ended != nil {
-					return p.Status, *p.Ended
-				}
-				return p.Status, p.Started
-			}
-		}
-		return "", time.Time{}
-	})
+	changed := state.Reconcile(r.boardStatus)
 	if changed && h.saveJSON(file, state) != nil {
 		return nil, noBoard
 	}
@@ -88,8 +93,12 @@ func (h *Host) startBoard(r *Registry, p *Process, scope string) error {
 	if err != nil || p.InboxBinding == "" {
 		return noBoard
 	}
+	at := p.Started
+	if p.Definition.Agent.Driver == "harness" {
+		at = time.Now().UTC()
+	}
 	if err := state.Start(board.Mark{
-		Actor: p.Actor, ProcessID: p.ID, RunnerID: p.RunnerID, At: p.Started, Scope: scope,
+		Actor: p.Actor, ProcessID: p.ID, RunnerID: p.RunnerID, At: at, Scope: scope,
 	}); err != nil {
 		return err
 	}
@@ -155,13 +164,30 @@ func (m messenger) Board(in board.Input) (string, error) {
 	err := m.host.locked(func(r *Registry) error {
 		p := m.sender(r)
 		if p == nil || p.RequestID == "" || p.InboxBinding == "" ||
-			p.InboxBinding != driver.InboxBinding(m.host.home, m.name, p.Definition) {
+			p.InboxBinding != m.host.inboxBinding(m.name, p.Definition) {
 			return noBoard
+		}
+		if in.Invite != nil && !r.boardPeer(p, in.Invite.Actor) {
+			return noBoard
+		}
+		if w := p.runningWake(); w != nil {
+			// An invitation never authorizes forwarding work, publishing
+			// unrelated evidence or resolving another Actor's question.
+			if !p.wakeAllowed(w, time.Now()) || !in.IsView() && !w.permits(in) {
+				return noBoard
+			}
 		}
 		box := p.mailbox()
 		if in.IsView() {
 			var err error
-			result, err = m.host.boardView(r, box, p.ID, in)
+			view, err := m.host.boardView(r, box, p.ID, in)
+			if w := p.runningWake(); w != nil {
+				// An invited session only needs the selected question and
+				// attributed replies. Do not feed unrelated Board activity.
+				result = selectedThread(view, p.Actor, *w)
+				return err
+			}
+			result = view
 			return err
 		}
 		state, err := m.host.loadBoard(r, box.board)
@@ -170,6 +196,9 @@ func (m messenger) Board(in board.Input) (string, error) {
 		}
 		result, err = state.Publish(p.ID, in)
 		if err != nil {
+			return err
+		}
+		if err := state.CheckSize(); err != nil && in.Resolve == nil && in.Drop == nil && in.Release == nil {
 			return err
 		}
 		if m.host.saveJSON(box.board, state) != nil {
@@ -207,6 +236,9 @@ func (b *Inbox) operatorMark(address InboxAddress, change func(*board.State) (bo
 		if err != nil {
 			return err
 		}
+		if err := state.CheckSize(); err != nil && result.Kind != "forget" && result.Kind != "resolved" {
+			return err
+		}
 		if b.host.saveJSON(box.board, state) != nil {
 			return noBoard
 		}
@@ -218,6 +250,10 @@ func (b *Inbox) operatorMark(address InboxAddress, change func(*board.State) (bo
 // BoardSnapshot is for passive terminal display. Recheck the pinned grants,
 // but never replay notifications, change a watch or advance an inbox cursor.
 func (b *Inbox) BoardSnapshot(address InboxAddress) (board.View, error) {
+	return b.boardSnapshot(address, nil)
+}
+
+func (b *Inbox) boardSnapshot(address InboxAddress, questions *[]WorkQuestion) (board.View, error) {
 	var v board.View
 	err := b.locked(address, func(r *Registry, box mailbox) error {
 		if box.board == "" {
@@ -227,16 +263,11 @@ func (b *Inbox) BoardSnapshot(address InboxAddress) (board.View, error) {
 		if err != nil {
 			return noBoard
 		}
-		s.Reconcile(func(id string) (string, time.Time) {
-			for i := len(r.Processes) - 1; i >= 0; i-- {
-				p := r.Processes[i]
-				if p.ID == id {
-					return p.Status, p.Started
-				}
-			}
-			return "", time.Time{}
-		})
+		s.Reconcile(r.boardStatus)
 		v, err = s.Inspect("", &board.Watch{}, board.Input{})
+		if err == nil && questions != nil {
+			*questions = b.questions(r, address, v.Needs)
+		}
 		return err
 	})
 	return v, err

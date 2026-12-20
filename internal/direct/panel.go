@@ -26,6 +26,12 @@ func (s *session) readPanel() (*PanelLayout, error) {
 	return privatejson.Read[PanelLayout](filepath.Join(s.dir, "panel.json"), 1024)
 }
 
+// NewChat distinguishes a new saved conversation from a deliberate layout
+// (including a hidden panel) restored on resume or update.
+func (chat *Chat) NewChat() bool {
+	return chat.c != nil && chat.c.session != nil && !chat.c.session.committed
+}
+
 // Existing sessions with no preference (including updates from older
 // builds) resume with Agent docked. New and ephemeral chats start as before.
 func (chat *Chat) PanelLayout() PanelLayout {

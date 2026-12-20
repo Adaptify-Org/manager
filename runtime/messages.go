@@ -39,7 +39,7 @@ func (m messenger) sender(r *Registry) *Process {
 		len(p.Access.MCP["manager"]) == 0 || !same(p.Access, r.AccessFor(m.name)) {
 		return nil
 	}
-	if p.Partner && p.Revision != r.Revision {
+	if p.Partner && p.Revision != r.Revision || p.Definition.Agent.Driver == "harness" && !p.Working {
 		return nil
 	}
 	if p.Definition.Agent.ModelTask() && !driver.EnginePermitted(m.host.home, m.name, p.Definition, p.Engine, p.EngineBinding) {
@@ -149,7 +149,10 @@ func (m messenger) List(role string) ([]services.Peer, error) {
 		if role != "" && r.Actors[name].Role != role {
 			continue
 		}
-		if peer, ok := m.peer(&r, p, name); ok {
+		if r.boardPeer(p, name) {
+			role := r.Actors[name].Role
+			peers = append(peers, services.Peer{Actor: name, Role: role, Brief: r.Roles[role].Brief, Board: true})
+		} else if peer, ok := m.peer(&r, p, name); ok {
 			peers = append(peers, peer)
 		}
 	}

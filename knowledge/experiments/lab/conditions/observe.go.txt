@@ -1,0 +1,55 @@
+package inbox
+
+import (
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+// Only compiled in the temporary replay. Never read a live Manager inbox.
+type submission struct {
+	at     time.Time
+	urgent bool
+}
+
+var arrivals = make(map[*Queue]map[string]submission)
+
+func (q *Queue) Notify(m Message, now time.Time) (bool, error) {
+	duplicate, err := q.originalNotify(m, now)
+	if err == nil && !duplicate {
+		if arrivals[q] == nil {
+			arrivals[q] = make(map[string]submission)
+		}
+		arrivals[q][m.ID] = submission{now, m.Mode == "now"}
+	}
+	return duplicate, err
+}
+
+func (q *Queue) Inspect(now time.Time, all bool) (Status, []Message) {
+	meta := func(t time.Time, urgent bool) map[string]any {
+		return map[string]any{"age": now.Sub(t).Nanoseconds(), "urgent": urgent}
+	}
+	entries := []map[string]any{}
+	for _, e := range q.Entries {
+		row := map[string]any{"id": e.Update.ID, "topic": e.Update.Topic, "owned": e.Owner != "",
+			"effective": meta(e.Since, e.Update.Mode == "now")}
+		if s, ok := arrivals[q][e.Update.ID]; ok {
+			row["submitted"] = meta(s.at, s.urgent)
+		}
+		entries = append(entries, row)
+	}
+	s, messages := q.originalInspect(now, all)
+	ids := []string{}
+	for _, m := range messages {
+		ids = append(ids, m.ID)
+	}
+	row, err := json.Marshal(map[string]any{
+		"input":  map[string]any{"entries": entries, "watch": q.Watch, "manual": all},
+		"actual": map[string]any{"ids": ids, "ready": s.Ready},
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("LAB %s\n", row)
+	return s, messages
+}

@@ -1,0 +1,55 @@
+version: 1
+limits:
+  concurrency: 2
+roles:
+  environment:
+    brief: Environment Steward. Investigate Manager's working conditions and verify evidence. See knowledge/actors/steward.md.
+    permissions: [mcp.call]
+  knowledge:
+    brief: Independent Edda engineering partner. Verify findings and challenge assumptions.
+    permissions: [mcp.call]
+  harness-engineering:
+    brief: Harness engineer. Investigate Manager's terminal, session continuity and runner behavior.
+    permissions: [mcp.call]
+  knowledge-base:
+    brief: Knowledge base engineering partner. Check references, evidence and existing KB capabilities.
+    permissions: [mcp.call]
+  systems:
+    brief: CortexOS engineering partner. Examine runtime behavior and challenge assumptions about execution.
+    permissions: [mcp.call]
+identities: {steward: {}, edda: {}, harness: {}, kb: {}, cortexos: {}}
+assignments:
+  steward: [environment]
+  edda: [knowledge]
+  harness: [harness-engineering]
+  kb: [knowledge-base]
+  cortexos: [systems]
+networks:
+  engineering:
+    services: [manager]
+actors:
+  steward:
+    identity: steward
+    role: environment
+    agentfile: Agentfile
+    networks: [engineering]
+  edda:
+    identity: edda
+    role: knowledge
+    agentfile: Agentfile
+    networks: [engineering]
+  harness:
+    identity: harness
+    role: harness-engineering
+    agentfile: Agentfile
+    networks: [engineering]
+  kb:
+    identity: kb
+    role: knowledge-base
+    agentfile: Agentfile
+    networks: [engineering]
+  cortexos:
+    identity: cortexos
+    role: systems
+    agentfile: Agentfile
+    networks: [engineering]

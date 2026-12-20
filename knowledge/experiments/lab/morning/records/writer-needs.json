@@ -1,0 +1,24 @@
+{
+  "label": "writer-needs",
+  "prompt": "eb34d499d71019fc683ee4ad8f70bbbe1787bd8fd5be91b0dff90a5bc30a581a",
+  "system": "3c7944a4da33d6daa9662a6caf49493acbf28d8442f252ef3931d2d591339a9f",
+  "version": "2.1.328",
+  "calls": [],
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 2752,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 1315
+  },
+  "status": "success",
+  "seconds": 12.87,
+  "exit": 0,
+  "model": "claude-opus-5-5",
+  "tools": [],
+  "turns": 1,
+  "estimate": 0.048324000000000006,
+  "models": [
+    "claude-opus-5-5"
+  ],
+  "artifact": "c5dce2170d01cf144b9bc99dd2b89b58d5322b4c4d04bfd7589197027ae9d222"
+}

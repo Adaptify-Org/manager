@@ -2,6 +2,7 @@ package direct
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -24,6 +25,7 @@ type Chat struct {
 	interrupted              bool
 	Model, Mode, ID, Runtime string
 	Connection               string
+	account                  string
 	Verbose                  bool
 	c                        *conversation
 }
@@ -34,6 +36,9 @@ type Update struct {
 	Clarify        *Clarification
 	SignIn         *SignInPause
 	Text, Activity string
+	RequestStart   bool
+	Budget         *ContextBudget
+	Replay         *ReplayHint
 	// FollowUp is user input picked up between model requests.
 	FollowUp  string
 	Call      *harness.Call
@@ -65,6 +70,9 @@ func toolCompletion(name, output string) Update {
 func (chat *Chat) History() harness.Context { return chat.c.Context }
 func (chat *Chat) Meter() harness.Tokens    { return chat.c.LastInput() }
 func (chat *Chat) Inspect(command string) (string, error) {
+	if command == "/desk" {
+		return deskReport(chat.Desk()), nil
+	}
 	if command == "/usage" {
 		return chat.c.usage() + "\n", nil
 	}
@@ -96,7 +104,7 @@ func (chat *Chat) SetActorStatus(read func(context.Context) (string, error)) err
 
 // CanShareTerminal reports whether the active runner supports pane requests.
 func (chat *Chat) CanShareTerminal() bool {
-	return chat.CanInspectTeam() && chat.c.engine.protocol != claudeProtocol
+	return chat.CanInspectTeam()
 }
 
 // SetTerminal is a per-turn grant for the direct GoHand UI only.
@@ -108,6 +116,35 @@ func (chat *Chat) SetTerminal(call func(context.Context, string) (string, error)
 }
 
 func (chat *Chat) Submit(ctx context.Context, prompt string, report func(Update)) (string, error) {
+	if chat.Owned() {
+		m := chat.c.messaging
+		if m == nil || m.Working == nil {
+			return "", errActorPinned
+		}
+		if err := m.Working(true); err != nil {
+			return "", err
+		}
+		answer, err := chat.submit(ctx, prompt, report)
+		return answer, errors.Join(err, m.Working(false))
+	}
+	return chat.submit(ctx, prompt, report)
+}
+
+// SubmitBoard is called only inside a runtime-admitted turn. The label is
+// constructed by the runtime from IDs; no Board text enters the user queue.
+// A peer never inherits the participant's private conversation. Only the
+// original session may continue its own work after a matching answer.
+func (chat *Chat) SubmitBoard(ctx context.Context, label string, continuation, shell bool, report func(Update)) (string, error) {
+	if !chat.Owned() || chat.c.messaging == nil || !chat.CanInspectTeam() && (!chat.BoardOnly() || shell) {
+		return "", errActorPinned
+	}
+	return chat.submit(context.WithValue(ctx, boardEventKey{}, boardEvent{continuation, shell}), label, report)
+}
+
+type boardEventKey struct{}
+type boardEvent struct{ continuation, shell bool }
+
+func (chat *Chat) submit(ctx context.Context, prompt string, report func(Update)) (string, error) {
 	c := chat.c
 	// Keep opted-in diagnostics and private workspaces reachable if the first
 	// request fails. An empty checkpoint never contains an unfinished turn.
@@ -126,6 +163,10 @@ func (chat *Chat) Submit(ctx context.Context, prompt string, report func(Update)
 		ctx, cancel = context.WithTimeout(ctx, 4*time.Minute)
 		defer cancel()
 	}
+	var before usageCounts
+	if c.session != nil && c.engine != nil {
+		before = engineCounts(c.engine.state)
+	}
 	run := c.Turn
 	if c.engine != nil {
 		c.pending = chat.takePending
@@ -136,6 +177,18 @@ func (chat *Chat) Submit(ctx context.Context, prompt string, report func(Update)
 	answer, err := run(ctx, prompt)
 	if err != nil {
 		return "", err
+	}
+	if s := c.session; s != nil {
+		if c.engine == nil || c.engine.protocol == claudeProtocol {
+			s.usage.record(time.Now(), lastCounts(c.LastInput()))
+			if c.engine == nil && len(c.Context[len(c.Context)-1].Results) > 0 {
+				s.usage.Partial = true
+			}
+		} else {
+			if e, ok := ctx.Value(boardEventKey{}).(boardEvent); !ok || e.continuation {
+				s.usage.record(time.Now(), engineCounts(c.engine.state).minus(before))
+			}
+		}
 	}
 	if err := c.session.save(c.Harness); err != nil {
 		return answer, fmt.Errorf("cannot save session: %w", err)
@@ -159,6 +212,10 @@ func (c *conversation) stream(text string) {
 func (c *conversation) observeModel() {
 	model := c.Model
 	c.Model = func(ctx context.Context, r harness.Request) (harness.Decision, error) {
+		if c.report != nil {
+			b := replayBudget(r.Context, r.Note, r.Prompt, r.Results)
+			c.report(Update{RequestStart: true, Budget: &b})
+		}
 		d, err := model(ctx, r)
 		if err != nil {
 			return d, err

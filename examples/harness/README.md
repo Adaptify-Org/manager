@@ -65,7 +65,8 @@ claude auth login                     # only if needed; choose Claude.ai, not Co
 claude auth status                    # check the profile locally
 manager --claude                      # sonnet; asks separately about live Bash
 manager --claude --chat-only          # no Manager tools
-manager --claude --model opus         # aliases: sonnet, opus, haiku
+manager --claude --model opus         # aliases: sonnet, opus, haiku, fable
+manager --claude --model claude-opus-5-5 --effort high   # full model ID and effort
 manager --claude --model opus -c      # resume in the same folder and access mode
 manager --setup                       # optionally remember Claude for this folder
 ```
@@ -78,17 +79,35 @@ without reading OAuth tokens. A changed identity cannot resume an existing
 chat. There is no API-key or gateway fallback. Do not switch profiles while
 a request is running. This check is not a guarantee of how the client bills.
 
-In `/model`, use ← → to select Claude when available. Switching starts a
-fresh chat and requires fresh live Bash consent. Each turn sends Manager's
+In `/model`, use ← → to select Claude when available. Switching continues
+the conversation and requires fresh live Bash consent. Each turn sends Manager's
 completed exchanges and the new request on stdin to a fresh restricted CLI
 process. Native session persistence, built-in tools and ambient MCP servers
 are disabled. Only explicitly available Manager tools are bridged over a
 private per-turn socket (live tools require `/usr/bin/nc -U`). This is not
 an OS sandbox. Client logs, managed settings and retention remain under
 Claude Code's control. Queued messages start follow-up turns; there is no
-mid-turn injection. Native mode does not support image attachments, private
-Git copies, request tracing or GoHand context editing. `/usage` shows the
-last completed CLI turn, not an invoice.
+mid-turn injection. `/usage` shows the last completed CLI turn, not an
+invoice.
+
+Claude chats work like ChatGPT chats where the official client allows it:
+
+- **Models:** an alias follows the client's latest model; a full ID such as
+  `claude-opus-5-5` is passed through unchanged. Anthropic and your plan
+  decide whether it is available. `/model` and `manager harness models
+  --claude` list what the client reports for your login: its aliases, then
+  the full IDs they resolve to. Manager asks the client without sending a
+  prompt, and shows only the aliases if the client cannot answer.
+- **Effort:** `--effort` or `/effort` with `low`, `medium`, `high`, `xhigh` or
+  `max`. `default` leaves the choice to the client.
+- **Images:** `@image:path` in a live chat sends that turn's files to the
+  client as stream-json input. Earlier images are replayed as text only.
+- **Terminal sharing:** the same `terminal_read` and `terminal_propose`
+  grants as GoHand, bridged over the private per-turn socket.
+
+Native mode still does not support private Git copies, Classic, request
+tracing, compaction or GoHand context editing, because the client runs its
+own loop.
 
 ## Recover a paused sign-in
 
@@ -202,10 +221,20 @@ host credentials or dependency cache. Packages needing external dependencies
 may not build. The model endpoint runs outside that shell.
 
 Live sessions have no fixed turn deadline or tool count cap. Each Bash command
-normally has a 120-second timeout. For live Bash, Manager keeps up to 64 KiB
-of combined stdout and stderr. Longer output shows the beginning and the end
-with a count of the omitted bytes in between, so a final diagnostic can reach
-the model. The exit status is separate. This does not save a full log. One-shot
+normally has a 120-second timeout. Live Bash leaves text up to 16 KiB unchanged. For longer text up to
+256 KiB it folds adjacent repeated lines and previews the beginning, a middle
+excerpt near a diagnostic if available, and the end. If the preview itself
+would be as large as the original, Manager returns the text intact instead
+of spending a recovery file on it. With an intact saved original, Manager
+can fold matching verbose Go test lines, group repeated `rg -n` paths while
+keeping every match, or show a missed `fatal:` line on nonzero exit.
+These are display changes only. When text is omitted,
+Manager can show a path to the original combined stdout/stderr (up to eight
+0600 files in a private temporary directory per live session). These files
+may contain sensitive output, are accessible to the same user, and are removed
+on normal session exit, not necessarily after a crash. Binary and oversized
+output uses the bounded 64 KiB head/tail fallback without saving a file.
+Exit status stays separate. One-shot
 GoHand runs with `--shell --ephemeral -p` can set `--shell-timeout-s N` (1–900)
 for longer builds. A model can shorten but not extend this limit. External
 job deadlines still apply. Chat-only and isolated sessions have a four-minute turn
@@ -217,7 +246,21 @@ doesn't load a team's credentials, budgets or permission grants. It does not
 write to a registered Actor’s usage ledger. The model sees its prior results
 and append-only runtime notes, not a new synthetic user request on every call.
 
+For local Bash, Manager reports a signal observed on the shell itself or an
+I/O wait that outlasted the shell. The latter is not a preview size limit.
+Neither an exit code nor a signal alone establishes an out-of-memory kill.
+When a deadline expires, the result can explain a shorter requested timeout,
+an ignored `timeout` field (GoHand expects `timeout_s`), or a request above
+the host limit. The Claude Bash bridge rejects out-of-range timeouts before
+execution. These notices do not change shell streams or retry commands.
+
 ## Saved conversations and recovery
+
+Use `/clear` in Chat and confirm with **y** to start with empty context on the
+same model and connection. Esc cancels. Saved conversations remain available in
+`/sessions`; ephemeral history cannot be recovered. The draft, Board, files
+and running terminal tabs stay intact. Live Bash stays enabled, but chat-specific
+sharing grants and undo history reset. Finish queued work before clearing.
 
 Use `/sessions` in the TUI to filter by title, model or ID. Enter opens the
 selected session using the current connection and runtime; Esc leaves the
@@ -270,8 +313,8 @@ cannot be combined with `--ephemeral` or `--classic`.
 
 **Change models inside GoHand chat.** With an empty composer, type `/model`
 (or `/models`) and press Enter. Type to filter, move with ↑/↓, and press
-Enter to review. If both connections are configured, use **← / →** to
-browse ChatGPT or Gateway. Only the active tab loads its catalog. Switching
+Enter to review. Use **← / →** to browse configured
+connections (ChatGPT, Claude or Gateway). Only the active tab loads its catalog. Switching
 connections does not change the folder default. `/model EXACT_ID` stays on
 the current connection, even for an ID missing
 from the catalog. For example, `/model gpt-6.3-astra` requests that exact ID;
@@ -280,14 +323,25 @@ unsent draft (including after a failed request), press Esc first, then use
 `/model` and return to the draft with `i`. `--plain` supports `/models`
 and `/model EXACT_ID` as separate commands.
 
-Switching starts a **fresh chat** without sending a prompt. Saved chats stay
-bound to their original model; ephemeral history is replaced. No old history,
-usage, traces or undo stack carry over. Live Bash requires explicit approval
-for the new model for this chat only. Existing files are unchanged. The
-endpoint, credentials, protocol and effort stay the same for an ID change
-within a connection. Choosing the other connection explicitly selects its
-own credentials, protocol and default effort. To resume, use the matching
-connection flag and model ID. Actor attachments and status grants close.
+**`/model` continues the chat. `/clear` starts fresh.** A model change on
+the same connection keeps the session ID, history, working replay, Desk,
+undo stack and usage. It updates the saved model binding, not the endpoint,
+credentials or effort. Resume with the new model ID. Live Bash requires
+fresh approval; Actor attachments, status and terminal grants close.
+
+Changing connections asks before making the conversation available to the
+new provider. Manager saves a continuation under the destination connection
+and leaves the original saved chat intact. The next request uses the working
+view, including prior messages, tool observations and any agent edits. The
+full private exchange history stays available for restore. The Desk is copied
+separately, not automatically inserted into a request. No extra inference
+runs to switch or summarize. Either agent can edit its working context during
+normal turns when enabled. Old commands are history, never executed by the
+switch. Account usage, provider credentials, native reasoning, inline image
+bytes, independent Board events and local traces aren't imported. Reattach
+images if needed. The destination uses its own credentials, protocol, default
+effort and context limits. To resume, use its connection flag and model ID.
+
 A normal interactive loopback gateway launch remembers the new model in
 this folder after its first successful turn. `--ephemeral`, `--model` and
 explicit Manager credentials do not update the gateway default. For Classic
@@ -295,12 +349,23 @@ or a private Git copy, start a new launch with `--model EXACT_ID` instead.
 A provider can reject an ID with `model_not_found`; check `/models` or ask
 for the correct deployment ID. There is no automatic model substitution.
 
+**Reasoning effort.** Type `/effort` and press Enter to see the current request
+and choose a level with the arrows and Enter. Or type `/effort high` directly.
+Levels are `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`.
+`/effort max` requests `max` explicitly, not an alias for `xhigh`. If your
+model only supports up to `xhigh`, use `/effort xhigh`. `/effort default`
+restores the connection default. This changes future Chat requests without
+clearing history. During a turn the setting queues locally until idle; `/unqueue`
+cancels the last queued change. It survives `/clear` and `/update`, not a fresh
+launch. This requires GoHand Chat Completions or Responses (including ChatGPT);
+individual models may reject a level. No model or account switch is automatic.
+
 **Model discovery.** `/models` or `manager harness models` asks the configured
 endpoint for its catalog. Use explicit credentials or a previously confirmed
 interactive gateway. No completion or automatic selection. Listing is the
 first provider catalog page, not proof of available quota or access. Start a
 new session with `--model EXACT_ID` to test a different model. Use `--effort
-high` (also `none`, `minimal`, `low`, `medium`, `xhigh`) to request a reasoning
+high` (also `none`, `minimal`, `low`, `medium`, `xhigh`, `max`) to request a reasoning
 level for GoHand Chat Completions or Responses. Provider and model support
 varies. No switch of models, accounts or providers on failure. These options
 are per invocation; `--setup` is the explicit way to change a saved gateway
@@ -357,7 +422,10 @@ Assistant prose wraps at up to 68 columns. Dense paragraphs and long list
 items get visual breaks at sentences, or at clauses and word boundaries in
 very long sentences. Code blocks and tables can use the full pane. Your terminal
 profile controls font size and line spacing. Copying the full reply preserves
-the original Markdown.
+the original Markdown. In Chat normal mode, press **c** or click **c Copy**
+to copy the entire message at the center of the visible page, including text
+above and below the screen. At the bottom it picks the newest visible message.
+An in-progress answer copies the text received so far.
 
 The highlighted label at the top tells you where input goes: **WRITE · Chat**,
 **NORMAL · Chat**, **NORMAL · Agent**, **NORMAL · Board**, a menu, a review,
@@ -365,8 +433,8 @@ or the local terminal. Click a pane or a visible action. Click a menu row
 to select it, then **Choose** to run it; click a connection tab to browse it.
 
 - **i** enters input in the focused pane. **Esc** returns to normal mode.
-  Chat writes a message; Agent filters the tool timeline locally (Enter
-  applies, Esc cancels or clears); Board writes a private idea. In Personal
+  Chat writes a message; Board writes a private idea. Agent is read-only:
+  **d** switches between Summary and Details, **Enter** returns to chat. In Personal
   Manager, Esc keeps the draft for **i** and a second Esc closes the panel.
   In Center lists **i** opens Find and **I** lists unavailable projects.
   Input highlights borders and the mode badge without changing the background.
@@ -424,11 +492,12 @@ still leave the terminal. Close and reopen the menu to refresh external edits.
   MCP Actor and a separate confirmation, and can incur model usage.
 
 - **Inspect the partner:** click **Inspect** or use `/inspect`
-  for the current action and its timer, total turn time, queue counts and
-  last reported input size. The timeline shows the latest 24 tools in the
-  current or last turn, newest first, with descriptions, durations and
-  shell exit codes or timeouts when reported. Commands and raw tool output
-  are not copied into the timeline. Scroll without losing the current action;
+  for the current action, public progress notes and recent work, newest first.
+  Timeouts, stopped actions and nonzero shell exits stay visible. Click
+  **d Details** or press **d** in Agent normal mode for timings, tool numbers,
+  exit codes, input size and session details. Press **d** again for the summary.
+  The timeline keeps the last 24 tools in the current or last turn, without
+  copying commands or raw tool output. Scroll without losing the current action;
   click **↑ Latest** in the dock or press **Home** with Agent focused to
   return to the newest result. At 80 columns or wider, commands and
   inspections share a right panel. Once opened, it stays beside the chat.
@@ -436,7 +505,7 @@ still leave the terminal. Close and reopen the menu to refresh external edits.
   visible. Scroll either pane with the wheel. Click **Hide** or use `/hide`
   from chat to reclaim the full width. Narrow screens use a full-width
   view instead. Ctrl-C still interrupts a running turn.
-  During work, `/help`, `/usage`, `/context` and `/context full` also work.
+  During work, `/help`, `/usage`, `/usage all`, `/context` and `/context full` also work.
   Usage and history show completed turns only, not the in-flight response.
   `/update` schedules a restart when busy. `/reply` is available for
   pending questions.
@@ -453,7 +522,9 @@ still leave the terminal. Close and reopen the menu to refresh external edits.
   After two seconds without edits, the entered sentences go together as one
   message with line breaks. Unsubmitted text stays in the input. Press Enter
   on an empty input to send now. Ctrl-J inserts a newline without queuing.
-  While idle, Ctrl-C returns a pending group to the draft.
+  While idle, Ctrl-C returns a pending group to the draft. In a live turn,
+  consecutive follow-ups share a **You** label until the partner posts
+  progress or a reply. This does not change delivery timing.
 - **Steer:** the same grouping works while the partner is busy. The newest
   queued sentences appear above the input. Press ↑ on an empty input to
   recall the last sentence, or the last undelivered group once released. If your latest active message scrolls
@@ -533,6 +604,30 @@ still leave the terminal. Close and reopen the menu to refresh external edits.
 - **Usage:** `/usage` reports measured session input, cached, uncached and
   output tokens from saved turns, not billing. Missing or partial measurements
   are identified. The footer remains last-request context, not a running sum.
+  Click **Usage** in the right panel or enter `/usage all` for local saved
+  chat totals across folders and models, grouped by registration or API
+  connection. The current account appears first. No provider request is
+  made. Cached tokens are included in input. This is not a plan balance.
+  The rolling seven days cover turns saved in the last 168 hours. Undated
+  older totals are excluded; resuming or forking never re-dates a turn.
+  Deleting a chat removes its counters. Ephemeral chats and separate Actor
+  and Personal Manager requests aren't included.
+- **Account plans:** In **Usage**, click **Check plans** or focus the tab
+  and press **r**. Confirm once with **y** (Enter cancels). **Recheck** or
+  **r** refreshes immediately until you switch chats or restart Manager.
+  Opening the tab still makes no provider request. Manager asks installed
+  Claude Code clients for `get_usage` without a transcript scan (default,
+  `CLAUDE_CONFIG_DIR` and `~/.claude-*` profiles with rate-limit reports)
+  and the current Codex CLI for `account/rateLimits/read`. Clients manage
+  their own sign-ins. No model prompt or account switch is needed.
+  For unmatched enabled `claude-*.json` and `codex-*.json` sign-ins under
+  `~/.cli-proxy-api`, Manager checks private files only and sends the existing
+  access token directly to its provider (`api.anthropic.com` or `chatgpt.com`)
+  without redirects or gateway token refreshes. The panel shows percentages
+  **left** and local reset times. These are provider windows, not the local
+  rolling total. A failed quota check is not evidence that a plan expired.
+  Repeat the action for a fresh snapshot. Manager's separate ChatGPT login
+  and generic API keys are not used to query subscriptions.
 
 ## Working context
 
@@ -546,6 +641,13 @@ These are local commands; no request is sent. Both views survive restart unless 
 Fresh live GoHand shells include a small initial workspace snapshot: launch
 directory, OS, effective UID, selected executable names found or missing on PATH,
 and up to 24 top-level names (no home listing; dotfiles except `.git` omitted).
+The `box` section reports Manager architecture (and a different Linux Bash
+architecture when detected), logical CPUs, workspace filesystem space and write
+access, and whether a non-loopback interface is up. This is not an internet
+connectivity test. Linux reports visible finite cgroup v2 CPU, memory and swap
+limits; zero host swap takes precedence. macOS reports physical RAM, not a
+process allowance. A known turn deadline is shown in UTC; a command timeout is
+not a task deadline. Unknown limits are omitted. These facts do not grant access.
 This is startup data, not instructions or a live inventory. No shell command or
 extra inference request runs to collect it. Tool schemas reflect the actual grants.
 
@@ -556,8 +658,9 @@ follow-ups and completed batches. The agent can drop superseded instructions,
 reorder complete exchanges, summarize in assistant text, or revise paired tool
 output (marked `[excerpt]` or `[agent summary]`). It cannot forge user text,
 add calls or change runtime grants. The active batch is appended after the edit.
-In live Bash, writing plain text to `"$MANAGER_NOTE"` instead replaces the entire
-working prefix with an assistant note (UTF-8, max 64 KiB). Use one file per call.
+Agents are pointed to the Desk for prose and to the read-only
+`"$MANAGER_ARCHIVE"` (JSONL of every completed exchange) for anything dropped.
+The older `"$MANAGER_NOTE"` replacement still works but is no longer advertised.
 No format or cadence is required. Only successful turns commit changes.
 
 Live GoHand shells with context editing enabled also have a read-only `history`
@@ -596,8 +699,17 @@ can have different limits. No catalog content or credentials from that file
 are sent except the numeric estimate. A missing file or unmatched model in an
 explicitly requested catalog is a configuration error.
 
-Editable shell projections currently require Chat Completions. Other protocols
-retain their own native message formats. `-compact=false` disables working
+Live Responses (including ChatGPT) and Anthropic Messages project complete
+native groups as `{"items":[{"ref":"m1","preview":"..."}]}`. Keep, drop or move
+refs, or replace a group with `{"text":"shorter assistant note"}`. The current
+request, follow-ups and active batch stay outside the file. The next request
+uses the edited prefix. In Claude Code, edit `{"items":[...],"note":"..."}`
+to select prior exchanges, omit tool observations or stub an output with one
+`[trimmed]` line.
+This takes effect next turn, not inside Claude’s running tool loop. Both
+formats support `MANAGER_NOTE`. Automatic Board events get no edit files.
+See [replay boundaries](../../docs/context-management.md#replay-boundaries).
+ `-compact=false` disables working
 edits and automatic summarization. GoHand’s context-limit fallback may call the
 same model for a summary near capacity or after an overflow. Earlier rolling
 summaries remain opt-in with `--auto-compact`. Both can incur extra requests.

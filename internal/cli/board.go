@@ -45,6 +45,9 @@ func boardAddress(team project.Project, name, id string) (runtime.InboxAddress, 
 }
 
 func (o options) board() error {
+	if len(o.args) == 4 && o.args[3] == "pin" || len(o.args) == 1 && o.args[0] == "unpin" {
+		return o.pinBoard()
+	}
 	if len(o.args) < 3 || len(o.args) > 5 || len(o.args) == 4 && o.args[3] != "needs" && o.args[3] != "goals" {
 		return errors.New(boardUsage)
 	}
@@ -116,7 +119,11 @@ func (o options) board() error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "SCOPE\tAUTHOR\tWORK\tNEED ID\tPROCESS\tUTC\tNOTE")
 	printMark := func(m board.Mark) {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", m.Scope, m.Actor, m.Kind, m.NeedID, m.ProcessID, m.At.UTC().Format(time.DateTime), m.Text)
+		actor := m.Actor
+		if m.To != "" {
+			actor += " → " + m.To
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", m.Scope, actor, m.Kind, m.NeedID, m.ProcessID, m.At.UTC().Format(time.DateTime), m.Text)
 	}
 	for _, question := range view.Needs {
 		if question.Kind != "need" {

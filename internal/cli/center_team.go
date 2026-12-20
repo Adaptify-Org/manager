@@ -18,6 +18,8 @@ type teamPanel struct {
 }
 
 func (d *harnessView) selectTeam(team *partnerTeam) {
+	d.lab.visible = false
+	d.usage.visible = false
 	d.team = team
 	d.taskTab = nil
 	d.teamView = teamPanel{visible: team != nil}
@@ -68,27 +70,35 @@ func (team *partnerTeam) panelText(ctx context.Context) string {
 const (
 	agentTab = iota
 	boardTab
+	labTab
+	usageTab
 )
 
-var panelLabels = []string{"Agent", "Board"}
+var panelLabels = []string{"Agent", "Board", "Lab", "Usage"}
 
 func (d *harnessView) panelTab() int {
 	if d.taskTab != nil {
 		return boardTab
 	}
 
+	if d.lab.visible {
+		return labTab
+	}
+	if d.usage.visible {
+		return usageTab
+	}
 	return agentTab
 }
 
 func (ch *centerChat) panelTabsAvailable() bool {
-	if ch.direct == nil || ch.inspect != nil && (!ch.inspect.live || ch.inspect.filter != nil) {
+	if ch.direct == nil || ch.inspect != nil && !ch.inspect.live {
 		return false
 	}
 	if ch.menu == nil {
 		return true
 	}
 	m := ch.menu.tasks
-	return m != nil && m.editor == nil && m.review == "" && m.picker == nil
+	return m != nil && m.work == nil && m.editor == nil && m.review == "" && m.picker == nil
 }
 
 func (c *center) selectPanel(tab int) {
@@ -106,10 +116,23 @@ func (c *center) selectPanel(tab int) {
 	if ch.menu != nil {
 		ch.closeTasks()
 	}
+	if tab != d.panelTab() {
+		if d.dock != nil {
+			d.dock.scroll = 0
+		}
+		if ch.inspect != nil {
+			ch.inspect.scroll = 0
+		}
+	}
+	d.lab.visible = tab == labTab
+	d.usage.visible = tab == usageTab
 	d.taskTab = nil
 	d.teamView.visible = false
 	if ch.inspect == nil {
 		ch.openInspector()
+	} else {
+		d.lab.refresh()
+		d.refreshUsage()
 	}
 	d.refreshTeam()
 }

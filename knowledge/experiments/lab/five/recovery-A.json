@@ -1,0 +1,47 @@
+{
+  "name": "recovery",
+  "arm": "A",
+  "taskSha": "35e382796b6380fbbaddd776bbb69fdd674d5a8aa9a38e9326a445a2697074ca",
+  "answer": "I ran `./export` once and it failed with **exit status 12**. I didn't run it again or change any files. Part of the output was cut off in the terminal, so I searched the saved copy (`/tmp/recovered/result-1.txt`) for any line that wasn't a normal progress line.\n\n**The failure:**\n- Recorded message: `fatal: BATCH-5D31 destination blocked; corrective action: renew archive lease before resubmitting`\n- **Failure code:** `BATCH-5D31` (destination blocked)\n- **Suggested fix from the exporter:** renew the archive lease, then resubmit.\n- It appears after `export sequence=0802` (line 805 of the log).\n\n**The earlier problem, which recovered:**\n- Line 243, after `export sequence=0241`: `error: replica down, recovered by automatic failover`\n- The exporter says it fixed this itself, and it didn't cause the failure.\n\n**Something odd:** the progress lines keep going after the `fatal:` line, all the way to `sequence=1199` (part 15587), and only then does the command exit with 12. So the export didn't stop when the fatal error was logged. You can't assume anything after sequence 0802 was actually written. Check that before you resubmit.",
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "usd": 0.0778694,
+  "input": 24394,
+  "output": 856,
+  "subtype": "success",
+  "elapsed": 12.281,
+  "calls": [
+    {
+      "rc": 12,
+      "raw": 48495,
+      "sha256": "af7e9576b958a56935f0c19cbde33f936d94b637236e4bd54e4f851a71eaf0f8",
+      "preview": 16524,
+      "different": true,
+      "saved": true,
+      "readback": false,
+      "known": "./export"
+    },
+    {
+      "rc": 0,
+      "raw": 282,
+      "sha256": "f60128b79b9968722491bff04bb055acf0e78ae4f0e4d39f6d0cf2343ae5641d",
+      "preview": 282,
+      "different": false,
+      "saved": false,
+      "readback": true,
+      "known": null
+    },
+    {
+      "rc": 0,
+      "raw": 344,
+      "sha256": "41207d4ce09314c75a163a931083b109ffe8cdafec5d55ac9b503d1ea86b7006",
+      "preview": 344,
+      "different": false,
+      "saved": false,
+      "readback": true,
+      "known": null
+    }
+  ],
+  "check": true
+}

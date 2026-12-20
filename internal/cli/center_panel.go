@@ -16,6 +16,8 @@ func (d *harnessView) panelLayout() direct.PanelLayout {
 }
 
 func (d *harnessView) restorePanel(p direct.PanelLayout) {
+	d.lab = labPanel{}
+	d.usage = usagePanel{}
 	d.chatPercent = 0
 	if validSplit(p.ChatPercent) {
 		d.chatPercent = p.ChatPercent
@@ -84,6 +86,9 @@ func (c *center) contentBounds(w int) (int, int) {
 	return workspaceInset, w - 2*workspaceInset
 }
 
+// All four tabs and Hide fit even at the 34-column minimum.
+func (p partnerPanel) tabWidth() int { return min(9, (p.panelWidth-6)/len(panelLabels)) }
+
 func (c *center) drawPanel(s tcell.Screen, p partnerPanel, accent, warning tcell.Style, h int) {
 	main := func(y int, style tcell.Style, text string) { line(s, p.left, y, p.chatWidth, style, text) }
 	side := func(y int, style tcell.Style, text string) { line(s, p.right, y, p.panelWidth, style, text) }
@@ -125,7 +130,7 @@ func (c *center) drawPanel(s tcell.Screen, p partnerPanel, accent, warning tcell
 		if i == ch.direct.panelTab() {
 			style = accent.Reverse(ch.menu != nil || ch.inspect != nil && !ch.editing).Underline(true)
 		}
-		line(s, p.right+i*9, 1, 8, style, label)
+		line(s, p.right+i*p.tabWidth(), 1, p.tabWidth()-1, style, label)
 	}
 	line(s, p.right+p.panelWidth-6, 1, 6, tcell.StyleDefault.Underline(true), "Hide ×")
 }

@@ -139,14 +139,13 @@ func TestInputFollowsMouse(t *testing.T) {
 	if !ch.editing {
 		t.Fatal("click cancelled input")
 	}
-	move(90, 5, "WRITE · Agent")
-	paneType(a, "query")
-	move(7, 24, "INPUT · Terminal")
-	move(90, 5, "WRITE · Agent")
-	if ch.inspect.filter.GetText() != "query" {
-		t.Fatal("filter lost")
+	move(90, 5, "NORMAL · Agent")
+	move(7, 24, "NORMAL · Terminal")
+	move(90, 5, "NORMAL · Agent")
+	move(7, 5, "NORMAL · Chat")
+	if ch.draft.GetText() != "draft" {
+		t.Fatal("read-only agent lost draft")
 	}
-	move(7, 5, "WRITE · Chat")
 	a.partner.openTasks()
 	a.partner.chat.focusChat(true)
 	a.draw()

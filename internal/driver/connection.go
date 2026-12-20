@@ -132,7 +132,7 @@ func Check(ctx context.Context, home, name string, a agent.Actor) error {
 // Satisfies: F2.14.
 func Probe(ctx context.Context, home, name string, a agent.Actor) (string, error) {
 	switch a.Agent.Driver {
-	case "mcp":
+	case "mcp", "harness":
 		return "", errors.New("client_required")
 	case "echo":
 		return "", nil

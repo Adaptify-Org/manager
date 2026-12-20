@@ -90,8 +90,10 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 	for {
 		var personal <-chan direct.ManagerReply
 		var result <-chan teamResult
+		var lab, usage, plans <-chan string
 		var catalog <-chan modelCatalog
 		var sessions <-chan []string
+		var snapshot <-chan boardResult
 		var incoming <-chan *actorQuestion
 		var finished <-chan string
 		if a.partner != nil {
@@ -103,7 +105,13 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 			}
 			d := a.partner.chat.direct
 			result = d.teamView.pending
+			lab = d.lab.pending
+			usage = d.usage.pending
+			plans = d.usage.plans
 			sessions = d.scanning
+			if d.taskTab != nil {
+				snapshot = d.taskTab.live.pending
+			}
 			if d.link != nil {
 				if d.question == nil {
 					incoming = d.link.incoming
@@ -153,6 +161,11 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 			if a.partner.chat.direct.restart != nil {
 				return
 			}
+		case value := <-snapshot:
+			if m := a.partner.chat.direct.taskTab; m != nil && m.live.pending == snapshot {
+				m.live.boardResult = value
+				m.live.pending = nil
+			}
 		case ids := <-sessions:
 			d := a.partner.chat.direct
 			d.localSessions = ids
@@ -172,6 +185,19 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 			a.partner.chat.managerView().finish(r)
 		case r := <-catalog:
 			a.partner.chat.menu.finishCatalog(r)
+		case text := <-plans:
+			u := &a.partner.chat.direct.usage
+			u.plans = nil
+			u.report = text
+			u.checked = time.Now()
+		case text := <-usage:
+			d := a.partner.chat.direct
+			d.usage.pending = nil
+			d.usage.text = text
+		case text := <-lab:
+			d := a.partner.chat.direct
+			d.lab.pending = nil
+			d.lab.text = text
 		case r := <-result:
 			d := a.partner.chat.direct
 			if d.team == r.team {
@@ -188,7 +214,10 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 				a.draw()
 			}
 			continue
-		case <-clock.C:
+		case now := <-clock.C:
+			if a.tryBoardTurn(now) {
+				break
+			}
 			if a.partner != nil && a.partner.chat.direct.releaseNotice != "" && time.Now().After(a.partner.chat.direct.noticeUntil) {
 				a.partner.chat.direct.releaseNotice = ""
 			} else if a.feedback != "" && time.Now().After(a.until) {
@@ -200,7 +229,9 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 			if a.autoUpdate(now) {
 				return
 			}
-			if a.partner != nil && a.active == a.partner && (a.partner.chat.direct.panelOpen || a.partner.chat.inspect != nil && a.partner.chat.inspect.live) {
+			if a.partner != nil && a.active == a.partner && (a.partner.chat.direct.panelOpen || a.partner.chat.menu != nil && a.partner.chat.menu.tasks != nil || a.partner.chat.inspect != nil && a.partner.chat.inspect.live) {
+				a.partner.chat.direct.lab.refresh()
+				a.partner.chat.direct.refreshUsage()
 				a.partner.chat.direct.refreshTeam()
 				if m := a.partner.chat.direct.taskTab; m != nil {
 					m.refreshWorkspace(a.partner.chat.direct)
@@ -318,6 +349,15 @@ func (a *terminalApp) input(event tcell.Event) bool {
 		if a.native {
 			a.native = false
 			a.frame.EnableMouse(tcell.MouseMotionEvents)
+			return false
+		}
+		if ch := c.chat; ch != nil && !ch.editing && ch.menu == nil && ch.inspect == nil && ch.diff == nil && !ch.reset && !ch.mustChoose && ch.dialog().title == "" && k.Key() == tcell.KeyRune && k.Rune() == 'c' && k.Modifiers() == 0 {
+			c.pendingG, c.count = false, 0
+			if ch.visibleMessage == "" {
+				a.flash("No message in view")
+			} else {
+				a.copyText(ch.visibleMessage)
+			}
 			return false
 		}
 		if a.partner != nil {
@@ -476,7 +516,7 @@ func (a *terminalApp) drawBar(w int) {
 			right -= 10
 			line(&a.frame, a.terminalX, 0, 8, style.Underline(true), "Terminal")
 		}
-		if ch.menu == nil && !ch.filteringAgent() && (ch.inspect == nil || ch.inspect.live) && right-pos >= 6 {
+		if ch.menu == nil && (ch.inspect == nil || ch.inspect.live) && right-pos >= 6 {
 			a.inspectX = pos
 			text := "Inspect"
 			if ch.direct.panelOpen {

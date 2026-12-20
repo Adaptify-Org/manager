@@ -1,0 +1,112 @@
+package direct
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"manager/internal/harness"
+)
+
+// Test-only adapter: one lead instance per test conversation.
+var labFeedback *failureLead
+
+func TestFeedbackReturnBoundary(t *testing.T) {
+	var f struct{ Lead, Pass, Fail, Structured, Comment string }
+	b, err := os.ReadFile(os.Getenv("FEEDBACK_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(b, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Lead == "" || !strings.Contains(f.Fail, "want fresh=true") {
+		t.Fatal("missing fixture")
+	}
+	granted := true
+	fresh := func() *failureLead { return &failureLead{citation: f.Lead, available: func() bool { return granted }} }
+	for id, raw := range map[string]string{
+		"passing": f.Pass, "comment": f.Comment, "other exit": strings.Replace(f.Fail, "exit=1", "exit=2", 1),
+		"timeout": "timeout=10s\n" + f.Fail, "truncated": f.Fail + "[output truncated]", "too long": f.Fail + strings.Repeat("x", 65536),
+		"different test":     strings.ReplaceAll(f.Fail, "TestInboxRetryWindow", "TestInboxRetryWindowOther"),
+		"different package":  strings.ReplaceAll(f.Fail, "manager/internal/inbox", "manager/internal/other"),
+		"multiple packages":  f.Fail + "FAIL\tmanager/internal/other\t0.010s\n",
+		"text fragment":      "exit=1\n--- FAIL: TestInboxRetryWindow (0.00s)\n",
+		"foreign structured": strings.ReplaceAll(f.Structured, "manager/internal/inbox", "manager/internal/other"),
+	} {
+		if fresh().render(raw) != raw {
+			t.Error(id)
+		}
+	}
+	granted = false
+	if fresh().render(f.Fail) != f.Fail {
+		t.Error("grant revoked")
+	}
+	granted = true
+	if fresh().render(f.Structured) != f.Structured+f.Lead {
+		t.Error("structured failure")
+	}
+	if (*failureLead)(nil).render(f.Fail) != f.Fail {
+		t.Error("unconfigured")
+	}
+	labFeedback = fresh()
+	defer func() { labFeedback = nil }()
+	compound := strings.Replace(f.Fail, "exit=1", "exit=0", 1) + "inbox.go\n"
+	if fresh().render(f.Fail) != f.Fail+f.Lead || fresh().render(compound) != compound+f.Lead {
+		t.Fatal("lost failure in standalone or compound result")
+	}
+	fragment := strings.Replace(compound, "FAIL\nFAIL\t", "FAIL\t", 1)
+	if fresh().render(fragment) != fragment {
+		t.Fatal("incomplete plain failure block")
+	}
+	raw := []string{f.Pass, compound, f.Fail}
+	c, count := testEngine(t, func(i int, body string) string {
+		if i == 1 {
+			return batch("pass", "fail", "again")
+		}
+		var req struct {
+			Messages []struct{ Role, Content string }
+		}
+		// Content for non-tool messages may be an array, so inspect only tool entries.
+		var data struct{ Messages []json.RawMessage }
+		if err := json.Unmarshal([]byte(body), &data); err != nil {
+			t.Error(err)
+		}
+		for _, v := range data.Messages {
+			var m struct{ Role, Content string }
+			if json.Unmarshal(v, &m) == nil && m.Role == "tool" {
+				req.Messages = append(req.Messages, m)
+			}
+		}
+		if len(req.Messages) != 3 {
+			t.Errorf("tool results: %d", len(req.Messages))
+			return doneReply
+		}
+		for j, m := range req.Messages {
+			expected := raw[j]
+			if j == 1 {
+				expected += f.Lead
+			}
+			if !strings.Contains(m.Content, expected) || strings.Count(m.Content, "[Environment") != map[bool]int{true: 1}[j == 1] {
+				t.Errorf("tool %d: %s", j, m.Content)
+			}
+		}
+		return doneReply
+	})
+	c.Tools = harness.Tools{"shell": func(_ context.Context, cmd string) (string, error) {
+		return map[string]string{"pass": f.Pass, "fail": compound, "again": f.Fail}[cmd], nil
+	}}
+	if _, err := c.submitEngine(t.Context(), "task"); err != nil {
+		t.Fatal(err)
+	}
+	if count.Load() != 2 || len(c.Context) != 1 || len(c.Context[0].Results) != 3 {
+		t.Fatal("wrong count")
+	}
+	for i, result := range c.Context[0].Results {
+		if result.Output != raw[i] {
+			t.Fatal("changed raw result")
+		}
+	}
+}

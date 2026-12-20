@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +29,10 @@ type PersonalManager struct {
 	memory    ManagerMemory
 }
 
-type ManagerExchange struct{ Question, Reply string }
+type ManagerExchange struct {
+	Question, Reply string
+	Intent          int `json:"intent,omitempty"`
+}
 type ManagerMemory struct {
 	Revision    int
 	Exchanges   []ManagerExchange
@@ -54,6 +58,16 @@ func (chat *Chat) PersonalManager() *PersonalManager {
 		m.name = "personal-" + fingerprint(m.dir, e.protocol, e.base, e.key) + ".json"
 	}
 	return m
+}
+
+// ForWork isolates local discussion from mixed personal history and other
+// outcomes. The caller still checks current access before review and send.
+func (m *PersonalManager) ForWork(ref WorkRef) *PersonalManager {
+	if m == nil || !ref.Valid() {
+		return nil
+	}
+	key, _ := json.Marshal(ref)
+	return &PersonalManager{host: m.host, dir: m.dir, name: "work-" + fingerprint(m.name, string(key)) + ".json"}
 }
 
 func (m *PersonalManager) Load() (ManagerMemory, error) {
@@ -140,6 +154,7 @@ func (m *PersonalManager) Forget(state ManagerMemory) (ManagerMemory, error) {
 type ManagerReview struct {
 	payload, question string
 	revision          int
+	intent            int
 }
 
 func (r ManagerReview) Text() string { return r.payload }
@@ -165,6 +180,9 @@ func (state ManagerMemory) Review(question, status, attachment string) (ManagerR
 		start--
 	}
 	for _, x := range state.Exchanges[start:] {
+		if x.Intent > 0 {
+			fmt.Fprintf(&b, "\nEarlier objective r%d", x.Intent)
+		}
 		b.WriteString("\nEarlier question: " + x.Question + "\nManager replied: " + x.Reply + "\n")
 	}
 	if attachment != "" {
@@ -172,6 +190,17 @@ func (state ManagerMemory) Review(question, status, attachment string) (ManagerR
 	}
 	b.WriteString("\nRuntime snapshot at review:\n" + status + "\n\nCurrent question:\n" + question)
 	return ManagerReview{payload: b.String(), question: question, revision: state.Revision}, nil
+}
+
+// ReviewWork never borrows the worker transcript or dashboard status. The
+// selected excerpt is displayed verbatim, but only Q&A is saved privately.
+func (state ManagerMemory) ReviewWork(question string, revision int, excerpt string) (ManagerReview, error) {
+	if revision < 1 {
+		return ManagerReview{}, errors.New("work revision required")
+	}
+	r, err := state.Review(question, fmt.Sprintf("Private discussion · objective r%d · no tools or Board writes", revision), excerpt)
+	r.intent = revision
+	return r, err
 }
 
 type ManagerReply struct {
@@ -210,7 +239,7 @@ func (m *PersonalManager) Remember(r ManagerReview, reply ManagerReply) (Manager
 		return ManagerMemory{}, errors.New("reply not saved · 16 KiB limit")
 	}
 	return m.change(r.revision, func(s *ManagerMemory) {
-		x := ManagerExchange{Question: r.question, Reply: reply.Text}
+		x := ManagerExchange{Question: r.question, Reply: reply.Text, Intent: r.intent}
 		if i := strings.LastIndex(x.Reply, "\nKeep in view: "); i > 0 && len(s.Suggestions) < 32 {
 			title := strings.TrimSpace(x.Reply[i+len("\nKeep in view: "):])
 			body := strings.TrimSpace(x.Reply[:i])

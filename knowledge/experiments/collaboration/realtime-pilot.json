@@ -1,0 +1,235 @@
+[
+  {
+    "ms": 11724,
+    "responses": [
+      {
+        "actor": "Claude",
+        "input": 12188,
+        "cached": 7931,
+        "output": 270,
+        "estimatedUSD": 0.0205091
+      },
+      {
+        "actor": "Codex",
+        "input": 56412,
+        "cached": 51483,
+        "output": 154,
+        "estimatedUSD": null,
+        "failed": 0
+      }
+    ],
+    "log": [
+      {
+        "i": 0,
+        "actions": [],
+        "results": []
+      },
+      {
+        "i": 0,
+        "actions": [
+          {
+            "action": "complete",
+            "section": "standard",
+            "days": 14,
+            "evidence": "standard is now 14 days"
+          },
+          {
+            "action": "complete",
+            "section": "kite",
+            "days": 30,
+            "evidence": "Kite is now 30 days"
+          }
+        ],
+        "results": [
+          "completed",
+          "completed"
+        ]
+      },
+      {
+        "i": 0,
+        "leave": true
+      },
+      {
+        "i": 1,
+        "actions": [],
+        "results": []
+      },
+      {
+        "i": 1,
+        "actions": [
+          {
+            "action": "complete",
+            "section": "cedar",
+            "days": 21,
+            "evidence": "Cedar is now 21 days"
+          }
+        ],
+        "results": [
+          "completed"
+        ]
+      },
+      {
+        "i": 1,
+        "leave": true
+      }
+    ],
+    "result": {
+      "result": {
+        "standard": "14",
+        "kite": "30",
+        "cedar": "21",
+        "archive": "90"
+      },
+      "duplicates": [],
+      "conflicts": [],
+      "rejected": [],
+      "wrong": [],
+      "complete": true
+    },
+    "owners": {},
+    "completed": {
+      "standard": {
+        "actor": "Claude",
+        "days": 14,
+        "revision": 2,
+        "source": "bulletin-1",
+        "quote": "standard is now 14 days"
+      },
+      "kite": {
+        "actor": "Claude",
+        "days": 30,
+        "revision": 2,
+        "source": "bulletin-1",
+        "quote": "Kite is now 30 days"
+      },
+      "cedar": {
+        "actor": "Codex",
+        "days": 21,
+        "revision": 2,
+        "source": "bulletin-2",
+        "quote": "Cedar is now 21 days"
+      }
+    },
+    "delayed": false
+  },
+  {
+    "delayed": true,
+    "ms": 14432,
+    "responses": [
+      {
+        "actor": "Claude",
+        "input": 12209,
+        "cached": 9217,
+        "output": 291,
+        "estimatedUSD": 0.0157877
+      },
+      {
+        "actor": "Codex",
+        "input": 56323,
+        "cached": 54628,
+        "output": 182,
+        "estimatedUSD": null,
+        "failed": 0
+      }
+    ],
+    "log": [
+      {
+        "i": 0,
+        "actions": [],
+        "results": []
+      },
+      {
+        "i": 1,
+        "actions": [],
+        "results": []
+      },
+      {
+        "i": 0,
+        "actions": [
+          {
+            "action": "complete",
+            "section": "standard",
+            "days": 14,
+            "evidence": "standard is now 14 days"
+          },
+          {
+            "action": "complete",
+            "section": "kite",
+            "days": 30,
+            "evidence": "Kite is now 30 days"
+          }
+        ],
+        "results": [
+          "completed",
+          "completed"
+        ]
+      },
+      {
+        "i": 1,
+        "actions": [
+          {
+            "action": "complete",
+            "section": "standard",
+            "days": 14,
+            "evidence": "standard is now 14 days"
+          },
+          {
+            "action": "complete",
+            "section": "cedar",
+            "days": 21,
+            "evidence": "Cedar is now 21 days"
+          }
+        ],
+        "results": [
+          "already completed",
+          "completed"
+        ]
+      },
+      {
+        "i": 0,
+        "leave": true
+      },
+      {
+        "i": 1,
+        "leave": true
+      }
+    ],
+    "result": {
+      "result": {
+        "standard": "14",
+        "kite": "30",
+        "cedar": "21",
+        "archive": "90"
+      },
+      "duplicates": [],
+      "conflicts": [],
+      "rejected": [],
+      "wrong": [],
+      "complete": true
+    },
+    "owners": {},
+    "completed": {
+      "standard": {
+        "actor": "Claude",
+        "days": 14,
+        "revision": 2,
+        "source": "bulletin-1",
+        "quote": "standard is now 14 days"
+      },
+      "kite": {
+        "actor": "Claude",
+        "days": 30,
+        "revision": 2,
+        "source": "bulletin-1",
+        "quote": "Kite is now 30 days"
+      },
+      "cedar": {
+        "actor": "Codex",
+        "days": 21,
+        "revision": 2,
+        "source": "bulletin-2",
+        "quote": "Cedar is now 21 days"
+      }
+    }
+  }
+]

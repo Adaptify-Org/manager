@@ -14,11 +14,13 @@ import (
 
 	"manager/internal/direct"
 	"manager/internal/harness"
+	"manager/runtime"
 )
 
 // The same chat surface as an Actor. The foreground worker exclusively owns
 // the direct session until its final event. Only the UI goroutine paints.
 type harnessView struct {
+	actorLease               *runtime.Harness
 	personal                 *direct.PersonalManager
 	previewHits              []dialogHit
 	clarify                  *direct.Clarification
@@ -29,6 +31,8 @@ type harnessView struct {
 	openTerminal, nativeCopy bool
 	tasks                    *direct.TaskStore
 	taskTab                  *taskMenu
+	workDrafts               map[workDraft]string
+	workStores               map[direct.WorkRef]*direct.PersonalManager
 	signIn                   *direct.SignInPause
 	localSessions            []string
 	scanning                 chan []string
@@ -36,13 +40,17 @@ type harnessView struct {
 	link                     *actorConnection
 	question                 *actorQuestion
 	teamView                 teamPanel
+	lab                      labPanel
+	usage                    usagePanel
 	chatPercent              int
 	panelOpen                bool
 	dock                     *signatureView // passive live view when chat owns the keyboard
 	activity                 partnerActivity
+	cache                    cacheWatch
+	agentDetails             bool // shared by the dock and focused Agent view
 	stopping                 bool
 	build                    partnerBuild
-	board                    *center
+	board, directoryBoard    *center
 	restart                  *partnerRestart
 	queuedUpdate             *partnerBuild // pinned target of the final /update in commands
 	batch                    messageBatch
@@ -112,6 +120,10 @@ func harnessScreen(ctx context.Context, session *direct.Chat, dock *terminalDock
 	if err := attach(d); err != nil {
 		return err
 	}
+	d.loadDirectoryBoard()
+	if d.directoryBoard != nil && d.directoryBoard.client != nil && session.NewChat() {
+		d.restorePanel(direct.PanelLayout{Tasks: true})
+	}
 	app := terminalApp{dashboard: board, partner: partner, active: partner, dock: *dock}
 	if len(app.dock.tabs) > 0 {
 		d.dockView = &app.dock
@@ -127,13 +139,18 @@ func harnessScreen(ctx context.Context, session *direct.Chat, dock *terminalDock
 
 func newHarnessCenter(ctx context.Context, session *direct.Chat) *center {
 	d := &harnessView{personal: session.PersonalManager(), tasks: session.TaskStore(), session: session, ctx: ctx, events: make(chan harnessEvent, 64), meter: session.Meter(), follow: true}
+	d.resetCache()
 	ch := &centerChat{direct: d, key: chatKey{actor: session.Model}, editing: true, scroll: 1 << 20}
 	ch.team.Name = session.Mode
 	if session.Connection != "" {
 		ch.team.Name = session.Connection + " · " + session.Mode
 	}
+	if name := session.ActorName(); name != "" {
+		ch.key.actor = name
+		ch.team.Name = "Actor · " + session.Model + " · " + ch.team.Name
+	}
 	for _, x := range session.History() {
-		ch.turns = append(ch.turns, chatTurn{Prompt: x.Prompt, Reply: x.Answer, updates: publicUpdates(x.Results)})
+		ch.turns = append(ch.turns, chatTurn{boardEvent: x.BoardEvent, Prompt: x.Prompt, Reply: x.Answer, updates: publicUpdates(x.Results)})
 	}
 	ch.newDraft()
 	return &center{chat: ch}
@@ -150,12 +167,16 @@ func publicUpdates(results []harness.Result) []string {
 }
 
 func (ch *centerChat) sendHarness(prompt string) {
+	ch.startHarness(prompt, nil)
+}
+
+func (ch *centerChat) startHarness(prompt string, turn *runtime.BoardTurn) {
 	d := ch.direct
 	if d.dockView != nil {
 		d.dockView.bind(d.session)
 	}
 	ctx, cancel := context.WithCancel(d.ctx)
-	ch.run = &centerTask{prompt: prompt, status: "Waiting for model", cancel: cancel}
+	ch.run = &centerTask{boardEvent: turn != nil, prompt: prompt, status: "Preparing request", cancel: cancel}
 	ch.started = time.Now()
 	d.activity = partnerActivity{prior: d.session.Inspection(), phaseAt: ch.started}
 	if d.dock != nil {
@@ -173,7 +194,7 @@ func (ch *centerChat) sendHarness(prompt string) {
 	d.text.Reset()
 	d.progress = nil
 	go func() {
-		answer, err := d.session.Submit(ctx, prompt, func(u direct.Update) {
+		report := func(u direct.Update) {
 			// Accepted input has left the queue. Like the done event, it must
 			// reach the UI even if Ctrl-C races with delivery, for draft recovery.
 			if u.FollowUp != "" {
@@ -184,7 +205,16 @@ func (ch *centerChat) sendHarness(prompt string) {
 			case d.events <- harnessEvent{Update: u}:
 			case <-ctx.Done():
 			}
-		})
+		}
+		var answer string
+		var err error
+		if turn == nil {
+			answer, err = d.session.Submit(ctx, prompt, report)
+		} else {
+			answer, err = d.actorLease.RunBoardTurn(ctx, turn, func(ctx context.Context) (string, error) {
+				return d.session.SubmitBoard(ctx, turn.Label(), turn.Kind == "answer", turn.Shell, report)
+			})
+		}
 		d.events <- harnessEvent{done: true, answer: answer, err: err}
 	}()
 }
@@ -192,6 +222,20 @@ func (ch *centerChat) sendHarness(prompt string) {
 func (ch *centerChat) updateHarness(ev harnessEvent) {
 	d := ch.direct
 	now := time.Now()
+	d.activity.budget.observe(ev.Update)
+	if ch.run == nil || !ch.run.boardEvent {
+		d.observeCache(ev.Update)
+	}
+	if ev.RequestStart {
+		d.activity.requests++
+		d.activity.phaseAt = now
+		if !d.stopping {
+			ch.run.status = "Awaiting reply"
+			if d.activity.budget.summarizing {
+				ch.run.status = "Compacting context"
+			}
+		}
+	}
 	if ev.Clarify != nil || ev.SignIn != nil || ev.FollowUp != "" || ev.ToolDone || ev.Call != nil || ev.Text != "" && ch.run.status != "Writing" {
 		d.activity.phaseAt = now
 	}
@@ -213,20 +257,24 @@ func (ch *centerChat) updateHarness(ev harnessEvent) {
 		ch.run.status = "Writing"
 	}
 	if ev.Activity != "" {
+		if !d.stopping && d.activity.active == nil {
+			ch.run.status = ev.Activity
+			d.activity.phaseAt = now
+		}
 		d.progress = append(d.progress, harnessProgress{text: ev.Activity})
 	}
 	if ev.FollowUp != "" {
 		d.activity.delivered++
 		d.text.Reset()
 		if !d.stopping {
-			ch.run.status = "Waiting for model"
+			ch.run.status = "Preparing follow-up"
 		}
 		d.progress = append(d.progress, harnessProgress{text: ev.FollowUp, user: true})
 	}
 	if ev.ToolDone {
 		d.activity.finish(now, ev.Update)
 		if !d.stopping {
-			ch.run.status = "Waiting for model"
+			ch.run.status = "Preparing tool results"
 		}
 	}
 	if call := ev.Call; call != nil {
@@ -258,7 +306,7 @@ func (ch *centerChat) updateHarness(ev harnessEvent) {
 		if ev.answer != "" {
 			history := d.session.History()
 			x := history[len(history)-1]
-			ch.turns = append(ch.turns, chatTurn{Prompt: x.Prompt, Reply: ev.answer, updates: publicUpdates(x.Results)})
+			ch.turns = append(ch.turns, chatTurn{boardEvent: x.BoardEvent, Prompt: x.Prompt, Reply: ev.answer, updates: publicUpdates(x.Results)})
 		}
 		// A completed response can already be in the event queue when Ctrl-C
 		// is pressed. Keep the answer, but never start another turn on cancel.
@@ -273,7 +321,9 @@ func (ch *centerChat) updateHarness(ev harnessEvent) {
 			d.clearCommands()
 			var unsent []string
 			if ev.answer == "" {
-				unsent = append(unsent, ch.run.prompt)
+				if !ch.run.boardEvent {
+					unsent = append(unsent, ch.run.prompt)
+				}
 				// Steering accepted by the worker is no longer in the pending queue.
 				// A failed transaction did not commit those messages either.
 				for _, u := range d.progress {
@@ -320,14 +370,20 @@ func (ch *centerChat) updateHarness(ev harnessEvent) {
 var harnessCommands = []chatCommand{
 	{"inspect", "Live partner activity", ""},
 	{"board", "Work, team and ideas", ""},
+	{"lab", "Latest local experiment results", ""},
 	{"split", "Chat width · /split 40 or /split auto", ""},
 	{"save", "Review last reply as a private idea", ""},
 	{"manager", "Personal Manager", ""},
 	{"terminal", "Local terminal · Ctrl-] focus", ""},
+	{"clear", "Fresh chat · confirm", ""},
+	{"effort", "Reasoning level", ""},
 	{"context", "Inspect working history and usage", ""},
+	{"context budget", "Input estimates, history and repeated results", ""},
 	{"context full", "Inspect original messages and tools", ""},
 	{"context restore", "Restore all exchanges for replay", ""},
+	{"desk", "Inspect the agent’s working note", ""},
 	{"usage", "Reported session token totals", ""},
+	{"usage all", "Account plans & saved chat tokens", ""},
 	{"versions", "Local builds · i install · u undo", ""},
 	{"install", "Review latest verified build", ""},
 	{"rollback", "Review previous installed build", ""},
@@ -403,7 +459,17 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 		c.connectCommand(strings.TrimSpace(strings.TrimPrefix(name, "connect")), editing)
 		return false
 	}
+	if name == "usage all" {
+		c.selectPanel(usageTab)
+		return false
+	}
+	if name == "lab" {
+		c.selectPanel(labTab)
+		return false
+	}
 	if name == "inspect" {
+		d.lab.visible = false
+		d.usage.visible = false
 		d.taskTab = nil
 		d.teamView.visible = false
 		ch.openInspector()
@@ -459,6 +525,14 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 		}
 		return false
 	}
+	if name == "clear" {
+		c.reviewClear(editing)
+		return false
+	}
+	if name == "effort" || strings.HasPrefix(name, "effort ") {
+		c.effortCommand(name, editing)
+		return false
+	}
 	if name == "sessions" {
 		rows, err := d.session.Sessions()
 		if err != nil {
@@ -487,7 +561,18 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 		c.notice = "Session " + d.session.ID
 		return false
 	}
-	if name == "trace" {
+	if name == "desk" {
+		d.title = "Working desk"
+		if ch.run != nil {
+			text, _ := d.activity.prior.Read("/desk")
+			d.inspection = "Before this turn · staged edits not shown.\n\n" + text
+		} else {
+			d.inspection, _ = d.session.Inspect("/desk")
+		}
+	} else if name == "context budget" {
+		d.title = "Context budget"
+		d.inspection = d.budgetReport()
+	} else if name == "trace" {
 		text, err := d.session.Trace()
 		if err != nil {
 			c.notice = err.Error()
@@ -512,7 +597,7 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 		d.inspection = text
 		d.undo = true
 	} else if name == "help" {
-		d.inspection = fmt.Sprintf("Session %s · %s · %s\n\n/login shows sign-in help · /retry reviews a paused request\nBusy: /model and other changes queue locally · /unqueue removes the last\nEnter groups sentences after 2 seconds of quiet · empty Enter sends now\n↑ recalls the last queued text · Ctrl-J newline · Ctrl-C interrupt\nLive: @path Tab completes · @image:path attaches an image · /skill lists skills\n/terminal · Ctrl-] switches focus · local shell\n/split 40 sets chat width to 40%% · /split auto resets\n/manager · private continuity · Ctrl-R attach earlier requests · review before sending\nDrag text then Ctrl-S to save privately · /save last reply\n/board · save ideas, switch focus, share goals or hand off\n/inspect for Agent · /board for Board · /hide hides the panel · Esc returns to chat\nTab command center · drag to copy · /select for native selection · Esc resumes\nEsc normal · i input in focused pane · Space then arrows or hjkl, Enter selects pane\nAgent: i find tools · Board: i private idea · Terminal: i type · Center: i find\nAlt + arrows or hjkl moves focus directly · click pane or tab\nCtrl-U/D half page · q quit · // literal slash\n\n/context shows replay and shell results.\n/context full shows the original history.\n/context restore restores all exchanges, not file edits. /undo previews local text changes.\n\n/sessions opens local history · /fork branches the conversation\n/model · ← → connection · /model ID uses current connection\n/trace inspects the last recorded request\nUse -c to resume a saved session from this directory.", d.session.ID, d.session.Mode, d.session.Runtime)
+		d.inspection = fmt.Sprintf("Session %s · %s · %s\n\n/login shows sign-in help · /retry reviews a paused request\nBusy: /model and other changes queue locally · /unqueue removes the last\nEnter groups sentences after 2 seconds of quiet · empty Enter sends now\n↑ recalls the last queued text · Ctrl-J newline · Ctrl-C interrupt\nLive: @path Tab completes · @image:path attaches an image · /skill lists skills\n/terminal · Ctrl-] switches focus · local shell\n/split 40 sets chat width to 40%% · /split auto resets\n/manager · private continuity · Ctrl-R attach earlier requests · review before sending\nDrag text then Ctrl-S to save privately · /save last reply\n/board · save ideas, switch focus, share goals or hand off\n/inspect for Agent · /board for Board · /lab for results · /usage all for accounts · r checks plans · /hide hides the panel · Esc returns to chat\nTab command center · drag to copy · /select for native selection · Esc resumes\nEsc normal · i input in focused pane · Space then arrows or hjkl, Enter selects pane\nAgent: d toggles details · Board: i private idea · Terminal: i type · Center: i find\nAlt + arrows or hjkl moves focus directly · click pane or tab\nCtrl-U/D half page · q quit · // literal slash\n\n/context shows replay and shell results.\n/context budget shows estimated input composition and history.\n/desk shows the agent’s working note in live shell chats.\n/context full shows the original history.\n/context restore restores all exchanges, not file edits. /undo previews local text changes.\n\n/clear starts a fresh chat · /effort chooses reasoning level · /effort high\n/sessions opens local history · /fork branches the conversation\n/model · ← → connection · /model ID uses current connection\n/trace inspects the last recorded request\nUse -c to resume a saved session from this directory.", d.session.ID, d.session.Mode, d.session.Runtime)
 		if d.build.path != "" {
 			d.inspection = fmt.Sprintf("Manager %s · build %s\nClick a question or press Esc then Enter · /versions · /install · /rollback\n/update resumes the same chat when idle · /unqueue cancels a queued update.\n%s", version, d.build.id(), d.inspection)
 			d.title = "Help"
@@ -520,7 +605,9 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 				d.inspection = "Auto-update · " + d.auto.state + "\n" + d.inspection
 			}
 		}
-		if d.session.CanInspectTeam() {
+		if d.session.Owned() {
+			d.inspection += "\nPinned Actor · Ctrl-b w switches Actors · Ctrl-b d detaches without stopping work. /quit releases the Actor. Relaunch with manager actor open and -c to resume."
+		} else if d.session.CanInspectTeam() {
 			d.inspection += "\n/team NAME allows read-only Actor status after confirmation. /team off disables new reads.\n/connect TEAM ACTOR attaches an MCP Actor · /reply reviews a question · /connect off leaves."
 			if d.team != nil {
 				d.inspection += "\nSelected: " + d.team.Display() + " · " + d.team.ID
@@ -542,6 +629,7 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 		}
 		d.meter = d.session.Meter()
 		if name == "context restore" {
+			d.activity.budget = budgetView{}
 			c.notice = strings.TrimSpace(text)
 			return false
 		}
@@ -554,6 +642,9 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 
 func (d *harnessView) footer(width int) string {
 	t := d.meter
+	if d.session.Connection == "Claude" {
+		return d.contextLine(width)
+	}
 	if t.Input == 0 {
 		return "Context · not measured yet"
 	}
@@ -574,12 +665,13 @@ func (d *harnessView) footer(width int) string {
 func (ch *centerChat) reloadHarness() {
 	ch.clip = ideaClip{}
 	ch.pausedIdea = nil
-	ch.pausedFilter = nil
 	ch.jumpTurn = 0
 	ch.disconnectActor()
 	d := ch.direct
 	d.selectTeam(nil)
+	d.usage = usagePanel{}
 	d.personal = d.session.PersonalManager()
+	d.workStores, d.workDrafts = nil, nil
 	if d.session.ID != "ephemeral" {
 		d.tasks = d.session.TaskStore()
 	}
@@ -600,7 +692,8 @@ func (ch *centerChat) reloadHarness() {
 	ch.scroll = 1 << 20
 	ch.failure = ""
 	d.meter = d.session.Meter()
+	d.resetCache()
 	for _, x := range d.session.History() {
-		ch.turns = append(ch.turns, chatTurn{Prompt: x.Prompt, Reply: x.Answer, updates: publicUpdates(x.Results)})
+		ch.turns = append(ch.turns, chatTurn{boardEvent: x.BoardEvent, Prompt: x.Prompt, Reply: x.Answer, updates: publicUpdates(x.Results)})
 	}
 }

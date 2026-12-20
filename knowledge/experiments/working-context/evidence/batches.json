@@ -1,0 +1,158 @@
+{
+  "model": "gpt-6-luna",
+  "tasks": {
+    "retry": [
+      "Compare the timeout and retry behavior in client.go and fetch.go. Tell me the differences. No edits. Use only cat with exactly one file per tool call. No shell chaining, and no other commands. Multiple tool calls in a response are allowed."
+    ],
+    "eviction": [
+      "Read src/cache.py and tests/test_cache.py. Tell me if the tests cover eviction while a key is being refreshed. Do not edit. Use only cat with exactly one file per tool call. No shell chaining, and no other commands. Multiple tool calls in a response are allowed."
+    ],
+    "price-files": [
+      "Read price.py and test_price.py. Tell me which discount cases are tested and which are not. No edits. Use only cat with exactly one file per tool call. No shell chaining, and no other commands. Multiple tool calls in a response are allowed."
+    ]
+  },
+  "system_sha256": {
+    "M": "83799ba2376715486ad8040d029fd2f93c62ff6886d90180725bbb977bb8f768",
+    "F": "3f36dcb130896c96564e918c2baffba0f2367f2f21044ed99773dfc03733de67",
+    "progress": "09b753398feb13122e8a2b08e3d81a4c478489f8443d6a9851be0fd5e66836be"
+  },
+  "calls": [
+    {
+      "task": "retry",
+      "arm": "M+",
+      "text": "I’ll read the two files separately with `cat` and compare their timeout and retry behavior.",
+      "commands": [
+        "cat client.go"
+      ],
+      "input": 652,
+      "cached": 0,
+      "output": 52
+    },
+    {
+      "task": "retry",
+      "arm": "F-",
+      "text": "",
+      "commands": [
+        "cat client.go"
+      ],
+      "input": 616,
+      "cached": 0,
+      "output": 30
+    },
+    {
+      "task": "retry",
+      "arm": "F+",
+      "text": "I’ll read `client.go` and `fetch.go` separately, then compare their timeout and retry behavior.",
+      "commands": [
+        "cat client.go"
+      ],
+      "input": 782,
+      "cached": 0,
+      "output": 55
+    },
+    {
+      "task": "retry",
+      "arm": "M-",
+      "text": "",
+      "commands": [
+        "cat client.go",
+        "cat fetch.go"
+      ],
+      "input": 486,
+      "cached": 0,
+      "output": 64
+    },
+    {
+      "task": "eviction",
+      "arm": "F-",
+      "text": "",
+      "commands": [
+        "cat src/cache.py",
+        "cat tests/test_cache.py"
+      ],
+      "input": 623,
+      "cached": 0,
+      "output": 67
+    },
+    {
+      "task": "eviction",
+      "arm": "F+",
+      "text": "I’ll read the cache implementation and its tests separately, then check whether they exercise eviction during refresh.",
+      "commands": [
+        "cat src/cache.py"
+      ],
+      "input": 789,
+      "cached": 0,
+      "output": 54
+    },
+    {
+      "task": "eviction",
+      "arm": "M-",
+      "text": "",
+      "commands": [
+        "cat src/cache.py",
+        "cat tests/test_cache.py"
+      ],
+      "input": 493,
+      "cached": 0,
+      "output": 67
+    },
+    {
+      "task": "eviction",
+      "arm": "M+",
+      "text": "I’ll read the implementation and its tests separately, then check whether they exercise eviction during a refresh.",
+      "commands": [
+        "cat src/cache.py",
+        "cat tests/test_cache.py"
+      ],
+      "input": 659,
+      "cached": 0,
+      "output": 94
+    },
+    {
+      "task": "price-files",
+      "arm": "F+",
+      "text": "I’ll read the two requested files separately and compare the implemented discount cases with the tests.",
+      "commands": [
+        "cat price.py"
+      ],
+      "input": 784,
+      "cached": 0,
+      "output": 52
+    },
+    {
+      "task": "price-files",
+      "arm": "M-",
+      "text": "",
+      "commands": [
+        "cat price.py"
+      ],
+      "input": 488,
+      "cached": 0,
+      "output": 26
+    },
+    {
+      "task": "price-files",
+      "arm": "M+",
+      "text": "I’ll read the two requested files separately, then compare the discount logic with the test cases.",
+      "commands": [
+        "cat price.py"
+      ],
+      "input": 654,
+      "cached": 0,
+      "output": 52
+    },
+    {
+      "task": "price-files",
+      "arm": "F-",
+      "text": "",
+      "commands": [
+        "cat price.py",
+        "cat test_price.py"
+      ],
+      "input": 618,
+      "cached": 0,
+      "output": 65
+    }
+  ]
+}

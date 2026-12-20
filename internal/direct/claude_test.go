@@ -2,6 +2,7 @@ package direct
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -76,7 +77,7 @@ func TestClaudeSubscription(t *testing.T) {
 		}
 	}
 	claudeStatus(t, home, validClaude)
-	for _, args := range [][]string{{"--claude", "--chatgpt"}, {"--claude", "--model", "fable"}, {"--claude", "--provider", "anthropic"}, {"--claude", "--trace"}} {
+	for _, args := range [][]string{{"--claude", "--chatgpt"}, {"--claude", "--model", "gpt-6-luna"}, {"--claude", "--model", "claude-x --tools default"}, {"--claude", "--effort", "minimal"}, {"--claude", "--provider", "anthropic"}, {"--claude", "--trace"}} {
 		if err := Run(append(args, "-p", "secret prompt")); err == nil {
 			t.Fatal(args)
 		}
@@ -179,6 +180,101 @@ func TestClaudePauseAndReview(t *testing.T) {
 	}
 }
 
+// Verifies: S2.7.6. A full model ID, an effort level and this turn's images
+// reach the official client; terminal tools follow the user's grant.
+func TestClaudeModelEffortAndImages(t *testing.T) {
+	home := fakeClaude(t)
+	claudeStatus(t, home, validClaude)
+	body := `#!/bin/sh
+set -eu
+case "$*" in *'auth status --json') cat "$HOME/status";exit;; esac
+printf '%s\n' "$*" > "$HOME/args"
+cat > "$HOME/stdin"
+echo '{"type":"system","subtype":"init","session_id":"new","tools":[],"apiKeySource":"none"}'
+echo '{"type":"result","session_id":"new","subtype":"success","stop_reason":"end_turn","is_error":false,"result":"seen","usage":{"input_tokens":1,"output_tokens":1}}'
+`
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", "claude"), []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe, id, err := claudeIdentity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := gohand.Host{Base: exe, Key: id, Model: "claude-opus-5-5", Effort: "high", Images: []string{"data:image/png;base64,aGVsbG8="}}
+	if out, err := runClaude(t.Context(), host, nil, "what is this"); err != nil || out != "seen" {
+		t.Fatal(out, err)
+	}
+	args, _ := os.ReadFile(home + "/args")
+	for _, want := range []string{"--model claude-opus-5-5", "--effort high", "--input-format stream-json"} {
+		if !strings.Contains(string(args), want) {
+			t.Fatal("missing", want, string(args))
+		}
+	}
+	var sent struct {
+		Type    string
+		Message struct {
+			Role    string
+			Content []struct {
+				Type, Text string
+				Source     struct {
+					Type  string
+					Media string `json:"media_type"`
+					Data  string
+				}
+			}
+		}
+	}
+	stdin, _ := os.ReadFile(home + "/stdin")
+	if err := json.Unmarshal(stdin, &sent); err != nil || sent.Type != "user" || sent.Message.Role != "user" || len(sent.Message.Content) != 2 {
+		t.Fatal(string(stdin), err)
+	}
+	text, image := sent.Message.Content[0], sent.Message.Content[1]
+	if text.Type != "text" || !strings.Contains(text.Text, `"current_user_request":"what is this"`) || image.Type != "image" || image.Source.Type != "base64" || image.Source.Media != "image/png" || image.Source.Data != "aGVsbG8=" {
+		t.Fatal(string(stdin))
+	}
+	host.Images, host.Effort = nil, ""
+	if _, err := runClaude(t.Context(), host, nil, "plain"); err != nil {
+		t.Fatal(err)
+	}
+	if args, _ = os.ReadFile(home + "/args"); strings.Contains(string(args), "--effort") {
+		t.Fatal("unrequested flags", string(args))
+	}
+	for _, bad := range []gohand.Host{{Base: exe, Key: id, Model: "gpt-6-luna"}, {Base: exe, Key: id, Model: "sonnet", Effort: "none"}, {Base: exe, Key: id, Model: "sonnet", Images: []string{"https://example.invalid/a.png"}}} {
+		if _, err := runClaude(t.Context(), bad, nil, "no"); err == nil {
+			t.Fatal("accepted", bad.Model, bad.Effort, bad.Images)
+		}
+	}
+	// The picker lists what the client reports, without a prompt, and keeps
+	// the aliases when the client cannot answer.
+	if got := claudeCatalog(t.Context()); !slices.Equal(got, claudeModels) {
+		t.Fatal("no fallback", got)
+	}
+	catalog := `#!/bin/sh
+set -eu
+case "$*" in *'--model'*) exit 16;; esac
+cat > "$HOME/catalog-stdin"
+echo '{"type":"system","subtype":"init"}'
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[{"value":"default","resolvedModel":"claude-opus-5-5"},{"value":"opus","resolvedModel":"claude-opus-5-5"},{"value":"fable","resolvedModel":"claude-fable-5-2"},{"value":"bad alias","resolvedModel":"gpt-6-luna"}]}}}'
+`
+	if err := os.WriteFile(filepath.Join(home, ".local", "bin", "claude"), []byte(catalog), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeCatalog(t.Context()); !slices.Equal(got, []string{"opus", "fable", "claude-opus-5-5", "claude-fable-5-2"}) {
+		t.Fatal("wrong catalog", got)
+	}
+	if sent, _ := os.ReadFile(home + "/catalog-stdin"); !strings.Contains(string(sent), `"subtype":"initialize"`) || strings.Contains(string(sent), `"type":"user"`) {
+		t.Fatal("catalog sent a prompt", string(sent))
+	}
+	terminal := func(gohand.Invocation) (string, error) { return "", nil }
+	for write, want := range map[bool][]string{false: {"mcp__manager__terminal_read"}, true: {"mcp__manager__terminal_read", "mcp__manager__terminal_propose"}} {
+		b := &claudeTools{host: gohand.Host{Terminal: terminal, TerminalWrite: write}}
+		b.server()
+		if !slices.Equal(b.names, want) {
+			t.Fatal("wrong terminal tools", write, b.names)
+		}
+	}
+}
+
 // Verifies: S2.7.6. A tab is inert until selected. A confirmed switch gets
 // neither the old contact grants nor old instructions, tasks or history.
 func TestClaudePickerAndSetup(t *testing.T) {
@@ -197,7 +293,7 @@ func TestClaudePickerAndSetup(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 	claudeStatus(t, home, validClaude)
-	c := &conversation{Harness: &harness.Harness{Context: harness.Context{{Prompt: "other"}}}, interactive: true, live: true, actorStatus: func(context.Context) (string, error) { return "old", nil }, messaging: &ActorMessaging{}, modelID: "model", engine: &engine{base: "http://127.0.0.1:1/v1", key: "gateway", protocol: "openai-chat", state: &engineState{}}}
+	c := &conversation{Harness: &harness.Harness{Context: harness.Context{{Prompt: "other", Answer: "prior reply"}}}, interactive: true, live: true, actorStatus: func(context.Context) (string, error) { return "old", nil }, messaging: &ActorMessaging{}, modelID: "model", engine: &engine{base: "http://127.0.0.1:1/v1", key: "gateway", protocol: "openai-chat", state: &engineState{}}}
 	c.configureSwitch(options{protocol: "openai-chat", shell: true}, c.engine.base, c.engine.key)
 	chat := &Chat{c: c}
 	chat.describeRunner()
@@ -215,7 +311,7 @@ func TestClaudePickerAndSetup(t *testing.T) {
 	if err := chat.SelectModel(target, "sonnet", true); err != nil {
 		t.Fatal(err)
 	}
-	if len(chat.History()) != 0 || c.actorStatus != nil || c.messaging != nil || chat.Connection != "Claude" {
+	if len(chat.History()) != 1 || chat.History()[0].Answer != "prior reply" || c.actorStatus != nil || c.messaging != nil || chat.Connection != "Claude" {
 		t.Fatal("inherited state")
 	}
 	if _, err := os.Stat(home + "/submitted"); !os.IsNotExist(err) {

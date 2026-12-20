@@ -1,0 +1,37 @@
+#!/usr/bin/python3 -I
+import json
+import os
+import socket
+import sys
+
+seconds = None
+args = sys.argv[1:]
+op = args.pop(0) if args else "help"
+if op in ("--help", "-h"):
+    op = "help"
+if op == "start" and args[:1] == ["--"]:
+    args = args[1:]
+if os.getuid() == 65533 and op == "submit":
+    seconds = int(args[0])
+    args = [sys.stdin.read(65537)]
+try:
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(11)
+        s.connect("/tmp/observed/run.sock")
+        s.sendall(
+            (
+                json.dumps(
+                    {"op": op, "args": args, "cwd": os.getcwd(), "seconds": seconds},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            ).encode()
+        )
+        s.shutdown(socket.SHUT_WR)
+        text = s.makefile("r").read(32768)
+    if not text:
+        raise OSError
+    print(text, end="")
+    sys.exit(2 if text.startswith("error:") else 0)
+except OSError:
+    sys.exit("mjob: supervisor unavailable")

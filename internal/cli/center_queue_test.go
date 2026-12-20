@@ -60,7 +60,7 @@ func TestPartnerQueueOverflow(t *testing.T) {
 		if !strings.Contains(got, "last message") || !strings.Contains(got, "Message fixture") || strings.Contains(got, "older message") {
 			t.Fatal(got)
 		}
-		if size[0] >= 80 && (!strings.Contains(got, "2 waiting · …") || !strings.Contains(got, "đọc tiếp") || !strings.Contains(got, "live inspection")) {
+		if size[0] >= 80 && (!strings.Contains(got, "2 waiting · …") || !strings.Contains(got, "đọc tiếp") || !strings.Contains(got, "d Details")) {
 			t.Fatal(got)
 		}
 	}

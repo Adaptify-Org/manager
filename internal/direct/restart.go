@@ -9,6 +9,9 @@ import (
 // have requested a fork, a different model or the latest available session).
 // Credentials remain in the original environment or Manager's own store.
 func (chat *Chat) RestartArgs() ([]string, error) {
+	if chat.Owned() {
+		return nil, errActorPinned
+	}
 	c := chat.c
 	if c == nil || c.session == nil {
 		return nil, errors.New("cannot resume an ephemeral chat")

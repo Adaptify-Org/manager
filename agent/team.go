@@ -162,8 +162,8 @@ func (a Agentfile) EffectiveWorkflow() string {
 func ValidModel(model string) bool { return modelPattern.MatchString(model) }
 
 func (a Agentfile) validate() error {
-	if a.Version != 1 || !a.ModelTask() && !slices.Contains([]string{"echo", "cortexos", "mcp"}, a.Driver) {
-		return errors.New("expected Agentfile version 1 and driver docker-agent, claude-code, codex-cli, cortexos, mcp or echo")
+	if a.Version != 1 || !a.ModelTask() && !slices.Contains([]string{"echo", "cortexos", "mcp", "harness"}, a.Driver) {
+		return errors.New("expected Agentfile version 1 and driver docker-agent, claude-code, codex-cli, cortexos, mcp, harness or echo")
 	}
 	if !a.validModel() {
 		return errors.New("model drivers require a matching provider/model; other drivers cannot set model")
@@ -174,10 +174,10 @@ func (a Agentfile) validate() error {
 	if a.PackRepeats && a.EffectiveWorkflow() != "freehand" {
 		return errors.New("pack_repeats requires the freehand workflow")
 	}
-	if a.Timeout < 0 || a.Timeout > 600 || ((a.Driver == "echo" || a.Driver == "mcp") && a.Timeout != 0) {
+	if a.Timeout < 0 || a.Timeout > 600 || ((a.Driver == "echo" || a.Driver == "mcp" || a.Driver == "harness") && a.Timeout != 0) {
 		return errors.New("timeout_seconds must be between 1 and 600 for a task driver")
 	}
-	if a.ModelTask() || a.Driver == "mcp" {
+	if a.ModelTask() || a.Driver == "mcp" || a.Driver == "harness" {
 		if len(a.Skills) != 0 || slices.Contains(a.Permissions, "skills.read") {
 			return errors.New("model clients only support Manager messaging")
 		}
@@ -207,7 +207,19 @@ func (a Agentfile) validate() error {
 	if slices.Contains(a.MCP["manager"], "shell") && !a.ModelTask() {
 		return errors.New("manager.shell requires a model task")
 	}
-	if slices.Contains(a.MCP["manager"], "inbox") && !a.ModelTask() {
+	// A native harness is launched by the operator. Neither an Agentfile
+	// nor a peer can grant host access, choose a login or wake it.
+	if a.Driver == "harness" {
+		tools := a.MCP["manager"]
+		if !slices.Contains(tools, "inbox") || !slices.Contains(tools, "board") {
+			return errors.New("harness requires manager.board and manager.inbox")
+		}
+		for _, tool := range tools {
+			if !slices.Contains([]string{"list", "request", "board", "inbox"}, tool) {
+				return errors.New("harness allows board, inbox, list and request only")
+			}
+		}
+	} else if slices.Contains(a.MCP["manager"], "inbox") && !a.ModelTask() {
 		return errors.New("manager.inbox requires a model task")
 	}
 	if tools := a.MCP["manager"]; slices.Contains(tools, "board") && !slices.Contains(tools, "inbox") {
@@ -314,6 +326,8 @@ func (c Compose) Validate() error {
 	for _, name := range c.Start {
 		if a, ok := c.Actors[name]; !ok {
 			return fmt.Errorf("cannot start unknown actor %q", name)
+		} else if a.Agent.Driver == "harness" {
+			return fmt.Errorf("use manager actor for %s, remove it from start", name)
 		} else if a.Agent.Driver == "mcp" {
 			return fmt.Errorf("use manager mcp %s from the client, remove it from start", name)
 		} else if a.Agent.Driver != "echo" && a.Agent.Driver != "docker-agent" {

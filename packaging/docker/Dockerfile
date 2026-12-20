@@ -1,7 +1,9 @@
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+COPY third_party/gohand/go.mod third_party/gohand/
+RUN go mod download && go mod verify
+COPY third_party/gohand/ third_party/gohand/
 COPY agent/ agent/
 COPY internal/ internal/
 COPY runtime/ runtime/

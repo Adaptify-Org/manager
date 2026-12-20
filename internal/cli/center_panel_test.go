@@ -20,7 +20,7 @@ func TestPartnerSidePanel(t *testing.T) {
 	ch.updateHarness(harnessEvent{Update: direct.Update{Text: "streamed answer"}})
 	for _, w := range []int{80, 96, 180, 79, 38, 120} {
 		got := screenText(t, c, w, 24)
-		if !strings.Contains(got, "live inspection") || strings.Contains(got, "streamed answer") != (w >= 80) {
+		if !strings.Contains(got, "d Details") || strings.Contains(got, "streamed answer") != (w >= 80) {
 			t.Fatalf("width %d: %s", w, got)
 		}
 	}
@@ -28,7 +28,7 @@ func TestPartnerSidePanel(t *testing.T) {
 	a.draw()
 	press(c, "hidraft text")
 	a.draw()
-	if got := screenText(t, c, 120, 24); !strings.Contains(got, "draft text") || !strings.Contains(got, "streamed answer") || !strings.Contains(got, "live inspection") {
+	if got := screenText(t, c, 120, 24); !strings.Contains(got, "draft text") || !strings.Contains(got, "streamed answer") || !strings.Contains(got, "d Details") {
 		t.Fatal(got)
 	}
 	s.SetSize(60, 22)
@@ -137,7 +137,7 @@ func TestPartnerDockStaysPut(t *testing.T) {
 	check("help")
 	esc()
 	check("back to chat")
-	if !ch.editing || ch.inspect != nil || !strings.Contains(screenText(t, c, 120, 26), "live inspection") {
+	if !ch.editing || ch.inspect != nil || !strings.Contains(screenText(t, c, 120, 26), "d Details") {
 		t.Fatal("live status did not stay docked")
 	}
 	press(c, "/")
@@ -225,7 +225,7 @@ func TestRestorePartnerPanel(t *testing.T) {
 				t.Fatalf("width %d layout %+v", w, layout)
 			}
 			got := screenText(t, a.partner, w, 26)
-			if strings.Contains(got, "live inspection") != (d.panelOpen && !layout.Team && !layout.Tasks) || strings.Contains(got, "Manage board") != (d.panelOpen && (layout.Tasks || layout.Team)) {
+			if strings.Contains(got, "d Details") != (d.panelOpen && !layout.Team && !layout.Tasks) || strings.Contains(got, "Manage board") != (d.panelOpen && (layout.Tasks || layout.Team)) {
 				t.Fatal(got)
 			}
 		}

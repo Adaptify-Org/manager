@@ -1,0 +1,86 @@
+{
+  "request": "transfer-afef54eecbdc",
+  "hash": "26569ae07b04e499f516798d2addde8a291ad72c757544a15d2ea04b9953810c",
+  "seconds": 5.48,
+  "status": "succeeded",
+  "model": "openai/gpt-6.3-astra",
+  "process": "SVC2SXQWSEQ7IQQYMIVLUMWNUN",
+  "answers": {
+    "A": [
+      1,
+      [
+        "b"
+      ]
+    ],
+    "B": [
+      2,
+      [
+        "b",
+        "c"
+      ]
+    ],
+    "C": [
+      0,
+      []
+    ],
+    "D": [
+      1,
+      [
+        "b"
+      ]
+    ],
+    "E": [
+      1,
+      [
+        "a"
+      ]
+    ],
+    "F": [
+      0,
+      []
+    ],
+    "G": [
+      0,
+      []
+    ],
+    "H": [
+      1,
+      [
+        "b",
+        "c"
+      ]
+    ]
+  },
+  "usage": {
+    "running": 0,
+    "no_usage_record": 0,
+    "invalid_counters": 0,
+    "cache_read_runs": 1,
+    "cache_write_runs": 1,
+    "reasoning_runs": 1,
+    "runs": 1,
+    "failed": 0,
+    "delegated": 0,
+    "prompt_bytes": 3413,
+    "system_bytes": 0,
+    "schema_bytes": 0,
+    "role_bytes": 85,
+    "history_bytes": 0,
+    "repeated_prompts": 0,
+    "token_runs": 1,
+    "cost_runs": 0,
+    "tool_reports": 0,
+    "tokens": 5841,
+    "input": 5733,
+    "cache_read": 3200,
+    "cache_write": 0,
+    "output": 108,
+    "reasoning": 39,
+    "average_tokens": 5841,
+    "peak_tokens": 5841,
+    "peak_process": "SVC2SXQWSEQ7IQQYMIVLUMWNUN",
+    "estimated_cost_usd": null,
+    "calls": 0
+  },
+  "incomplete": false
+}

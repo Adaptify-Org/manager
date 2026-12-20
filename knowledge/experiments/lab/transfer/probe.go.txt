@@ -1,0 +1,81 @@
+package main
+
+import (
+	"encoding/json"
+	"manager/internal/inbox"
+	"os"
+	"time"
+)
+
+func must(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func main() {
+	answers := map[string]any{}
+	for _, id := range []string{"A", "B", "C", "D", "E", "F", "G", "H"} {
+		var q inbox.Queue
+		at := func(t int64) time.Time { return time.Unix(t, 0) }
+		send := func(i string, t int64, k, mode, topic string) {
+			_, err := q.Notify(inbox.Message{ID: i, Body: i, Key: k, Mode: mode, Topic: topic}, at(t))
+			must(err)
+		}
+		claim := func() {
+			if q.Claim("p", at(2), false) == "" {
+				panic("no claim")
+			}
+		}
+		if id == "A" || id == "G" || id == "H" {
+			must(q.SetWatch(inbox.Watch{Topic: "files", Count: 2}))
+		}
+		if id == "B" || id == "E" || id == "F" {
+			must(q.SetWatch(inbox.Watch{Topic: "files", AfterSeconds: 12}))
+		}
+		t := int64(13)
+		switch id {
+		case "A":
+			send("a", 1, "", "later", "files")
+			send("b", 2, "", "now", "files")
+			send("c", 3, "", "later", "chat")
+		case "B":
+			send("a", 1, "K", "later", "files")
+			send("b", 10, "K", "later", "files")
+			send("c", 11, "", "later", "files")
+		case "C", "D", "F":
+			send("a", 1, "K", "now", "files")
+			claim()
+			if id == "F" {
+				send("b", 10, "K", "later", "files")
+			} else {
+				send("b", 3, "K", "later", "files")
+				t = 5
+			}
+			q.Reconcile(func(string) string {
+				if id == "D" {
+					return "failed"
+				}
+				return "succeeded"
+			})
+		case "E":
+			send("a", 1, "K", "later", "files")
+			send("b", 10, "K", "later", "chat")
+		case "G":
+			send("a", 1, "", "later", "files")
+			send("b", 1, "", "later", "files")
+			claim()
+			send("c", 3, "", "later", "files")
+		case "H":
+			send("a", 1, "K", "now", "files")
+			send("b", 2, "K", "later", "files")
+			send("c", 3, "", "later", "chat")
+		}
+		s, ms := q.Inspect(at(t), id == "H")
+		ids := []string{}
+		for _, m := range ms {
+			ids = append(ids, m.ID)
+		}
+		answers[id] = []any{s.Ready, ids}
+	}
+	must(json.NewEncoder(os.Stdout).Encode(answers))
+}

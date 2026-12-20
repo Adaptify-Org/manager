@@ -1,0 +1,141 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"manager/internal/board"
+	"os"
+)
+
+type answers map[string]int
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func bit(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+func str(s string) *string { return &s }
+func replay() answers {
+	r := answers{}
+	for _, k := range []string{"A", "B", "C", "D", "E"} {
+		var s board.State
+		w := board.Watch{Scope: "api"}
+		if k == "A" || k == "B" {
+			for i, sc := range []string{"api2", "api", "api/v1", "api/v1/x", "api"} {
+				a := "other"
+				if i == 1 {
+					a = "R"
+				}
+				s.Changes = append(s.Changes, board.Mark{Actor: a, Scope: sc, Kind: "finding"})
+			}
+			s.Sequence = 5
+		} else {
+			a := "other"
+			if k == "C" {
+				a = "R"
+			}
+			s.Sequence = 130
+			for range 128 {
+				s.Changes = append(s.Changes, board.Mark{Actor: a, Scope: "api", Kind: "finding"})
+			}
+		}
+		calls := 0
+		s.Replay("R", &w, func(m board.Mark) bool { calls++; return k == "A" || k == "C" || (k == "D" && calls == 1) })
+		if k == "A" || k == "C" {
+			r[k] = calls
+		} else {
+			r[k] = int(w.Cursor)
+		}
+	}
+	for k, sc := range map[string]string{"F": "api", "G": ""} {
+		s := board.State{Sequence: 7, Changes: make([]board.Mark, 7)}
+		w := board.Watch{Scope: "api", Cursor: 2}
+		_, err := s.Inspect("", &w, board.Input{Watch: &sc})
+		must(err)
+		r[k] = int(w.Cursor)
+	}
+	s := board.State{Notes: []board.Mark{{Kind: "finding", Scope: "api"}}}
+	v, err := s.Inspect("", &board.Watch{}, board.Input{})
+	must(err)
+	v.Notes[0] = board.Mark{}
+	r["H"] = bit(s.Notes[0].Kind == "")
+	return r
+}
+func mark(p, a, r, sc string) board.Mark {
+	return board.Mark{Kind: "claim", ProcessID: p, Actor: a, RunnerID: r, Scope: sc}
+}
+func needs() answers {
+	out := answers{}
+	for _, k := range []string{"A", "B", "C", "D", "E", "F", "G", "H"} {
+		s := board.State{Claims: []board.Mark{mark("Q", "ask", "1", "api"), mark("Q2", "ask", "1", "api"), mark("Q3", "ask", "2", "api"), mark("B", "help", "1", "docs"), mark("B2", "help", "1", "other")}}
+		request := board.Input{Need: str("check")}
+		q, err := s.Publish("Q", request)
+		must(err)
+		answer := func(text string) board.Input { return board.Input{Answer: &board.Answer{ID: q.NeedID, Text: text}} }
+		resolve := board.Input{Resolve: &q.NeedID}
+		if k == "A" || k == "B" || k == "C" || k == "G" || k == "H" {
+			a, e := s.Publish("B", answer("response"))
+			must(e)
+			if k == "G" {
+				out[k] = bit(a.Scope == "api")
+			}
+		}
+		switch k {
+		case "A", "B":
+			before := s.Sequence
+			_, err = s.Publish("Q2", resolve)
+			must(err)
+			if k == "A" {
+				out[k] = len(s.Notes)
+			} else {
+				out[k] = int(s.Sequence - before)
+			}
+		case "C", "H":
+			if k == "C" {
+				for i := range 130 {
+					_, err = s.Publish("Q", board.Input{Finding: str(fmt.Sprint(i))})
+					must(err)
+				}
+			} else {
+				_, err = s.Publish("B2", answer("response"))
+				must(err)
+			}
+			out[k] = 0
+			for _, a := range s.Needs {
+				if a.Kind == "answer" && a.NeedID == q.NeedID {
+					out[k]++
+				}
+			}
+		case "D":
+			for i := range 7 {
+				_, err = s.Publish("Q", board.Input{Need: str(fmt.Sprint(i))})
+				must(err)
+			}
+			_, err = s.Publish("Q2", request)
+			out[k] = bit(err == nil)
+		case "E":
+			_, err = s.Publish("Q3", resolve)
+			out[k] = bit(err == nil)
+		case "F":
+			_, err = s.Operator("", answer("operator"))
+			must(err)
+			for i := range 4 {
+				_, err = s.Publish("B", answer(fmt.Sprint(i)))
+				if err != nil && err.Error() != "answers_full" {
+					panic(err)
+				}
+				out[k] += bit(err == nil)
+			}
+		}
+	}
+	return out
+}
+func main() {
+	must(json.NewEncoder(os.Stdout).Encode(map[string]answers{"replay": replay(), "needs": needs()}))
+}

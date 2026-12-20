@@ -1,0 +1,9 @@
+Predict Manager inbox delivery for eight independent traces. Each starts with an empty queue. Times are integer seconds. Default mode later, default topic files, default watch manual. All IDs are fresh. A letter is the message ID. Only messages tagged K have a replacement key, identical across their trace. Claim means automatic claim by one process. Failed/succeeded means reconcile that process. Final inspect is automatic except H. No other events. Return ONLY a JSON object keyed A through H; each value is [Ready count, ordered array of IDs returned by final Inspect], e.g. [1,["z"]].
+A. Watch files count 2; a later, b now, c later topic chat. Inspect.
+B. Watch files after 12s; a K at 1, b K at 10, c at 11. Inspect at 13.
+C. a K now at 1; claim at 2; b K at 3; succeeded at 4. Inspect at 5.
+D. Same as C except failed at 4.
+E. Watch files after 12s; a K at 1, b K topic chat at 10. Inspect at 13.
+F. Watch files after 12s; a K now at 1; claim at 2; b K at 10; succeeded at 11. Inspect at 13.
+G. Watch files count 2; a, b; claim; c; inspect while the process still runs.
+H. Watch files count 2; a K now, b K later, c later topic chat; manual inspect (all=true).

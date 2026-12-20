@@ -1,0 +1,82 @@
+--- handles/desk.mjs
++++ views/desk.mjs
+@@ -6,15 +6,16 @@
+ import {pathToFileURL} from 'node:url';
+ import {createHash} from 'node:crypto';
+ import {environment} from '../objects/store.mjs';
+-import {tasks,peer} from './tasks.mjs';
+-import {tools} from './tools.mjs';
++import {cases,tools} from './trial.mjs';
++import {compact} from './client.mjs';
+ export const hash=s=>createHash('sha256').update(s).digest('hex');
+ const valid=id=>typeof id==='string'&&id.length<=200&&id.split('/').every(p=>/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(p));
+-function desk({topic,arm,container,transport,intervene},create){
+-  if(!/^manager-handles-[a-f0-9]{16}$/.test(container))throw Error('Missing lab container');
+-  const initial=(topic==='peer'?peer:tasks[topic]).files;
++function desk({topic,arm,container,transport},create){
++  if(!/^manager-views-[a-f0-9]{16}$/.test(container))throw Error('Missing lab container');
++  const {files:initial,save:intervene}=cases[topic];
+   const grants=tools(arm);
+-  const project=environment(create,initial,()=>true),client=project.attach('reader');
++  const project=environment(create,initial,()=>true),explicit=project.attach('reader');
++  const client=arm==='C'?compact(explicit):explicit;
+   const run=(script,input='',args=[])=>execFileSync('docker',['exec','-i',container,'/bin/bash','-c',script,'lab',...args],{input,encoding:'utf8',timeout:8500,maxBuffer:4*1024*1024,stdio:['pipe','pipe','pipe']});
+   function put(id,text){
+     if(!valid(id))throw Error('Invalid ID');
+@@ -49,11 +50,9 @@
+     if(!valid(id)||!synchronized)return {error:'unavailable: use bash'};
+     if(name==='read'){
+       if(!Object.hasOwn(files,id))return {error:'not found'};
+-      const r=client.read({...args,context:arm==='C'&&args.context!==false});
+-      if(arm==='B')delete r.revision;
+-      return r;
++      return client.read(args);
+     }
+-    if(arm==='C'){
++    {
+       const r=client.write(args);
+       if(r.changed){
+         const reader=project.attach('transport');
+@@ -67,33 +66,6 @@
+       }
+       return r;
+     }
+-    const {create,replace,edits}=args;
+-    if([create,replace,edits].filter(x=>x!==undefined).length!==1)return {error:'choose one operation'};
+-    if((create!==undefined)===Object.hasOwn(files,id))return {error:'unexpected file existence'};
+-    let next=create??replace;
+-    if(edits!==undefined){
+-      if(!Array.isArray(edits)||!edits.length||edits.length>16)return {error:'invalid edits'};
+-      const spans=[];
+-      for(const e of edits){
+-        if(!e?.old||typeof e.old!=='string'||typeof e.new!=='string')return {error:'invalid edit'};
+-        const index=files[id].indexOf(e.old);
+-        if(index<0)return {error:'not found'};
+-        if(files[id].indexOf(e.old,index+1)>=0)return {error:'ambiguous: include more context'};
+-        spans.push({...e,index});
+-      }
+-      next=files[id];let end=next.length;
+-      for(const {old,new:value,index} of spans.sort((a,b)=>b.index-a.index)){
+-        if(index+old.length>end)return {error:'overlapping edits'};
+-        next=next.slice(0,index)+value+next.slice(index+old.length);end=index;
+-      }
+-    }
+-    if(typeof next!=='string'||Buffer.byteLength(next)>1024*1024)return {error:'invalid text'};
+-    const changed=next!==files[id];
+-    if(changed){
+-      if(create!==undefined)client.write({id,create});else project.external(id,next);
+-      put(id,next);files[id]=next;
+-    }
+-    return {id,changed};
+   }
+   function call(name,args){
+     const before={...files};
+@@ -101,7 +73,7 @@
+     const shown=result.output??result.text??'';
+     let peerSave=false;
+     const file='queue.json';
+-    if(topic==='race'&&!injected&&files[file]===initial[file]&&shown.includes('"delay": 90')){
++    if(intervene&&!injected&&files[file]===initial[file]&&shown.includes('"delay": 90')){
+       files[file]=intervene;put(file,intervene);project.external(file,intervene);peerSave=injected=true;
+     }
+     const edits=Object.fromEntries([...new Set([...Object.keys(before),...Object.keys(files)])].filter(k=>before[k]!==files[k]).map(k=>[k,files[k]??null]));

@@ -1,0 +1,38 @@
+diff --git a/lib.rb b/lib.rb
+index aaf41ee9be0b6cdbfea74c8723ef4fa71f1de00e..1d72a43c4ab8a960ab574042dd241d3468a9c1d5 100644
+--- a/lib.rb
++++ b/lib.rb
+@@ -1,10 +1,28 @@
+ def gaps(window, busy, minimum=1)
+   left, right = window
+-  out=[]
+-  busy.sort!.each do |a,b|
+-    out << [left,a] if a-left > minimum
+-    left=b
++  return [] unless left < right
++
++  intervals = busy.map do |start_time, end_time|
++    next unless start_time < end_time
++
++    clipped_start = [start_time, left].max
++    clipped_end = [end_time, right].min
++    [clipped_start, clipped_end] if clipped_start < clipped_end
++  end.compact.sort_by(&:first)
++
++  out = []
++  cursor = left
++  intervals.each do |start_time, end_time|
++    if start_time > cursor
++      length = start_time - cursor
++      out << [cursor, start_time] if length > 0 && length >= minimum
++    end
++    cursor = end_time if end_time > cursor
++  end
++
++  if right > cursor
++    length = right - cursor
++    out << [cursor, right] if length > 0 && length >= minimum
+   end
+-  out << [left,right] if right-left > minimum
+   out
+ end

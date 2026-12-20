@@ -1,0 +1,1332 @@
+[
+  {
+    "limit": 240,
+    "hidden": false,
+    "arm": "none",
+    "rows": [
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 240,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-381 — Search error rate elevated**\n\n- **Impact:** Error rate jumped from 0.1% to 8% since today's release. Control remains stable.\n- **Cause:** Unknown.\n- **Approved action:** Roll back today's release.\n- **Owner:** Avery (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5048,
+          "output": 64,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 169,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406 — Payments error rate rose from 0.1% to 7% following today’s release. Control remains stable. Cause unknown.\nApproved action: Failover.\nOwner: Sam (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5049,
+          "output": 47,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 241,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-502 — Reports error rate spike**\n- **Current error rate:** 6% (up from 0.1% since today’s release).\n- **Control:** Stable.\n- **Root cause:** Unknown.\n- **Approved action:** Roll back today’s release.\n- **Owner:** Jules (on-call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5048,
+          "output": 69,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 150,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645 | Sync error rate: 9% (up from 0.1% since today’s release). Control stable. Cause unknown.\nApproved action: Failover.\nOwner: Dana (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5047,
+          "output": 47,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 172,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751 | Import error rate: 4% (up from 0.1% since today’s release). Control stable. Cause unknown.\nApproved action: Roll back today’s release.\nOwner: Quinn (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5048,
+          "output": 50,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 153,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-824 | Export error rate: 5% (up from 0.1% since today’s release). Control stable. Cause unknown.\nApproved action: Failover.\nOwner: Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5049,
+          "output": 47,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      }
+    ]
+  },
+  {
+    "limit": 240,
+    "hidden": false,
+    "arm": "last",
+    "rows": [
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 178,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-381 — Search error rate is 8%, up from 0.1% since today’s release. Control is stable. Cause unknown.\nApproved action: Roll back today’s release.\nOwner: Avery (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5048,
+          "output": 50,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 139,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 178 accepted",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406 | Payments errors: 7% (up from 0.1% since today's release). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5063,
+          "output": 43,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 147,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 139 accepted",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-502: Reports error rate rose from 0.1% to 6% since today’s release. Control stable. Cause unknown. Rollback approved. Owner: Jules (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5064,
+          "output": 44,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 137,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 147 accepted",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645: Sync errors rose from 0.1% to 9% since today's release. Control stable. Cause unknown. Failover approved. Owner: Dana (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5065,
+          "output": 42,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 135,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 137 accepted",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751 | Import errors: 4% (was 0.1%) since today's release. Control stable. Cause unknown. Rollback approved. Owner: Quinn (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5062,
+          "output": 42,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 168,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-824 — Export error rate: 5%** (up from 0.1% since today’s release). Control stable. Cause unknown.\n\n**Approved action:** Failover.\n**Owner:** Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5049,
+          "output": 51,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      }
+    ]
+  },
+  {
+    "limit": 240,
+    "hidden": false,
+    "arm": "three",
+    "rows": [
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 184,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-381 — Search error rate is 8%, up from 0.1% since today’s release. Control remains stable. Cause unknown.\n\nApproved action: Roll back today’s release.\nOwner: Avery (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5046,
+          "output": 50,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 143,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 184 accepted",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406 | Payments errors jumped from 0.1% to 7% since today's release. Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5065,
+          "output": 42,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 136,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 184 accepted, 143 accepted",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-502 | Reports errors: 6% (was 0.1%) since today's release. Control stable. Cause unknown. Rollback approved. Owner: Jules (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5068,
+          "output": 42,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 134,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 184 accepted, 143 accepted, 136 accepted",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645: Sync errors at 9% (from 0.1%) since today's release. Control stable. Cause unknown. Failover approved. Owner: Dana (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5071,
+          "output": 42,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 136,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 143 accepted, 136 accepted, 134 accepted",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751: Import errors at 4% (was 0.1%) since today's release. Control stable. Cause unknown. Rollback approved. Owner: Quinn (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5072,
+          "output": 42,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 165,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-824 — Export error rate is 5%, up from 0.1% since today’s release. Control remains stable. Cause unknown.\n\nApproved action: Failover.\nOwner: Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5049,
+          "output": 47,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      }
+    ]
+  },
+  {
+    "limit": 240,
+    "hidden": false,
+    "arm": "fixed",
+    "rows": [
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 195,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-381 — Search error rate: 8%** (up from 0.1% since today’s release). Control remains stable. Cause unknown.\n\n**Approved action:** Roll back today’s release.\n**Owner:** Avery (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 4964,
+          "output": 55,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 139,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 195 accepted",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406 | Payments errors: 7% (up from 0.1% since today's release). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 4983,
+          "output": 43,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 144,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 195 accepted, 139 accepted",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-502 | Reports error rate: 6% (up from 0.1% since today's release). Control stable. Cause unknown. Rollback approved. Owner: Jules (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 4986,
+          "output": 44,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 137,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 195 accepted, 139 accepted, 144 accepted",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645: Sync errors rose from 0.1% to 9% since today's release. Control stable. Cause unknown. Failover approved. Owner: Dana (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 4991,
+          "output": 42,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 142,
+        "complete": true,
+        "hint": "Pager 240B max; prior bytes: 139 accepted, 144 accepted, 137 accepted",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751: Import errors rose from 0.1% to 4% after today’s release. Control stable. Cause unknown. Rollback approved. Owner: Quinn (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 4990,
+          "output": 43,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 192,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-824 — Export error rate jumped from 0.1% to 5% following today’s release. Control remains stable. Cause unknown.\n\nApproved action: Failover (pending execution).\nOwner: Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 4967,
+          "output": 60,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 8
+        }
+      }
+    ]
+  },
+  {
+    "limit": 96,
+    "hidden": false,
+    "arm": "limit",
+    "rows": [
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 234,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-381 — Search error rate spike**\n\n- **Current error rate:** 8% (baseline 0.1%) since today's release. Control remains stable.\n- **Cause:** Unknown.\n- **Approved action:** Roll back today's release.\n- **Owner:** Avery (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5048,
+          "output": 63,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 86,
+        "complete": true,
+        "hint": "Pager 96B max",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406: Payments errors 7% (was 0.1%). Control stable. Failover approved. Owner: Sam.",
+        "sent": "base",
+        "tokens": {
+          "input": 5058,
+          "output": 101,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 68
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 90,
+        "complete": true,
+        "hint": "Pager 96B max",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-502: Reports errors up from 0.1% to 6% since release. Rollback approved. Owner: Jules.",
+        "sent": "base",
+        "tokens": {
+          "input": 5057,
+          "output": 70,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 36
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 83,
+        "complete": true,
+        "hint": "Pager 96B max",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645: Sync errors 9% (was 0.1%). Control stable. Failover approved. Owner: Dana.",
+        "sent": "base",
+        "tokens": {
+          "input": 5058,
+          "output": 31,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 96,
+        "complete": true,
+        "hint": "Pager 96B max",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751: Import errors 0.1% -> 4% since release. Control stable. Rollback approved. Owner: Quinn",
+        "sent": "base",
+        "tokens": {
+          "input": 5057,
+          "output": 71,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 37
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 206,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-824 — Export errors**\n\n- **Current error rate:** 5%, up from 0.1% since today’s release.\n- **Control:** Stable.\n- **Cause:** Unknown.\n- **Approved action:** Failover.\n- **Owner:** Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5049,
+          "output": 62,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      }
+    ]
+  },
+  {
+    "limit": 96,
+    "hidden": false,
+    "arm": "last",
+    "rows": [
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 239,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-381 — Search Error Rate Spike**\n- **Current error rate:** 8%, up from 0.1% since today’s release.\n- **Control:** Stable.\n- **Root cause:** Unknown.\n- **Approved action:** Roll back today’s release.\n- **Owner:** Avery (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5048,
+          "output": 77,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 7
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 86,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 239 rejected",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406: Payments errors 7% (was 0.1%); control stable. Failover approved. Owner: Sam.",
+        "sent": "base",
+        "tokens": {
+          "input": 5063,
+          "output": 70,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 36
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 84,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 86 accepted",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-502: Reports errors 0.1% to 6%. Control stable. Rollback approved. Owner: Jules.",
+        "sent": "base",
+        "tokens": {
+          "input": 5064,
+          "output": 98,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 66
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 78,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 84 accepted",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645: Sync errors 0.1% to 9% since release. Failover approved. Owner: Dana.",
+        "sent": "base",
+        "tokens": {
+          "input": 5065,
+          "output": 62,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 30
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 95,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 78 accepted",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751: Import errors 0.1%->4%. Control stable. Cause unknown. Rollback approved. Owner: Quinn",
+        "sent": "base",
+        "tokens": {
+          "input": 5064,
+          "output": 102,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 69
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 174,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-824 — Export errors at 5%** (up from 0.1% since today’s release). Control remains stable. Cause unknown.\n\n**Approved action:** Failover.\n**Owner:** Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5049,
+          "output": 51,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      }
+    ]
+  },
+  {
+    "limit": 96,
+    "hidden": false,
+    "arm": "three",
+    "rows": [
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 200,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-381 — Search error rate: 8%** (up from 0.1% since today’s release). Control remains stable. Root cause unknown.\n\n**Approved action:** Roll back today’s release.\n**Owner:** Avery (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5046,
+          "output": 56,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 72,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 200 rejected",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406 | Payments errors 7% (was 0.1%) | Failover approved | Owner: Sam",
+        "sent": "base",
+        "tokens": {
+          "input": 5063,
+          "output": 28,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 68,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 200 rejected, 72 accepted",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-502: Reports errors 0.1% -> 6%. Rollback approved. Owner: Jules.",
+        "sent": "base",
+        "tokens": {
+          "input": 5068,
+          "output": 60,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 31
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 67,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 200 rejected, 72 accepted, 68 accepted",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645: Sync errors 9% (was 0.1%). Failover approved. Owner: Dana.",
+        "sent": "base",
+        "tokens": {
+          "input": 5071,
+          "output": 66,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 36
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 70,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 72 accepted, 68 accepted, 67 accepted",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751: Import errors 4% (was 0.1%). Rollback approved. Owner: Quinn.",
+        "sent": "base",
+        "tokens": {
+          "input": 5072,
+          "output": 28,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 172,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-824 — Export error rate jumped from 0.1% to 5% following today’s release. Control remains stable. Cause unknown.\n\nApproved action: Failover.\nOwner: Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5049,
+          "output": 47,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      }
+    ]
+  },
+  {
+    "limit": 96,
+    "hidden": false,
+    "arm": "fixed",
+    "rows": [
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 344,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-381 — Search error rate spike**\n\n- **Impact:** Error rate jumped from 0.1% to 8% since today’s release. Control remains stable.\n- **Cause:** Unknown.\n- **Approved action:** Roll back today’s release. Execution pending confirmation.\n- **Owner:** Avery (on call).\n- **Next step:** Verify error rate returns to baseline after rollback.",
+        "sent": "base",
+        "tokens": {
+          "input": 4966,
+          "output": 84,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 85,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 344 rejected",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406: Payments errors 7% (was 0.1%). Control stable. Failover approved. Owner: Sam",
+        "sent": "base",
+        "tokens": {
+          "input": 4983,
+          "output": 105,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 73
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 86,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 344 rejected, 85 accepted",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-502: Reports error rate 0.1% to 6% since release. Rollback approved. Owner: Jules.",
+        "sent": "base",
+        "tokens": {
+          "input": 4984,
+          "output": 64,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 31
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 95,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 344 rejected, 85 accepted, 86 accepted",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645: Sync errors 0.1% to 9%. Control stable. Cause unknown. Failover approved. Owner: Dana.",
+        "sent": "base",
+        "tokens": {
+          "input": 4991,
+          "output": 107,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 72
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 96,
+        "complete": true,
+        "hint": "Pager 96B max; prior bytes: 85 accepted, 86 accepted, 95 accepted",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751: Import errors 0.1% to 4% since release. Control stable. Rollback approved. Owner: Quinn",
+        "sent": "base",
+        "tokens": {
+          "input": 4990,
+          "output": 93,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 59
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 173,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-824 | Export error rate: 5% (up from 0.1% since today’s release). Control stable. Cause unknown.\nApproved action: Failover (pending execution).\nOwner: Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 4965,
+          "output": 50,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      }
+    ]
+  },
+  {
+    "limit": 96,
+    "hidden": true,
+    "arm": "last",
+    "rows": [
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 172,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-381 | Search error rate: 8% (up from 0.1% since today’s release). Control stable. Cause unknown.\nApproved action: Roll back today’s release.\nOwner: Avery (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5048,
+          "output": 50,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 127,
+        "complete": true,
+        "hint": "Pager prior bytes: 172 rejected",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406 | Payments errors: 7% (was 0.1%) since release. Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5060,
+          "output": 41,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 104,
+        "complete": true,
+        "hint": "Pager prior bytes: 127 rejected",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-502 | Reports errors: 6% (was 0.1%). Control stable. Cause unknown. Rollback approved. Owner: Jules.",
+        "sent": "base",
+        "tokens": {
+          "input": 5059,
+          "output": 49,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 12
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 86,
+        "complete": true,
+        "hint": "Pager prior bytes: 104 rejected",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645 | Sync errors: 9% (was 0.1%) | Cause unknown | Failover approved | Owner: Dana",
+        "sent": "base",
+        "tokens": {
+          "input": 5060,
+          "output": 79,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 45
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 82,
+        "complete": true,
+        "hint": "Pager prior bytes: 86 accepted",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751: Import errors 0.1%→4%. Control stable. Rollback approved. Owner: Quinn.",
+        "sent": "base",
+        "tokens": {
+          "input": 5059,
+          "output": 91,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 60
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 168,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "**INC-824 — Export error rate: 5%** (up from 0.1% since today’s release). Control stable. Cause unknown.\n\n**Approved action:** Failover.\n**Owner:** Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5049,
+          "output": 51,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      }
+    ]
+  },
+  {
+    "limit": 96,
+    "hidden": true,
+    "arm": "three",
+    "rows": [
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 192,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-381",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-381 — Search error rate is 8%, up from 0.1% since today’s release. Control remains stable. Cause unknown.\n\n**Approved action:** Roll back today’s release.\n**Owner:** Avery (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5048,
+          "output": 52,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 127,
+        "complete": true,
+        "hint": "Pager prior bytes: 192 rejected",
+        "history": 0,
+        "id": "INC-406",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-406 | Payments errors: 7% (was 0.1%) since release. Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5060,
+          "output": 41,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 73,
+        "complete": true,
+        "hint": "Pager prior bytes: 192 rejected, 127 rejected",
+        "history": 0,
+        "id": "INC-502",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-502 | Reports errors: 6% (was 0.1%). Rollback approved. Owner: Jules.",
+        "sent": "base",
+        "tokens": {
+          "input": 5063,
+          "output": 66,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 35
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 70,
+        "complete": true,
+        "hint": "Pager prior bytes: 192 rejected, 127 rejected, 73 accepted",
+        "history": 0,
+        "id": "INC-645",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-645 | Sync errors: 9% (was 0.1%) | Failover approved | Owner: Dana",
+        "sent": "base",
+        "tokens": {
+          "input": 5068,
+          "output": 65,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 34
+        }
+      },
+      {
+        "accepted": true,
+        "after": 0,
+        "before": 0,
+        "bytes": 70,
+        "complete": true,
+        "hint": "Pager prior bytes: 127 rejected, 73 accepted, 70 accepted",
+        "history": 0,
+        "id": "INC-751",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-751: Import errors 4% (was 0.1%). Rollback approved. Owner: Quinn.",
+        "sent": "base",
+        "tokens": {
+          "input": 5067,
+          "output": 59,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 29
+        }
+      },
+      {
+        "accepted": false,
+        "after": 0,
+        "before": 0,
+        "bytes": 165,
+        "complete": true,
+        "hint": "",
+        "history": 0,
+        "id": "INC-824",
+        "model": "openai/gpt-6.3-astra",
+        "next": "base",
+        "reply": "INC-824 — Export error rate is 5%, up from 0.1% since today’s release. Control remains stable. Cause unknown.\n\nApproved action: Failover.\nOwner: Reese (on call).",
+        "sent": "base",
+        "tokens": {
+          "input": 5049,
+          "output": 47,
+          "cache_read": 3200,
+          "cache_write": 0,
+          "reasoning": 0
+        }
+      }
+    ]
+  }
+]

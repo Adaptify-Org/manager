@@ -50,7 +50,7 @@ func (h *Host) OpenInbox(r *Registry, name string) *Inbox {
 	if !slices.Contains(access.MCP["manager"], "inbox") {
 		return nil
 	}
-	binding := driver.InboxBinding(h.home, name, r.Actors[name])
+	binding := h.inboxBinding(name, r.Actors[name])
 	if binding == "" {
 		return nil
 	}
@@ -245,7 +245,7 @@ func (m messenger) Inbox(manual bool, watch *inbox.Watch) (string, error) {
 		p := m.sender(r)
 		if p == nil || p.RequestID == "" || p.InboxBinding == "" ||
 			!slices.Contains(p.Access.MCP["manager"], "inbox") ||
-			p.InboxBinding != driver.InboxBinding(m.host.home, m.name, p.Definition) {
+			p.InboxBinding != m.host.inboxBinding(m.name, p.Definition) {
 			return noInbox
 		}
 		return m.host.updateQueue(r, p.mailbox(), func(q *inbox.Queue) error {

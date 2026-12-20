@@ -30,17 +30,23 @@ func ValidScope(scope string) bool {
 }
 
 // Mark attributes activity to its Process or the local operator (@user).
+// GoalRevision is the goal intent a goal-linked record was made under. A
+// record keeps it when the goal is later revised; it is never relabelled.
 type Mark struct {
-	GoalID    string    `json:"goal_id,omitempty"`
-	Parent    string    `json:"parent,omitempty"`
-	Kind      string    `json:"kind"`
-	Scope     string    `json:"scope"`
-	Actor     string    `json:"actor"`
-	ProcessID string    `json:"process_id,omitempty"`
-	NeedID    string    `json:"need_id,omitempty"`
-	RunnerID  string    `json:"runner_id,omitempty"`
-	At        time.Time `json:"at"`
-	Text      string    `json:"text,omitempty"`
+	To           string    `json:"to,omitempty"` // addressed need; still shared on this Board
+	GoalID       string    `json:"goal_id,omitempty"`
+	GoalRevision int       `json:"goal_revision,omitempty"`
+	Parent       string    `json:"parent,omitempty"`
+	Kind         string    `json:"kind"`
+	Scope        string    `json:"scope"`
+	Actor        string    `json:"actor"`
+	ProcessID    string    `json:"process_id,omitempty"`
+	NeedID       string    `json:"need_id,omitempty"`
+	RunnerID     string    `json:"runner_id,omitempty"`
+	At           time.Time `json:"at"`
+	Text         string    `json:"text,omitempty"`
+	Submission   string    `json:"submission,omitempty"`   // operator confirmation ID, see SubmitWork
+	Registration uint64    `json:"registration,omitempty"` // runtime-supplied, opaque to the board
 }
 
 // Notification renders an untrusted board event for a subscriber's inbox.
@@ -49,6 +55,9 @@ func (m Mark) Notification() string {
 		return "Board changes exceeded the replay window. Read the current board."
 	}
 	body := fmt.Sprintf("%s %s %s", m.Kind, m.Scope, m.Actor)
+	if m.To != "" {
+		body += " → " + m.To
+	}
 	if m.ProcessID != "" {
 		body += " (" + m.ProcessID + ")"
 	}
@@ -94,12 +103,45 @@ func Read(path string) (*State, error) {
 		uint64(len(s.Changes)) != min(s.Sequence, maxChanges) {
 		return nil, errors.New("board_unavailable")
 	}
-	for _, g := range s.Goals {
-		if g.Holder != nil || len(g.Evidence) > maxEvidence || g.GoalID == "" || !ValidScope(g.Scope) || !validText(g.Text) || g.State != "open" && g.State != "parked" && g.State != "done" {
+	for i := range s.Goals {
+		g := &s.Goals[i]
+		if g.Holder != nil || len(g.Evidence) > maxEvidence || g.GoalID == "" || !ValidScope(g.Scope) || !validText(g.Text) || g.State != "open" && g.State != "parked" && g.State != "done" ||
+			!legacyRevision(&g.Mark) || g.GoalRevision != len(g.Prior)+1 || !validPrior(*g) {
 			return nil, errors.New("board_unavailable")
 		}
+		if !validJournal(g) {
+			return nil, errors.New("board_unavailable")
+		}
+		for j := range g.Evidence {
+			e := &g.Evidence[j]
+			if !legacyRevision(e) || e.GoalID != g.GoalID || e.GoalRevision > g.GoalRevision {
+				return nil, errors.New("board_unavailable")
+			}
+		}
+	}
+	for _, marks := range [][]Mark{s.Claims, s.Reservations, s.Notes, s.Needs, s.Changes} {
+		for i := range marks {
+			if !legacyRevision(&marks[i]) {
+				return nil, errors.New("board_unavailable")
+			}
+		}
+	}
+	if !s.validThreads() {
+		return nil, errors.New("board_unavailable")
 	}
 	return s, nil
+}
+
+// legacyRevision reads a goal-linked record written before revisions existed
+// as the first intent. It never links a record that had no goal.
+func legacyRevision(m *Mark) bool {
+	if m.GoalID == "" {
+		return m.GoalRevision == 0
+	}
+	if m.GoalRevision == 0 {
+		m.GoalRevision = 1
+	}
+	return m.GoalRevision > 0 && m.GoalRevision <= maxPrior+1
 }
 
 // Start reserves an advisory claim. A missing registry commit discards it
@@ -111,6 +153,8 @@ func (s *State) Start(m Mark) error {
 	if len(s.Claims) >= maxClaims {
 		return errors.New("board_full")
 	}
+	// Only take links a claim to a goal.
+	m.GoalID, m.GoalRevision = "", 0
 	s.Claims = append(s.Claims, m)
 	return nil
 }
@@ -171,18 +215,19 @@ func (s *State) Reconcile(status func(string) (string, time.Time)) bool {
 
 // Input gives an Actor no way to choose the writer, recipient or workspace.
 type Input struct {
-	Goal    *Proposal `json:"goal,omitempty"`
-	Take    *string   `json:"take,omitempty"`
-	Drop    *string   `json:"drop,omitempty"`
-	Finding *string   `json:"finding,omitempty"`
-	Need    *string   `json:"need,omitempty"`
-	Answer  *Answer   `json:"answer,omitempty"`
-	Resolve *string   `json:"resolve,omitempty"`
-	Trail   *string   `json:"trail,omitempty"`
-	Watch   *string   `json:"watch,omitempty"`
-	Focus   *string   `json:"focus,omitempty"`
-	Reserve *string   `json:"reserve,omitempty"`
-	Release *string   `json:"release,omitempty"`
+	Invite  *Invitation `json:"invite,omitempty"`
+	Goal    *Proposal   `json:"goal,omitempty"`
+	Take    *string     `json:"take,omitempty"`
+	Drop    *string     `json:"drop,omitempty"`
+	Finding *string     `json:"finding,omitempty"`
+	Need    *string     `json:"need,omitempty"`
+	Answer  *Answer     `json:"answer,omitempty"`
+	Resolve *string     `json:"resolve,omitempty"`
+	Trail   *string     `json:"trail,omitempty"`
+	Watch   *string     `json:"watch,omitempty"`
+	Focus   *string     `json:"focus,omitempty"`
+	Reserve *string     `json:"reserve,omitempty"`
+	Release *string     `json:"release,omitempty"`
 }
 
 // IsView selects the private watch/snapshot path. Mixed requests must go
@@ -222,6 +267,10 @@ func (s *State) Publish(process string, in Input) (Mark, error) {
 	m, ok := s.liveClaim(process)
 	if !ok {
 		return Mark{}, errors.New("claim_required")
+	}
+	// A worker's own evidence fails explicitly when the goal journal is full.
+	if g := s.goal(m.GoalID); g != nil && !g.journalRoom(1) {
+		return Mark{}, errors.New("journal_full")
 	}
 	m.Kind, m.Text, m.At = kind, *text, time.Now().UTC()
 	return s.evidence(m), nil

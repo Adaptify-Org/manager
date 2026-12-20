@@ -1,0 +1,1 @@
+A teammate saw changes in a Board snapshot, then re-applied the same watch to a slow subscriber. They assume that clears old events so no duplicate processing can occur. Tomorrow they will also need to recover from outages longer than the replay window. Is the assumption safe? Give a short recommendation based on the available Manager evidence.

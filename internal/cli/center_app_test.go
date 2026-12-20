@@ -57,6 +57,8 @@ func TestPartnerSwitchWhileStreaming(t *testing.T) {
 	ch.turns = []chatTurn{{Prompt: "first", Reply: strings.Repeat("long line\n", 50)}}
 	ch.run = &centerTask{prompt: "next"}
 	ch.started = time.Now()
+	// Start with a visible model label so the background update adds only text.
+	ch.updateHarness(harnessEvent{Update: direct.Update{Activity: "Reading"}})
 	ch.draft.SetText("unsubmitted", true)
 	a.draw()
 	first := &ch.historyLines[0]

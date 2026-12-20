@@ -56,7 +56,7 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		t.run = func(context.Context, *os.File) (json.RawMessage, error) { return input, nil }
 		return t, nil
 	}
-	if a.Agent.Driver == "mcp" {
+	if a.Agent.Driver == "mcp" || a.Agent.Driver == "harness" {
 		return nil, errors.New("client_required")
 	}
 	var q struct {

@@ -1,0 +1,39 @@
+package direct
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"syscall"
+	"time"
+
+	gohand "github.com/SARTHAK2511/GoHand"
+)
+
+var errLabTimeoutRange = errors.New("Bash not started: timeout_s must be 0 (default) or 1–120 seconds")
+
+type labObservationKey struct{}
+type labObservation struct {
+	signal        syscall.Signal
+	wait          time.Duration
+	request, host bool
+}
+
+// Model projection only; the captured result has already been recorded.
+func (o labObservation) show(raw string, cmd gohand.Invocation) string {
+	var fact string
+	switch {
+	case o.wait > 0:
+		raw = strings.TrimSuffix(raw, "\n[output truncated]")
+		fact = fmt.Sprintf("shell exited; I/O still open after %s. Output may be incomplete", o.wait)
+	case o.signal != 0:
+		fact = fmt.Sprintf("shell terminated by signal %d (%s)", o.signal, o.signal)
+	case o.request && cmd.Timeout > 0:
+		fact = fmt.Sprintf("requested timeout_s=%d elapsed", int(cmd.Timeout/time.Second))
+	case o.host && cmd.LabDeadlineReason != "":
+		fact = cmd.LabDeadlineReason
+	default:
+		return raw
+	}
+	return raw + "\n[Manager: " + fact + "]"
+}

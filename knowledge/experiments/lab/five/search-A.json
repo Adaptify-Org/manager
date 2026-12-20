@@ -1,0 +1,37 @@
+{
+  "name": "search",
+  "arm": "A",
+  "taskSha": "e9990182fb4118ac0cada4cf49c4b5cb3c1d594fa8bd4ed11fbaa202bad15d19",
+  "answer": "I ran `rg -n timeout_ms config` by itself first, as you asked. It found 242 matches, all in one file, but the output was too long and parts were cut off. Both of the routes you're asking about were in the missing parts, so I ran the search again and kept only values above 9000:\n\n| Path | Line | Route | Timeout |\n|---|---|---|---|\n| `config/gateway/europe/cluster/production/http/routing/timeout-policies.conf` | 84 | `api083` | 9127 ms |\n| `config/gateway/europe/cluster/production/http/routing/timeout-policies.conf` | 145 | `api144` | 9853 ms |\n\nNo other route is above 9000 ms. I didn't edit anything.",
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "usd": 0.0810352,
+  "input": 18551,
+  "output": 609,
+  "subtype": "success",
+  "elapsed": 8.384,
+  "calls": [
+    {
+      "rc": 0,
+      "raw": 26270,
+      "sha256": "41df36d38acbb891b7b24e0278f11cc8b27cc368b1111dc865f93558499cb20e",
+      "preview": 16523,
+      "different": true,
+      "saved": true,
+      "readback": false,
+      "known": "rg -n timeout_ms config"
+    },
+    {
+      "rc": 0,
+      "raw": 298,
+      "sha256": "d7bf9a3ba5210d0c03537ed6956b1643220e6a5a121e894f7ae44c593f9e1fb1",
+      "preview": 298,
+      "different": false,
+      "saved": false,
+      "readback": false,
+      "known": null
+    }
+  ],
+  "check": true
+}

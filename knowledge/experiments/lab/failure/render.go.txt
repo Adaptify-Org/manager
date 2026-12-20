@@ -1,0 +1,22 @@
+// Build-time adapter for the isolated transport and offline checks.
+package main
+
+import (
+	"encoding/json"
+	"os"
+)
+
+func main() {
+	var in struct {
+		Citation  string
+		Raw       string
+		Available bool
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&in); err != nil {
+		panic(err)
+	}
+	lead := failureLead{citation: in.Citation, available: func() bool { return in.Available }}
+	if err := json.NewEncoder(os.Stdout).Encode(lead.render(in.Raw)); err != nil {
+		panic(err)
+	}
+}

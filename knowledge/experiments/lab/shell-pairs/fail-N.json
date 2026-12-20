@@ -1,0 +1,57 @@
+{
+  "case": "fail",
+  "arm": "N",
+  "initialBytes": 1549,
+  "taskHash": "7ab4f39592cad937dc1f5671d31a9334dd9983788af72ef783ed9229ceadb8fd",
+  "prepS": 4.366,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "estimate": 0.08584560000000002,
+  "input": 27525,
+  "output": 1220,
+  "turns": 5,
+  "rc": 0,
+  "subtype": "success",
+  "answer": "Fixed with a one-line change in `internal/inbox/inbox.go`: the receipt window constant `recentIDs` was 256 and is now 128, the approved value. I didn't edit any tests. `go test -count=1 ./...` and `go vet ./...` both pass.\n\n**Cause:** `Notify` keeps a receipt for each message ID it has seen and uses it to spot retries. Because it kept 256 receipts instead of 128, the old `seed` receipt was still there after 128 later sends, so the retry matched it.\n\n**The two failing cases** (both are `ack=true`, `later=128`, meaning the original was acknowledged and then 128 other IDs were sent, so it should be treated as new):\n1. **`edit=false`:** resending the identical message was reported as a duplicate (`duplicate=true`) when it should have been queued again.\n2. **`edit=true`:** resending with a changed body failed with `message_conflict`, because the hash didn't match the stale receipt. It should also have been queued again.\n\nThe `ack=false` cases still pass at 128. Even after the receipt is dropped, the original message is still waiting in the queue, and that alone triggers the duplicate or conflict result, as the test expects.\n\n**Before you deploy:** `read.go` refuses to load saved queue state with more than `recentIDs` receipts. A queue saved under the old limit with 129\u2013256 receipts will now fail to load. If such data can exist, it should be trimmed to the newest 128 when loaded instead of rejected. I haven't changed that, since it's outside the scope of this fix.",
+  "elapsed": 15.365,
+  "calls": [
+    {
+      "status": 1,
+      "length": 2854,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    },
+    {
+      "status": 0,
+      "length": 7390,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    },
+    {
+      "status": 0,
+      "length": 487,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": true
+    },
+    {
+      "status": 0,
+      "length": 127,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    }
+  ],
+  "check": true
+}

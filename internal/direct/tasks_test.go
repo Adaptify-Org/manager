@@ -49,3 +49,46 @@ func TestTaskStoreSnapshots(t *testing.T) {
 		t.Fatal("accepted unsafe file")
 	}
 }
+
+func TestPrivateWorkReference(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	store := &TaskStore{dir: dir}
+	ref := WorkRef{Team: "p-0123456789abcdef", Actor: "steward", Project: "work", Workspace: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Goal: "ABCDEFGHIJKL", Registration: 1}
+	_, err := store.Update(0, func(b *TaskBoard) error {
+		b.NextID = 1
+		b.Cards = []TaskCard{{ID: 1, State: Idea, Text: "my note", Work: ref}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := (&TaskStore{dir: dir}).Load()
+	if err != nil || loaded.Card(1).Work != ref {
+		t.Fatal(loaded, err)
+	}
+	if _, err := store.Update(loaded.Revision, func(b *TaskBoard) error { b.Card(1).Work.Workspace = "../wrong"; return nil }); err == nil {
+		t.Fatal("bad ref saved")
+	}
+	m := &PersonalManager{dir: dir, name: "private.json"}
+	review, _ := (ManagerMemory{}).Review("question", "", "no chat")
+	if _, err := m.ForWork(ref).Remember(review, ManagerReply{Text: "answer"}); err != nil {
+		t.Fatal(err)
+	}
+	other := ref
+	other.Actor = "edda"
+	otherGoal := ref
+	otherGoal.Goal = "BCDEFGHIJKLM"
+	for _, otherStore := range []*PersonalManager{m, m.ForWork(other), m.ForWork(otherGoal)} {
+		mem, err := otherStore.Load()
+		if err != nil || len(mem.Exchanges) != 0 {
+			t.Fatal("crossed history", mem, err)
+		}
+	}
+	mem, err := m.ForWork(ref).Load()
+	if err != nil || len(mem.Exchanges) != 1 {
+		t.Fatal(mem, err)
+	}
+}

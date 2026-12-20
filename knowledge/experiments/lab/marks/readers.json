@@ -1,0 +1,4 @@
+{
+  "handoff": "Add a `paused` state to labels.js with the UI label `Paused`. Use the existing display convention described in knowledge/status.md.",
+  "delivery": "Add a preset called `hourly` in presets.js with count 15 and timeout 3600 seconds. Preserve all existing settings."
+}

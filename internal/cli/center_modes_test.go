@@ -52,27 +52,19 @@ func TestLocalPaneModes(t *testing.T) {
 			ch.direct.activity.finish(time.Now(), direct.Update{ToolDone: true})
 		}
 		paneType(a, "i")
-		check("WRITE · Agent")
+		check("NORMAL · Agent")
 		a.input(tcell.NewEventPaste(true))
 		paneType(a, "TESTS")
 		a.input(tcell.NewEventPaste(false))
-		check("WRITE · Agent")
-		if a.applyHover() || ch.panelTabsAvailable() {
-			t.Fatal("filter lost protection")
-		}
-		key(tcell.KeyEnter)
-		check("NORMAL · Agent")
 		got := screenText(t, a.partner, width, 30)
-		if !strings.Contains(got, "Run tests") || strings.Contains(got, "Read docs") {
+		if !strings.Contains(got, "Run tests") || !strings.Contains(got, "Read docs") || strings.Contains(got, "Find") || !ch.panelTabsAvailable() {
 			t.Fatal(got)
 		}
-		key(tcell.KeyEscape)
+		focusClick(t, a, "agentDetails")
 		check("NORMAL · Agent")
-		focusClick(t, a, "agentFilter")
-		check("WRITE · Agent")
-		paneType(a, "hjkl")
-		key(tcell.KeyEscape)
-		check("NORMAL · Agent")
+		if !ch.direct.agentDetails {
+			t.Fatal("details did not open")
+		}
 		key(tcell.KeyEscape)
 		check("WRITE · Chat")
 	}

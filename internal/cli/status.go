@@ -21,12 +21,16 @@ import (
 // Model state and activity distinguish an idle Agent from a cold Actor.
 // Satisfies: F2.5, F2.7, S1.3.2, S2.7.1.
 type actorStatus struct {
-	State        string   `json:"state,omitempty"`
-	Activity     string   `json:"activity,omitempty"`
-	Strategy     string   `json:"strategy,omitempty"`
-	AgentProcess string   `json:"agent_process,omitempty"`
-	LastTaskID   string   `json:"last_task_id,omitempty"`
-	Pending      []string `json:"pending_permissions,omitempty"`
+	Standby      *runtime.Participation `json:"standby,omitempty"`
+	BoardOnly    bool                   `json:"board_only,omitempty"`
+	Listening    *runtime.Participation `json:"listening,omitempty"`
+	LastWake     *runtime.Wake          `json:"last_board_turn,omitempty"`
+	State        string                 `json:"state,omitempty"`
+	Activity     string                 `json:"activity,omitempty"`
+	Strategy     string                 `json:"strategy,omitempty"`
+	AgentProcess string                 `json:"agent_process,omitempty"`
+	LastTaskID   string                 `json:"last_task_id,omitempty"`
+	Pending      []string               `json:"pending_permissions,omitempty"`
 
 	Project     string             `json:"project,omitempty"`
 	DisplayName string             `json:"display_name,omitempty"`
@@ -56,6 +60,9 @@ func (row actorStatus) dashboardState() string {
 	}
 	if row.Active > 0 {
 		return "working"
+	}
+	if row.Activity == "listening" || row.Activity == "standby" {
+		return row.Activity
 	}
 	if row.State != "" {
 		return row.State
@@ -150,6 +157,31 @@ func (o viewOptions) rows(p project.Project, r runtime.Registry, sessions map[st
 			}
 		}
 		row.Active = len(active[name])
+		if a.Agent.Driver == "harness" {
+			row.State, row.Activity, row.Strategy = "offline", "-", "detachable"
+			if !archived && row.Active == 0 {
+				row.Standby = r.Waiting(p.Dir, name)
+				if row.Standby != nil {
+					row.Activity = "standby"
+				}
+			}
+			if proc, ok := last[name]; ok && len(proc.Wakes) > 0 {
+				row.LastWake = &proc.Wakes[len(proc.Wakes)-1]
+			}
+		}
+		if a.Agent.Driver == "harness" && row.Active > 0 {
+			proc := active[name][0]
+			row.BoardOnly = proc.BoardOnly
+			row.State, row.Activity = "online", "idle"
+			if g := proc.Listening; g != nil && g.Remaining > 0 && time.Now().Before(g.Until) && r.Revision == proc.Revision {
+				row.Listening = g
+				row.Activity = "listening"
+			}
+			row.Active = 0
+			if active[name][0].Working {
+				row.Active, row.Activity = 1, "working"
+			}
+		}
 		if a.Agent.ModelTask() {
 			row.State, row.Activity = "ready", "idle"
 			if a.Agent.Driver == "docker-agent" {
@@ -364,6 +396,12 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 		fmt.Fprintln(w)
 		o.printAgents(w, rows[i:end])
 		for _, row := range rows[i:end] {
+			if g := row.Listening; g != nil {
+				fmt.Fprintf(w, "  %s listens to %s · %d Board turns left until %s · shell %t\n", row.Actor, strings.Join(g.From, ","), g.Remaining, g.Until.Local().Format(time.RFC3339), g.Shell)
+			}
+			if turn := row.LastWake; turn != nil {
+				fmt.Fprintf(w, "  %s · Board %s from %s · #%s · %s\n", row.Actor, turn.Kind, turn.From, turn.NeedID, turn.State)
+			}
 			for _, id := range row.Pending {
 				fmt.Fprintln(w, "  Waiting for permission ", row.Actor, " ", id, "  See manager permissions")
 			}

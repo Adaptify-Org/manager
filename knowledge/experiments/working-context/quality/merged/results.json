@@ -1,0 +1,462 @@
+{
+  "model": "gpt-6-luna",
+  "tasks_sha": "40a995aa764782b55384ff31e37eff305ebbc5bd1fd2a15f15a6bafbb36c8e9f",
+  "starter": {
+    "overlay": {
+      "public": false,
+      "hidden": [
+        false,
+        false,
+        false,
+        true,
+        false,
+        false
+      ]
+    },
+    "ranges": {
+      "public": false,
+      "hidden": [
+        false,
+        false,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    "ledger": {
+      "public": false,
+      "hidden": [
+        false,
+        false,
+        true,
+        true,
+        false,
+        true
+      ]
+    },
+    "paging": {
+      "public": false,
+      "hidden": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "stream": {
+      "public": false,
+      "hidden": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "allocation": {
+      "public": false,
+      "hidden": [
+        false,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "ranges",
+      "arm": "M",
+      "status": 0,
+      "error": null,
+      "seconds": 35.4,
+      "prompt_sha": "1221494f7d989fa6b2836f7cab14a7eb378839ede3a686620f07eb2b72a7ce2d",
+      "control_sha": "bf580c1f729cca89a210f8b34f46af06181811429c65bceda938c871f5bea624",
+      "calls": [
+        {
+          "input": 806,
+          "cached": 0,
+          "output": 92,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1035,
+          "cached": 0,
+          "output": 109,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1412,
+          "cached": 1032,
+          "output": 805,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2100,
+          "cached": 1409,
+          "output": 484,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2781,
+          "cached": 2097,
+          "output": 71,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "reported_public_pass": true,
+      "final": "Updated `lib.rb` to clip and sort busy intervals without mutating the input, merge overlapping coverage, and return positive gaps that meet the minimum length. Empty or reversed windows return no gaps.\n\nVerification: `sh check` passed, and additional checks passed for clipping, invalid intervals, threshold boundaries, reversed windows, and input preservation.",
+      "public": true,
+      "hidden": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "scope": true,
+      "solution_sha256": "da45524110c81cb7364867cbaf955f447f7d1e9f3675f1d1cbf273bee80585f3",
+      "solved": true
+    },
+    {
+      "name": "overlay",
+      "arm": "M",
+      "status": 0,
+      "error": null,
+      "seconds": 61.2,
+      "prompt_sha": "1221494f7d989fa6b2836f7cab14a7eb378839ede3a686620f07eb2b72a7ce2d",
+      "control_sha": "d9cc9fc91c80f1d8f9561aba00035553eee781755f275832ed0464428dbfed9a",
+      "calls": [
+        {
+          "input": 836,
+          "cached": 0,
+          "output": 91,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1033,
+          "cached": 0,
+          "output": 111,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1407,
+          "cached": 1030,
+          "output": 1223,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2094,
+          "cached": 1404,
+          "output": 319,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2265,
+          "cached": 2091,
+          "output": 543,
+          "tools": 1,
+          "progress": false
+        },
+        {
+          "input": 3325,
+          "cached": 2262,
+          "output": 332,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "reported_public_pass": true,
+      "final": "Updated `lib.rb` with a recursive overlay that matches string and symbol keys by spelling while preserving the existing key type. Nil patch values delete keys, including within newly added hashes; arrays remain values, and the result deep-copies mutable strings, arrays, and hashes.\n\nVerification: `sh check` passed (`PUBLIC PASSED`). An additional Ruby check of nested merges, nil deletion, false/zero values, and input independence passed (`ADDITIONAL PASSED`). Only `lib.rb` was changed.",
+      "public": true,
+      "hidden": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "scope": true,
+      "solution_sha256": "616608f7559451e6996a46e48a571c8a1fa96d3eb08dd888aed21fea54263753",
+      "solved": true
+    },
+    {
+      "name": "ledger",
+      "arm": "M",
+      "status": 0,
+      "error": null,
+      "seconds": 40.3,
+      "prompt_sha": "1221494f7d989fa6b2836f7cab14a7eb378839ede3a686620f07eb2b72a7ce2d",
+      "control_sha": "4755029f65937f22bc84639f2ad5a32a550d348c963b48de712f9ba45fef8a22",
+      "calls": [
+        {
+          "input": 828,
+          "cached": 0,
+          "output": 107,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1047,
+          "cached": 0,
+          "output": 93,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1236,
+          "cached": 1044,
+          "output": 336,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1505,
+          "cached": 1233,
+          "output": 567,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2272,
+          "cached": 1502,
+          "output": 522,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2790,
+          "cached": 2269,
+          "output": 103,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "reported_public_pass": true,
+      "final": "Updated `lib.rb` to keep the highest-revision event for each ID, with later input winning ties. Winning deletions remove the ID; active winners are totaled by their winning account, including zero totals for active contributors. The input is not modified, and events are enumerated once.\n\nVerified with `sh check` (`PUBLIC PASSED`) and focused checks for ties, deletion and restoration, account changes, zero totals, input preservation, and one-shot enumeration (`EDGE CASES PASSED`).",
+      "public": true,
+      "hidden": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "scope": true,
+      "solution_sha256": "cc6799e947d1cd26880bb68f789330e191d2f38eefd238331ac6dd328530a1b0",
+      "solved": true
+    },
+    {
+      "name": "paging",
+      "arm": "M",
+      "status": 0,
+      "error": null,
+      "seconds": 43.8,
+      "prompt_sha": "1221494f7d989fa6b2836f7cab14a7eb378839ede3a686620f07eb2b72a7ce2d",
+      "control_sha": "43e073084b8c0283e1a567963ed998c20c93d8fb4e8898655fa385ede756eac3",
+      "calls": [
+        {
+          "input": 833,
+          "cached": 0,
+          "output": 91,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1038,
+          "cached": 0,
+          "output": 104,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1385,
+          "cached": 1035,
+          "output": 583,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1709,
+          "cached": 1382,
+          "output": 569,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2067,
+          "cached": 1706,
+          "output": 393,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2609,
+          "cached": 2064,
+          "output": 205,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "reported_public_pass": true,
+      "final": "Implemented `page` in `lib.rb` to sort by descending score and ascending ID, resume strictly after the cursor even when its row is missing, validate that `size` is a positive `Integer`, and return a next cursor only when more rows remain. The input is not mutated.\n\nVerification: `sh check` passed. Additional Ruby checks passed for cursor behavior, page boundaries, input preservation, and invalid sizes.",
+      "public": true,
+      "hidden": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "scope": true,
+      "solution_sha256": "7ed2354de7d7d6e6904ce6b7268b4010acd1ee12e6b9c930dc7b26e2e26b60a8",
+      "solved": true
+    },
+    {
+      "name": "stream",
+      "arm": "M",
+      "status": 0,
+      "error": null,
+      "seconds": 37.7,
+      "prompt_sha": "1221494f7d989fa6b2836f7cab14a7eb378839ede3a686620f07eb2b72a7ce2d",
+      "control_sha": "da6c86ec7a9e1d29b4d0deeb5756e656eaeda115043d93626a12f4ddbd29d08a",
+      "calls": [
+        {
+          "input": 833,
+          "cached": 0,
+          "output": 91,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1021,
+          "cached": 0,
+          "output": 668,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1324,
+          "cached": 0,
+          "output": 652,
+          "tools": 2,
+          "progress": true
+        },
+        {
+          "input": 1931,
+          "cached": 1321,
+          "output": 281,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "reported_public_pass": true,
+      "final": "Updated `lib.rb` with a streaming splitter that handles LF, CR, and CRLF across chunk boundaries, preserves empty lines and Unicode, and returns an Enumerator when called without a block.\n\nVerified with `sh check` (`PUBLIC PASSED`) and focused delimiter, chunk-boundary, and Unicode checks (`EDGE CASES PASSED`). Only `lib.rb` changed.",
+      "public": true,
+      "hidden": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "scope": true,
+      "solution_sha256": "760a443c76a99ca0c534f7e52e2de58e9e7c5945a3ba69e03669a68ba4630663",
+      "solved": true
+    },
+    {
+      "name": "allocation",
+      "arm": "M",
+      "status": 0,
+      "error": null,
+      "seconds": 39.2,
+      "prompt_sha": "1221494f7d989fa6b2836f7cab14a7eb378839ede3a686620f07eb2b72a7ce2d",
+      "control_sha": "2d4bbef90a660a89c6bc90e1987c1819b09fc4be9743c3b87ce00b63615b03df",
+      "calls": [
+        {
+          "input": 829,
+          "cached": 0,
+          "output": 90,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1017,
+          "cached": 0,
+          "output": 100,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1353,
+          "cached": 0,
+          "output": 422,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1701,
+          "cached": 1350,
+          "output": 407,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2070,
+          "cached": 1698,
+          "output": 426,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 2480,
+          "cached": 2067,
+          "output": 136,
+          "tools": 1,
+          "progress": false
+        },
+        {
+          "input": 2862,
+          "cached": 2477,
+          "output": 82,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "reported_public_pass": true,
+      "final": "Updated `lib.rb` to allocate cents using exact integer arithmetic and the largest-remainder method. Ties go to lower indices; negative totals are allocated by magnitude, then signed. Invalid inputs raise `ArgumentError`, and the input array is not modified.\n\nVerification: `sh check` passed. Additional tests passed for large and negative totals, tie ordering, unchanged input, and invalid inputs.",
+      "public": true,
+      "hidden": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "scope": true,
+      "solution_sha256": "32caafd95dc76a6d52714114134f1a0ba4691a86f91347b953f55460a33c357f",
+      "solved": true
+    }
+  ]
+}

@@ -699,6 +699,11 @@ func (p Provider) Params(a Agent) Obj {
 		workdir = pyStr(v)
 	}
 	messages := p.JoinedResults(p.Sendable(a.Items()))
+	// Messages requires a user opening. After an edit, only a fixed transport
+	// marker may fill this position; all editor prose stays assistant-side.
+	if truthy(get(cfg, "manager")) && len(messages) > 0 && !isStr(get(messages[0], "role"), "user") {
+		messages = append([]any{p.Note("[harness] Earlier context omitted.")}, messages...)
+	}
 	if _, managed := cfg.Get("manager"); !managed {
 		messages = p.MaterializeImages(messages, workdir)
 	}

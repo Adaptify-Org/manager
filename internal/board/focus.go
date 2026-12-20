@@ -31,6 +31,8 @@ func (v View) Focus(scope string) (View, error) {
 				}
 			}
 			g.Evidence = append([]Mark(nil), g.Evidence...)
+			g.Prior = append([]Mark(nil), g.Prior...)
+			g.Journal = append([]Mark(nil), g.Journal...)
 			goals = append(goals, g)
 		}
 	}

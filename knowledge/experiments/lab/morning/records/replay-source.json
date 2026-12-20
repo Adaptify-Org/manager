@@ -1,0 +1,33 @@
+{
+  "label": "replay-source",
+  "prompt": "2dfde50d4fd811ea10e5b0adeec5c71168709cc3b9e3c53a83aee12f2c2d48a8",
+  "system": "3c7944a4da33d6daa9662a6caf49493acbf28d8442f252ef3931d2d591339a9f",
+  "version": "2.1.328",
+  "calls": [],
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 8047,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 415
+  },
+  "status": "success",
+  "seconds": 4.9,
+  "exit": 0,
+  "model": "claude-opus-5-5",
+  "tools": [],
+  "turns": 1,
+  "estimate": 0.072684,
+  "models": [
+    "claude-opus-5-5"
+  ],
+  "answers": {
+    "A": 3,
+    "B": 2,
+    "C": 1,
+    "D": 2,
+    "E": 0,
+    "F": 2,
+    "G": 7,
+    "H": 0
+  }
+}

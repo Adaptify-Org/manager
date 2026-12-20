@@ -1,0 +1,24 @@
+{
+  "label": "review",
+  "prompt": "7995786655798353bdc2b38c0041d7b59cf7e3eb6178425f5f71608118b15a1c",
+  "system": "3c7944a4da33d6daa9662a6caf49493acbf28d8442f252ef3931d2d591339a9f",
+  "version": "2.1.328",
+  "calls": [],
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 8250,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 3804
+  },
+  "status": "success",
+  "seconds": 34.65,
+  "exit": 0,
+  "model": "claude-opus-5-5",
+  "tools": [],
+  "turns": 1,
+  "estimate": 0.142088,
+  "models": [
+    "claude-opus-5-5"
+  ],
+  "artifact": "87498a576671008212d75966eaabcdf5e7bc074f147a73cd729d88de8a858bf7"
+}

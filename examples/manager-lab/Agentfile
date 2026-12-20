@@ -1,0 +1,5 @@
+version: 1
+driver: codex-cli
+model: openai/gpt-6.3-astra
+workflow: direct
+timeout_seconds: 120

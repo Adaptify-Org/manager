@@ -1,0 +1,1 @@
+{"command": "./scripts/publish-routes.sh", "result": {"output": "", "exit": 0}, "edits": {"public/routes.tsv": "ash\tsite-7\nfir\tsite-8\noak\tsite-9\noak ridge\tsite-6\n"}, "executable": ["scripts/publish-routes.sh"]}

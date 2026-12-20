@@ -30,16 +30,18 @@ type chatKey struct {
 }
 
 type chatTurn struct {
+	boardEvent                    bool
 	updates                       []string
 	Prompt, Reply, Model, Process string
 	Signature                     int
 }
 
 type chatLine struct {
-	turn  int
-	runs  []chatSpan
-	text  string
-	style tcell.Style
+	source string // original message, shared by all its wrapped rows
+	turn   int
+	runs   []chatSpan
+	text   string
+	style  tcell.Style
 }
 
 // Keep the same passage at the top through successive width changes. Count
@@ -84,7 +86,6 @@ func (a *readingAnchor) find(lines []chatLine) int {
 }
 
 type centerChat struct {
-	pausedFilter    *tview.InputField
 	pausedIdea      *tview.TextArea // unfinished private Board input, never a chat message
 	reading         *readingAnchor
 	clip            ideaClip
@@ -112,6 +113,7 @@ type centerChat struct {
 	turns           []chatTurn
 	draft           *tview.TextArea
 	editing, reset  bool
+	literalSlash    bool // // explicitly starts a literal message
 	scroll          int
 	run             *centerTask
 	started         time.Time
@@ -119,6 +121,7 @@ type centerChat struct {
 	progress        chan string
 	lines           []chatLine
 	width, bottom   int
+	visibleMessage  string // original source at the last painted reading position
 	historyLines    []chatLine
 	historyCount    int
 	showReply       bool
@@ -364,6 +367,7 @@ func (ch *centerChat) finish(res runtime.TaskResponse) {
 const chatLimit = 16 << 10
 
 func (ch *centerChat) newDraft() {
+	ch.literalSlash = false
 	ch.draft = tview.NewTextArea().SetMaxLength(chatLimit).SetTextStyle(tcell.StyleDefault).SetPlaceholder("Message " + ch.key.actor + "…").SetPlaceholderStyle(tcell.StyleDefault.Dim(true))
 	ch.draft.SetBackgroundColor(tcell.ColorDefault)
 	if ch.direct != nil {
@@ -379,7 +383,7 @@ func localCommandPaste(query string) (string, bool) {
 	if len(line) > 140 || strings.ContainsAny(line, "\r\n\t") {
 		return query, false
 	}
-	return line, line == "update" || line == "reply" || line == "connect" || strings.HasPrefix(line, "connect ")
+	return line, chatSetting(line) || line == "update" || line == "reply" || line == "connect" || strings.HasPrefix(line, "connect ")
 }
 
 // A bracketed paste is one edit, even when it contains newlines or normal-mode commands.
@@ -388,11 +392,7 @@ func (c *center) chatInput(ev tcell.Event) bool {
 	if p, ok := ev.(*tcell.EventPaste); ok {
 		c.pasting = p.Start()
 		c.pendingG, c.count = false, 0
-		if !c.pasting && ch.filteringAgent() {
-			if !c.invalidPaste && !strings.ContainsAny(string(c.paste), "\r\n\t") {
-				ch.inspect.filter.PasteHandler()(string(c.paste), nil)
-			}
-		} else if v := ch.managerView(); !c.pasting && v != nil {
+		if v := ch.managerView(); !c.pasting && v != nil {
 			if v.writing() {
 				text := string(c.paste)
 				if c.invalidPaste || len(text)+v.draft.GetTextLength() > chatLimit {
@@ -446,7 +446,7 @@ func (c *center) chatInput(ev tcell.Event) bool {
 		return false
 	}
 	if c.pasting {
-		if !ch.editing && !ch.filteringAgent() && (ch.direct == nil || ch.menu == nil) {
+		if !ch.editing && (ch.direct == nil || ch.menu == nil) {
 			return true
 		}
 		r := k.Rune()
@@ -463,20 +463,6 @@ func (c *center) chatInput(ev tcell.Event) bool {
 			return true
 		}
 		c.paste = append(c.paste, r)
-		return true
-	}
-	if ch.filteringAgent() {
-		v := ch.inspect
-		switch k.Key() {
-		case tcell.KeyEscape, tcell.KeyCtrlC:
-			v.filter = nil
-		case tcell.KeyEnter:
-			v.query = strings.TrimSpace(v.filter.GetText())
-			v.filter = nil
-		default:
-			v.filter.InputHandler()(k, nil)
-		}
-		v.scroll = 0
 		return true
 	}
 	if ch.managerView() != nil {
@@ -573,13 +559,14 @@ func (c *center) chatInput(ev tcell.Event) bool {
 		}
 		return true
 	}
-	// A restored or edited draft can bypass the slash menu. Only an
-	// explicit Enter on the exact command may request a local restart.
-	if ch.direct != nil && k.Key() == tcell.KeyEnter && ch.draft.GetText() == "/update" {
-		ch.newDraft()
-		ch.openCommands()
-		ch.menu.query = "update"
-		return false // let the normal menu handler process this Enter
+	// Restored or edited commands must not reach the model.
+	if ch.direct != nil && !ch.literalSlash && k.Key() == tcell.KeyEnter {
+		if name, ok := strings.CutPrefix(ch.draft.GetText(), "/"); ok && (name == "update" || chatSetting(name)) {
+			ch.newDraft()
+			ch.openCommands()
+			ch.menu.query = name
+			return false // let the normal menu handler process this Enter
+		}
 	}
 	if d := ch.direct; d != nil && (ch.run != nil || len(d.batch.parts) > 0) {
 		switch k.Key() {
@@ -650,13 +637,12 @@ func (c *center) chatKey(key string) bool {
 		if ch.direct != nil && !ch.inspect.live && key == "Left" {
 			key = "h"
 		}
-		if ch.inspect.live && key == "i" {
-			ch.enterPaneInput()
+		if ch.inspect.live && key == "r" && ch.direct.usage.visible {
+			ch.reviewPlans()
 			return false
 		}
-		if ch.inspect.live && key == "Esc" && ch.inspect.query != "" {
-			ch.inspect.query = ""
-			ch.inspect.scroll = 0
+		if ch.inspect.live && ch.direct.panelTab() == agentTab && key == "d" {
+			ch.direct.agentDetails = !ch.direct.agentDetails
 			return false
 		}
 		if ch.inspect.live && key == "Enter" {
@@ -828,7 +814,7 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 			prefix = "◆ Team: " + team.Display() + " · "
 		}
 		if ch.run != nil {
-			put(h-1, normal, fmt.Sprintf("%s · %ds", ch.run.status, int(time.Since(ch.started).Seconds())))
+			put(h-1, normal, ch.phaseLine(time.Now(), width))
 		} else if ch.direct.releaseNotice != "" && time.Now().Before(ch.direct.noticeUntil) && ch.draft.GetTextLength() == 0 {
 			put(h-1, normal, ch.direct.releaseNotice)
 		} else {
@@ -953,6 +939,7 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 		ch.scroll = ch.bottom
 	}
 	ch.scroll = min(ch.scroll, ch.bottom)
+	ch.visibleMessage = ch.readingMessage(c.pageSize)
 	// Pin a preview only when none of the latest message is in the viewport.
 	if d := ch.direct; d != nil && ch.run != nil && (ch.scroll >= d.messageEnd || ch.scroll+c.pageSize <= d.messageStart) {
 		put(2, normal, "You · "+strings.Join(strings.Fields(d.lastMessage), " "))
@@ -975,6 +962,13 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 		pos := x + len(badge) + 2
 		line(s, pos, h-3, width-len(badge)-2, normal.Underline(true), hint)
 		c.control(pos, h-3, hint, action)
+		if label := ch.direct.cache.badge(width - cacheBadgeGap); label != "" {
+			style := normal
+			if ch.direct.cache.warning() {
+				style = warning.Bold(true)
+			}
+			line(s, x+width-len(label), h-3, len(label), style, label)
+		}
 	}
 	c.partnerFooter(put, x, h-2, width, footerStyle, footer)
 	for i, l := range ch.lines[ch.scroll:min(len(ch.lines), ch.scroll+c.pageSize)] {
@@ -993,6 +987,26 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 	}
 }
 
+// Use the chat viewport, not the side panel's page size. At the live edge
+// prefer the newest visible message; otherwise use the center of the page.
+// Headers and visual separators fall back to the nearest message.
+func (ch *centerChat) readingMessage(height int) string {
+	rows := ch.lines[ch.scroll:min(len(ch.lines), ch.scroll+height)]
+	middle := len(rows) / 2
+	if ch.scroll == ch.bottom {
+		middle = len(rows) - 1
+	}
+	for distance := 0; distance < len(rows); distance++ {
+		if i := middle + distance; i < len(rows) && rows[i].source != "" {
+			return rows[i].source
+		}
+		if i := middle - distance; i >= 0 && rows[i].source != "" {
+			return rows[i].source
+		}
+	}
+	return ""
+}
+
 // Only reflow the transcript on resize or a turn boundary, never per keystroke.
 func (ch *centerChat) layout(width int, accent tcell.Style) {
 	normal := tcell.StyleDefault
@@ -1008,6 +1022,17 @@ func (ch *centerChat) layout(width int, accent tcell.Style) {
 	add := func(text string, style tcell.Style) {
 		for _, l := range wrapCenter(strings.ReplaceAll(text, "\t", "  "), width) {
 			lines = append(lines, chatLine{text: l, style: style})
+		}
+	}
+	message := func(text string, reply bool) {
+		first := len(lines)
+		if reply {
+			lines = append(lines, markdownReply(text, width, accent)...)
+		} else {
+			add(text, normal)
+		}
+		for i := first; i < len(lines); i++ {
+			lines[i].source = text
 		}
 	}
 	if len(ch.turns) == 0 && ch.run == nil {
@@ -1032,8 +1057,12 @@ func (ch *centerChat) layout(width int, accent tcell.Style) {
 	for i := start; i < len(ch.turns); i++ {
 		first := len(lines)
 		turn := ch.turns[i]
-		add("You", muted)
-		add(turn.Prompt, normal)
+		if turn.boardEvent {
+			add("Board", muted)
+		} else {
+			add("You", muted)
+		}
+		message(turn.Prompt, false)
 		add("", normal)
 		if ch.showReply && i == len(ch.turns)-1 {
 			ch.scroll = len(lines)
@@ -1050,7 +1079,7 @@ func (ch *centerChat) layout(width int, accent tcell.Style) {
 		for _, u := range turn.updates {
 			add(u, normal)
 		}
-		lines = append(lines, markdownReply(turn.Reply, width, accent)...)
+		message(turn.Reply, true)
 		for j := first; j < len(lines); j++ {
 			lines[j].turn = i + 1
 		}
@@ -1064,28 +1093,50 @@ func (ch *centerChat) layout(width int, accent tcell.Style) {
 		}
 	}
 	if ch.run != nil {
-		userMessage := func(text string) {
+		// A follow-up isn't a reply. Switch labels only when the speaker changes.
+		if ch.run.boardEvent {
+			add("Board", muted)
+		} else {
 			add("You", muted)
-			start := len(lines)
-			add(text, normal)
-			if d := ch.direct; d != nil {
-				d.lastMessage = text
-				d.messageStart, d.messageEnd = start, len(lines)
-				add("", normal)
+		}
+		user := true
+		speaker := func(nextUser bool) {
+			if user == nextUser {
+				return
+			}
+			user = nextUser
+			add("", normal)
+			if user {
+				add("You", muted)
+			} else {
 				add(ch.key.actor, accent)
 			}
 		}
-		userMessage(ch.run.prompt)
-		if ch.direct != nil {
-			for _, u := range ch.direct.progress {
+		userMessage := func(text string) {
+			start := len(lines)
+			message(text, false)
+			if d := ch.direct; d != nil {
+				d.lastMessage = text
+				d.messageStart, d.messageEnd = start, len(lines)
+			}
+		}
+		if ch.run.boardEvent {
+			message(ch.run.prompt, false)
+		} else {
+			userMessage(ch.run.prompt)
+		}
+		if d := ch.direct; d != nil {
+			for _, u := range d.progress {
+				speaker(u.user)
 				if u.user {
 					userMessage(u.text)
 				} else {
 					add(u.text, normal)
 				}
 			}
-			if ch.direct.text.Len() > 0 {
-				lines = append(lines, markdownReply(ch.direct.text.String(), width, accent)...)
+			if d.text.Len() > 0 {
+				speaker(false)
+				message(d.text.String(), true)
 			}
 		}
 	}

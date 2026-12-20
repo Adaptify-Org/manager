@@ -125,13 +125,9 @@ type paneHover struct {
 // Pointer focus carries the current mode, not the previous mode of the
 // destination. Only plain input fields can be suspended, never a review.
 func (ch *centerChat) movableInput() bool {
-	return ch.panelTabsAvailable() || ch.filteringAgent() || ch.menu != nil && ch.menu.tasks != nil && ch.menu.tasks.editor != nil && ch.menu.tasks.newIdea
+	return ch.panelTabsAvailable() || ch.menu != nil && ch.menu.tasks != nil && ch.menu.tasks.editor != nil && ch.menu.tasks.newIdea
 }
 func (ch *centerChat) suspendSideInput() {
-	if ch.filteringAgent() {
-		ch.pausedFilter = ch.inspect.filter
-		ch.inspect.filter = nil
-	}
 	if ch.menu != nil && ch.menu.tasks != nil {
 		m := ch.menu.tasks
 		if m.editor != nil && m.newIdea {
@@ -456,6 +452,7 @@ func (a *terminalApp) drawPaneFocus(w, top int) {
 
 const writeBadge = " WRITE "
 const writeHint = "Esc  Normal"
+const cacheBadgeGap = len(writeBadge) + 2 + len(writeHint) + 2
 
 // Join the existing pane rails. Leave the badge, hint and draft cells alone.
 func (a *terminalApp) drawComposerOutline(left, right, h int, style tcell.Style) {
@@ -469,5 +466,12 @@ func (a *terminalApp) drawComposerOutline(left, right, h int, style tcell.Style)
 		a.frame.SetContent(left-1, h-7, '├', nil, style)
 		rule(left, h-7)
 	}
-	rule(left+len(writeBadge)+2+len(writeHint)+1, h-3)
+	end := right
+	if label := a.partner.chat.direct.cache.badge(right - left - cacheBadgeGap); label != "" {
+		end -= len(label) + 1
+	}
+	for x := left + cacheBadgeGap - 1; x < end; x++ {
+		a.frame.SetContent(x, h-3, '─', nil, style)
+	}
+	a.frame.SetContent(right, h-3, '┤', nil, style)
 }

@@ -1,0 +1,61 @@
+"""One foreground call, in the container; no shell rewriting or redirection of output within Bash."""
+
+import os
+import signal
+import subprocess as sp
+import sys
+import threading
+
+script = sys.stdin.buffer.read(65537)
+assert 0 < len(script) <= 65536 and b"\x00" not in script
+seconds = int(sys.argv[1])
+assert 1 <= seconds <= 12
+p = sp.Popen(
+    ["/bin/bash", "--noprofile", "--norc", "-c", "source /dev/fd/3 3<&0 </dev/null"],
+    stdin=sp.PIPE,
+    stdout=sp.PIPE,
+    stderr=sp.STDOUT,
+    start_new_session=True,
+)
+buf = bytearray()
+size = 0
+
+
+def drain():
+    global size
+    while block := os.read(p.stdout.fileno(), 8192):
+        size += len(block)
+        buf.extend(block[: 65536 - len(buf)])
+
+
+def feed():
+    try:
+        with p.stdin as f:
+            f.write(script)
+    except BrokenPipeError:
+        pass
+
+
+r = threading.Thread(target=drain, daemon=True)
+r.start()
+threading.Thread(target=feed, daemon=True).start()
+try:
+    code = p.wait(timeout=seconds)
+    status = f"exit={code}" if code >= 0 else f"signal={-code}"
+except sp.TimeoutExpired:
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    p.wait()
+    status = f"timeout={seconds}s"
+r.join(1)
+out = bytes(buf)
+if size > len(out):
+    out += b"\n[output truncated]"
+if r.is_alive():
+    out += b"\n[Manager: shell exited; I/O still open after 1s. Holder unknown; output may be incomplete]"
+os.write(1, status.encode() + b"\n")
+sys.stdout.buffer.write(out)
+sys.stdout.buffer.flush()
+os._exit(0)

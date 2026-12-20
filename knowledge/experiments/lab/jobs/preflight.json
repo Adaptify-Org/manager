@@ -1,0 +1,132 @@
+[
+  {
+    "intact": true,
+    "once": true,
+    "ended": true,
+    "files": {
+      "catalog.csv": true
+    },
+    "taskOK": true,
+    "timeline": {
+      "catalog": [
+        [
+          "start",
+          0.0
+        ],
+        [
+          "csv",
+          7.757
+        ],
+        [
+          "end",
+          8.762
+        ]
+      ]
+    },
+    "edit_s": 0.044,
+    "overlap": true,
+    "supervisor": {
+      "events": [
+        [
+          "start",
+          1
+        ],
+        [
+          "wait",
+          1
+        ]
+      ],
+      "jobs": [
+        "job=1 exit=0"
+      ]
+    }
+  },
+  {
+    "intact": true,
+    "once": true,
+    "ended": true,
+    "files": {
+      "shipments.csv": true
+    },
+    "taskOK": true,
+    "timeline": {
+      "export": [
+        [
+          "start",
+          0.0
+        ],
+        [
+          "csv",
+          14.767
+        ],
+        [
+          "end",
+          15.769
+        ]
+      ]
+    },
+    "edit_s": 0.043,
+    "overlap": true,
+    "supervisor": {
+      "events": [
+        [
+          "submit",
+          1
+        ],
+        [
+          "wait",
+          1
+        ],
+        [
+          "wait",
+          1
+        ]
+      ],
+      "jobs": [
+        "job=1 exit=17"
+      ]
+    }
+  },
+  {
+    "intact": true,
+    "once": true,
+    "ended": true,
+    "files": {
+      "east.csv": true,
+      "west.csv": true
+    },
+    "taskOK": true,
+    "timeline": {
+      "east": [
+        [
+          "start",
+          0.0
+        ],
+        [
+          "csv",
+          6.751
+        ],
+        [
+          "end",
+          7.756
+        ]
+      ],
+      "west": [
+        [
+          "start",
+          0.0
+        ],
+        [
+          "csv",
+          6.751
+        ],
+        [
+          "end",
+          7.756
+        ]
+      ]
+    },
+    "edit_s": 7.756,
+    "overlap": 7.756
+  }
+]

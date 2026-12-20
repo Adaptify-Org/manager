@@ -1,0 +1,24 @@
+# Manager State: Watch, Replay and Retention Reference
+
+**Retention**
+- Every recorded mark increments Sequence. Only the last 128 Changes are kept.
+- Only kinds finding, trail and resolved enter Notes, which keeps the last 32.
+
+**Scope matching**
+- "." covers everything.
+- Otherwise a scope matches itself or anything under its "/" boundary. So "a" covers "a/b" but not "ab".
+
+**Inspect**
+- Returns invalid_mark if the input isn't a view, or if both Focus and Watch are set.
+- Setting Watch to the current scope is a no-op, so retries keep the backlog.
+- Setting a different scope resets the cursor to the current Sequence. Earlier changes are never delivered.
+- An empty scope skips validation and disables Replay.
+- Focus defaults to ".".
+- Returned slices alias internal state and are not copied.
+
+**Replay**
+- If the cursor has fallen behind the window, Replay sends a refresh first. That refresh carries the oldest retained timestamp. Older marks are lost, not replayed.
+- The cursor advances past the reader's own marks and out-of-scope marks without sending them.
+- If send returns false, Replay stops and the cursor stays put. The failed mark is resent next time, so delivery is at-least-once.
+- Replay mutates the Watch through its pointer, so callers must persist it.
+- A cursor ahead of Sequence (restored state) receives nothing until Sequence catches up.

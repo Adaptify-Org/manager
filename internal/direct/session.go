@@ -21,10 +21,12 @@ import (
 // A private directory per launch location and explicit workspace grant.
 // A transcript can never select a path or supply provider credentials.
 type session struct {
-	committed bool
-	dir, id   string
-	lock      *os.File
-	saved     savedSession
+	committed  bool
+	saveFailed bool
+	dir, id    string
+	lock       *os.File
+	saved      savedSession
+	usage      sessionUsage
 }
 type savedSession struct {
 	ID, Model, Binding string
@@ -135,7 +137,7 @@ func openSession(repo, branch, resume string, latest bool) (*session, error) {
 	}
 	if latest || resume != "" {
 		record, err := privatejson.Read[savedSession](filepath.Join(s.dir, "session.json"), sessionLimit)
-		if err != nil || record.ID != id || record.Model == "" || record.Binding == "" {
+		if err != nil || record.ID != id || record.Model == "" || record.Binding == "" || record.Engine != nil && len(record.Engine.Desk) > deskLimit {
 			s.lock.Close()
 			return nil, errors.New("invalid or unsafe harness session")
 		}
@@ -145,16 +147,25 @@ func openSession(repo, branch, resume string, latest bool) (*session, error) {
 	return s, nil
 }
 
+func (s *session) binding(base, key, model string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.dir+"\x00"+base+"\x00"+key+"\x00"+model)))
+}
+
 // Bind the session to the same endpoint, credential, model and scope. No
 // credential, URL or model from a transcript is used to configure a request.
 func (s *session) bind(h *harness.Harness, base, key, model string) error {
-	binding := fmt.Sprintf("%x", sha256.Sum256([]byte(s.dir+"\x00"+base+"\x00"+key+"\x00"+model)))
+	binding := s.binding(base, key, model)
 	if s.saved.ID != "" {
 		if s.saved.Binding != binding || s.saved.Model != model {
 			return errors.New("session provider, key or model changed; select the original connection or start a new session")
 		}
-		return h.Resume(s.saved.Transcript)
+		if err := h.Resume(s.saved.Transcript); err != nil {
+			return err
+		}
+		s.loadUsage(accountLabel(base, key))
+		return nil
 	}
+	s.usage.Account = accountLabel(base, key)
 	s.saved = savedSession{ID: s.id, Binding: binding, Model: model}
 	return nil
 }
@@ -163,6 +174,7 @@ func (s *session) save(h *harness.Harness) error {
 	if s == nil {
 		return nil
 	}
+	s.saveFailed = true
 	s.saved.Transcript = h.Transcript()
 	b, err := json.Marshal(s.saved)
 	if err != nil {
@@ -174,7 +186,10 @@ func (s *session) save(h *harness.Harness) error {
 	if err := writeState(s.dir, "session.json", b); err != nil {
 		return err
 	}
+	// Usage is a disposable local index, never a condition for saving a chat.
+	s.saveUsage()
 	s.committed = true
+	s.saveFailed = false
 	return nil
 }
 

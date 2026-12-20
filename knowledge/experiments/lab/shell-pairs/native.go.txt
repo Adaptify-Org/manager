@@ -1,0 +1,264 @@
+// Research only. The command has already exited. Never execute, split, or rewrite its text.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+type sample struct {
+	Command, Raw, Path string
+	Exit               int
+}
+
+var simple = regexp.MustCompile(`^[a-zA-Z0-9_=./ -]+$`)
+
+func preview(s sample) string {
+	text := s.Raw
+	if len(text) < 1024 || len(text) > 256<<10 || s.Path == "" || !simple.MatchString(s.Command) || !strings.HasSuffix(text, "\n") || !utf8.ValidString(text) || strings.ContainsAny(text, "\x00\x1b\r") {
+		return text
+	}
+	fields := strings.Fields(s.Command)
+	if len(fields) < 3 {
+		return text
+	}
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	var out []string
+	switch {
+	case fields[0] == "go" && fields[1] == "test" && (s.Exit == 0 || s.Exit == 1):
+		verbose := false
+		for _, arg := range fields[2:] {
+			switch arg {
+			case "-v":
+				verbose = true
+			case "-count=1":
+			default:
+				if strings.HasPrefix(arg, "-") {
+					return text
+				}
+			}
+		}
+		if !verbose {
+			return text
+		}
+		out = goLines(lines)
+	case fields[0] == "git" && fields[1] == "diff" && s.Exit == 0 && strings.HasPrefix(text, "diff --git "):
+		for _, arg := range fields[2:] {
+			if strings.HasPrefix(arg, "-") && arg != "--cached" && arg != "--staged" {
+				return text
+			}
+		}
+		out = diffLines(lines)
+	case fields[0] == "rg" && fields[1] == "-n" && s.Exit == 0:
+		for _, arg := range fields[2:] {
+			if strings.HasPrefix(arg, "-") {
+				return text
+			}
+		}
+		out = rgLines(lines)
+	default:
+		return text
+	}
+	if len(out) == 0 {
+		return text
+	}
+	compact := strings.Join(out, "\n") + fmt.Sprintf("\n[Manager preview only; original %d bytes: %q]\n", len(text), s.Path)
+	if len(compact)*4 >= len(text)*3 {
+		return text
+	}
+	return compact
+}
+
+var run = regexp.MustCompile(`^=== RUN   ([^ ]+)$`)
+var pass = regexp.MustCompile(`^ *(?:--- PASS: )([^ ]+) \([0-9.]+s\)$`)
+
+func goLines(lines []string) []string {
+	// A block ends at a package footer. Keep output-bearing tests and the failure context intact.
+	var out []string
+	start := 0
+	for i, l := range lines {
+		if !strings.HasPrefix(l, "ok  \t") && !strings.HasPrefix(l, "FAIL\t") {
+			continue
+		}
+		block := lines[start:i]
+		start = i + 1
+		passed := map[string]int{}
+		runs := map[string]int{}
+		for _, row := range block {
+			if m := pass.FindStringSubmatch(row); m != nil {
+				passed[m[1]]++
+			}
+			if m := run.FindStringSubmatch(row); m != nil {
+				runs[m[1]]++
+			}
+		}
+		var names []string
+		skip := map[string]bool{}
+		for j, row := range block {
+			m := run.FindStringSubmatch(row)
+			if m == nil || passed[m[1]] != 1 || runs[m[1]] != 1 || j+1 >= len(block) {
+				continue
+			}
+			next := block[j+1]
+			if run.MatchString(next) || pass.MatchString(next) {
+				skip[m[1]] = true
+				names = append(names, m[1])
+			}
+		}
+		if len(names) > 0 {
+			out = append(out, "[PASS lines, timings omitted] "+strings.Join(names, " "))
+		}
+		for _, row := range block {
+			if m := pass.FindStringSubmatch(row); m != nil && skip[m[1]] {
+				continue
+			}
+			if m := run.FindStringSubmatch(row); m != nil && skip[m[1]] {
+				continue
+			}
+			out = append(out, row)
+		}
+		out = append(out, l)
+	}
+	return append(out, lines[start:]...)
+}
+
+// Infer one word-level substitution from the first aligned pair. Compare every other pair exactly.
+var word = regexp.MustCompile(`[A-Za-z_]+`)
+
+func diffLines(lines []string) []string {
+	var out []string
+	for i := 0; i < len(lines); {
+		if !strings.HasPrefix(lines[i], "-") || strings.HasPrefix(lines[i], "---") {
+			out = append(out, lines[i])
+			i++
+			continue
+		}
+		j := i
+		for j < len(lines) && strings.HasPrefix(lines[j], "-") {
+			j++
+		}
+		k := j
+		for k < len(lines) && strings.HasPrefix(lines[k], "+") {
+			k++
+		}
+		if j-i < 8 || j-i != k-j {
+			out = append(out, lines[i:k]...)
+			i = k
+			continue
+		}
+		a, b := word.FindAllString(lines[i], -1), word.FindAllString(lines[j], -1)
+		old, new := "", ""
+		if len(a) == len(b) {
+			for n := range a {
+				if a[n] != b[n] {
+					if old != "" {
+						old = ""
+						break
+					}
+					old, new = a[n], b[n]
+				}
+			}
+		}
+		if old == "" {
+			out = append(out, lines[i:k]...)
+			i = k
+			continue
+		}
+		count := 0
+		var exceptions []string
+		for n := 0; n < j-i; n++ {
+			x, y := lines[i+n][1:], lines[j+n][1:]
+			if strings.Count(x, old) == 1 && strings.Replace(x, old, new, 1) == y {
+				count++
+			} else {
+				exceptions = append(exceptions, lines[i+n], lines[j+n])
+			}
+		}
+		if count < 8 {
+			out = append(out, lines[i:k]...)
+		} else {
+			out = append(out, fmt.Sprintf("[paired rows: %d only replace %q with %q; %d other pairs below]", count, old, new, j-i-count))
+			out = append(out, exceptions...)
+		}
+		i = k
+	}
+	return out
+}
+
+var nums = regexp.MustCompile(`[0-9]+`)
+
+func rgLines(lines []string) []string {
+	var out []string
+	for i := 0; i < len(lines); {
+		l := lines[i]
+		idx := nums.FindAllStringIndex(l, -1)
+		if len(idx) == 0 || len(idx) > 12 || idx[0][0] != 0 || !strings.HasPrefix(l[idx[0][1]:], ":") || i+1 >= len(lines) {
+			out = append(out, l)
+			i++
+			continue
+		}
+		// Match decimal increments exactly, including zero padding. Restrict size to avoid integer overflow.
+		start := make([]int, len(idx))
+		step := make([]int, len(idx))
+		width := make([]int, len(idx))
+		j := i
+		for ; j < len(lines); j++ {
+			r := lines[j]
+			v := nums.FindAllStringIndex(r, -1)
+			if len(v) != len(idx) {
+				break
+			}
+			ok := true
+			prev, orig := 0, 0
+			for n, m := range v {
+				num := r[m[0]:m[1]]
+				if len(num) > 9 || r[prev:m[0]] != l[orig:idx[n][0]] {
+					ok = false
+					break
+				}
+				prev = m[1]
+				orig = idx[n][1]
+				value, _ := strconv.Atoi(num)
+				if i == j {
+					start[n] = value
+					if len(num) > 1 && num[0] == '0' {
+						width[n] = len(num)
+					}
+				} else if i+1 == j {
+					step[n] = value - start[n]
+				}
+				if fmt.Sprintf("%0*d", width[n], start[n]+(j-i)*step[n]) != num {
+					ok = false
+					break
+				}
+			}
+			if !ok || r[prev:] != l[orig:] {
+				break
+			}
+		}
+		if j-i < 8 {
+			out = append(out, l)
+			i++
+			continue
+		}
+		out = append(out, l, fmt.Sprintf("[+%d intervening rows; decimal column steps %v]", j-i-2, step), lines[j-1])
+		i = j
+	}
+	return out
+}
+func main() {
+	var inputs []sample
+	if err := json.NewDecoder(os.Stdin).Decode(&inputs); err != nil {
+		panic(err)
+	}
+	var out []string
+	for _, s := range inputs {
+		out = append(out, preview(s))
+	}
+	json.NewEncoder(os.Stdout).Encode(out)
+}

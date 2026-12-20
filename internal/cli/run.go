@@ -33,6 +33,11 @@ Everyday
   manager versions [add ABSOLUTE_PATH SHA256]  list or enroll a verified local release
   manager install | rollback                  latest or previous local release
   manager auto-update on|off|status             idle partner restarts after local installs
+  manager actor open TEAM ACTOR (--shell | --board-only) (--chatgpt | --claude | --provider PROTOCOL) [--detach]
+  manager actor attach TEAM [ACTOR]             return to running Actor windows
+  manager actor listen TEAM ACTOR --from PEER[,PEER] --turns N --for 1h [--allow-shell]
+  manager actor standby TEAM ACTOR --goal ID@REV --from PEER --for 1h --board-only --provider PROTOCOL --model ID
+  manager actor pause TEAM ACTOR               revoke automatic Board turns
   manager harness [options]                     same partner, also supports scripts
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
@@ -40,6 +45,8 @@ Everyday
   manager api ACTOR
   manager center [ACTOR PROJECT WORKSPACE_ID]   interactive command center
   manager -p TEAM center ACTOR [WORK_PROJECT]   open partner chat
+  manager -p TEAM board ACTOR PROJECT shared pin  show this shared Board here by default
+  manager board unpin                            clear the directory preference
   manager board ACTOR PROJECT WORKSPACE_ID [needs | need SCOPE | answer ID | resolve ID] [--json]
   manager board ACTOR PROJECT WORKSPACE_ID [goals | goal SCOPE | park ID | reopen ID | done ID | forget ID] [--json]
     need, answer and goal read one line from stdin
@@ -228,6 +235,15 @@ func partnerArgs(args []string) ([]string, bool) {
 
 // Run dispatches one command using the arguments after the executable name.
 func Run(args []string) error {
+	if len(args) == 1 && args[0] == "__actor_standby" {
+		return runStandby()
+	}
+	if len(args) == 2 && args[0] == "__actor_window" {
+		return runActorWindow(args[1])
+	}
+	if len(args) >= 2 && args[0] == "actor" && (args[1] == "open" || args[1] == "attach" || args[1] == "listen" || args[1] == "standby" || args[1] == "pause") {
+		return actorCommand(args[1:])
+	}
 	if len(args) > 0 && args[0] == terminalUICommand {
 		return runTabUI(args[1:])
 	}

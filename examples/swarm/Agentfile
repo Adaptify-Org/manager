@@ -1,0 +1,5 @@
+version: 1
+driver: harness
+permissions: [mcp.call]
+mcp:
+  manager: [inbox, board, list, request]

@@ -15,7 +15,7 @@ import (
 // connection. No model executable or login is needed for this Actor.
 // Satisfies: F1.12.
 func (h *Host) attach(ctx context.Context, name string) error {
-	p, lease, err := h.beginClient(name, nil)
+	p, lease, err := h.beginClient(name, "mcp", nil)
 	if err != nil {
 		return err
 	}
@@ -40,11 +40,11 @@ func (h *Host) attach(ctx context.Context, name string) error {
 	return err
 }
 
-func (h *Host) beginClient(name string, prepare func(*Registry, *Process) error) (Process, *os.File, error) {
+func (h *Host) beginClient(name, kind string, prepare func(*Registry, *Process) error) (Process, *os.File, error) {
 	var lease *os.File
 	var p Process
 	err := h.locked(func(r *Registry) error {
-		if r.Actors[name].Agent.Driver != "mcp" || r.Live(name) != nil {
+		if r.Actors[name].Agent.Driver != kind || r.Live(name) != nil {
 			return unavailable
 		}
 		p = r.newProcess(name)
@@ -80,6 +80,9 @@ func (h *Host) finishClient(name, id string, failed bool, calls map[string]int) 
 		}
 		if calls != nil {
 			current.Usage.Tools = maps.Clone(calls)
+		}
+		if current.Definition.Agent.Driver == "harness" {
+			r.stopExchange(current)
 		}
 		if !failed {
 			current.finish("stopped")

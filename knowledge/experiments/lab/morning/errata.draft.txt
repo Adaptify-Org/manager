@@ -1,0 +1,34 @@
+# Erratum: Board Reference Drafts
+
+## Draft 1: Manager State
+
+| Claim | Correction |
+|---|---|
+| "Only finding, trail, resolved enter Notes" | **Wrong.** On resolve, `changeNeed` calls `remember` directly for the question and every answer. These archived marks skip `record`, so they enter Notes without bumping `Sequence` or appending to Changes. |
+| "Returned slices alias internal state" | **Wrong.** `Inspect` returns `view.Focus(...)`, and `focusMarks` always copies into fresh non-nil slices. `Needs` is nil only when the board has none. |
+| "Replay skips the reader's own marks" | **Overbroad.** The filter is `m.Actor != actor`. Marks from *any* process of the same Actor are skipped, not just the caller's. |
+| "Delivery is at-least-once" | **Not guaranteed.** The cursor holds on `send` failure, but `Replay` never persists the `Watch`. If the mark leaves the 128-entry window before the retry, only `refresh` is sent. A `send` that delivers and then returns false causes duplicates. |
+
+## Draft 2: Board Needs
+
+| Claim | Correction |
+|---|---|
+| "Until resolve, answers appear only in Changes" | **Wrong.** Answers are appended to `s.Needs` and returned in `View.Needs` by `Inspect`. Changes is just another place they appear. |
+| "Any extra field returns `invalid_mark`" | **Order-dependent.** `Publish` checks `liveClaim` before shape, so a malformed need from an unclaimed process returns `claim_required`. `Operator` returns `invalid_scope` for Answer/Resolve with a scope before checking shape. |
+| Operator scope | An operator Need **requires** a valid scope. An empty scope fails `ValidScope` and returns `invalid_scope`. |
+| "Successor process can resolve" | Only if it holds a live `claim` (via `Publish`) with the same Actor and RunnerID. |
+| Answer dedupe | The dedupe check runs inside the counting loop, so an identical answer returns the existing mark even when the need is full. |
+
+## Proven vs. Not Provided
+
+- **Proven by code:**
+  - 128 Changes / 32 Notes caps.
+  - `covers` uses "/" path boundaries.
+  - Same-scope `Watch` is a no-op; a new scope resets the cursor to `Sequence`.
+  - `refresh` carries `Changes[0].At`.
+  - Dedupe happens before the 8-need cap.
+  - Resolve can evict findings from Notes.
+- **Not provided:**
+  - Persistence of `Watch`.
+  - Exactly-once or at-least-once delivery.
+  - Protection of findings from eviction by resolve archives.

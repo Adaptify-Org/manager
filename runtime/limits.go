@@ -31,8 +31,11 @@ func (r Registry) checkLimits(l *agent.Limits, actor string, start time.Time) st
 	var missingTokens, missingCost bool
 	for _, p := range r.Processes {
 		a := p.Definition.Agent
-		if (actor != "" && actor != p.Actor) || p.RequestID == "" || (!a.ModelTask() && a.Driver != "cortexos") {
+		if (actor != "" && actor != p.Actor) || p.RequestID == "" || (!a.ModelTask() && a.Driver != "cortexos" && a.Driver != "harness") {
 			continue
+		}
+		if a.Driver == "harness" && !p.Working {
+			continue // resident terminals are not running provider requests
 		}
 		if p.active() {
 			active++

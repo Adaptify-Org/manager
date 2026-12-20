@@ -275,7 +275,7 @@ func (chat *Chat) Catalog(s ModelSource) func(context.Context) ([]string, error)
 	alternate := s.protocol != "" && s != chat.activeSource()
 	return func(ctx context.Context) ([]string, error) {
 		if s.protocol == claudeProtocol || s.protocol == "" && protocol == claudeProtocol {
-			return append([]string(nil), claudeModels...), nil
+			return claudeCatalog(ctx), nil
 		}
 		b, k, proto := base, key, protocol
 		if alternate {
@@ -301,6 +301,9 @@ func (o options) bindingBase(base string) string {
 }
 
 func (chat *Chat) describeRunner() {
+	if s := chat.c.session; s != nil {
+		chat.account = s.usage.Account
+	}
 	e := chat.c.engine
 	if e == nil {
 		return
@@ -310,6 +313,9 @@ func (chat *Chat) describeRunner() {
 	if e.protocol == claudeProtocol {
 		chat.Connection = "Claude"
 		chat.Runtime = "Claude Code · subscription"
+		if e.effort != "" {
+			chat.Runtime += " · effort " + e.effort
+		}
 	}
 	if e.protocol == "chatgpt" {
 		chat.Connection = "ChatGPT"

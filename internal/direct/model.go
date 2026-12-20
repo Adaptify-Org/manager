@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 
@@ -63,6 +62,9 @@ func (chat *Chat) ModelChangePrompt(id string) (string, error) {
 // ReviewModel and SelectModel both verify the source pinned when the picker
 // opened. A supplied catalog ID cannot change the route or grant tools.
 func (chat *Chat) ReviewModel(s ModelSource, id string) (string, error) {
+	if chat.Owned() {
+		return "", errActorPinned
+	}
 	c := chat.c
 	if c == nil || c.engine == nil || c.switchTo == nil {
 		return "", errors.New("model switching requires GoHand")
@@ -87,8 +89,8 @@ func (chat *Chat) ReviewModel(s ModelSource, id string) (string, error) {
 		if c.launch.trace || c.launch.autoCompact || c.launch.catalog != "" {
 			return "", errors.New("start manager --claude without trace, compaction or catalog overrides")
 		}
-		if !slices.Contains(claudeModels, id) {
-			return "", errors.New("Claude Code: choose sonnet, opus or haiku")
+		if !claudeModel(id) {
+			return "", errClaudeModel
 		}
 	}
 	if !alternate && id == c.modelID {
@@ -97,9 +99,9 @@ func (chat *Chat) ReviewModel(s ModelSource, id string) (string, error) {
 	if chat.Pending() != 0 {
 		return "", errors.New("withdraw queued messages before switching models")
 	}
-	text := fmt.Sprintf("Start a fresh chat with %s?", id)
+	text := fmt.Sprintf("Continue this chat with %s?", id)
 	if alternate {
-		text = fmt.Sprintf("%s → %s · fresh chat\nModel: %s", active, s, id)
+		text = fmt.Sprintf("%s → %s · continue with %s?\nAllow the new connection to use this conversation, including tool inputs, results and the working Desk? The next message sends the working context.", active, s, id)
 		if s.protocol == claudeProtocol {
 			text += "\n" + claudeNotice
 		} else if s.protocol == "openai-chat" {
@@ -113,10 +115,8 @@ func (chat *Chat) ReviewModel(s ModelSource, id string) (string, error) {
 			text += "\n" + claudeNotice
 		}
 	}
-	if c.session == nil {
-		text += "\nThis replaces the ephemeral history."
-	} else {
-		text += "\nNo history is transferred. Saved chats stay on their original model."
+	if alternate && c.session != nil {
+		text += "\nThe original stays saved on its connection."
 	}
 	if c.gateway != nil && !alternate {
 		text += "\nRemember this model here after its first successful turn."
@@ -158,45 +158,76 @@ func (chat *Chat) SelectModel(s ModelSource, id string, allowLive bool) error {
 	if err != nil {
 		return err
 	}
+	// Stage the entire change before touching the live chat. Last input and
+	// window measurements belong to the previous model, not to the replay.
+	t := c.Transcript()
+	t.Last = harness.Tokens{}
 	bindingBase := c.bindingBase
+	if e.state == nil {
+		e.state = new(engineState)
+	}
 	if alternate {
 		bindingBase = o.bindingBase(e.base)
-	}
-	state := new(engineState)
-	if c.live {
-		state.Instructions = projectInstructions(c.cwd) + skillCatalog(c.skills)
-	}
-	// Prepare and bind the replacement before releasing the current lock.
-	if old := c.session; old != nil {
-		next, err := openSession(o.scope(), o.branch, "", false)
+		e.state, err = c.transferReplay(&t, e.protocol)
 		if err != nil {
 			return err
 		}
-		if err := next.bind(c.Harness, bindingBase, e.key, id); err != nil {
-			next.close()
-			return err
-		}
-		next.saved.Engine = state
-		c.session = next
-		old.close()
 	}
-	c.Harness.Resume(harness.Transcript{})
+	staged := *c.Harness
+	if err := staged.Resume(t); err != nil {
+		return err
+	}
+	if old := c.session; old != nil {
+		if alternate {
+			// Each provider has a separate lock, usage ledger, trace and binding.
+			if old.saveFailed || len(c.Context) > len(old.saved.Transcript.History) {
+				if err := old.save(c.Harness); err != nil {
+					return fmt.Errorf("cannot save original chat: %w", err)
+				}
+			}
+			next, err := openSession(o.scope(), o.branch, "", false)
+			if err != nil {
+				return err
+			}
+			if err := next.bind(&staged, bindingBase, e.key, id); err != nil {
+				next.close()
+				return err
+			}
+			next.saved.Engine = e.state
+			if err := next.save(&staged); err != nil {
+				next.close()
+				return err
+			}
+			c.session = next
+			old.close()
+		} else {
+			// Keep the existing lock, native snapshot and usage. Never relax bind
+			// on resume: only this confirmed switch may change the model fingerprint.
+			next := *old
+			next.saved.Model = id
+			next.saved.Binding = old.binding(bindingBase, e.key, id)
+			next.saved.Engine = e.state
+			if err := next.save(&staged); err != nil {
+				return err
+			}
+			*old = next
+		}
+	}
+	*c.Harness = staged
 	if alternate {
 		c.gateway = nil
 	}
 	c.configureSwitch(o, bindingBase, e.key)
-	e.state, e.lookup, e.estimate = state, lookup, estimate
+	e.lookup, e.estimate = lookup, estimate
 	*c.engine = e
 	c.modelID = id
 	c.actorStatus = nil
 	c.messaging = nil
+	c.pane, c.paneWrite = nil, false
 	chat.Model = id
 	chat.describeRunner()
 	if c.session != nil {
 		chat.ID = c.session.id
-	}
-	if c.undo != nil {
-		c.undo = &undoLog{}
 	}
 	return nil
 }

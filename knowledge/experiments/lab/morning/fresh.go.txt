@@ -1,0 +1,100 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"manager/internal/board"
+	"os"
+)
+
+func must(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func yes(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+func str(v string) *string { return &v }
+func start() board.State {
+	return board.State{Claims: []board.Mark{
+		{Kind: "claim", Scope: "payments/v2", Actor: "lead", RunnerID: "r", ProcessID: "p"},
+		{Kind: "claim", Scope: "docs", Actor: "peer", RunnerID: "q", ProcessID: "h"},
+		{Kind: "claim", Scope: "temp", Actor: "peer", RunnerID: "z", ProcessID: "j"},
+	}}
+}
+func finding(s *board.State, i int) {
+	_, e := s.Publish("h", board.Input{Finding: str(fmt.Sprint(i))})
+	must(e)
+}
+func main() {
+	out := map[string]int{}
+	s := start()
+	v, e := s.Inspect("p", &board.Watch{}, board.Input{})
+	must(e)
+	v.Claims[0].Scope = "edit"
+	out["A"] = yes(s.Claims[0].Scope == "edit")
+	s = start()
+	_, e = s.Publish("p", board.Input{Reserve: str("payments/v2")})
+	must(e)
+	v, e = s.Inspect("p", &board.Watch{}, board.Input{Focus: str(".")})
+	must(e)
+	v.Reservations[0].Scope = "edit"
+	out["B"] = yes(s.Reservations[0].Scope == "edit")
+	for _, n := range []int{2, 3, 4} {
+		s = start()
+		q, e := s.Publish("p", board.Input{Need: str("question")})
+		must(e)
+		ans := func(i int) board.Input { return board.Input{Answer: &board.Answer{ID: q.NeedID, Text: fmt.Sprint(i)}} }
+		for i := range n {
+			_, e = s.Publish("h", ans(i))
+			must(e)
+		}
+		switch n {
+		case 2:
+			for i := range 129 {
+				finding(&s, i)
+			}
+			v, e = s.Inspect("", &board.Watch{}, board.Input{Focus: str("payments")})
+			must(e)
+			out["C"] = 0
+			for _, a := range v.Needs {
+				if a.Kind == "answer" {
+					out["C"]++
+				}
+			}
+		case 3:
+			_, e = s.Operator("", board.Input{Resolve: &q.NeedID})
+			must(e)
+			out["D"] = len(s.Notes)
+		case 4:
+			_, e = s.Operator("", ans(5))
+			must(e)
+			_, e = s.Publish("h", ans(0))
+			out["H"] = yes(e == nil)
+		}
+	}
+	s = start()
+	finding(&s, -1)
+	w := board.Watch{Scope: "."}
+	s.Replay("lead", &w, func(board.Mark) bool { return false })
+	for i := range 128 {
+		finding(&s, i)
+	}
+	out["E"] = 0
+	s.Replay("lead", &w, func(m board.Mark) bool {
+		out["F"]++
+		if m.Text == "-1" {
+			out["E"] = 1
+		}
+		return true
+	})
+	s = start()
+	finding(&s, 1)
+	out["G"] = 0
+	s.Replay("peer", &board.Watch{Scope: "."}, func(m board.Mark) bool { out["G"]++; return true })
+	must(json.NewEncoder(os.Stdout).Encode(out))
+}

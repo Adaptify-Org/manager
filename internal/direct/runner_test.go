@@ -144,8 +144,8 @@ func TestRunnerSwitch(t *testing.T) {
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
-		if r.URL.Path != "/v1/chat/completions" || strings.Contains(string(b), "old prompt") || strings.Contains(string(b), "actor_status") || strings.Contains(string(b), "plan-secret") || strings.Contains(string(b), "reasoning_effort") {
-			t.Error("transferred history, connection settings or access")
+		if r.URL.Path != "/v1/chat/completions" || strings.Count(string(b), "old prompt") != 1 || !strings.Contains(string(b), "private reply") || strings.Contains(string(b), "actor_status") || strings.Contains(string(b), "plan-secret") || strings.Contains(string(b), "reasoning_effort") {
+			t.Error("missing history or inherited connection settings or access")
 		}
 		calls.Add(1)
 		io.WriteString(w, doneReply)
@@ -180,7 +180,7 @@ func TestRunnerSwitch(t *testing.T) {
 	if err != nil || !slices.Equal(list, []string{"same"}) {
 		t.Fatal(list, err)
 	}
-	if prompt, err := chat.ReviewModel(gateway, "same"); err != nil || !strings.Contains(prompt, "ChatGPT → Gateway") || !strings.Contains(prompt, "live Bash") {
+	if prompt, err := chat.ReviewModel(gateway, "same"); err != nil || !strings.Contains(prompt, "ChatGPT → Gateway") || !strings.Contains(prompt, "tool inputs") || !strings.Contains(prompt, "live Bash") {
 		t.Fatal(prompt, err)
 	}
 	if chat.SelectModel(gateway, "same", false) == nil {
@@ -194,8 +194,8 @@ func TestRunnerSwitch(t *testing.T) {
 	if err := chat.SelectModel(gateway, "same", true); err != nil {
 		t.Fatal(err)
 	}
-	if calls.Load() != 0 || chat.ID == old.id || c.actorStatus != nil || len(chat.History()) != 0 || chat.Connection != "Gateway" {
-		t.Fatal("switch transferred state or submitted a turn")
+	if calls.Load() != 0 || chat.ID == old.id || c.actorStatus != nil || len(chat.History()) != 1 || chat.Connection != "Gateway" || len(c.session.usage.Recent) != 0 {
+		t.Fatal("switch lost history or submitted a turn")
 	}
 	args, err := chat.RestartArgs()
 	if err != nil || !slices.Contains(args, "openai-chat") || slices.Contains(args, "--chatgpt") || slices.Contains(args, "--effort") {
@@ -213,14 +213,14 @@ func TestRunnerSwitch(t *testing.T) {
 		t.Fatal(plan)
 	}
 	login("account2")
-	if chat.SelectModel(plan, planModel, true) == nil || len(chat.History()) != 1 {
+	if chat.SelectModel(plan, planModel, true) == nil || len(chat.History()) != 2 {
 		t.Fatal("accepted account substitution")
 	}
 	login("account1")
 	if err := chat.SelectModel(plan, planModel, true); err != nil {
 		t.Fatal(err)
 	}
-	if chat.Connection != "ChatGPT" || c.engine.key != account || c.engine.base != chatGPTBase || c.engine.effort != "high" || c.gateway != nil || len(chat.History()) != 0 || calls.Load() != 1 {
+	if chat.Connection != "ChatGPT" || c.engine.key != account || c.engine.base != chatGPTBase || c.engine.effort != "high" || c.gateway != nil || len(chat.History()) != 2 || calls.Load() != 1 || !strings.Contains(c.engine.state.Items, "new prompt") || !strings.Contains(c.engine.state.Items, "private reply") {
 		t.Fatal("gateway state carried into ChatGPT")
 	}
 	args, err = chat.RestartArgs()

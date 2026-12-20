@@ -161,7 +161,7 @@ func (h *Host) CheckConnection(ctx context.Context, name string) error {
 // A runner is a logical address within the current registry. Keep the
 // workspace key out of history and the provider input.
 func (q taskRequest) runnerID(name string, a agent.Actor) string {
-	if !a.RunnerInstances || q.WorkspaceID == "" {
+	if (!a.RunnerInstances && a.Agent.Driver != "harness") || q.WorkspaceID == "" {
 		return ""
 	}
 	data, _ := json.Marshal([]string{"manager-runner-v1", name, a.Identity, a.Role, q.Project, string(q.WorkspaceID)})

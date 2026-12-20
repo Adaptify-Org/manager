@@ -1,0 +1,43 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"manager/internal/board"
+	"os"
+	"strings"
+)
+
+func main() {
+	if len(os.Args) != 3 {
+		os.Exit(2)
+	}
+	var state board.State
+	switch os.Args[1] {
+	case "claimed":
+		state.Claims = []board.Mark{{Kind: "claim", Scope: "api", Actor: "reader", ProcessID: "p"}}
+	case "absent":
+	default:
+		os.Exit(2)
+	}
+	var input board.Input
+	decoder := json.NewDecoder(strings.NewReader(os.Args[2]))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		if !strings.HasPrefix(err.Error(), "json: unknown field ") {
+			panic(err)
+		}
+		fmt.Println("unsupported")
+		return
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		os.Exit(2)
+	}
+	mark, err := state.Publish("p", input)
+	if err != nil {
+		fmt.Println(err.Error())
+		return
+	}
+	fmt.Println(mark.Kind)
+}

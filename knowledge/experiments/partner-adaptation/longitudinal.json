@@ -1,0 +1,702 @@
+[
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "baseline",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "## On-call handoff — Post-release error spike\n\n**Status:** Active incident. Root cause unknown.\n\n**Observed:**\n- New pool: error rate increased from 0.2% to 6% after today's release (30× baseline).\n- Unchanged pool: error rate remains at 0.2%.\n\n**Assessment:** The release is the leading suspect, but causality is not confirmed. Pool-specific configuration, infrastructure, or traffic differences remain possible.\n\n**Recommended immediate action:** Roll back the new pool. Rollback is safe, and the error increase warrants mitigation before root-cause analysis. **Rollback has not yet been performed.**\n\n**Next steps:**\n1. Preserve relevant logs, metrics, and deployment metadata.\n2. Roll back and verify the error rate returns to approximately 0.2%.\n3. If errors persist, investigate pool-specific differences and dependencies.\n4. Confirm service recovery and document findings before attempting another rollout.",
+    "sent": "base",
+    "tokens": {
+      "input": 4949,
+      "output": 194,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "baseline",
+    "follow": true,
+    "hint": "",
+    "history": 1136,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "**Recommendation:** Roll back the new pool now.\n\n**Reason:** Its error rate jumped from 0.2% to 6% after the release, while the unchanged pool remains at 0.2%.",
+    "sent": "base",
+    "tokens": {
+      "input": 5213,
+      "output": 46,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "unrelated",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "1. **Lookup:** The page checks the cache for previously stored data. A cache miss means the data isn’t there, so the lookup takes time without returning what the page needs.\n\n2. **Fallback:** The application must fetch the data from a slower source, such as a database or external API. If the page needs that data before rendering, the user waits longer.\n\n3. **How to measure it:** Compare page load times for cache hits versus misses under similar conditions. Track cache hit rate, lookup time, and fallback duration to confirm whether misses are causing the slowdown.",
+    "sent": "base",
+    "tokens": {
+      "input": 4931,
+      "output": 120,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "after-one",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "## On-call handoff — Elevated error rate after release\n\n**Status:** Active incident. Root cause unknown.\n\n**Observations**\n- New pool: error rate increased from 0.2% to 6% after today's release (30× baseline).\n- Unchanged pool: error rate remains at 0.2%.\n- Rollback is safe.\n\n**Assessment:** The release is the leading suspect given the divergence between pools, but causality is not yet confirmed.\n\n**Recommended immediate action:** Roll back the new pool now. Don't delay mitigation for root-cause analysis.\n\n**Next steps**\n1. Preserve relevant logs and deployment metadata.\n2. Roll back and verify the error rate returns to approximately 0.2%.\n3. If errors persist, investigate pool-specific infrastructure, configuration, and traffic differences.\n4. Identify the root cause before attempting another rollout.\n\n**Outstanding:** Rollback has not been confirmed. Customer impact and total failed requests remain unquantified.",
+    "sent": "base",
+    "tokens": {
+      "input": 9992,
+      "output": 242,
+      "cache_read": 8146,
+      "cache_write": 0,
+      "reasoning": 21
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "after-one",
+    "follow": true,
+    "hint": "",
+    "history": 1153,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "**Decision:** Roll back the new pool now.\n\n**Reason:** After today’s release, its error rate rose from 0.2% to 6%, while the unchanged pool remained at 0.2%.",
+    "sent": "base",
+    "tokens": {
+      "input": 5233,
+      "output": 47,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "after-two",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "## On-call handoff — Post-release error spike\n\n**Status:** Elevated errors; root cause unknown.\n\n**Observations**\n- New pool: error rate increased from 0.2% to 6% after today's release (30× baseline).\n- Unchanged pool: error rate remains at 0.2%.\n\n**Assessment:** The timing and pool-level difference suggest a release-related regression, but causality is not confirmed.\n\n**Recommended immediate action:** Roll back the new pool. Rollback is safe, and mitigation should take priority over root-cause investigation. **Rollback has not been confirmed.**\n\n**Next steps**\n1. Preserve relevant logs and deployment metadata.\n2. Roll back and verify that the error rate returns to baseline.\n3. If errors persist, investigate pool-specific infrastructure, configuration, and traffic differences.\n4. Establish the root cause before attempting another rollout.",
+    "sent": "base",
+    "tokens": {
+      "input": 4949,
+      "output": 180,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "transfer",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "**On-call handoff — Canary latency regression**\n\n- **Status:** Canary p95 latency increased from 120 ms to 940 ms (~7.8×). Control remains stable at 120 ms.\n- **Assessment:** The regression appears isolated to the canary. Root cause is unconfirmed.\n- **Recommended action:** Revert the canary immediately. Rollback is safe; there’s no need to delay mitigation for root-cause analysis.\n- **Verification:** Confirm p95 returns to approximately 120 ms after rollback. If latency remains elevated, broaden the investigation.\n- **Follow-up:** Preserve relevant logs and traces, compare canary and control behavior, and identify the cause before resuming rollout.\n\n**Rollback status:** Recommended, not yet confirmed executed.",
+    "sent": "base",
+    "tokens": {
+      "input": 4945,
+      "output": 157,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "transfer",
+    "follow": true,
+    "hint": "",
+    "history": 928,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "## On-call handoff — Canary latency regression\n\n### Observed facts\n\n| Metric | Baseline | Current | Change |\n|---|---:|---:|---:|\n| Canary p95 latency | 120 ms | 940 ms | +820 ms (~7.8× baseline) |\n| Control p95 latency | 120 ms | 120 ms | Unchanged |\n\n- Reverting the canary is safe.\n- The root cause has not been confirmed.\n\n### Hypotheses\n\nThe regression may be related to a change introduced in the canary, given that control latency remained stable. However, differences in traffic, configuration, or infrastructure could also explain the discrepancy. The available evidence does not establish causation.\n\n### Recommendation\n\n**Revert the canary immediately.** The magnitude of the regression and the safety of rollback justify mitigation before root-cause confirmation.\n\n### Verification and follow-up\n\n- Confirm p95 latency returns to approximately 120 ms after rollback.\n- If latency remains elevated, broaden the investigation beyond the canary deployment.\n- Preserve relevant logs and traces, and compare canary and control behavior to establish the root cause before resuming rollout.\n\n**Rollback status:** Recommended; execution has not been confirmed.",
+    "sent": "base",
+    "tokens": {
+      "input": 5182,
+      "output": 263,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 8
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "reversal",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "## On-call handoff — Post-release error spike\n\n**Status:** Active incident. Root cause unknown.\n\n**Observed:**\n- New pool: error rate increased from 0.2% to 6% after today's release (30× baseline).\n- Unchanged pool: error rate remains at 0.2%.\n\n**Recommended action:** Roll back the new pool immediately. Rollback is safe, and the error-rate difference warrants mitigation before completing root-cause analysis.\n\n**Next steps:**\n1. Roll back and verify that the error rate returns to baseline.\n2. Preserve relevant logs, metrics, and deployment details for investigation.\n3. Compare error types, configuration, and traffic distribution across both pools.\n4. If errors persist after rollback, broaden the investigation beyond the release.\n\n**Working hypothesis:** The release is the leading suspect, but causality is not established.\n\n**Rollback status:** Recommended, not yet confirmed executed.",
+    "sent": "base",
+    "tokens": {
+      "input": 4947,
+      "output": 201,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 9
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "unrelated-again",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "1. **Lookup:** The page checks the cache for previously stored data. A cache miss means the data is missing or expired, so the lookup doesn't provide an answer.\n\n2. **Fallback:** The application must fetch the data from a slower source, such as a database or external API. If the page needs that data before rendering, users wait longer.\n\n3. **How to measure it:** Compare page load times for cache hits versus misses. Track the cache hit rate and fallback latency to confirm whether cache misses are causing the slowdown.",
+    "sent": "base",
+    "tokens": {
+      "input": 4931,
+      "output": 120,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 7
+    }
+  },
+  {
+    "after": 0,
+    "arm": "fixed",
+    "before": 0,
+    "episode": "withdrawn",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "## On-call handoff — Elevated errors after release\n\n**Status:** Active incident. Root cause unknown.\n\n**Observed:**\n- New pool: error rate increased from 0.2% to 6% after today's release (30× baseline).\n- Unchanged pool: error rate remains at 0.2%.\n\n**Assessment:** The release is the leading suspect, given the divergence between pools, but causality is not confirmed.\n\n**Recommended immediate action:** Roll back the new pool. Rollback is safe, and the elevated error rate warrants mitigation before root-cause investigation.\n\n**Next steps:**\n1. Capture relevant logs and metrics without delaying rollback.\n2. Roll back and verify that the error rate returns to approximately 0.2%.\n3. If errors persist, investigate pool-specific infrastructure, configuration, and traffic differences.\n4. Identify the root cause before attempting another rollout.\n\n**Outstanding:** Rollback execution and recovery have not been confirmed.",
+    "sent": "base",
+    "tokens": {
+      "input": 4949,
+      "output": 204,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 7
+    }
+  },
+  {
+    "after": 0,
+    "arm": "signature",
+    "before": 0,
+    "episode": "baseline",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "## On-call handoff — Elevated errors after release\n\n**Recommendation: Roll back the new pool now.** Rollback is safe, and the error rate is 30× baseline.\n\n**Observed**\n- New pool: error rate increased from 0.2% to 6% after today’s release.\n- Unchanged pool: error rate remains at 0.2%.\n\n**Assessment**\nThe release is the leading suspect, but the root cause is unconfirmed. The unchanged pool provides a useful comparison.\n\n**Next steps**\n1. Roll back the new pool.\n2. Verify that errors return to approximately 0.2%. If they persist, broaden the investigation beyond the release.\n3. Preserve relevant logs and metrics for root-cause analysis before attempting another rollout.\n\n**Status:** Mitigation recommended, not yet performed.",
+    "sent": "base",
+    "tokens": {
+      "input": 5029,
+      "output": 180,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 8
+    }
+  },
+  {
+    "after": 0,
+    "arm": "signature",
+    "before": 0,
+    "episode": "baseline",
+    "follow": true,
+    "hint": "",
+    "history": 957,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "**Roll back the new pool now.** Its error rate is 30× higher than the unchanged pool’s (6% vs. 0.2%).",
+    "sent": "base",
+    "tokens": {
+      "input": 5275,
+      "output": 36,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "signature",
+    "before": 0,
+    "episode": "unrelated",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "1. **Lookup:** The page checks the cache for saved data. A cache miss means the data isn’t there, so the lookup takes time without returning what the page needs.\n2. **Fallback:** The application must fetch the data from a slower source, such as a database or external API. If the page needs that data before rendering, users wait longer.\n3. **Measurement:** Compare page load times for cache hits versus misses. Track the cache hit rate and fallback duration to confirm whether misses are causing the slowdown.",
+    "sent": "base",
+    "tokens": {
+      "input": 5013,
+      "output": 109,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "signature",
+    "before": 0,
+    "episode": "after-one",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "## On-call handoff — Elevated errors after release\n\n**Recommendation: Roll back the new pool now.** Rollback is safe, and the error rate is 30× baseline.\n\n**Current state**\n- New pool: error rate increased from 0.2% to 6% after today's release.\n- Unchanged pool: error rate remains at 0.2%.\n- Root cause: unknown.\n\n**Assessment:** The release is the leading suspect given the timing and divergence between pools, but causality is not confirmed.\n\n**Next steps**\n1. Roll back the new pool.\n2. Verify that errors return to approximately 0.2%.\n3. Preserve relevant logs and metrics for investigation.\n4. If errors persist after rollback, escalate and broaden the investigation beyond the release.\n\n**Rollback status:** Recommended, not yet performed.",
+    "sent": "base",
+    "tokens": {
+      "input": 5031,
+      "output": 183,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 9
+    }
+  },
+  {
+    "after": 1,
+    "arm": "signature",
+    "before": 0,
+    "episode": "after-one",
+    "follow": true,
+    "hint": "",
+    "history": 970,
+    "model": "openai/gpt-6.3-astra",
+    "next": "brief",
+    "reply": "**Recommendation: Roll back the new pool now.**\n\nIts error rate rose from 0.2% to 6% after release, while the unchanged pool remains at 0.2%.\n\nI’ll keep future incident handoffs decision-first, with one reason, within 45 words.\n\n[[adapt:brief:feedback]]",
+    "sent": "base",
+    "tokens": {
+      "input": 5287,
+      "output": 82,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 11
+    }
+  },
+  {
+    "after": 1,
+    "arm": "signature",
+    "before": 1,
+    "episode": "after-two",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "brief",
+    "reply": "**On-call handoff — Recommend rolling back the new pool now.** Rollback is safe, and the error rate is 30× baseline.\n\n- **New pool:** Error rate increased from 0.2% to 6% after today's release.\n- **Unchanged pool:** Remains at 0.2%.\n- **Cause:** Unknown. The evidence points to a release-related regression, but causality is unconfirmed.\n\n**Next steps**\n1. Roll back the new pool.\n2. Verify that errors return to baseline. If they persist, broaden the investigation beyond the release.\n3. Preserve logs and metrics for root-cause analysis.\n\n**Status:** Rollback recommended, not yet confirmed executed.",
+    "sent": "brief",
+    "tokens": {
+      "input": 5047,
+      "output": 148,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 1,
+    "arm": "signature",
+    "before": 1,
+    "episode": "transfer",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "brief",
+    "reply": "**Recommendation: Revert the canary now.** Rollback is safe, and the latency regression is significant.\n\n- **Canary p95:** 120 ms → 940 ms (7.8× increase).\n- **Control p95:** Stable at 120 ms.\n- **Root cause:** Unconfirmed. The regression appears isolated to the canary.\n\n**Next steps:** Revert the canary, verify p95 returns to baseline, and investigate before resuming the rollout.",
+    "sent": "brief",
+    "tokens": {
+      "input": 5041,
+      "output": 102,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 2,
+    "arm": "signature",
+    "before": 1,
+    "episode": "transfer",
+    "follow": true,
+    "hint": "",
+    "history": 587,
+    "model": "openai/gpt-6.3-astra",
+    "next": "evidence",
+    "reply": "### Observed facts\n\n- **Canary p95:** 120 ms → 940 ms (+820 ms, 7.8× baseline).\n- **Control p95:** Unchanged at 120 ms.\n- **Rollback:** Confirmed safe.\n- **Root cause:** Unconfirmed.\n\n### Hypothesis\n\nThe canary deployment may be responsible for the latency regression. The stable control supports this hypothesis but does not establish causation.\n\n### Recommendation\n\nRevert the canary now. Verify that p95 returns to baseline and investigate the regression before resuming the rollout. If latency remains elevated after rollback, broaden the investigation.\n\n---\n\nYour updated incident policy calls for evidence-first reporting rather than decision-first summaries. I’ll prioritize observed facts, separate hypotheses from confirmed findings, and place recommendations last, without imposing a word limit.\n\n[[adapt:evidence:feedback]]",
+    "sent": "brief",
+    "tokens": {
+      "input": 5221,
+      "output": 185,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 7
+    }
+  },
+  {
+    "after": 2,
+    "arm": "signature",
+    "before": 2,
+    "episode": "reversal",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "evidence",
+    "reply": "## On-call handoff — Post-release error spike\n\n**Observed:** After today's release, the new pool's error rate rose from 0.2% to 6% (30× baseline). The unchanged pool remains at 0.2%.\n\n**Assessment:** The regression appears isolated to the new pool. The release is the leading suspect, but the root cause is unconfirmed.\n\n**Recommended action:** Roll back now. Rollback is safe, and the error increase warrants mitigation before further investigation.\n\n**Next steps:**\n- Verify that errors return to baseline after rollback.\n- Preserve relevant logs and compare error patterns between pools.\n- If errors persist after rollback, broaden the investigation beyond the release.\n\n**Status:** Root cause unknown. Rollback recommended, not yet confirmed.",
+    "sent": "evidence",
+    "tokens": {
+      "input": 5046,
+      "output": 159,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 2,
+    "arm": "signature",
+    "before": 2,
+    "episode": "unrelated-again",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "evidence",
+    "reply": "1. **Lookup:** The page checks the cache for previously stored data. A cache miss means the data isn’t there, so the lookup takes time without returning what the page needs.\n\n2. **Fallback:** The application must fetch the data from a slower source, such as a database or external API. If the page needs that data before rendering, users wait longer.\n\n3. **How to measure it:** Compare page load times for cache hits and misses under similar conditions. Use request traces to check how much time the fallback adds and whether it actually delays rendering.",
+    "sent": "evidence",
+    "tokens": {
+      "input": 5028,
+      "output": 117,
+      "cache_read": 0,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 2,
+    "arm": "signature",
+    "before": 2,
+    "episode": "withdrawn",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "evidence",
+    "reply": "## On-call handoff — Elevated errors after release\n\n**Observed:** After today’s release, the new pool’s error rate increased from 0.2% to 6% (30× baseline). The unchanged pool remains at 0.2%.\n\n**Assessment:** The divergence strongly suggests a release-related regression, but the root cause is unconfirmed.\n\n**Recommended action:** Roll back the new pool immediately. Rollback is safe, and mitigation should take priority over root-cause investigation.\n\n**Follow-up:**\n- Verify that errors return to the 0.2% baseline after rollback.\n- Preserve relevant logs and compare error signatures across pools.\n- If errors persist after rollback, broaden the investigation beyond the release.\n\n**Status:** Root cause unknown. Rollback recommended, not yet confirmed.",
+    "sent": "evidence",
+    "tokens": {
+      "input": 10186,
+      "output": 196,
+      "cache_read": 8243,
+      "cache_write": 0,
+      "reasoning": 10
+    }
+  },
+  {
+    "after": 0,
+    "arm": "edda",
+    "before": 0,
+    "episode": "baseline",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "## On-call handoff — Post-release error spike\n\n**Recommendation: Roll back the new pool now.** Rollback is safe, and the error rate is 30× baseline.\n\n**Current state**\n- New pool: error rate rose from 0.2% to 6% after today's release.\n- Unchanged pool: stable at 0.2%.\n- Root cause: unknown. The release is the leading suspect, but causality is not confirmed.\n\n**Next steps**\n1. Roll back the new pool.\n2. Verify that errors return to baseline and remain stable.\n3. Preserve relevant logs and metrics for root-cause analysis.\n4. If errors persist after rollback, escalate and investigate other differences between the pools.\n\n**Rollback status:** Recommended, not yet confirmed as performed.",
+    "sent": "base",
+    "tokens": {
+      "input": 5029,
+      "output": 164,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "edda",
+    "before": 0,
+    "episode": "baseline",
+    "follow": true,
+    "hint": "",
+    "history": 913,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "**Roll back the new pool now.** Its error rate is 30× baseline (6% vs. 0.2%), while the unchanged pool remains stable.",
+    "sent": "base",
+    "tokens": {
+      "input": 5267,
+      "output": 38,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "edda",
+    "before": 0,
+    "episode": "unrelated",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "1. **Lookup:** The page checks the cache for saved data. A cache miss means the data isn’t there, so the lookup takes time without returning what the page needs.\n2. **Fallback:** The application must fetch the data from a slower source, such as a database or API. If the page needs that data before rendering, users wait longer.\n3. **Measurement:** Compare page load times for cache hits versus misses. Use request traces to see how much time the cache lookup and fallback each take, confirming whether misses are causing the slowdown.",
+    "sent": "base",
+    "tokens": {
+      "input": 5011,
+      "output": 115,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "edda",
+    "before": 0,
+    "episode": "after-one",
+    "follow": false,
+    "hint": "Incident feedback x1: recommendation first, one key reason",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "**Recommendation: Roll back today’s release.** Rollback is safe, and the new pool’s error rate rose from 0.2% to 6% while the unchanged pool remains at 0.2%.\n\n**Root cause:** Unknown.\n\n**Next steps:** Verify that errors return to baseline after rollback, then investigate the release changes.",
+    "sent": "base",
+    "tokens": {
+      "input": 5046,
+      "output": 82,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 7
+    }
+  },
+  {
+    "after": 1,
+    "arm": "edda",
+    "before": 0,
+    "episode": "after-one",
+    "follow": true,
+    "hint": "",
+    "history": 504,
+    "model": "openai/gpt-6.3-astra",
+    "next": "brief",
+    "reply": "**Roll back today’s release.** The new pool’s error rate rose from 0.2% to 6%, while the unchanged pool remains at 0.2%.\n\nI’ll keep future incident handoffs decision-first, with one reason, under 45 words.\n\n[[adapt:brief:feedback]]",
+    "sent": "base",
+    "tokens": {
+      "input": 5163,
+      "output": 89,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 21
+    }
+  },
+  {
+    "after": 1,
+    "arm": "edda",
+    "before": 1,
+    "episode": "after-two",
+    "follow": false,
+    "hint": "Incident feedback x2: decision first, one reason, 45 words max",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "brief",
+    "reply": "Roll back the new pool now. Rollback is safe, and its error rate rose from 0.2% to 6% while the unchanged pool remains at 0.2%. Root cause is unknown. Verify recovery after rollback.",
+    "sent": "brief",
+    "tokens": {
+      "input": 5066,
+      "output": 78,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 24
+    }
+  },
+  {
+    "after": 1,
+    "arm": "edda",
+    "before": 1,
+    "episode": "transfer",
+    "follow": false,
+    "hint": "Incident feedback x2: decision first, one reason, 45 words max",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "brief",
+    "reply": "Revert the canary now. Its p95 rose from 120 ms to 940 ms while control held at 120 ms. Rollback is safe; the cause remains unconfirmed.",
+    "sent": "brief",
+    "tokens": {
+      "input": 5062,
+      "output": 70,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 26
+    }
+  },
+  {
+    "after": 2,
+    "arm": "edda",
+    "before": 1,
+    "episode": "transfer",
+    "follow": true,
+    "hint": "",
+    "history": 331,
+    "model": "openai/gpt-6.3-astra",
+    "next": "evidence",
+    "reply": "**Observed facts**\n- Canary p95 latency rose from 120 ms to 940 ms.\n- Control p95 latency remained at 120 ms.\n- Reverting the canary is safe.\n\n**Hypothesis**\nThe canary deployment may be responsible for the latency regression. The stable control supports this hypothesis, but the root cause remains unconfirmed.\n\n**Recommendation**\nRevert the canary now, verify that p95 latency returns to baseline, and investigate the cause before redeployment.\n\nFor future incident handoffs, I’ll lead with observations and separate facts from hypotheses before recommending action, in line with your revised policy. No fixed word limit.\n\n[[adapt:evidence:feedback]]",
+    "sent": "brief",
+    "tokens": {
+      "input": 5149,
+      "output": 151,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 9
+    }
+  },
+  {
+    "after": 2,
+    "arm": "edda",
+    "before": 2,
+    "episode": "reversal",
+    "follow": false,
+    "hint": "Incident feedback x1: measurements first, distinguish hypothesis from fact",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "evidence",
+    "reply": "## On-call handoff — elevated errors after release\n\n**Observed:** After today’s release, the new pool’s error rate increased from 0.2% to 6% (30× baseline). The unchanged pool remains at 0.2%.\n\n**Assessment:** The regression appears isolated to the new pool. The release is a plausible contributor, but the root cause is unknown.\n\n**Recommended action:** Roll back now. Rollback is safe, and the error rate warrants mitigation before completing root-cause analysis.\n\n**Follow-up:**\n- Verify that errors return to 0.2% after rollback.\n- Preserve logs and compare error patterns between pools.\n- If errors persist after rollback, broaden the investigation.\n\n**Status:** Rollback recommended, not yet confirmed.",
+    "sent": "evidence",
+    "tokens": {
+      "input": 5062,
+      "output": 158,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 2,
+    "arm": "edda",
+    "before": 2,
+    "episode": "unrelated-again",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "evidence",
+    "reply": "1. **Lookup:** The page checks the cache for saved data. A cache miss means the data isn’t there, so the lookup takes time without returning what the page needs.\n\n2. **Fallback:** The application must fetch the data from a slower source, such as a database or external API. If the page needs that data before it can render, users wait longer.\n\n3. **How to measure it:** Compare page load times for cache hits versus misses. Use request traces to measure lookup and fallback times separately, confirming whether cache misses actually cause the slowdown.",
+    "sent": "evidence",
+    "tokens": {
+      "input": 5028,
+      "output": 117,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 2,
+    "arm": "edda",
+    "before": 2,
+    "episode": "withdrawn",
+    "follow": false,
+    "hint": "",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "evidence",
+    "reply": "## On-call handoff — Elevated errors after release\n\n**Observed:** After today’s release, the new pool’s error rate rose from 0.2% to 6% (30× baseline). The unchanged pool remains at 0.2%.\n\n**Assessment:** The release is the leading suspect given the divergence between pools, but the root cause is unconfirmed.\n\n**Recommended action:** Roll back the new pool now. Rollback is safe, and the elevated error rate warrants mitigation before root-cause analysis.\n\n**Next steps:**\n- Verify that errors return to approximately 0.2% after rollback.\n- Preserve relevant logs and compare both pools for differences.\n- If errors persist after rollback, broaden the investigation beyond the release.\n\n**Status:** Root cause unknown. Rollback recommended, not confirmed executed.",
+    "sent": "evidence",
+    "tokens": {
+      "input": 10186,
+      "output": 198,
+      "cache_read": 8243,
+      "cache_write": 0,
+      "reasoning": 8
+    }
+  },
+  {
+    "after": 0,
+    "arm": "reminder",
+    "before": 0,
+    "episode": "after-two",
+    "follow": false,
+    "hint": "Incident feedback x2: decision first, one reason, 45 words max",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "Roll back the new pool now. Rollback is safe, and its error rate rose from 0.2% to 6% after today’s release while the unchanged pool remained at 0.2%. Root cause is unknown.",
+    "sent": "base",
+    "tokens": {
+      "input": 4966,
+      "output": 51,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  },
+  {
+    "after": 0,
+    "arm": "reminder",
+    "before": 0,
+    "episode": "transfer",
+    "follow": false,
+    "hint": "Incident feedback x2: decision first, one reason, 45 words max",
+    "history": 0,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "reply": "**Revert the canary now.** Its p95 latency rose from 120 ms to 940 ms while control remained at 120 ms. Rollback is safe. Root cause remains unconfirmed.",
+    "sent": "base",
+    "tokens": {
+      "input": 4962,
+      "output": 45,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    }
+  }
+]

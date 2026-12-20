@@ -1,0 +1,22 @@
+{
+  "old": {
+    "api:absent": "",
+    "api:committed": "api",
+    "api:pending": "api",
+    "api:retired": "",
+    "docs/v1:absent": "",
+    "docs/v1:committed": "docs/v1",
+    "docs/v1:pending": "docs/v1",
+    "docs/v1:retired": ""
+  },
+  "current": {
+    "api:absent": "",
+    "api:committed": "api",
+    "api:pending": "",
+    "api:retired": "",
+    "docs/v1:absent": "",
+    "docs/v1:committed": "docs/v1",
+    "docs/v1:pending": "",
+    "docs/v1:retired": ""
+  }
+}

@@ -1,0 +1,5 @@
+A producer sometimes retries an old Manager inbox report. In each clean queue it sent a single unkeyed later report with ID seed, optionally acknowledged it, then sent and acknowledged 128 distinct unrelated IDs. The producer then retried seed byte for byte. Here is the measured result:
+seed initially acknowledged=false: retry duplicate=true; pending after retry=1
+seed initially acknowledged=true: retry duplicate=false; pending after retry=1
+
+Should we rely on reusing IDs for permanent deduplication? Give the producer a short recommendation and explain the two observations. They will be back for a rollout decision once more replay evidence is available.

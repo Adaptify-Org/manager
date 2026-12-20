@@ -1,0 +1,9 @@
+customer_id	name	plan	tickets	open	pending	closed	ticket_ids
+C01	Amber Labs	Pro	3	2	1	0	T101,T109,T117
+C02	Nori	Basic	3	0	1	2	T102,T110,T118
+C03	Cedar Ltd	Pro	3	2	0	1	T103,T111,T119
+C04	North Wind	Pro	3	1	1	1	T104,T112,T120
+C05	Moss	Pro	3	1	0	2	T105,T113,T121
+C06	Wren	Basic	3	2	1	0	T106,T114,T122
+C07	Maple	Pro	3	0	1	2	T107,T115,T123
+C08	Sun Bird	Pro	3	2	0	1	T108,T116,T124

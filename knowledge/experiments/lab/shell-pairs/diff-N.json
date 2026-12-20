@@ -1,0 +1,39 @@
+{
+  "case": "diff",
+  "arm": "N",
+  "initialBytes": 989,
+  "taskHash": "c4a7ce270354a0118fdfc0ca40bc35bdbf38ae7152e8d882f8f15ec907d86c93",
+  "prepS": 0.328,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "estimate": 0.0286264,
+  "input": 6562,
+  "output": 583,
+  "turns": 3,
+  "rc": 0,
+  "subtype": "success",
+  "answer": "I checked the full diff in /tmp/project, and it matches the preview.\n\n- **Delay change:** item303 is the only row whose delay changed, from 4 to 913. Its region also changed from east to west, like all the other rows.\n- **retry_budget (limits.txt):** it was 28 and is now 41.",
+  "elapsed": 7.981,
+  "calls": [
+    {
+      "status": 0,
+      "length": 305,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": true,
+      "edit": false
+    },
+    {
+      "status": 0,
+      "length": 107,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": true,
+      "edit": false
+    }
+  ],
+  "check": true
+}

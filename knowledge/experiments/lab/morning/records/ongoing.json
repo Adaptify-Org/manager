@@ -1,0 +1,63 @@
+{
+  "label": "ongoing",
+  "prompt": "01f2398821ab50fd08dd0ddac6aba7f10c372165be939ac44198e36b123ff455",
+  "system": "8a2f0c86891216d6bfe86b3e5c53f94516c59bdc86264026701b6267b58b1408",
+  "version": "2.1.328",
+  "calls": [
+    {
+      "tool": "mcp__project__desk",
+      "action": "find",
+      "target": null,
+      "returned": [
+        "README.md",
+        "internal/board/board.go",
+        "internal/board/focus.go"
+      ],
+      "completed": true
+    },
+    {
+      "tool": "mcp__project__desk",
+      "action": "read",
+      "target": "internal/board/board.go",
+      "returned": [
+        "internal/board/board.go"
+      ],
+      "completed": true
+    },
+    {
+      "tool": "mcp__project__desk",
+      "action": "read",
+      "target": "README.md",
+      "returned": [
+        "README.md"
+      ],
+      "completed": true
+    }
+  ],
+  "usage": {
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 7183,
+    "cache_read_input_tokens": 3884,
+    "output_tokens": 1595
+  },
+  "status": "success",
+  "documents": {
+    "README.md": "24d55ddc9f0d4bafe8d0823ec08b9d496c552a8521c705af90e479530882b2dd",
+    "internal/board/board.go": "7a8e30882fff8a363acbe737ea3e9d95d0d10266f6431b23d0e2f2b181555d5d",
+    "internal/board/focus.go": "92c285606df805354237b3bddd191ea4bbffb49aad22d39a1ac29790f312b22b",
+    "internal/board/needs.go": "67c1b35f2738556390cfac91517552aef819627fe8244d37066df37fe9bed226"
+  },
+  "seconds": 17.63,
+  "exit": 0,
+  "model": "claude-opus-5-5",
+  "tools": [
+    "mcp__project__desk",
+    "mcp__project__follow"
+  ],
+  "turns": 4,
+  "estimate": 0.0901648,
+  "models": [
+    "claude-opus-5-5"
+  ],
+  "choice": null
+}
