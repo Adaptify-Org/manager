@@ -366,3 +366,31 @@ func TestClaudeReplyReason(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Verifies: S2.7.6. A reply stopped by the context limit says so and what to
+// do, and warns when work already ran.
+func TestClaudeContextFull(t *testing.T) {
+	const start = `{"type":"system","subtype":"init","session_id":"1","tools":[]}` + "\n"
+	stopped := func(ended string) string {
+		return start + `{"type":"result","session_id":"1","is_error":true,"subtype":"success","stop_reason":"stop_sequence","terminal_reason":"` + ended + `","result":"private text"}`
+	}
+	for _, ended := range []string{"blocking_limit", "prompt_too_long", "rapid_refill_breaker"} {
+		_, err := new(claudeTools).read(strings.NewReader(stopped(ended)))
+		if err == nil || err.Error() != errClaudeContext.Error() || !errors.Is(err, errClaudeContext) || errors.Is(err, errClaudeReply) {
+			t.Fatal(ended, err)
+		}
+	}
+	_, err := (&claudeTools{calls: 1}).read(strings.NewReader(stopped("blocking_limit")))
+	if err == nil || err.Error() != "Claude Code context full after work started · check edits, then ask the agent to trim its context" || !errors.Is(err, errClaudeContext) || errors.Is(err, errClaudeReply) {
+		t.Fatal(err)
+	}
+	// Any other end reason keeps the generic rejection.
+	_, err = new(claudeTools).read(strings.NewReader(stopped("model_error")))
+	if !errors.Is(err, errClaudeReply) || errors.Is(err, errClaudeContext) || !strings.Contains(err.Error(), "ended model_error") {
+		t.Fatal(err)
+	}
+	// A clean turn is unaffected by its end reason.
+	if out, err := new(claudeTools).read(strings.NewReader(start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","terminal_reason":"completed","result":"ok"}`)); err != nil || out != "ok" {
+		t.Fatal(out, err)
+	}
+}
