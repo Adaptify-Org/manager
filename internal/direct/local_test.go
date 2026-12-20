@@ -132,6 +132,9 @@ func TestUnrequestedShellLimit(t *testing.T) {
 		if n == 1 && !strings.Contains(body, "time out after 300 seconds; a longer one needs timeout_s, up to 900.") {
 			t.Error("missing default and maximum")
 		}
+		if n == 1 && (!strings.Contains(body, "No one will answer questions") || strings.Contains(body, "working with a person")) {
+			t.Error("one-shot run did not get the unattended prompt")
+		}
 		return doneReply
 	})
 	if err := Run([]string{"--shell", "--ephemeral", "--shell-timeout-s", "900", "-p", "task"}); err != nil || count.Load() != 1 {

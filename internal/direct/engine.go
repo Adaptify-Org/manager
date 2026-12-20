@@ -46,6 +46,12 @@ const basePrompt = `You are a coding agent working with a person. You decide how
 Work accurately and efficiently. Exercise independent judgment, question assumptions, and take responsibility for the quality of your work.`
 
 // Do not expose even a previous projection path to independent events.
+// One-shot --ephemeral -p runs have nobody to ask. Only this mode changes;
+// every chat with a person keeps the base prompt.
+const unattendedPrompt = `You are a coding agent working alone on one task. No one will answer questions: decide how to approach it, use your context, and work until the task is fully done.
+
+Work accurately and efficiently. Exercise independent judgment, question assumptions, and take responsibility for the quality of your work. Before finishing, reread the task, check every stated requirement, and run what you built; check more cases than the single example given.`
+
 type noTranscriptKey struct{}
 
 func (c *conversation) systemPrompt() string {
@@ -55,7 +61,11 @@ func (c *conversation) systemPrompt() string {
 	if c.Tools["shell"] == nil {
 		return basePrompt + "\n\nYou have the conversation but no tools or filesystem access. Reply directly to the person."
 	}
-	text := basePrompt + `
+	base := basePrompt
+	if c.launch.ephemeral && c.launch.prompt != "" {
+		base = unattendedPrompt
+	}
+	text := base + `
 
 You work in a loop. The framework sends you this conversation, runs the tools you call in order, and appends their results before asking you what to do next.
 
