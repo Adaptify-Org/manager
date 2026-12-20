@@ -123,6 +123,13 @@ bench-planning bench-planning-check:
 bench-goldfish-smoke bench-goldfish-smoke-check:
 	@PYTHONPATH=benchmarks $(BENCH_PY) benchmarks/smoke_lab/run_pair.py $(if $(filter bench-goldfish-smoke-check,$@),--check,--interactive)
 
+# One paired batch of about an hour: make bench-goldfish-batch BATCH=1 (1-5, optional TRIES=2). Paid GLM low.
+.PHONY: bench-goldfish-batch bench-goldfish-pool
+bench-goldfish-batch:
+	@PYTHONPATH=benchmarks $(BENCH_PY) benchmarks/smoke_lab/run_pair.py --interactive --batch $(or $(BATCH),1) --attempts $(or $(TRIES),3)
+bench-goldfish-pool:
+	@PYTHONPATH=benchmarks $(BENCH_PY) benchmarks/smoke_lab/run_pair.py --pool
+
 .PHONY: bench-wait
 bench-wait:
 	@MANAGER_WAIT_FIXTURE=1 go test -count=1 -run '^TestWaitSpeed$$' -v ./internal/direct
