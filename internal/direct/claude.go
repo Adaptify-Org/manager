@@ -433,6 +433,16 @@ var errClaudeMarker = errors.New("Claude Code rejected the cache marker")
 var errClaudeReply = errors.New("Claude Code reply rejected")
 var errClaudeEnded = claudeReply("output ended without a result")
 
+// A turn the client ended because the conversation no longer fits the
+// context window. The generic rejection would hide the cause and the fix.
+var errClaudeContext = errors.New("Claude Code context full · ask the agent to trim its context, or /clear")
+
+// Its own text, but still a context-full error to errors.Is.
+type claudeContextErr string
+
+func (e claudeContextErr) Error() string { return string(e) }
+func (claudeContextErr) Is(t error) bool { return t == errClaudeContext }
+
 // Name the check that rejected the stream. Only fixed words and the client's
 // own short enum values are shown, never reply text, which can be private.
 func claudeReply(reason string) error { return fmt.Errorf("%w · %s", errClaudeReply, reason) }
@@ -554,6 +564,17 @@ func (b *claudeTools) read(r io.Reader) (string, error) {
 				}
 			}
 			if e.Failed == nil || *e.Failed || e.Subtype != "success" || e.Stop != "end_turn" {
+				if ended == "blocking_limit" || ended == "prompt_too_long" || ended == "rapid_refill_breaker" {
+					b.mu.Lock()
+					ran := b.calls > 0
+					b.closed = true
+					b.mu.Unlock()
+					// Tools that ran may have left edits; a blind resend could repeat them.
+					if ran {
+						return "", claudeContextErr("Claude Code context full after work started · check edits, then ask the agent to trim its context")
+					}
+					return "", errClaudeContext
+				}
 				reason := "result " + claudeWord(e.Subtype) + ", stop " + claudeWord(e.Stop)
 				if e.Failed == nil {
 					reason += ", no error flag"
