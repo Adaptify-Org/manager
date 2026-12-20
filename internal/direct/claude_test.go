@@ -318,3 +318,50 @@ func TestClaudePickerAndSetup(t *testing.T) {
 		t.Fatal("model call during selection")
 	}
 }
+
+// Verifies: S2.7.6. A rejected reply names the check that failed, in fixed
+// words and the client's own enum values, never in reply text.
+func TestClaudeReplyReason(t *testing.T) {
+	const start = `{"type":"system","subtype":"init","session_id":"1","tools":[]}` + "\n"
+	const done = `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","result":"ok"}` + "\n"
+	for _, tc := range []struct{ stream, want string }{
+		{start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"refusal","result":"private text"}`, "result success, stop refusal"},
+		{start + `{"type":"assistant","session_id":"1","error":"max_output_tokens","api_error_status":400}` + "\n" + `{"type":"result","session_id":"1","is_error":true,"subtype":"error_during_execution","result":"private text"}`, "result error_during_execution, stop none, marked as error, API error max_output_tokens, HTTP 400"},
+		{start + `{"type":"result","session_id":"1","subtype":"success","stop_reason":"Private Text","result":"x"}`, "result success, stop other, no error flag"},
+		{start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","result":" "}`, "final message had no text"},
+		{start + done + `{"type":"system","session_id":"1"}`, "output continued after the result: system"},
+		{start + `{"type":"assistant","session_id":"2"}`, "event from another session: assistant"},
+		{start + `{"type":"keep_alive"}`, "event without a session ID: keep_alive"},
+		{start + `private text`, "a line was not JSON"},
+		{start + `{"type":"result","session_id":"1","result":7}`, "a line had an unexpected field type"},
+		{start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","result":"ok","usage":{"input_tokens":-1}}`, "usage out of range"},
+		{start + `{"type":"assistant","session_id":"1","message":"` + strings.Repeat("x", 4<<20) + `"}`, "a line exceeded 4 MB"},
+		{start, "output ended without a result"},
+	} {
+		_, err := new(claudeTools).read(strings.NewReader(tc.stream))
+		if !errors.Is(err, errClaudeReply) || err.Error() != errClaudeReply.Error()+" · "+tc.want {
+			t.Fatalf("want %q, got %v", tc.want, err)
+		}
+	}
+	if out, err := new(claudeTools).read(strings.NewReader(start + done)); err != nil || out != "ok" {
+		t.Fatal(out, err)
+	}
+	home := fakeClaude(t)
+	claudeStatus(t, home, validClaude)
+	picked, err := (ModelSource{protocol: claudeProtocol}).Pin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, id, err := picked.resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile(exe)
+	body, _, cut := strings.Cut(string(script), "echo '{\"type\":\"stream_event\"")
+	if err != nil || !cut || os.WriteFile(exe, []byte(body+"exit 7\n"), 0700) != nil {
+		t.Fatal(err, cut)
+	}
+	if _, err := runClaude(t.Context(), gohand.Host{Base: exe, Key: id, Model: "sonnet"}, nil, "x"); !errors.Is(err, errClaudeReply) || !strings.HasSuffix(err.Error(), "output ended without a result · exit 7") {
+		t.Fatal(err)
+	}
+}
