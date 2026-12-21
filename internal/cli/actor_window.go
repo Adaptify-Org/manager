@@ -24,6 +24,15 @@ func actorMux(ctx context.Context, team *partnerTeam, args ...string) (*exec.Cmd
 	if project.CheckHome(team.Dir) != nil || !filepath.IsAbs(team.Dir) {
 		return nil, errTeamUnavailable
 	}
+	return privateMux(ctx, team.Dir, "actors.sock", args...)
+}
+
+// Only the socket and the session namespaces differ between personal
+// windows and registered Actors. Neither uses the user's default server.
+func privateMux(ctx context.Context, dir, socket string, args ...string) (*exec.Cmd, error) {
+	if !filepath.IsAbs(dir) || project.CheckHome(dir) != nil {
+		return nil, errors.New("private Manager directory required")
+	}
 	var bin string
 	for _, path := range []string{"/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"} {
 		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0111 != 0 {
@@ -32,14 +41,14 @@ func actorMux(ctx context.Context, team *partnerTeam, args ...string) (*exec.Cmd
 		}
 	}
 	if bin == "" {
-		return nil, errors.New("persistent Actor windows require tmux in a standard installation directory")
+		return nil, errors.New("persistent Manager windows require tmux in a standard installation directory")
 	}
-	sock := filepath.Join(team.Dir, "actors.sock")
+	sock := filepath.Join(dir, socket)
 	if st, err := os.Lstat(sock); err == nil && st.Mode()&os.ModeSocket == 0 || err != nil && !os.IsNotExist(err) {
-		return nil, errors.New("unsafe Actor terminal socket")
+		return nil, errors.New("unsafe Manager terminal socket")
 	}
 	cmd := exec.CommandContext(ctx, bin, append([]string{"-f", "/dev/null", "-S", sock}, args...)...)
-	cmd.Dir = team.Dir
+	cmd.Dir = dir
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "SHELL=/bin/sh"}
 	for _, key := range []string{"HOME", "USER", "LOGNAME", "LANG", "LC_CTYPE", "LC_ALL", "TERM", "COLORTERM", "TZ"} {
 		if value, ok := os.LookupEnv(key); ok {

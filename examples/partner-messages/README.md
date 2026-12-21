@@ -11,7 +11,7 @@ manager -p pair compose apply examples/partner-messages/compose.yaml
 
 Open two live GoHand terminals using the same Manager home. They can have
 different models or folders. Use `manager --chatgpt` for an existing Manager
-sign-in, or `manager` for the folder's normal connection. In the partner
+sign-in, or `manager tui` for the folder's normal connection. In the partner
 input of each terminal, enter its own command and review the grants:
 
 | Terminal | Command |

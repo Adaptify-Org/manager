@@ -160,6 +160,12 @@ func (a *terminalApp) pointer(ev *tcell.EventMouse) {
 			if key == tcell.KeyUp {
 				delta = -3
 			}
+			if x < p.left && ch.direct.railVisible {
+				if ch.menu != nil && ch.menu.tasks != nil && ch.menu.tasks.nav != nil {
+					c.chatsKey(tcell.NewEventKey(key, 0, 0))
+				}
+				return
+			}
 			if x < p.right-2 {
 				ch.scroll = min(ch.bottom, max(0, ch.scroll+delta))
 				ch.direct.follow = ch.scroll == ch.bottom
@@ -167,6 +173,10 @@ func (a *terminalApp) pointer(ev *tcell.EventMouse) {
 			}
 			if ch.inspect == nil && ch.panelTabsAvailable() && ch.direct.taskTab != nil {
 				m := ch.direct.taskTab
+				if m.browser != nil {
+					m.browser.move(delta)
+					return
+				}
 				m.manual = true
 				m.first = max(0, m.first+delta)
 				return
@@ -202,7 +212,9 @@ func (a *terminalApp) pointer(ev *tcell.EventMouse) {
 				m.paneStart, m.paneEnd = left, left+width
 			}
 			if p, ok := c.panel(w); ok && y > 0 {
-				if x < p.right-2 {
+				if x < p.left && ch.direct.railVisible {
+					m.paneStart, m.paneEnd = workspaceInset, p.left-3
+				} else if x < p.right-2 {
 					m.paneStart, m.paneEnd = p.left, p.left+p.chatWidth
 				} else {
 					m.paneStart, m.paneEnd = p.right, p.right+p.panelWidth
@@ -277,6 +289,16 @@ func (a *terminalApp) click(x, y int) {
 	}
 	if ch := c.chat; ch != nil {
 		if p, ok := c.panel(w); ok && x < p.right {
+			if ch.direct.railVisible && x < p.left {
+				if x < p.left-3 && ch.canBrowseChats() && !a.dock.focus {
+					if y == 1 && x >= workspaceInset+chatsWidth-6 {
+						ch.direct.hideChats = true
+					} else if id := ch.direct.taskTab.chatHits[y]; id != "" || y == 1 || y == h-2 {
+						c.openChats(id)
+					}
+				}
+				return
+			}
 			if ch.movableInput() && x < p.left+p.chatWidth && y > 0 && y < h-2 {
 				a.pointerFocus(chatPane)
 				if y >= h-3-min(3, max(1, h-11)) {
@@ -289,17 +311,11 @@ func (a *terminalApp) click(x, y int) {
 			if y == 1 {
 				tab := (x - p.right) / p.tabWidth()
 				if tab < len(panelLabels) {
-					write := inputLabel(a.focusLabel())
 					if tab == ch.direct.panelTab() && a.pane() == sidePane {
 						return
 					}
 					ch.suspendSideInput()
 					c.selectPanel(tab)
-					// Agent is read-only. Switching through it must not strand
-					// the Board editor that was suspended on the previous tab.
-					if (write || tab == boardTab && ch.pausedIdea != nil) && a.pane() == sidePane {
-						ch.enterPaneInput()
-					}
 				} else if x >= p.right+p.panelWidth-6 {
 					ch.suspendSideInput()
 					if ch.menu != nil {
@@ -322,7 +338,23 @@ func (a *terminalApp) click(x, y int) {
 		}
 		if ch.menu != nil && ch.menu.tasks != nil {
 			m := ch.menu.tasks
+			if m.nav != nil {
+				c.clickChats(y)
+				return
+			}
 			if m.work != nil {
+				return
+			}
+			if f := m.browser; f != nil {
+				idx := f.first + y - 3
+				if y >= 3 && y < 3+f.height && idx < len(f.rows) {
+					f.cursor = idx
+					if ref := f.rows[idx].ref; ref.Valid() {
+						m.openLinked(ch.direct, ref)
+					} else {
+						f.toggle(ch.direct)
+					}
+				}
 				return
 			}
 			if picker := m.picker; picker != nil && picker.task == nil && y >= 4 && y < h-3 {
@@ -333,6 +365,10 @@ func (a *terminalApp) click(x, y int) {
 				return
 			}
 			if m.editor == nil && m.picker == nil && m.review == "" && y >= 3 && y < h-4 {
+				if key := m.folderHits[y]; key != "" {
+					m.openFolders(ch.direct, key)
+					return
+				}
 				target, ok := m.hits[y]
 				m.manual = !ok
 				if ok {

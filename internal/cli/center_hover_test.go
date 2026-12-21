@@ -149,10 +149,21 @@ func TestInputFollowsMouse(t *testing.T) {
 	a.partner.openTasks()
 	a.partner.chat.focusChat(true)
 	a.draw()
-	move(90, 5, "WRITE · Board")
-	paneType(a, "note")
+	a.trackHover(tcell.NewEventMouse(90, 5, tcell.ButtonNone, 0))
+	if a.applyHover() || a.focusLabel() != "WRITE · Chat" {
+		t.Fatal("Board stole typing on hover")
+	}
+	a.click(90, 5)
+	if a.focusLabel() != "NORMAL · Board" || ch.menu.tasks.editor != nil {
+		t.Fatal("Board click opened an editor")
+	}
+	paneType(a, "inote")
 	move(8, 5, "WRITE · Chat")
-	move(90, 5, "WRITE · Board")
+	a.click(90, 5)
+	if ch.menu.tasks.editor != nil {
+		t.Fatal("resumed without explicit action")
+	}
+	paneType(a, "i")
 	if ch.menu.tasks.editor.GetText() != "note" || ch.draft.GetText() != "draft" {
 		t.Fatal("draft lost")
 	}

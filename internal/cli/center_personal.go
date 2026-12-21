@@ -16,6 +16,7 @@ import (
 // The Manager can talk while the worker is occupied. Only the UI owns this
 // view; the isolated responder receives one frozen, explicitly reviewed input.
 type managerView struct {
+	goldfish                  *direct.Goldfish
 	work                      *workPane
 	provider                  *direct.PersonalManager
 	actor                     *direct.PersonalManager
@@ -37,6 +38,12 @@ func (ch *centerChat) managerView() *managerView {
 	return nil
 }
 
+func managerDraft(hint string) *tview.TextArea {
+	d := tview.NewTextArea().SetMaxLength(chatLimit).SetTextStyle(tcell.StyleDefault).SetPlaceholder(hint)
+	d.SetBackgroundColor(tcell.ColorDefault)
+	d.Focus(nil)
+	return d
+}
 func (c *center) openManager(editing bool, attachment string) {
 	ch := c.chat
 	d := ch.direct
@@ -50,9 +57,7 @@ func (c *center) openManager(editing bool, attachment string) {
 		return
 	}
 	v := &managerView{actor: d.personal, memory: memory, attached: attachment, selected: max(0, len(memory.Suggestions)-1)}
-	v.draft = tview.NewTextArea().SetMaxLength(chatLimit).SetTextStyle(tcell.StyleDefault).SetPlaceholder("Ask your Manager…")
-	v.draft.SetBackgroundColor(tcell.ColorDefault)
-	v.draft.Focus(nil)
+	v.draft = managerDraft("Ask your Manager…")
 	// Only already displayed requests from this chat. Do not copy model replies,
 	// shell activity, unsent drafts, or another session into the candidate list.
 	remember := func(text string) {
@@ -108,7 +113,7 @@ func (ch *centerChat) managerStatus() string {
 }
 
 func (v *managerView) writing() bool {
-	return !v.normal && v.pending == nil && v.review.Text() == "" && !v.forget
+	return !(v.goldfish != nil && v.unsaved != "") && !v.normal && v.pending == nil && v.review.Text() == "" && !v.forget
 }
 func (v *managerView) stop() {
 	if v.pending != nil {
@@ -130,6 +135,11 @@ func (v *managerView) finish(reply direct.ManagerReply) {
 	}
 	if reply.Err != nil {
 		v.notice = reply.Err.Error()
+		return
+	}
+	if v.goldfish != nil {
+		v.unsaved = reply.Text
+		v.notice = "Not saved · no tools"
 		return
 	}
 	next, err := v.actor.Remember(r, reply)
@@ -167,7 +177,7 @@ func (c *center) managerKey(k *tcell.EventKey) {
 		if key == tcell.KeyPgDn {
 			delta = -5
 		}
-		if v.review.Text() != "" {
+		if v.review.Text() != "" || v.goldfish != nil {
 			delta = -delta
 		}
 		v.scroll = max(0, v.scroll+delta)
@@ -181,7 +191,7 @@ func (c *center) managerKey(k *tcell.EventKey) {
 			v.notice = ""
 			return
 		}
-		if key == tcell.KeyEscape && !v.normal {
+		if key == tcell.KeyEscape && !v.normal && v.goldfish == nil {
 			v.normal = true
 			return
 		}
@@ -192,6 +202,25 @@ func (c *center) managerKey(k *tcell.EventKey) {
 		}
 		ch.editing = ch.menu.wasEditing
 		ch.menu = nil
+		return
+	}
+	if g := v.goldfish; g != nil && v.unsaved != "" {
+		switch key {
+		case tcell.KeyUp:
+			v.scroll = max(0, v.scroll-1)
+		case tcell.KeyDown:
+			v.scroll++
+		case tcell.KeyRune:
+			if k.Rune() == 's' {
+				if err := g.Keep(v.draft.GetText(), v.unsaved); err != nil {
+					v.notice = err.Error()
+					return
+				}
+				ch.editing = ch.menu.wasEditing
+				ch.menu = nil
+				c.notice = "Goldfish review saved beside TASK.md"
+			}
+		}
 		return
 	}
 	if v.normal {
@@ -239,6 +268,13 @@ func (c *center) managerKey(k *tcell.EventKey) {
 				return
 			}
 		}
+		if g := v.goldfish; g != nil {
+			if err := g.Check(); err != nil {
+				v.notice = err.Error()
+				v.review = direct.ManagerReview{}
+				return
+			}
+		}
 		ctx, cancel := context.WithTimeout(ch.direct.ctx, 4*time.Minute)
 		out := make(chan direct.ManagerReply, 1)
 		v.pending = out
@@ -250,6 +286,10 @@ func (c *center) managerKey(k *tcell.EventKey) {
 	}
 	v.notice = ""
 	v.scroll = 0
+	if v.goldfish != nil && key != tcell.KeyEnter && key != tcell.KeyCtrlJ {
+		v.draft.InputHandler()(k, nil)
+		return
+	}
 	switch key {
 	case tcell.KeyEnter:
 		if strings.TrimSpace(v.draft.GetText()) == "" {
@@ -258,7 +298,9 @@ func (c *center) managerKey(k *tcell.EventKey) {
 		}
 		var r direct.ManagerReview
 		var err error
-		if w := v.work; w != nil {
+		if v.goldfish != nil {
+			r, err = v.goldfish.Review(v.draft.GetText())
+		} else if w := v.work; w != nil {
 			if err = v.checkWork(ch.direct); err == nil {
 				r, err = v.memory.ReviewWork(v.draft.GetText(), w.goals[w.index].GoalRevision, v.attached)
 			}
@@ -326,6 +368,41 @@ func (c *center) drawManager(s tcell.Screen, put func(int, tcell.Style, string),
 	ch := c.chat
 	v := ch.managerView()
 	normal := tcell.StyleDefault
+	if v.goldfish != nil {
+		put(1, accent, "Goldfish · fresh · "+ch.direct.session.Model)
+		if v.pending != nil {
+			put(3, normal, "Reviewing · no tools or chat history")
+			put(h-2, warning, "Ctrl-C cancel")
+			return
+		}
+		text := v.review.Text()
+		if v.unsaved != "" {
+			text = v.unsaved
+		}
+		if text == "" {
+			put(3, normal, "Only this TASK.md and your question.")
+			put(4, normal, "No Desk, history, tools or links.")
+			put(h-6, warning, v.notice)
+			v.draft.SetRect(x, h-5, width, 2)
+			v.draft.Draw(s)
+			put(h-2, accent, "Enter preview · Esc back")
+			return
+		}
+		if v.unsaved == "" {
+			put(2, warning, "Uses your account · review before sending")
+			put(h-2, accent, "y send · ↑↓ scroll · Esc edit")
+		} else {
+			put(2, warning, v.notice)
+			put(h-2, accent, "s save .md · ↑↓ scroll · Esc discard")
+		}
+		lines := wrapCenter(strings.ReplaceAll(text, "\t", "  "), width)
+		height := max(1, h-6)
+		v.scroll = min(v.scroll, max(0, len(lines)-height))
+		for i, t := range lines[v.scroll:min(len(lines), v.scroll+height)] {
+			put(3+i, normal, t)
+		}
+		return
+	}
 	if v.work != nil {
 		put(1, accent, "Private Manager · #"+v.work.ref.Goal+" · "+ch.direct.session.Model)
 	} else {

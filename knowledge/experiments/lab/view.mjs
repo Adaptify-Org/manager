@@ -84,14 +84,36 @@ const stamp = at => at ? at.slice(0,19).replace('T',' ')+' UTC' : 'no record';
 const result = r => `${r.ok?'PASS':'FAIL'}  ${r.passed}/${r.total} checks  ${r.ms} ms`;
 const plain = text => text.replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/^#+ /,'');
 
+// A short reading list, not a combined score. Use only notes from the latest
+// checked replay. A failed rerun must not surface an older success.
+function outcomes(cases) {
+  const out = ['WHAT CHANGED?  ·  archived comparisons'];
+  for (const [name, title, count] of [
+    ['signal-quality','Did more hints improve repairs?',1],
+    ['review','Did a second opinion change the answer?',2],
+    ['recurrence','Did keeping the chat save money?',2],
+  ]) {
+    const item = cases.find(c=>c.name===name);
+    if (!item) continue;
+    const r = item.result;
+    out.push(`${title}  ·  ./lab ${name}`);
+    if (!r) out.push('  Not replayed here yet.');
+    else if (!r.ok) out.push('  Latest replay failed. See Lab for checks.');
+    else for (const note of r.notes.slice(0,count)) out.push('  '+note);
+  }
+  out.push('Small studies. Full cost per verified root is still unknown.');
+  return out;
+}
+
 export function lines(data, tab = 0) {
   const out = [];
   const {sources, actors, cases, recent, documents, checkpoint, board} = data;
   if (tab === 0) {
     const pending = sources.filter(s => ['Appeared','Changed','Unavailable'].includes(s.status));
     const checks = cases.flatMap(c => c.result?.labels || []);
-    out.push(`Steward visit  ${stamp(checkpoint)}   |   ${checkpoint ? pending.length+(pending.length===1?' change':' changes') : 'no baseline'}`,
-      `Lab  ${cases.length} cases · ${checks.filter(c=>c[1]).length}/${checks.length} checks passed · ${recent.length} recent run${recent.length===1?'':'s'}`,
+    if (data.localNote) out.push('Latest local note  ·  ./lab signal', '  '+data.localNote, '');
+    out.push(...outcomes(cases), '', `Steward visit  ${stamp(checkpoint)}   |   ${checkpoint ? pending.length+(pending.length===1?' change':' changes') : 'no baseline'}`,
+      `Replay checks  ${checks.filter(c=>c[1]).length}/${checks.length} passed · ${cases.length} cases · ${recent.length} recent run${recent.length===1?'':'s'}`,
       `Board  ${!board ? 'not selected' : board.view ? board.selection.join(' / ') : 'unavailable'}`,
       '', 'PUBLISHED INTERESTS');
     for (const id of actors) {
@@ -125,7 +147,7 @@ export function lines(data, tab = 0) {
       }
     }
   } else if (tab === 3) {
-    out.push('Saved results. Passing checks do not prove a hypothesis.');
+    out.push(...outcomes(cases), '', 'Saved results. Passing checks do not prove a hypothesis.');
     for (const {name,description,result:r} of cases) {
       out.push('',`${name}  ${r ? result(r)+'  '+stamp(r.at) : 'not run'}`,description);
       if (!r) continue;
@@ -162,6 +184,13 @@ export async function view(deps, once, selection = []) {
     if (selection.length) console.log(lines(data,2).join('\n'));
     return;
   }
+  // Never include local observations in --once, piped output or run files.
+  function localNote() {
+    try {
+      const text = deps.signals?.().at(-1);
+      return text?.length > 240 ? text.slice(0,239)+'…' : text;
+    } catch { return 'Local notes unavailable.'; }
+  }
   let tab=0, offset=0, data, closed=false, busy=false, refreshed='';
   function draw() {
     if (closed) return;
@@ -179,7 +208,7 @@ export async function view(deps, once, selection = []) {
   async function refresh() {
     if (busy) return;
     busy=true;
-    try {data=await read(); refreshed='view '+new Date().toLocaleTimeString('en-GB');}
+    try {data=await read(); data.localNote=localNote(); refreshed='view '+new Date().toLocaleTimeString('en-GB');}
     catch { data=undefined;refreshed='unavailable'; }
     busy=false;draw();
   }

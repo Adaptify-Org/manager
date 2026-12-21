@@ -43,6 +43,10 @@ func TestWorkQuestionPane(t *testing.T) {
 	ch.direct.board = &center{} // reopen by the persisted private reference, no selected Board
 	c.openTasks()
 	press(c, "\r")
+	if ch.menu.tasks.work != nil || ch.run != nil {
+		t.Fatal("Enter reached a hidden private bookmark")
+	}
+	press(c, "P\r")
 	m = ch.menu.tasks
 	if m.work == nil || m.work.ref != ref {
 		t.Fatal("cannot reopen", m.notice)

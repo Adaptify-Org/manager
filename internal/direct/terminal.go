@@ -18,6 +18,7 @@ import (
 type Terminal func(context.Context, *Chat) error
 
 type Chat struct {
+	TaskLabel                string // immutable, set only by the task launcher
 	mu                       sync.Mutex
 	pending                  []string
 	abortRequest             func()
@@ -127,6 +128,15 @@ func (chat *Chat) Submit(ctx context.Context, prompt string, report func(Update)
 		answer, err := chat.submit(ctx, prompt, report)
 		return answer, errors.Join(err, m.Working(false))
 	}
+	if l := chat.c.launch.task; l != nil {
+		l.markWorking('1')
+		defer l.markWorking('0')
+		l.work.Turns++
+		l.work.Interrupted = true
+		answer, err := chat.submit(ctx, prompt, report)
+		l.work.Interrupted = err != nil
+		return answer, err
+	}
 	return chat.submit(ctx, prompt, report)
 }
 
@@ -146,6 +156,8 @@ type boardEvent struct{ continuation, shell bool }
 
 func (chat *Chat) submit(ctx context.Context, prompt string, report func(Update)) (string, error) {
 	c := chat.c
+	c.session.markTurn('1')
+	defer c.session.markTurn('0')
 	// Keep opted-in diagnostics and private workspaces reachable if the first
 	// request fails. An empty checkpoint never contains an unfinished turn.
 	if c.session != nil && !c.session.committed && ((c.engine != nil && c.engine.trace) || (!c.live && c.Tools["shell"] != nil)) {

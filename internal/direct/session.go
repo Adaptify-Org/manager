@@ -21,12 +21,14 @@ import (
 // A private directory per launch location and explicit workspace grant.
 // A transcript can never select a path or supply provider credentials.
 type session struct {
-	committed  bool
-	saveFailed bool
-	dir, id    string
-	lock       *os.File
-	saved      savedSession
-	usage      sessionUsage
+	onCheckpoint func(*session) error
+	committed    bool
+	saveFailed   bool
+	dir, id      string
+	lock         *os.File
+	presence     *os.File
+	saved        savedSession
+	usage        sessionUsage
 }
 type savedSession struct {
 	ID, Model, Binding string
@@ -66,24 +68,38 @@ func harnessDir(name string) (string, error) {
 	return root, nil
 }
 
-func stateDir(repo, branch string) (string, error) {
+func launchDirectory() (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	cwd, err = filepath.EvalSymlinks(cwd)
+	return filepath.EvalSymlinks(cwd)
+}
+
+func sessionScope(cwd, repo, branch string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(cwd+"\x00"+repo+"\x00"+branch)))
+}
+
+func stateDir(repo, branch string) (string, error) {
+	cwd, err := launchDirectory()
 	if err != nil {
 		return "", err
 	}
-	scope := fmt.Sprintf("%x", sha256.Sum256([]byte(cwd+"\x00"+repo+"\x00"+branch)))
-	return harnessDir(scope)
+	return harnessDir(sessionScope(cwd, repo, branch))
 }
+
+var errNoSavedSession = errors.New("no saved harness session here; use the same directory and workspace flags")
 
 func openSession(repo, branch, resume string, latest bool) (*session, error) {
 	root, err := stateDir(repo, branch)
 	if err != nil {
 		return nil, err
 	}
+	return openSessionIn(root, resume, latest)
+}
+
+// root is a private harnessDir selected by the caller, never by a transcript.
+func openSessionIn(root, resume string, latest bool) (*session, error) {
 	var id string
 	if latest || resume != "" {
 		entries, err := os.ReadDir(root)
@@ -111,7 +127,7 @@ func openSession(repo, branch, resume string, latest bool) (*session, error) {
 			}
 		}
 		if id == "" {
-			return nil, errors.New("no saved harness session here; use the same directory and workspace flags")
+			return nil, errNoSavedSession
 		}
 	} else {
 		var nonce [8]byte
@@ -127,6 +143,7 @@ func openSession(repo, branch, resume string, latest bool) (*session, error) {
 	if err := project.CheckHome(s.dir); err != nil {
 		return nil, err
 	}
+	var err error
 	s.lock, err = os.OpenFile(filepath.Join(s.dir, "lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
@@ -163,10 +180,11 @@ func (s *session) bind(h *harness.Harness, base, key, model string) error {
 			return err
 		}
 		s.loadUsage(accountLabel(base, key))
-		return nil
+	} else {
+		s.usage.Account = accountLabel(base, key)
+		s.saved = savedSession{ID: s.id, Binding: binding, Model: model}
 	}
-	s.usage.Account = accountLabel(base, key)
-	s.saved = savedSession{ID: s.id, Binding: binding, Model: model}
+	s.showPresence()
 	return nil
 }
 
@@ -189,6 +207,11 @@ func (s *session) save(h *harness.Harness) error {
 	// Usage is a disposable local index, never a condition for saving a chat.
 	s.saveUsage()
 	s.committed = true
+	if s.onCheckpoint != nil {
+		if err := s.onCheckpoint(s); err != nil {
+			return err
+		}
+	}
 	s.saveFailed = false
 	return nil
 }
@@ -211,6 +234,7 @@ func writeState(dir, name string, b []byte) error {
 
 func (s *session) close() {
 	defer s.lock.Close()
+	s.clearPresence()
 	if _, err := os.Lstat(filepath.Join(s.dir, "session.json")); os.IsNotExist(err) {
 		os.RemoveAll(s.dir)
 	}

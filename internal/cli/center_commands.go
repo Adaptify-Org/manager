@@ -99,7 +99,14 @@ func (ch *centerChat) commandChoices() []chatCommand {
 		if strings.HasPrefix(q, "split ") {
 			return []chatCommand{{q, "Chat width · 25–75% or auto", ""}}
 		}
-		if q == "tasks" {
+		if ch.direct.session.TaskLabel != "" && strings.HasPrefix("goldfish", q) {
+			matches = append(matches, chatCommand{"goldfish", "Fresh review · this task only · no tools", ""})
+		}
+		if ch.direct.session.TaskLabel != "" && strings.HasPrefix("tasks", q) {
+			matches = append(matches, chatCommand{"tasks", "Return to the task tree · ends this terminal", ""})
+		} else if ch.direct.outline != nil && strings.HasPrefix("tasks", q) {
+			matches = append(matches, chatCommand{"tasks", "Open task tree · q returns to this chat", ""})
+		} else if q == "tasks" {
 			q = "board"
 		}
 		if q == "exit" {
@@ -108,7 +115,7 @@ func (ch *centerChat) commandChoices() []chatCommand {
 		if strings.HasPrefix(q, "model ") {
 			id := strings.TrimSpace(ch.menu.query[len("model "):])
 			if id != "" {
-				return []chatCommand{{"model " + id, "Use exact ID · fresh chat", ""}}
+				return []chatCommand{{"model " + id, "Use exact ID · keep chat", ""}}
 			}
 			q = "model"
 		}

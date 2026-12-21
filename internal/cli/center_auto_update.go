@@ -172,7 +172,7 @@ func (a *terminalApp) autoUpdate(now time.Time) bool {
 		return false
 	}
 	u.state = "on"
-	if a.active != a.partner || a.native || a.discardPaste || a.mouse.down || a.partner.pasting || ch.pendingTurn() || ch.menu != nil || ch.inspect != nil || !ch.editing || !d.follow || ch.draft.GetTextLength() != 0 || ch.failure != "" || ch.pausedIdea != nil {
+	if d.outline != nil && d.outline.focus || a.active != a.partner || a.native || a.discardPaste || a.mouse.down || a.partner.pasting || ch.pendingTurn() || ch.menu != nil || ch.inspect != nil || !ch.editing || !d.follow || ch.draft.GetTextLength() != 0 || ch.failure != "" || ch.pausedIdea != nil {
 		u.quietSince = now
 		return false
 	}

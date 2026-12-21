@@ -2,6 +2,57 @@
 
 A small local runner for trusted experiments. [Morning report: 10 studies](morning/README.md). [First Steward report](report.md) · [working interests](../../actors/steward.md).
 
+## Signals without a workflow
+
+A signal can be one sentence. No category, task, rating or proposed solution is
+required. Record what happened; add a pointer if useful. A proposed explanation
+is still a suggestion, whoever proposed it.
+
+```sh
+./lab signal 'The tree omitted the work that built it. It took a reminder to add it.'
+./lab signal              # read the notes from this checkout
+./lab view                # latest local note and saved comparisons; no new run
+```
+
+The first command appends one line to `bin/lab/signals.md` (local, editable,
+ignored by Git). The interactive view shows a short preview. `view --once`,
+piped views, reports and experiment records omit it. No chats or other
+workspaces are searched. As with all shell commands, avoid secrets. Removing
+`bin/lab` removes the notes and run history. The plural `./lab signals` is
+an older inbox experiment; `./lab observe` edits a **project-visible** page.
+
+### Which changes are worth keeping?
+
+Run these individually to populate the first screen. They rescore archived
+records offline; rerunning does not increase the sample size. PASS checks the
+replay, not the hypothesis. Use `./lab history NAME` to locate source hashes
+and the exact local result. Check that the input and scoring rule match before
+interpreting a difference.
+
+| Question | Evidence and limits |
+| --- | --- |
+| Did more hints improve repairs? `./lab signal-quality` | [Two detector trials](failure/README.md): the first tool result carried a hint on 0/3 vs 3/3 independently failing inputs. Both sets of requested repairs passed 2/2 package tests. Unknown intent called for no edit. One green control each. |
+| Was a second opinion worth it? `./lab review` | [Queue verdicts](../goldfish/README.md): 2/2 in both conditions; estimated pair costs $0.021654 solo and $0.050589 with required review. [Board exercise](morning/README.md): 7/8 vs 8/8 with corrections. Separate studies, not a rule to always or never review. |
+| Did continuing a chat save money? `./lab recurrence` | [Three tasks, three rounds](recurrence/README.md): both 9/9. Continued used more tokens including cache but had a slightly lower CLI estimate. One lineage per task; not proof of savings. |
+
+[External replay](../collaboration/agensh.md): 140,986 of 144,290 successful
+posts were direct. These are posts, not reads, avoided turns or improved
+results. Use this to suggest a comparison, not as evidence of Manager's
+performance.
+
+In the [hint scorer](cases/signal-quality.mjs), timely coverage divides unique
+first-return hits by **all** independently failing inputs, including silent
+misses. Hits per hint divides the same numerator by **all** hints, including
+repeats and false alarms; no hints means unknown, not zero precision. These
+measure delivery, not attention. No denominator is inferred from free text.
+
+For an economic comparison use all attempts, including failed ones, divided
+by independently verified successes. Keep prices unknown if parent, retry,
+review or verification usage is missing. Cached reads inside reported input
+are not additional tokens. A closed task alone is not a verified outcome.
+
+## Run the Lab
+
 From the Manager root, Node 22.22.2 tested. Edda cases use a trusted sibling
 `../edda-public` (tested at `5603ee8`) or `EDDA_DIR` pointing to a checkout
 with `tools/verification/workspace.js`. No package install, API key, daemon or
