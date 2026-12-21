@@ -45,7 +45,7 @@ func TestReplayHintOnNextRequest(t *testing.T) {
 			reply := batch("check")
 			return strings.TrimSuffix(reply, "}") + `,"usage":{"prompt_tokens":100000,"completion_tokens":1400,"completion_tokens_details":{"reasoning_tokens":1100},"prompt_tokens_details":{"cached_tokens":96000}}}`
 		}
-		if !strings.Contains(body, "effort high | reasoning 1100 | last cached 96% | vs warm: fresh 20K cheaper from ~7 calls (replay only)") || strings.Contains(body, "K=24") {
+		if !strings.Contains(body, "effort high | reasoning 1100 | context 100K") || !strings.Contains(body, " | last cached 96% | vs warm: fresh 20K cheaper from ~7 calls (replay only)") || strings.Contains(body, "K=24") {
 			t.Error("missing or verbose hint")
 		}
 		return doneReply
@@ -117,5 +117,23 @@ func TestClaudeReplayHintTool(t *testing.T) {
 		if parts == 2 && res.Content[1].(*mcp.TextContent).Text != "[harness] last cached 96%" {
 			t.Fatal("missing separate hint")
 		}
+	}
+}
+
+func TestReplayHintContextSize(t *testing.T) {
+	h := ReplayHint{Input: 141_600, Cached: 140_000}
+	if got := h.Short(); !strings.HasPrefix(got, "context 142K | last cached 98%") {
+		t.Fatal(got)
+	}
+	h.Window = 200_000
+	if got := h.Short(); !strings.HasPrefix(got, "context 142K of 200K (70%) | ") {
+		t.Fatal(got)
+	}
+	h.Window, h.EstimatedWindow = 1_000_000, true
+	if got := h.Short(); !strings.HasPrefix(got, "context 142K of ~1M (14%) | ") {
+		t.Fatal(got)
+	}
+	if got := (ReplayHint{Window: 200_000}).Short(); got != "" {
+		t.Fatal(got)
 	}
 }

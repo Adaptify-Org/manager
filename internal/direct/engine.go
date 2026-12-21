@@ -111,6 +111,7 @@ func (c *conversation) submitEngine(ctx context.Context, prompt string) (string,
 		host.ReplayHint = func(model string, m gohand.Meter) string {
 			h := replayHint(e.protocol, model, m)
 			h.Effort = e.effort
+			h.Window, h.EstimatedWindow = meter.Window, meter.EstimatedWindow
 			h.Reasoning, h.ReasoningKnown = m.Reasoning, m.ReasoningKnown
 			if c.report != nil {
 				c.report(Update{Replay: &h})

@@ -285,7 +285,7 @@ func (r *exchangeReplay) submit(ctx context.Context, host gohand.Host, request s
 		omitted = omittedExchanges(r.c.Context, view.Context)
 	}
 	if r.desk {
-		host.Prompt += r.guide() + "\n[harness] cache comparisons are estimates for a ready, smaller replay, not instructions." + deskPrompt
+		host.Prompt += r.guide() + "\n[harness] cache comparisons are estimates for a ready, smaller replay, not instructions. \"context N of W\" is the size of your last request against the model's window: use it, not a guess, to judge how much room is left. Transcript edits free room only from the next turn." + deskPrompt
 		desk = r.note
 	}
 	answer, err := runClaudeView(ctx, host, view, omitted, desk, request)
