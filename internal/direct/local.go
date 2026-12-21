@@ -60,7 +60,15 @@ func (c *conversation) local(ctx context.Context, cwd string, in io.Reader, out 
 		limit = fmt.Sprintf("Commands time out after %d seconds; a longer one needs timeout_s, up to %d.", unrequestedShellSeconds, seconds)
 	}
 	c.attachShell(dir, "$MANAGER_TRANSCRIPT", fmt.Sprintf("Local Bash as the current user, starting in %q on each call. Real files and network; edits take effect immediately. %s", cwd, limit), func(ctx context.Context, script string) (string, error) {
-		run := func() (string, error) { return runWithLogs(ctx, cwd, transcript, script, seconds, logs) }
+		execute := func(inner context.Context) (string, error) {
+			return runWithLogs(inner, cwd, transcript, script, seconds, logs)
+		}
+		run := func() (string, error) {
+			if task := c.launch.task; task != nil {
+				return task.withFiles(ctx, execute)
+			}
+			return execute(ctx)
+		}
 		if c.undo != nil {
 			return c.undo.wrap(cwd, run)
 		}
@@ -125,6 +133,12 @@ func runLocalShell(parent context.Context, cwd, transcript, script string, secon
 		if v, ok := os.LookupEnv(name); ok {
 			cmd.Env = append(cmd.Env, name+"="+v)
 		}
+	}
+	if file, ok := parent.Value(taskFilesKey{}).(string); ok {
+		cmd.Env = append(cmd.Env, "MANAGER_TASK="+file)
+	}
+	if file, ok := parent.Value(taskFocusKey{}).(string); ok {
+		cmd.Env = append(cmd.Env, "MANAGER_FOCUS="+file)
 	}
 	if deskPath != "" {
 		cmd.Env = append(cmd.Env, "MANAGER_DESK="+deskPath)

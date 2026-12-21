@@ -9,6 +9,9 @@ import (
 // have requested a fork, a different model or the latest available session).
 // Credentials remain in the original environment or Manager's own store.
 func (chat *Chat) RestartArgs() ([]string, error) {
+	if chat.TaskLabel != "" && (chat.c == nil || chat.c.launch.task == nil || !chat.c.launch.task.standalone) {
+		return nil, errors.New("return to the task tree before updating")
+	}
 	if chat.Owned() {
 		return nil, errActorPinned
 	}

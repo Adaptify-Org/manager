@@ -38,6 +38,8 @@ Use `./lab find 'retry after acknowledgment'` or `./lab find internal/board/boar
 
 ## Experiments
 
+[Which events deserve another model turn?](experiments/collaboration/agensh.md) Agensh message routes, replay counts and how to measure missed interventions.
+
 [Morning report: ten studies with Opus 5.5](experiments/lab/morning/README.md) — interest, reuse, independent review and cost.
 
 [Manager lab](experiments/lab/README.md) — one-command offline experiments and the [first Steward report](experiments/lab/report.md) on noticing changes after returning.

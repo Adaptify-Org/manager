@@ -18,7 +18,8 @@ func TestPartnerShortcuts(t *testing.T) {
 		want  bool
 		flags []string
 	}{
-		{nil, true, nil}, {[]string{"tui"}, true, nil},
+		{nil, false, nil}, {[]string{"tasks"}, false, nil}, {[]string{"tui"}, true, nil},
+		{[]string{"--resume", "abc"}, true, []string{"--resume", "abc"}},
 		{[]string{"tui", "--chat-only"}, true, []string{"--chat-only"}},
 		{[]string{"-c"}, true, []string{"-c"}}, {[]string{"--model=fixture"}, true, []string{"--model=fixture"}},
 		{[]string{"--chatgpt", "-c"}, true, []string{"--chatgpt", "-c"}},
@@ -175,7 +176,11 @@ func TestNoManagerFunctionKeys(t *testing.T) {
 	check()
 	a.input(tcell.NewEventKey(tcell.KeyEscape, 0, 0))
 	check()
-	focusClick(t, a, "newIdea")
+	focusClick(t, a, "showNotes")
+	if ch.menu == nil || !ch.menu.tasks.notes || ch.menu.tasks.editor != nil {
+		t.Fatal("opening notes started a new note")
+	}
+	paneType(a, "n")
 	if ch.menu == nil || ch.menu.tasks.editor == nil {
 		t.Fatal("new idea did not open")
 	}

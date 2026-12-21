@@ -74,6 +74,9 @@ func (a *terminalApp) commandReady() bool {
 	}
 	ch := a.partner.chat
 	d := ch.direct
+	if d.outline != nil && d.outline.focus {
+		return false
+	}
 	if len(d.commands) > 0 && d.commands[0] == "update" {
 		if ch.pausedIdea != nil || a.workspace.picking || a.dock.focus || a.dock.review != nil || a.dock.closing || a.dock.pasting || a.dock.dragging || d.question != nil || d.signIn != nil || d.clarify != nil {
 			return false

@@ -35,12 +35,13 @@ type paneShell struct {
 	generation          uint64
 }
 
-func startPaneShell(w, h int, changed chan<- struct{}) (*paneShell, error) {
+func startPaneShell(w, h int, changed chan<- struct{}, dir string) (*paneShell, error) {
 	shell := os.Getenv("SHELL")
 	if !filepath.IsAbs(shell) {
 		shell = "/bin/sh"
 	}
 	cmd := exec.Command(shell, "-i")
+	cmd.Dir = dir
 	// Don't pass Manager connection secrets or internal control variables to a shell.
 	for _, name := range []string{"HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TZ", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "ZDOTDIR", "DOCKER_HOST", "DOCKER_CONTEXT"} {
 		if v, ok := os.LookupEnv(name); ok {

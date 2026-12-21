@@ -194,7 +194,7 @@ func TestBoardOverview(t *testing.T) {
 	m.live.boardResult = <-m.live.pending
 	m.live.pending = nil
 	got := screenText(t, c, 120, 40)
-	for _, text := range []string{"Board", "PrivateIdea", "SharedGoal", "QuestionHere", "On my mind · private", "Shared ·"} {
+	for _, text := range []string{"Board", "PrivateIdea", "SharedGoal", "QuestionHere", "Notes · private", "Tasks ·"} {
 		if !strings.Contains(got, text) {
 			t.Fatal(text)
 		}

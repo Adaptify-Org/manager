@@ -18,6 +18,7 @@ import (
 // Satisfies: S2.7.2.
 type centerTask struct {
 	boardEvent                         bool
+	attempt                            *privateAttempt
 	onFinish                           func(string)
 	destination, prompt, status, reply string
 	scroll                             int

@@ -166,7 +166,7 @@ func (d *terminalDock) serveTab(q tabRequest) tabReply {
 		if len(d.tabs) >= 6 {
 			return tabReply{Failed: true}
 		}
-		p, err := startPaneShell(q.W, q.H, d.changed)
+		p, err := startPaneShell(q.W, q.H, d.changed, d.shellDir)
 		if err != nil {
 			return tabReply{Failed: true}
 		}
@@ -217,11 +217,17 @@ func runTabUI(args []string) error {
 	defer close(c.done)
 	go c.read(gob.NewDecoder(socket))
 	var dock terminalDock
+	window := currentTaskWindow()
+	var outline *workOutline
 	err := direct.RunUI(args, func(ctx context.Context, session *direct.Chat) error {
 		if session.ID != args[1] {
 			return errReload
 		}
 		return harnessScreen(ctx, session, &dock, func(d *harnessView) error {
+			if err := d.attachPersonalTask(window); err != nil {
+				return err
+			}
+			outline = d.outline
 			r := c.call(tabRequest{Op: "attach", Digest: d.build.hash()})
 			if r.Failed || len(r.Names) < 1 || len(r.Names) > 6 || len(r.Layout.Scroll) != len(r.Names) || r.Layout.Index < 0 || r.Layout.Index >= len(r.Names) {
 				return errReload
@@ -246,6 +252,9 @@ func runTabUI(args []string) error {
 			return errReload
 		}
 		return nil
+	}
+	if err == nil {
+		return outline.afterTask()
 	}
 	return err
 }
@@ -347,6 +356,15 @@ loop:
 	return again, nil
 }
 
+// This runs only after the standalone chat has saved, released its writer
+// lock and restored the launch cwd. /quit, unlike /tasks, simply exits.
+func (o *workOutline) afterTask() error {
+	if o == nil || !o.standalone || (!o.returnTree && o.target == "") {
+		return nil
+	}
+	return browseTasksAt(o.store, o.target, o.fresh, "", o.active)
+}
+
 // RunUI returns only after releasing the session lock and restoring the
 // physical terminal. Failed replacements resume here with the original tabs.
 func runPartner(args []string) error {
@@ -355,8 +373,23 @@ func runPartner(args []string) error {
 	var fallback partnerBuild
 	for {
 		var current partnerBuild
+		window := currentTaskWindow()
+		var outline *workOutline
 		err := direct.RunUI(args, func(ctx context.Context, session *direct.Chat) error {
 			return harnessScreen(ctx, session, &dock, func(d *harnessView) error {
+				if err := d.attachPersonalTask(window); err != nil {
+					return err
+				}
+				outline = d.outline
+				// After RunUI returns, the tab host is back in the launch folder.
+				// Derive new tab cwd locally, not from messages from the replacement UI.
+				if outline != nil && outline.standalone {
+					dir, err := os.Getwd()
+					if err != nil {
+						return err
+					}
+					dock.shellDir = dir
+				}
 				if fallback.path != "" {
 					d.build = fallback
 					d.releaseNotice = "Update unavailable · terminal tabs kept · Private"
@@ -366,6 +399,13 @@ func runPartner(args []string) error {
 				return nil
 			})
 		})
+		if err == nil {
+			return outline.afterTask()
+		}
+		var binding *taskBinding
+		if errors.As(err, &binding) {
+			return binding.run()
+		}
 		var next *partnerRestart
 		if !errors.As(err, &next) {
 			return err
@@ -393,7 +433,7 @@ func runPartner(args []string) error {
 }
 func (d *terminalDock) openShell(w, h int) (*paneShell, error) {
 	if d.remote == nil {
-		return startPaneShell(w, h, d.changed)
+		return startPaneShell(w, h, d.changed, d.shellDir)
 	}
 	r := d.remote.call(tabRequest{Op: "open", W: w, H: h})
 	if r.Failed || len(r.Names) != 1 {

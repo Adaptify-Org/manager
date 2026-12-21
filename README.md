@@ -143,7 +143,8 @@ cd ../..
 | `manager run ACTOR --json` | Run one task on a registered Actor with an available slot. Read one request from stdin and write one response to stdout. |
 | `manager shell ACTOR PROJECT` | Open the approved [Docker terminal](#give-one-runner-a-live-terminal) without calling a model. |
 | `manager api ACTOR` | Serve the [local application API](#local-application-api) over MCP on stdin and stdout for one model Actor. |
-| `manager` or `manager tui` | Open your [partner](examples/harness/README.md). **Tab** switches to the command center. Use `manager -c` to resume, `manager --chat-only` for no Bash or `manager --chatgpt` for direct sign-in. |
+| `manager` or `manager tasks` | Browse a [personal task tree](examples/work/README.md). Each root starts blank or from committed Git HEAD. Children share the root’s workspace until detached. |
+| `manager tui` | Start your [partner](examples/harness/README.md) in a new private task. **Tab** switches to the command center. Use `manager -c` to resume, `manager --chat-only` for no Bash or `manager --chatgpt` for direct sign-in. |
 | `manager harness [options]` | Same interactive partner. Also supports scripts, single tasks, session management and [provider options](examples/harness/README.md). |
 | `manager center [ACTOR PROJECT WORKSPACE_ID]` | Open the [terminal command center](#terminal-command-center) for partner chat, live activity and shared questions. |
 | `manager board ACTOR PROJECT WORKSPACE_ID [needs] [--json]` | [Ask, answer or resolve a question](#exchange-questions-with-runners). See [who is working on what](#workspace-board) and what teammates have learned in a shared workspace. |
@@ -779,8 +780,9 @@ workflow: freehand  # default when omitted
 - **`direct`** keeps the original Manager instructions and replies without
   these notices. Use it when the application or Role specifies how to work.
 
-**Direct chat:** `manager` (also `manager tui` or `manager harness`) offers a live shell in the current directory,
-including folders without Git. If you accept, commands run as your user with
+**Personal task chat:** `manager tui` (also `manager harness`) starts an untitled
+[task](examples/work/README.md) with its own workspace. Live Bash starts from
+committed HEAD or blank outside Git. If you accept, commands run as your user with
 network access, not in a sandbox. Real edits are immediate. For a separate
 offline Git copy, use `-repo` and `-branch` instead. New conversations embed
 [GoHand’s Go runtime](third_party/gohand/README.manager.md) inside Manager’s
@@ -1619,10 +1621,11 @@ reject a board with new fields.
 
 ### Terminal command center
 
-Run `manager` or `manager tui` in a terminal to start your personal partner.
-Use [direct chat setup](examples/harness/README.md) to choose a provider.
-On the first shell prompt, **y** remembers live Bash for this directory, model
-and account; **once** enables it only for this launch; Enter keeps chat only.
+In a terminal, `manager` opens the [task tree](examples/work/README.md).
+Press **+** or run `manager tui` to start a new task. Open an existing task to return to its chat.
+See [connection setup](examples/harness/README.md) to choose a provider.
+For new conversations, **y** enables Bash for this launch; Enter keeps chat only.
+Older conversations keep their original folder on resume or update.
 This shell runs as you, with real file and network access. `manager -c`
 resumes the latest matching session. No arguments outside a terminal prints help.
 
@@ -1630,8 +1633,8 @@ resumes the latest matching session. No arguments outside a terminal prints help
 work, moving drafts or sharing chats. Click the top-left label
 when Tab completes an `@path`, moves through a menu or switches board tabs.
 Use `manager center` to open the dashboard directly without a personal session.
-If no direct provider or gateway is configured, plain `manager` and `manager tui`
-also open this dashboard with setup guidance, not an automatic provider switch.
+If no direct provider or gateway is configured, `manager tui`
+also opens this dashboard with setup guidance, not an automatic provider switch.
 
 **Mouse.** Scroll with the wheel, click an Actor to inspect it, or click in the
 composer to move the caret. Scrolling up pauses following a streaming reply;

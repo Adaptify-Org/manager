@@ -20,6 +20,7 @@ import (
 // The same chat surface as an Actor. The foreground worker exclusively owns
 // the direct session until its final event. Only the UI goroutine paints.
 type harnessView struct {
+	outline                  *workOutline
 	actorLease               *runtime.Harness
 	personal                 *direct.PersonalManager
 	previewHits              []dialogHit
@@ -34,8 +35,17 @@ type harnessView struct {
 	workDrafts               map[workDraft]string
 	workStores               map[direct.WorkRef]*direct.PersonalManager
 	signIn                   *direct.SignInPause
-	localSessions            []string
-	scanning                 chan []string
+	localSessions            []direct.SessionPresence
+	scanning                 chan sessionScan
+	workspace                *boardEnvironment
+	workStore                *direct.WorkStore
+	links                    direct.WorkLog
+	activeAttempt            int
+	linksErr                 error
+	recents                  []direct.RecentChat
+	recentsErr               error
+	hideChats, railVisible   bool
+	presenceFailed           bool
 	auto                     autoUpdater
 	link                     *actorConnection
 	question                 *actorQuestion
@@ -116,24 +126,58 @@ func harnessScreen(ctx context.Context, session *direct.Chat, dock *terminalDock
 			d.noticeUntil = time.Now().Add(15 * time.Second)
 		}
 	}
-	d.restorePanel(session.PanelLayout())
 	if err := attach(d); err != nil {
 		return err
 	}
-	d.loadDirectoryBoard()
-	if d.directoryBoard != nil && d.directoryBoard.client != nil && session.NewChat() {
-		d.restorePanel(direct.PanelLayout{Tasks: true})
+	// A task already has an explicit workspace and its own navigation.
+	// Original folder chats keep the existing Board and saved layout.
+	if d.outline == nil || session.OriginalFolder() {
+		if d.actorLease == nil && !session.Owned() && session.ID != "ephemeral" && session.Mode != "Private Git copy" {
+			d.workspace = &boardEnvironment{root: currentBoardRoot()}
+			d.workStore = session.WorkStore()
+		}
+		d.loadDirectoryBoard()
+		layout := session.PanelLayout()
+		if d.directoryBoard != nil && d.directoryBoard.client != nil && session.NewChat() {
+			layout = direct.PanelLayout{Tasks: true}
+		}
+		d.restorePanel(layout)
 	}
+	d.attachTaskTree()
 	app := terminalApp{dashboard: board, partner: partner, active: partner, dock: *dock}
 	if len(app.dock.tabs) > 0 {
 		d.dockView = &app.dock
 	}
-	app.run(ctx, s)
+	for {
+		app.run(ctx, s)
+		o := d.outline
+		if o == nil || !o.visit || ctx.Err() != nil {
+			break
+		}
+		// Keep this session, its shell binding and the dashboard intact.
+		// Only the launcher's foreground child can enter a task workspace.
+		o.visit, o.focus = false, false
+		if err := s.Suspend(); err != nil {
+			return err
+		}
+		err := browseTasks(o.store, o.target, o.fresh, "")
+		if resumeErr := s.Resume(); resumeErr != nil {
+			return resumeErr
+		}
+		o.target, o.pending, o.again = "", nil, false
+		o.scan()
+		if err != nil {
+			partner.notice = "Cannot open task tree · check manager tasks"
+		}
+	}
 	*dock = app.dock
 	if d.restart != nil {
 		return d.restart
 	}
 	_ = session.SavePanel(d.panelLayout())
+	if d.outline != nil && d.outline.bound != nil {
+		return d.outline.bound
+	}
 	return nil
 }
 
@@ -271,6 +315,9 @@ func (ch *centerChat) updateHarness(ev harnessEvent) {
 		}
 		d.progress = append(d.progress, harnessProgress{text: ev.FollowUp, user: true})
 	}
+	if ch.run != nil && ch.run.attempt != nil {
+		ch.run.attempt.observe(ev.Update, now)
+	}
 	if ev.ToolDone {
 		d.activity.finish(now, ev.Update)
 		if !d.stopping {
@@ -312,6 +359,9 @@ func (ch *centerChat) updateHarness(ev harnessEvent) {
 		// is pressed. Keep the answer, but never start another turn on cancel.
 		if ev.err == nil && d.stopping {
 			ev.err = context.Canceled
+		}
+		if ch.run.attempt != nil {
+			ch.finishAttempt(ev)
 		}
 		d.stopping = false
 		if ev.err != nil {
@@ -370,6 +420,7 @@ func (ch *centerChat) updateHarness(ev harnessEvent) {
 var harnessCommands = []chatCommand{
 	{"inspect", "Live partner activity", ""},
 	{"board", "Work, team and ideas", ""},
+	{"chats", "Navigate conversations and linked tasks", ""},
 	{"lab", "Latest local experiment results", ""},
 	{"split", "Chat width · /split 40 or /split auto", ""},
 	{"save", "Review last reply as a private idea", ""},
@@ -404,6 +455,9 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 	d := ch.direct
 	ch.editing = editing
 	if name == "hide" {
+		if d.outline.visible() {
+			d.outline.hidden = true
+		}
 		d.dock = nil
 		return false
 	}
@@ -426,6 +480,28 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 	if name == "save" {
 		c.saveIdea(false)
 		return false
+	}
+	if name == "chats" {
+		c.openChats("")
+		return false
+	}
+	if name == "goldfish" {
+		if ch.clearBlocker() != "" {
+			c.notice = "Finish the current turn before reviewing"
+			return false
+		}
+		g, err := d.session.Goldfish()
+		if err != nil {
+			c.notice = err.Error()
+			return false
+		}
+		v := &managerView{actor: g.Reviewer, goldfish: g, draft: managerDraft("Ask for a fresh review…")}
+		ch.menu = &chatMenu{manager: v, wasEditing: editing}
+		ch.editing = false
+		return false
+	}
+	if name == "tasks" && d.outline != nil {
+		return c.openTaskTree()
 	}
 	if name == "tasks" || name == "board" {
 		c.openTasks()
@@ -549,14 +625,9 @@ func (c *center) harnessCommand(name string, editing bool) bool {
 		return false
 	}
 	if name == "fork" || strings.HasPrefix(name, "resume ") {
-		_ = d.session.SavePanel(d.panelLayout())
-		if err := d.session.Switch(strings.TrimPrefix(name, "resume "), name == "fork"); err != nil {
+		if err := ch.switchHarness(strings.TrimPrefix(name, "resume "), name == "fork"); err != nil {
 			c.notice = err.Error()
 			return false
-		}
-		ch.reloadHarness()
-		if name != "fork" {
-			d.restorePanel(d.session.PanelLayout())
 		}
 		c.notice = "Session " + d.session.ID
 		return false
@@ -662,7 +733,63 @@ func (d *harnessView) footer(width int) string {
 	return text
 }
 
+// A model change continues the current chat, including drafts, scrollback,
+// local commands and public activity. Drop model-specific grants and meters.
+func (ch *centerChat) changedModel() {
+	d := ch.direct
+	ch.disconnectActor()
+	if d.team != nil {
+		d.selectTeam(nil)
+	}
+	d.usage = usagePanel{}
+	d.activity.budget = budgetView{}
+	d.activity.prior = direct.Inspection{}
+	d.personal = d.session.PersonalManager()
+	if d.session.ID != "ephemeral" {
+		d.tasks = d.session.TaskStore()
+		d.resetWorkStore()
+	}
+	d.meter = d.session.Meter()
+	d.resetCache()
+	ch.modelHeader()
+	ch.signatureNotice = ""
+}
+
+func (ch *centerChat) modelHeader() {
+	d := ch.direct
+	ch.key.actor = d.session.Model
+	ch.draft.SetPlaceholder("Message " + ch.key.actor + "…")
+	ch.team.Name = d.session.Mode
+	if d.session.Connection != "" {
+		ch.team.Name = d.session.Connection + " · " + d.session.Mode
+	}
+}
+
+func (ch *centerChat) switchHarness(id string, fork bool) error {
+	d := ch.direct
+	_ = d.session.SavePanel(d.panelLayout())
+	if err := d.session.Switch(id, fork); err != nil {
+		return err
+	}
+	ch.reloadHarness()
+	if !fork {
+		d.restorePanel(d.session.PanelLayout())
+	}
+	return nil
+}
+
 func (ch *centerChat) reloadHarness() {
+	if o := ch.direct.outline; o != nil && ch.direct.session.OriginalFolder() {
+		if _, id := ch.direct.session.TaskLocation(o.window.address()); id != "" && id != o.active {
+			o.active = id
+			o.leave()
+			if t, err := o.store.Load(); err == nil {
+				o.show(t, id)
+				o.workers = o.store.Workers(t)
+			}
+			o.scan()
+		}
+	}
 	ch.clip = ideaClip{}
 	ch.pausedIdea = nil
 	ch.jumpTurn = 0
@@ -674,16 +801,12 @@ func (ch *centerChat) reloadHarness() {
 	d.workStores, d.workDrafts = nil, nil
 	if d.session.ID != "ephemeral" {
 		d.tasks = d.session.TaskStore()
+		d.resetWorkStore()
 	}
 	// A new conversation must not inherit requests intended for the old one.
 	d.clearCommands()
 	d.activity = partnerActivity{}
-	ch.key.actor = d.session.Model
-	ch.draft.SetPlaceholder("Message " + ch.key.actor + "…")
-	ch.team.Name = d.session.Mode
-	if d.session.Connection != "" {
-		ch.team.Name = d.session.Connection + " · " + d.session.Mode
-	}
+	ch.modelHeader()
 	ch.signatureNotice = ""
 	ch.turns = nil
 	ch.historyLines, ch.historyCount = nil, 0

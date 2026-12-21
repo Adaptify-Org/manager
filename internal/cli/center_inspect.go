@@ -25,7 +25,8 @@ func (ch *centerChat) inspectPartner() string {
 	fmt.Fprintf(&b, "Session   %s · %d completed turns\n", d.session.ID, len(ch.turns))
 	if len(d.localSessions) > 0 {
 		fmt.Fprintf(&b, "\nLocal sessions · %d\n", len(d.localSessions))
-		for _, id := range d.localSessions {
+		for _, row := range d.localSessions {
+			id := row.ID
 			if id == d.session.ID {
 				fmt.Fprintf(&b, "● %s · here\n", id)
 			} else {
@@ -54,6 +55,9 @@ func (c *center) toggleInspector() {
 	ch := c.chat
 	if ch.inspect != nil {
 		if ch.inspect.live {
+			if ch.direct.outline.visible() {
+				ch.direct.outline.hidden = true
+			}
 			ch.editing = ch.editing || ch.inspect.wasEditing
 			ch.inspect = nil
 			ch.direct.dock = nil
@@ -61,6 +65,9 @@ func (c *center) toggleInspector() {
 		return
 	}
 	if ch.direct.dock != nil && ch.direct.panelOpen {
+		if ch.direct.outline.visible() {
+			ch.direct.outline.hidden = true
+		}
 		ch.direct.dock = nil
 		return
 	}
@@ -99,17 +106,49 @@ func duringTurn(name string) bool {
 		return true
 	}
 	switch name {
-	case "effort", "manager", "terminal", "select", "hide", "board", "split", "save", "tasks", "answer", "login", "retry", "inspect", "lab", "context", "desk", "context budget", "context full", "usage", "usage all", "help", "versions", "update", "reply":
+	case "effort", "manager", "terminal", "select", "hide", "chats", "board", "split", "save", "tasks", "answer", "login", "retry", "inspect", "lab", "context", "desk", "context budget", "context full", "usage", "usage all", "help", "versions", "update", "reply":
 		return true
 	}
 	return false
 }
 
+type sessionScan struct {
+	store     *direct.WorkStore
+	recents   []direct.RecentChat
+	recentErr error
+	links     direct.WorkLog
+	linksErr  error
+	rows      []direct.SessionPresence
+	err       error
+}
+
 func (d *harnessView) scanSessions() {
-	if d.scanning != nil || d.build.path == "" {
+	workspace := d.workspace != nil && d.taskTab != nil
+	if workspace {
+		d.refreshCheckout()
+	}
+	if d.scanning != nil || !workspace && d.build.path == "" {
 		return
 	}
-	rows := make(chan []string, 1)
+	rows := make(chan sessionScan, 1)
 	d.scanning = rows
-	go func() { ids, _ := direct.ActiveSessions(); rows <- ids }()
+	store := d.workStore
+	go func() {
+		var r sessionScan
+		if workspace {
+			r.rows, r.err = direct.OpenChats()
+			if store != nil {
+				r.store = store
+				r.recents, r.recentErr = store.RecentChats()
+				r.links, r.linksErr = store.Load()
+			}
+		} else {
+			ids, err := direct.ActiveSessions()
+			r.err = err
+			for _, id := range ids {
+				r.rows = append(r.rows, direct.SessionPresence{ID: id})
+			}
+		}
+		rows <- r
+	}()
 }

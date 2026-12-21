@@ -50,7 +50,14 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 	s.EnableMouse(tcell.MouseMotionEvents)
 	a.frame.Screen = s
 	keys := make(chan tcell.Event)
-	go s.ChannelEvents(keys, ctx.Done())
+	// This loop may return to the task launcher before the chat ends.
+	done := make(chan struct{})
+	defer func() {
+		close(done)
+		for range keys {
+		} // join the sole event reader before returning to this screen
+	}()
+	go s.ChannelEvents(keys, done)
 	board := a.dashboard
 	defer func() {
 		if board.task != nil {
@@ -88,11 +95,13 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 	defer clock.Stop()
 	a.draw()
 	for {
+		var outlines <-chan outlineSnapshot
 		var personal <-chan direct.ManagerReply
 		var result <-chan teamResult
 		var lab, usage, plans <-chan string
 		var catalog <-chan modelCatalog
-		var sessions <-chan []string
+		var sessions <-chan sessionScan
+		var checkout <-chan checkoutView
 		var snapshot <-chan boardResult
 		var incoming <-chan *actorQuestion
 		var finished <-chan string
@@ -104,11 +113,17 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 				}
 			}
 			d := a.partner.chat.direct
+			if d.outline != nil {
+				outlines = d.outline.pending
+			}
 			result = d.teamView.pending
 			lab = d.lab.pending
 			usage = d.usage.pending
 			plans = d.usage.plans
 			sessions = d.scanning
+			if d.workspace != nil {
+				checkout = d.workspace.pending
+			}
 			if d.taskTab != nil {
 				snapshot = d.taskTab.live.pending
 			}
@@ -166,9 +181,22 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 				m.live.boardResult = value
 				m.live.pending = nil
 			}
-		case ids := <-sessions:
+		case v := <-checkout:
 			d := a.partner.chat.direct
-			d.localSessions = ids
+			d.workspace.pending = nil
+			d.workspace.view = &v
+			if d.workspace.again {
+				d.refreshCheckout()
+			}
+		case found := <-sessions:
+			d := a.partner.chat.direct
+			d.localSessions, d.presenceFailed = found.rows, found.err != nil
+			if found.store != nil && d.workStore == found.store {
+				d.recents, d.recentsErr = found.recents, found.recentErr
+				if found.linksErr != nil || found.links.Revision >= d.links.Revision {
+					d.links, d.linksErr = found.links, found.linksErr
+				}
+			}
 			d.scanning = nil
 		case q := <-incoming:
 			a.partner.chat.direct.question = q
@@ -181,6 +209,8 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 			}
 			ch.direct.question = nil
 			a.partner.notice = result
+		case snapshot := <-outlines:
+			a.partner.chat.direct.outline.accept(snapshot)
 		case r := <-personal:
 			a.partner.chat.managerView().finish(r)
 		case r := <-catalog:
@@ -226,6 +256,12 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 				continue
 			}
 		case now := <-refresh.C:
+			if a.partner != nil && a.active == a.partner {
+				o := a.partner.chat.direct.outline
+				if o != nil && o.pending == nil {
+					o.scan()
+				}
+			}
 			if a.autoUpdate(now) {
 				return
 			}
@@ -255,6 +291,9 @@ func (a *terminalApp) run(ctx context.Context, s tcell.Screen) {
 		case ev := <-updates:
 			a.partner.chat.direct.auto.quietSince = time.Now()
 			a.partner.chat.updateHarness(ev)
+			if ev.done || ev.ToolDone {
+				a.partner.chat.direct.outline.scan()
+			}
 			if a.active != a.partner && !ev.done {
 				continue
 			}
@@ -300,6 +339,9 @@ func (a *terminalApp) input(event tcell.Event) bool {
 	// them before a review, picker or text editor can interpret them.
 	if k, ok := event.(*tcell.EventKey); ok && k.Key() >= tcell.KeyF1 && k.Key() <= tcell.KeyF64 && (!a.dock.focus || a.dock.closing || a.dock.review != nil) {
 		return false
+	}
+	if handled, quit := a.outlineInput(event); handled {
+		return quit
 	}
 	if a.workspaceInput(event) {
 		return false
@@ -464,6 +506,24 @@ func (a *terminalApp) drawBar(w int) {
 	}
 	right := x + width
 	ch := a.active.chat
+	if a.active.workWidth(w) > 0 && !a.workspace.picking && (ch.direct.outline.active != "" && !ch.direct.session.OriginalFolder() || ch.direct.outline.focus) {
+		// Keep the task bar quiet. Board and settings remain available by slash command.
+		a.navEnd = x
+		a.boardX, a.terminalX, a.inspectX, a.copyX = -1, 0, -1, -1
+		if a.feedback != "" {
+			line(&a.frame, x, 0, width, style.Bold(true), a.feedback)
+		} else if a.canCopy() && !a.dock.focus {
+			a.copyX = right - 10
+			line(&a.frame, a.copyX, 0, 10, style.Underline(true), "Copy reply")
+		}
+		if ch.direct.outline.focus {
+			if a.feedback == "" {
+				line(&a.frame, x, 0, width-13, style.Bold(true), "Tasks · ↑↓ move · ←→ fold · Esc chat")
+			}
+			a.frame.HideCursor()
+		}
+		return
+	}
 	modal := ch != nil && ch.dialog().title != ""
 	if modal {
 		label = ""
@@ -532,6 +592,11 @@ func (a *terminalApp) drawBar(w int) {
 			if ch.inspect == nil && right-pos >= 5 {
 				a.boardX = pos
 				line(&a.frame, pos, 0, 8, style.Underline(true), "Board")
+				pos += 7
+			}
+			if ch.inspect == nil && ch.direct.workStore != nil && right-pos >= 5 {
+				line(&a.frame, pos, 0, 5, style.Underline(true), "Chats")
+				a.active.control(pos, 0, "Chats", "chats")
 				pos += 7
 			}
 			if ch.inspect == nil && right-pos >= 8 {

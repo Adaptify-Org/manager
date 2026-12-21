@@ -27,6 +27,8 @@ import (
 )
 
 type options struct {
+	task                                                *TaskLease
+	freshTask                                           bool
 	owner, adopt                                        string
 	shellTimeout                                        int
 	providerSet                                         bool
@@ -49,7 +51,7 @@ var ErrNoProvider = errors.New("set MANAGER_BASE_URL, MANAGER_API_KEY and MANAGE
 func Run(args []string) error { return RunUI(args, nil) }
 
 // RunUI uses Manager's terminal only for interactive chat, never for pipes or -p.
-func RunUI(args []string, terminal Terminal) error { return runUI(args, terminal, "", "") }
+func RunUI(args []string, terminal Terminal) error { return runUI(args, terminal, "", "", nil, false) }
 
 // RunActorUI selects a separate saved history. Only the operator's launch
 // can supply a binding, never a saved chat, model message or project file.
@@ -57,10 +59,10 @@ func RunActorUI(args []string, terminal Terminal, owner, adopt string) error {
 	if terminal == nil || owner == "" || adopt != "" && !sessionID.MatchString(adopt) {
 		return errors.New("expected an Actor binding and optional full session ID")
 	}
-	return runUI(args, terminal, owner, adopt)
+	return runUI(args, terminal, owner, adopt, nil, false)
 }
 
-func runUI(args []string, terminal Terminal, owner, adopt string) error {
+func runUI(args []string, terminal Terminal, owner, adopt string, task *TaskLease, fresh bool) error {
 	if owner == "" && len(args) == 1 {
 		switch args[0] {
 		case "login", "logout", "status":
@@ -69,14 +71,14 @@ func runUI(args []string, terminal Terminal, owner, adopt string) error {
 	}
 	flagset := flag.NewFlagSet("manager harness", flag.ContinueOnError)
 	flagset.Usage = func() {
-		fmt.Fprintln(flagset.Output(), "manager harness [options] · direct model chat, separate from registered actors")
-		fmt.Fprintln(flagset.Output(), "Choose live Bash at launch to work here without Git. Commands run as you. Use /model ID, /context or /quit.")
+		fmt.Fprintln(flagset.Output(), "manager harness [options] · personal task chat, separate from registered actors")
+		fmt.Fprintln(flagset.Output(), "New saved interactive chats start a private task (committed HEAD or blank). Bash runs as you. Use /model ID, /context or /quit.")
 		fmt.Fprintln(flagset.Output(), "ChatGPT: manager harness --chatgpt | manager harness login | status | logout")
 		fmt.Fprintln(flagset.Output(), "Local: manager harness sessions | export [flags] ID | delete --yes [flags] FULL_ID | trace [flags] ID")
 		fmt.Fprintln(flagset.Output(), "Use --shell for live session history. Discover models with manager harness models.")
 		flagset.PrintDefaults()
 	}
-	o := options{owner: owner, adopt: adopt}
+	o := options{owner: owner, adopt: adopt, task: task, freshTask: fresh}
 	claude := flagset.Bool("claude", false, "use the installed Claude Code client with a Pro/Max subscription (sonnet, opus, haiku, fable or a full claude-… model ID)")
 	plan := flagset.Bool("chatgpt", false, "use Manager’s ChatGPT sign-in directly (gpt-6.3-astra, high effort by default)")
 	if len(args) > 0 {
@@ -171,7 +173,7 @@ type conversation struct {
 	prompt                           string
 }
 
-func (o options) run() error {
+func (o options) run() (result error) {
 	if o.protocol == "" {
 		o.protocol = "openai-chat"
 	}
@@ -254,6 +256,9 @@ func (o options) run() error {
 	if interactive && !o.plain {
 		c.terminal = o.terminal
 	}
+	if o.task != nil && (!interactive || c.terminal == nil || o.shell == o.chatOnly || o.owner != "") {
+		return errors.New("task work needs an interactive personal terminal")
+	}
 	if o.setup && (!interactive || o.ephemeral || o.shell || o.chatOnly || o.repo != "" || o.model != "") {
 		return errors.New("use manager harness --setup in a terminal without overrides")
 	}
@@ -263,6 +268,13 @@ func (o options) run() error {
 		prefs, err = loadPreferences(o.setup)
 		if err != nil {
 			return err
+		}
+		// A task with a remembered gateway model still needs the validated
+		// connection from its launch folder, never its shell trust.
+		if o.task != nil && o.providerSet && o.protocol == "openai-chat" && !explicitAPI() && !o.task.folder {
+			if err := o.task.inheritRunner(&prefs, &runnerChoice{}); err != nil {
+				return err
+			}
 		}
 		if canceled, err := o.chooseRunner(&prefs, os.Stdin, os.Stdout); err != nil || canceled {
 			return err
@@ -300,7 +312,7 @@ func (o options) run() error {
 		if o.planBinding != "" && o.planBinding != binding {
 			return errClaudeAccount
 		}
-		if o.setup {
+		if o.setup || o.task != nil && o.planBinding == "" {
 			o.saveRunner = &runnerChoice{claudeProtocol, binding}
 		}
 		fmt.Fprintln(os.Stderr, claudeNotice)
@@ -379,12 +391,49 @@ func (o options) run() error {
 	if interactive {
 		fmt.Fprintf(os.Stdout, "Model: %s\n", display(id))
 	}
+	personal := o.personalTask(interactive)
 	if interactive && !o.chatOnly && !o.shell && o.repo == "" {
-		o.shell = prefs.chooseShell(os.Stdin, os.Stdout, cwd, bindingBase, key, id)
+		if personal && !o.latest && o.resume == "" {
+			o.shell = newTaskPrompt()
+		} else {
+			o.shell = prefs.chooseShell(os.Stdin, os.Stdout, cwd, bindingBase, key, id)
+		}
+	}
+	var store *TreeStore
+	if personal {
+		store, err = OpenTree()
+		if err != nil {
+			return err
+		}
+		if err = o.beginTask(context.Background(), store, id); err != nil {
+			return err
+		}
+		if l := o.task; l != nil {
+			l.standalone = true
+			defer l.Close()
+			restore, err := l.enter()
+			if err != nil {
+				return err
+			}
+			defer func() { result = errors.Join(result, restore()) }()
+			cwd = l.workspace()
+			defer func() {
+				if c.launch.task != nil {
+					result = errors.Join(result, l.finishWork(c.undo))
+				}
+			}()
+		}
 	}
 	if !o.ephemeral {
 		// Never bring a chat-only transcript into a shell-enabled conversation.
+		if o.task != nil && o.resume == "" {
+			o.latest = !o.freshTask && !o.task.standalone && !o.task.folder
+		}
 		s, err := openSession(o.scope(), o.branch, o.resume, o.latest)
+		if o.task != nil && o.latest && errors.Is(err, errNoSavedSession) {
+			o.latest = false
+			s, err = openSession(o.scope(), o.branch, "", false)
+		}
 		if err != nil {
 			return err
 		}
@@ -393,6 +442,31 @@ func (o options) run() error {
 		if err := c.session.bind(c.Harness, bindingBase, key, id); err != nil {
 			return err
 		}
+		if personal && o.task == nil {
+			// Only after verifying the exact original account, model and history.
+			l, err := store.originalTask(context.Background(), o, id, s)
+			if err != nil {
+				return err
+			}
+			l.standalone = true
+			o.task = l
+			defer l.Close()
+			defer func() {
+				if c.launch.task != nil {
+					result = errors.Join(result, l.finishWork(c.undo))
+				}
+			}()
+		}
+		if o.task != nil && o.task.folder && s.committed {
+			link, err := s.originalLink()
+			if err != nil {
+				return err
+			}
+			if *link != o.task.id {
+				return errTreeChanged
+			}
+		}
+		s.followTask(o)
 		if o.adopt != "" {
 			if err := c.adoptSession(o, bindingBase, key, id); err != nil {
 				return err
@@ -411,6 +485,7 @@ func (o options) run() error {
 			return errors.New("this session uses GoHand; resume without --classic")
 		}
 	}
+
 	if classic && o.protocol == claudeProtocol {
 		return errors.New("not a Claude Code chat")
 	}
@@ -458,7 +533,10 @@ func (o options) run() error {
 			return err
 		}
 	}
-	if c.session != nil {
+	if c.session != nil && o.task != nil && c.terminal == nil {
+		fmt.Fprintf(os.Stderr, "Task %s · session %s · -c to resume\n", o.task.id, c.session.id)
+	}
+	if c.session != nil && o.task == nil {
 		fmt.Fprintf(os.Stderr, "Session %s · -c to resume\n", c.session.id)
 	}
 	if err := prefs.save(); err != nil {
@@ -604,6 +682,13 @@ func display(s string) string {
 func (c *conversation) chat(ctx context.Context, in io.Reader, out io.Writer) error {
 	chat := &Chat{c: c, Model: c.modelID, Mode: "Chat only", ID: "ephemeral", Verbose: c.verbose, Runtime: "Classic"}
 	chat.describeRunner()
+	if task := c.launch.task; task != nil {
+		tree, err := task.current()
+		if err != nil {
+			return err
+		}
+		chat.TaskLabel = tree.Node(task.id).Label()
+	}
 	if c.live {
 		chat.Mode = "Live Bash"
 	} else if chat.BoardOnly() {

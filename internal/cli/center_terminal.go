@@ -14,6 +14,7 @@ import (
 // Pane UI state belongs to the event loop. PTY readers only invalidate the
 // display, never mutate the chat, composer or clipboard.
 type terminalDock struct {
+	shellDir                        string // local task cwd captured before handing tabs to a replacement UI
 	remote                          *tabClient
 	requests                        chan *terminalRequest
 	review                          *terminalRequest

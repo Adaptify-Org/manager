@@ -189,6 +189,7 @@ func (chat *Chat) SelectModel(s ModelSource, id string, allowLive bool) error {
 			if err != nil {
 				return err
 			}
+			next.followTask(o)
 			if err := next.bind(&staged, bindingBase, e.key, id); err != nil {
 				next.close()
 				return err
@@ -225,6 +226,9 @@ func (chat *Chat) SelectModel(s ModelSource, id string, allowLive bool) error {
 	c.messaging = nil
 	c.pane, c.paneWrite = nil, false
 	chat.Model = id
+	if l := o.task; l != nil {
+		l.ShowWorker(id, l.window)
+	}
 	chat.describeRunner()
 	if c.session != nil {
 		chat.ID = c.session.id

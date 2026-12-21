@@ -75,18 +75,20 @@ func withDesk(current *string, run func(string) (string, error)) (string, error)
 	return out, nil
 }
 
-func readDesk(path string) (string, bool) {
+func readDesk(path string) (string, bool) { return readPlain(path, deskLimit) }
+
+func readPlain(path string, limit int) (string, bool) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", false
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > deskLimit || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > int64(limit) || info.Sys().(*syscall.Stat_t).Nlink != 1 {
 		return "", false
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, deskLimit+1))
-	if err != nil || len(raw) > deskLimit || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+	raw, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil || len(raw) > limit || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
 		return "", false
 	}
 	return string(raw), true

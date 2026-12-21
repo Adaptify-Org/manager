@@ -121,7 +121,7 @@ func nativeWorkingView(items string, history harness.Context) (harness.Context, 
 				continue
 			}
 			text := contentText(m.Content)
-			if text == x.Prompt || strings.HasSuffix(text, "\n\n"+x.Prompt) || strings.Contains(text, x.Prompt+"\n\n<working_desk ") {
+			if text == x.Prompt || strings.HasSuffix(text, "\n\n"+x.Prompt) || strings.Contains(text, x.Prompt+"\n\n<working_desk ") || strings.Contains(text, x.Prompt+"\n\n<task_context ") {
 				i = j
 				break
 			}

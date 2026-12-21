@@ -101,6 +101,14 @@ func (o *options) chooseRunner(p *preferences, in io.Reader, out io.Writer) (boo
 	if err != nil {
 		return false, err
 	}
+	if o.task != nil && !o.setup && choice.Protocol == "" {
+		if err := o.task.inheritRunner(p, choice); err != nil {
+			return false, err
+		}
+		if choice.Protocol != "" {
+			o.saveRunner = choice
+		}
+	}
 	base, token := localGateway()
 	binding := func(protocol, key string) string { return fingerprint(p.dir, protocol, key) }
 	gatewayBinding := binding("openai-chat", fingerprint(base, token))
@@ -135,7 +143,7 @@ func (o *options) chooseRunner(p *preferences, in io.Reader, out io.Writer) (boo
 	}
 	hasPlan := err == nil && account != ""
 	_, clientErr := claudeExecutable()
-	offerClaude := o.setup && clientErr == nil
+	offerClaude := (o.setup || o.task != nil) && clientErr == nil
 	if !hasPlan && !offerClaude {
 		if o.setup && token != "" && choice.Protocol != "" {
 			o.saveRunner = &runnerChoice{"openai-chat", gatewayBinding}

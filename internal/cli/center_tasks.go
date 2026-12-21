@@ -31,6 +31,10 @@ type shareGoal struct {
 }
 
 type taskMenu struct {
+	browser              *folderBrowser
+	nav                  *chatNavigator
+	chatHits             map[int]string
+	folderHits           map[int]string
 	work                 *workPane
 	sourceTurn           int
 	sourceSession        string
@@ -38,7 +42,7 @@ type taskMenu struct {
 	hits                 map[int]boardTarget
 	order                []boardTarget
 	shared               direct.WorkRef
-	manual               bool
+	manual, notes        bool
 	share                *shareGoal
 	board                direct.TaskBoard
 	rows                 []direct.TaskCard
@@ -60,7 +64,7 @@ func (d *harnessView) loadTasks() (*taskMenu, error) {
 		return nil, err
 	}
 	selected := 0
-	if m := d.taskTab; m != nil && len(m.rows) > 0 {
+	if m := d.taskTab; m != nil && m.notes && len(m.rows) > 0 {
 		selected = m.rows[m.index].ID
 	}
 	m := &taskMenu{}
@@ -70,6 +74,7 @@ func (d *harnessView) loadTasks() (*taskMenu, error) {
 
 func (c *center) openTasks() {
 	ch, d := c.chat, c.chat.direct
+	d.loadDirectoryBoard()
 	m, err := d.loadTasks()
 	if err != nil {
 		c.notice = err.Error()
@@ -84,7 +89,6 @@ func (c *center) openTasks() {
 	d.usage.visible = false
 	d.teamView.visible = false
 	d.taskTab = m
-	d.loadDirectoryBoard()
 	d.scanSessions()
 	d.refreshTeam()
 	m.refreshWorkspace(d)
@@ -124,10 +128,14 @@ func (m *taskMenu) save(d *harnessView, id int, edit func(*direct.TaskBoard)) bo
 }
 
 func (m *taskMenu) add(d *harnessView, text, session string) bool {
-	return m.save(d, m.board.NextID+1, func(b *direct.TaskBoard) {
+	saved := m.save(d, m.board.NextID+1, func(b *direct.TaskBoard) {
 		b.NextID++
 		b.Cards = append(b.Cards, direct.TaskCard{ID: b.NextID, Text: text, State: direct.Idea, Session: session, Turn: m.sourceTurn})
 	})
+	if saved {
+		m.notes = true
+	}
+	return saved
 }
 
 func (m *taskMenu) edit(id int, text string) {
@@ -159,6 +167,10 @@ func (c *center) taskMenuKey(k *tcell.EventKey) {
 	ch := c.chat
 	m, d := ch.menu.tasks, ch.direct
 	m.notice = ""
+	if m.nav != nil {
+		c.chatsKey(k)
+		return
+	}
 	if m.work != nil {
 		c.workKey(k)
 		return
@@ -197,6 +209,10 @@ func (c *center) taskMenuKey(k *tcell.EventKey) {
 	if k.Key() == tcell.KeyRune {
 		key = string(k.Rune())
 	}
+	if m.browser != nil {
+		m.folderKey(ch, key)
+		return
+	}
 	if ch.panelTabsAvailable() {
 		switch key {
 		case "i":
@@ -228,7 +244,7 @@ func (c *center) taskMenuKey(k *tcell.EventKey) {
 		return
 	}
 	var card direct.TaskCard
-	if len(m.rows) > 0 && m.shared.Goal == "" {
+	if m.notes && len(m.rows) > 0 && m.shared.Goal == "" {
 		card = m.rows[m.index]
 	}
 	if key == "?" && m.picker == nil && m.review == "" {
@@ -292,6 +308,16 @@ func (c *center) taskMenuKey(k *tcell.EventKey) {
 		return
 	}
 	switch key {
+	case "F", "A", "C":
+		m.openFolders(d, key)
+	case "S":
+		c.openChats("")
+	case "P":
+		m.notes = !m.notes
+		m.first, m.manual, m.shared, m.hits, m.order = 0, false, direct.WorkRef{}, nil, nil
+		if m.notes && len(m.rows) == 0 {
+			m.notice = "No private notes · n to write"
+		}
 	case "B":
 		m.openWork(d, direct.WorkRef{}, 0)
 	case "L":
@@ -313,7 +339,7 @@ func (c *center) taskMenuKey(k *tcell.EventKey) {
 	case "c":
 		text := ch.draft.GetText()
 		if strings.TrimSpace(text) == "" {
-			m.notice = "No unsent draft · n new idea"
+			m.notice = "No unsent draft · n private note"
 			return
 		}
 		if m.add(d, text, "") {
@@ -348,7 +374,7 @@ func (c *center) taskMenuKey(k *tcell.EventKey) {
 			return
 		}
 		if m.manual {
-			m.notice = "Select an idea · ↑↓ or click"
+			m.notice = "Select a note · ↑↓ or click"
 			return
 		}
 		switch key {
@@ -390,23 +416,7 @@ func (c *center) taskMenuKey(k *tcell.EventKey) {
 			}
 			m.save(d, card.ID, func(b *direct.TaskBoard) { b.Card(card.ID).State = state })
 		case "r":
-			if card.Session == "" {
-				m.notice = "No chat bookmark · w saves a request"
-				return
-			}
-			if card.Session == d.session.ID {
-				ch.closeTasks()
-				c.jumpToIdea(card)
-				ch.editing = true
-				return
-			}
-			if ch.pendingTurn() || ch.draft.GetTextLength() != 0 || len(d.commands) > 0 || d.session.Pending() != 0 {
-				m.notice = "Finish pending work or save the draft first"
-				return
-			}
-			ch.closeTasks()
-			c.harnessCommand("resume "+card.Session, true)
-			c.jumpToIdea(card)
+			c.resumeCard(card)
 		case "Enter":
 			if card.Work.Valid() {
 				m.openWork(d, card.Work, 0)
@@ -491,7 +501,7 @@ func (m *taskMenu) publish(d *harnessView, card direct.TaskCard) {
 	m.share = nil
 	m.scroll = 0
 	b := d.board
-	if b.chat == nil && b.task == nil && b.editor == nil && !b.confirm && !b.detail && !b.help && b.filter == "" {
+	if b.client == target.link && b.chat == nil && b.task == nil && b.editor == nil && !b.confirm && !b.detail && !b.help && b.filter == "" {
 		b.tab = workTab
 		b.rows = []centerRow{{id: mark.GoalID}}
 		b.cursor = 0
@@ -577,6 +587,14 @@ func (c *center) drawTasks(s tcell.Screen, put func(int, tcell.Style, string), a
 	if !ch.direct.panelOpen || !ch.movableInput() {
 		put(1, accent, title)
 	}
+	if m.nav != nil {
+		c.drawChats(put, accent, warning, x, width, h)
+		return
+	}
+	if m.browser != nil && m.work == nil {
+		c.drawFolders(put, accent, x, width, h)
+		return
+	}
 	if m.notice != "" {
 		put(2, warning, m.notice)
 	}
@@ -585,7 +603,7 @@ func (c *center) drawTasks(s tcell.Screen, put func(int, tcell.Style, string), a
 		return
 	}
 	if m.editor != nil {
-		label := "New idea"
+		label := "Private note"
 		if m.editingID != 0 {
 			label = fmt.Sprintf("Edit #%d", m.editingID)
 		}
@@ -648,7 +666,10 @@ func (c *center) drawTasks(s tcell.Screen, put func(int, tcell.Style, string), a
 		case taskDelete:
 			text += "\n\n" + card.Text
 		case taskHelp:
-			text = "n new idea · c save unsent draft · w bookmark current or last request\nB shared work · L link by ID · Enter open linked work or focus private draft · p park · d done · r resume bookmarked chat\nv details · e edit · x delete · m discuss with Manager\ns share on the workspace board open in Center · t send to one Actor after review"
+			text = "↑↓ Enter or click a task to open it. B lists shared tasks. Inside a task: l link this chat privately, r return to a linked chat.\n\nP show/hide private notes · n write · c save draft · w bookmark a chat turn\nL link a note to a task · Enter open linked task or draft · p park · d done · r resume chat\nv details · e edit · x delete · m discuss with Manager\ns review sharing a note · t review sending to an Actor"
+			if ch.direct.workspace != nil {
+				text = "S chats · F folder tree · C changes · A activity. Select a file or turn, L to review a private link. Enter on ↳ opens work. Esc returns. In work: t one turn · E inspect, resume or unlink.\n\n" + text
+			}
 		case taskScope:
 			text += "\n\n" + m.share.scope + "▏\n\nEmpty means . (whole board)"
 		case taskPublish:
@@ -685,26 +706,50 @@ func (c *center) drawTasks(s tcell.Screen, put func(int, tcell.Style, string), a
 			}
 			hint += " · local"
 		}
+		if ch.direct.workspace != nil && !m.notes {
+			if ch.direct.presenceFailed {
+				hint = "Presence unavailable"
+			} else if len(ch.direct.localSessions) == 0 {
+				hint = "Checking open chats…"
+			}
+			hint = strings.TrimSuffix(hint, " · local") + " · private"
+		}
 		if ch.direct.session.ID == "ephemeral" {
 			hint = "memory only · " + hint
 		}
 		put(2, normal.Dim(true), hint)
 	}
 	m.drawOverview(ch, put, accent, warning, width, h-7)
-	idea := "New idea"
-	if ch.pausedIdea != nil {
-		idea = "Resume idea"
+	if ch.direct.workspace != nil && !m.notes {
+		c.controlsRow(put, x, h-3, width, "F tree", "folders:F", "C changes", "folders:C", "A activity", "folders:A", "S chats", "chats")
+	}
+	label := "P notes"
+	if m.notes {
+		label = "P hide notes"
 	}
 	if ch.menu == nil {
-		c.controlsRow(put, x, h-4, width, idea, "newIdea")
-		c.controlsRow(put, x, h-2, width, "Manage board", "focusBoard", "Hide", "hide")
+		c.controlsRow(put, x, h-2, width, "Open tasks", "focusBoard", "Private notes", "showNotes", "Hide", "hide")
 		return
 	}
-	c.controlsRow(put, x, h-4, width, "i "+idea, "n", "B work", "B", "L link", "L", "c save draft", "c", "w bookmark", "w")
+	if m.notes {
+		note := "n write note"
+		if ch.pausedIdea != nil {
+			note = "n resume note"
+		}
+		c.controlsRow(put, x, h-4, width, label, "P", note, "n", "L link", "L", "w bookmark", "w")
+	} else {
+		if m.shared.Goal != "" && !m.manual {
+			c.controlsRow(put, x, h-4, width, "Enter open", "Enter", "↑", "Up", "↓", "Down", label, "P")
+		} else {
+			c.controlsRow(put, x, h-4, width, label, "P", "n write note", "n")
+		}
+	}
 	if m.shared.Goal != "" && !m.manual {
-		c.controlsRow(put, x, h-3, width, "Enter open work", "Enter", "↑", "Up", "↓", "Down")
+		if m.notes {
+			c.controlsRow(put, x, h-3, width, "Enter open task", "Enter", "↑", "Up", "↓", "Down")
+		}
 		c.controlsRow(put, x, h-2, width, "Esc chat", "Esc", "? help", "?")
-	} else if len(m.rows) > 0 && !m.manual {
+	} else if m.notes && len(m.rows) > 0 && !m.manual {
 		if m.rows[m.index].Work.Valid() {
 			c.controlsRow(put, x, h-3, width, "Enter open work", "Enter", "r resume chat", "r")
 		} else {

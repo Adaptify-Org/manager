@@ -74,17 +74,33 @@ export default function({input,hash,check,metric,note}){
     }
   }
   check('Conversations isolated',new Set(rows.map(r=>r.session)).size,12);
+  const comparisons=[];
   for(const arm of ['C','F']){
     const set=rows.filter(r=>r.arm===arm);
     const m=(k,n)=>metric((arm==='C'?'continuing ':'fresh ')+k,n);
-    m('correct /9',set.filter(r=>r.correct).length);
+    const correct=set.filter(r=>r.correct).length;
+    // Estimates are cumulative within a conversation, token counters are per request.
+    const last=set.filter(r=>arm==='F'||r.n===3);
+    const usd=last.every(r=>Number.isFinite(r.estimate)&&r.estimate>=0)
+      ? money(sum(last,r=>r.estimate)) : null;
+    const fields=['input_tokens','cache_creation_input_tokens','cache_read_input_tokens','output_tokens'];
+    const tokens=set.every(r=>fields.every(k=>Number.isSafeInteger(r.usage?.[k])&&r.usage[k]>=0))
+      ? sum(set,r=>sum(fields,k=>r.usage[k])) : null;
+    const price=usd===null?'price unknown':'$'+usd.toFixed(4);
+    const volume=tokens===null?'tokens unknown':tokens.toLocaleString('en-US')+' tokens';
+    comparisons.push(`${arm==='C'?'continued':'fresh'} ${correct}/9, ${price}, ${volume}`);
+    m('correct /9',correct);
     m('extra project files',sum(set,r=>r.extra.length));
     m('shell calls',sum(set,r=>r.calls.length));
     m('repeat round calls',sum(set.filter(r=>r.n>1),r=>r.calls.length));
     m('archived command characters',sum(set,r=>sum(r.calls,c=>c.command.length)));
-    m('reported tokens incl cache',sum(set,r=>sum(Object.values(r.usage),v=>v)));
-    m('output tokens',sum(set,r=>r.usage.output_tokens));
-    m('estimated USD',money(sum(set.filter(r=>arm==='F'||r.n===3),r=>r.estimate)));
+    if(tokens!==null){
+      m('reported tokens incl cache',tokens);
+      m('output tokens',sum(set,r=>r.usage.output_tokens));
+    }
+    if(usd!==null)m('estimated USD',usd);
   }
-  note('Three rounds per task. Conversation reuse, no durable helper in either arm. No fourth reader triggered.');
+  note(comparisons.join('; ')+'.');
+  note('Three tasks × three rounds. Tokens include cache. CLI estimates, not proven savings.');
+  note('No durable helper in either arm. No fourth reader triggered.');
 }

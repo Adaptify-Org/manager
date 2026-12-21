@@ -202,17 +202,12 @@ func fetched(dir string) (string, bool) {
 // folder.
 func (d Checkout) build(ctx context.Context, dir, branch, ref string) error {
 	repo := filepath.Join(dir, "repo")
-	for _, args := range [][]string{
-		{"init", "--template=", "-b", branch},
-		{"fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", d.Root, ref},
-		{"checkout", "-B", branch, "FETCH_HEAD"},
-	} {
-		cmd := exec.CommandContext(ctx, "/usr/bin/git", args...)
-		cmd.Dir = repo
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + filepath.Join(dir, "home"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=file", "GIT_TERMINAL_PROMPT=0"}
-		if err := cmd.Run(); err != nil {
-			return err
-		}
+	home := filepath.Join(dir, "home")
+	if err := SeedCheckout(ctx, repo, home, d.Root, ref, branch); err != nil {
+		return err
+	}
+	if err := CheckoutGit(ctx, repo, home, "checkout", "-B", branch, "FETCH_HEAD"); err != nil {
+		return err
 	}
 	if d.Dependencies != "" {
 		apps := filepath.Join(repo, "apps")
@@ -677,4 +672,27 @@ func (s *Session) develop(ctx context.Context, config Config, script string) (st
 		answer += note
 	}
 	return answer, nil
+}
+
+// SeedCheckout populates an empty private directory with one committed ref.
+// Both the sandbox and personal task workspaces start without remotes,
+// templates, submodules, shared indexes, local user config or host hooks.
+func SeedCheckout(ctx context.Context, repo, home, source, ref, branch string) error {
+	if err := CheckoutGit(ctx, repo, home, "init", "--template=", "-b", branch); err != nil {
+		return err
+	}
+	if source == "" {
+		return nil
+	}
+	return CheckoutGit(ctx, repo, home, "fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", source, ref)
+}
+
+// CheckoutGit runs only in an unpublished new repo; all args come from the
+// host. Never execute commands in a live, potentially edited checkout here.
+func CheckoutGit(ctx context.Context, repo, home string, args ...string) error {
+	cmd := exec.CommandContext(ctx, "/usr/bin/git", args...)
+	cmd.Dir = repo
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=file", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1"}
+	cmd.WaitDelay = time.Second
+	return cmd.Run()
 }

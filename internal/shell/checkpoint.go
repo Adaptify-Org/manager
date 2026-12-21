@@ -39,30 +39,43 @@ func (c Config) Bind(home string, scope [sha256.Size]byte) Config {
 }
 
 func (s *Session) acquire() error {
-	base := s.config.store
+	var err error
+	s.lock, err = LockWorkspace(s.config.store)
+	return err
+}
+
+// WorkspaceBusy distinguishes contention from a damaged lock.
+func WorkspaceBusy(err error) bool { return errors.Is(err, busyWorkspace) }
+
+// LockWorkspace serializes writers in an owner-only workspace store. The
+// caller derives base from its own grant, never from a task description.
+func LockWorkspace(base string) (*os.File, error) {
 	if !filepath.IsAbs(base) {
-		return unavailable
+		return nil, unavailable
 	}
 	dir := filepath.Dir(base)
 	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-		return unavailable
+		return nil, unavailable
 	}
 	if project.CheckHome(dir) != nil {
-		return unavailable
+		return nil, unavailable
 	}
 	lock, err := os.OpenFile(base+".lock", os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
-		return unavailable
+		return nil, unavailable
+	}
+	if info, err := lock.Stat(); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+		lock.Close()
+		return nil, unavailable
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		lock.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return busyWorkspace
+			return nil, busyWorkspace
 		}
-		return unavailable
+		return nil, unavailable
 	}
-	s.lock = lock
-	return nil
+	return lock, nil
 }
 
 // An existing but unreadable or damaged checkpoint never means start empty.

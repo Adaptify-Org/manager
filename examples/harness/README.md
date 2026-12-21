@@ -1,6 +1,7 @@
 # Direct Manager harness
 
-Run `manager` or `manager tui` from any directory with a configured provider.
+Run `manager tui` from any directory with a configured provider.
+Plain `manager` opens the [task tree](../work/README.md). Press **+** for a new conversation or open an existing task. `manager -c` resumes a matching saved chat.
 Press **Tab** to open the Actors dashboard and return to the same conversation.
 Click the top-left label when Tab completes a path. Scroll with the wheel,
 drag to copy, or use `/select` for native selection and Esc to resume. `manager harness`
@@ -34,7 +35,7 @@ is sent until you submit a message. The model and effort are requests, not
 entitlements. Use `/model` to change models or `--model EXACT_ID` at launch.
 Repeat `--chatgpt` and any model override to resume. After an in-chat switch,
 use the new model ID on resume. This is separate from the Codex gateway;
-in the full-screen UI, `manager` can remember a folder's connection after
+in the full-screen UI, `manager tui` can remember a folder's connection after
 an explicit choice. With an existing Manager sign-in, choose ChatGPT or
 the configured loopback gateway at first launch. `manager --setup` reopens
 setup; `--chatgpt` or `--provider openai-chat` selects a connection directly.
@@ -149,7 +150,7 @@ may forward requests to a paid external model even if it runs on localhost.
 Never paste a key into the chat or store it in a repository.
 
 ```sh
-# Work in this directory. Answer y to enable the live shell.
+# New private task. Answer y to enable Bash in its workspace.
 manager harness
 
 # Do not offer a shell.
@@ -169,20 +170,14 @@ manager harness -p 'Explain this Go expression: a[:len(a):len(a)]'
 manager harness -repo . -branch "$(git branch --show-current)" -patch "$HOME/manager-review.patch"
 ```
 
-**Live shell.** No Git repository, branch or patch is needed. Interactive
-`manager harness` asks before allowing Bash to run as your user. Answer `y`
-to trust this folder for the selected model and connection, `once` for this
-launch only, or press Enter for chat only. `manager harness --setup` changes
-these choices. `--chat-only` bypasses shell trust. Only interactive launches
-use preferences; `--ephemeral` neither reads nor saves them. Commands start
-in the launch directory, see uncommitted files and change real files immediately.
+**Live shell.** New saved interactive personal chats start in a [task workspace](../work/README.md). Answer `y` or `once` to enable Bash for the new task, or press Enter for chat only. `--chat-only` bypasses shell trust. A new Live Bash task uses a copy of committed HEAD or a blank checkout outside Git, not the launch folder’s uncommitted files. A resumed older folder chat keeps its original location and shell settings. Scripts and `--ephemeral` keep using the launch directory; `--ephemeral` neither reads nor saves preferences. Edits are immediate.
 This is **not a sandbox**: commands can also use the network, read files
 outside the directory (including stored credentials), and send results to the
 model. Use only with a trusted model and project. The shell gets basic
 environment variables such as PATH and HOME, not the provider key variables
 or shell startup scripts. `--shell` grants this access without prompting;
 noninteractive input and `-p` otherwise have no live shell. New GoHand live
-sessions include a regular `AGENTS.md` from the launch directory in the first
+sessions include a regular `AGENTS.md` from the working directory in the first
 request (UTF-8, up to 64 KiB, no links). No parent directories are searched.
 Chat-only and isolated modes do not load host project guidance. Closing or
 interrupting the conversation does not roll back file changes.
