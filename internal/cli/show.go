@@ -9,6 +9,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"manager/internal/driver"
 	"manager/runtime"
 )
 
@@ -43,9 +44,9 @@ func resource[T any](items map[string]T, args []string) error {
 }
 
 // Strip the private grant fingerprint from an output-only snapshot.
-func hideEngineBindings(r runtime.Registry) {
+func hideAccountBindings(r runtime.Registry) {
 	for i := range r.Processes {
-		r.Processes[i].EngineBinding = ""
+		r.Processes[i].AccountBinding = ""
 	}
 }
 
@@ -58,7 +59,7 @@ func (o options) show() error {
 	if err != nil {
 		return err
 	}
-	hideEngineBindings(r)
+	hideAccountBindings(r)
 	switch o.action {
 	case "role":
 		return resource(r.Roles, o.args)
@@ -100,9 +101,9 @@ func (o options) show() error {
 // credentials and tool arguments are never logged.
 // Satisfies: F2.6, F2.17, S2.6.1.
 type event struct {
-	RunnerID  string `json:"runner_id,omitempty"`
-	Project   string `json:"project,omitempty"`
-	ProjectID string `json:"project_id,omitempty"`
+	InstanceID string `json:"instance_id,omitempty"`
+	Project    string `json:"project,omitempty"`
+	ProjectID  string `json:"project_id,omitempty"`
 
 	At     time.Time `json:"at"`
 	Actor  string    `json:"actor"`
@@ -114,14 +115,19 @@ type event struct {
 	Target     string `json:"target,omitempty"`
 	Scope      string `json:"scope,omitempty"`
 
-	CostUSD   *float64 `json:"estimated_cost_usd,omitempty"`
-	Failure   string   `json:"error,omitempty"`
-	RequestID string   `json:"request_id,omitempty"`
-	From      string   `json:"from,omitempty"`
-	ParentID  string   `json:"parent_id,omitempty"`
-	Tool      string   `json:"tool,omitempty"`
-	Count     int      `json:"count,omitempty"`
-	Tokens    *int64   `json:"tokens,omitempty"`
+	// Account and Model name what ran the task, on its start and its end.
+	Account string `json:"account,omitempty"`
+	Model   string `json:"model,omitempty"`
+
+	CostUSD   *float64      `json:"estimated_cost_usd,omitempty"`
+	Failure   string        `json:"error,omitempty"`
+	Cause     *driver.Cause `json:"cause,omitempty"`
+	RequestID string        `json:"request_id,omitempty"`
+	From      string        `json:"from,omitempty"`
+	ParentID  string        `json:"parent_id,omitempty"`
+	Tool      string        `json:"tool,omitempty"`
+	Count     int           `json:"count,omitempty"`
+	Tokens    *int64        `json:"tokens,omitempty"`
 }
 
 func (o options) logs() error {
@@ -180,7 +186,7 @@ func (o options) logs() error {
 					line += " estimated_usd=" + cost(e.CostUSD)
 				}
 				if live && e.Failure != "" {
-					line += " error=" + e.Failure
+					line += " error=" + e.Failure + e.Cause.Text()
 				}
 				_, err = fmt.Println(line)
 			}

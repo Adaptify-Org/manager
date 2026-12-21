@@ -38,19 +38,20 @@ func TestBudgetAdmission(t *testing.T) {
 	set := func(value string) {
 		write(t, path, "limits: "+value+"\n"+string(base))
 	}
-	for _, value := range []string{"{tokens: 0}", "{tokens: -1}", "{duration: 1}", "{duration: 11m}", "{cost: .nan}", "{concurrency: 0}", "{other: 1}"} {
+	for _, value := range []string{"{tokens: 0}", "{tokens: -1}", "{duration: 1}", "{duration: -1m}", "{cost: .nan}", "{concurrency: 0}", "{other: 1}"} {
 		set(value)
 		if s.command(t.Context(), "compose", "apply").Run() == nil {
 			t.Fatal("accepted", value)
 		}
 	}
-	set("{tokens: 65, duration: 10m, concurrency: 3}")
+	// Any positive duration can be set, also past the old 10m ceiling.
+	set("{tokens: 65, duration: 2h, concurrency: 3}")
 	contains(t, s.run("plan"), "limits", "tokens", "duration", "concurrency")
 	if s.registry().Limits != nil {
 		t.Fatal("plan changed the registry")
 	}
 	s.run("compose", "apply")
-	if s.registry().Timeout("chat") != 10*time.Minute {
+	if s.registry().Timeout("chat") != 2*time.Hour {
 		t.Fatal("wrong team duration")
 	}
 	const first = `{"version":1,"request_id":"budget","input":{"prompt":"hello"}}`

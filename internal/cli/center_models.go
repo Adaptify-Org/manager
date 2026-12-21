@@ -17,7 +17,7 @@ func (ch *centerChat) loadModels() {
 	if err != nil || r.Revision != ch.revision {
 		return
 	}
-	ch.profile = driver.ResidentBinding(ch.team.Dir, ch.key.actor, r.Actors[ch.key.actor])
+	ch.profile = driver.SessionBinding(ch.team.Dir, ch.key.actor, r.Actors[ch.key.actor])
 	ch.models = driver.ModelChoices(ch.team.Dir, ch.key.actor, r.Actors[ch.key.actor])
 	if len(ch.models) > 0 {
 		ch.model = ch.models[0]
@@ -40,7 +40,7 @@ func (ch *centerChat) partnerModels() []partnerModel {
 	var out []partnerModel
 	for _, name := range names {
 		a := r.Actors[name]
-		if !a.Agent.ModelTask() || ch.link == nil && a.RunnerInstances {
+		if !a.Agent.ModelTask() || ch.link == nil && a.Instances {
 			continue
 		}
 		if ch.link != nil {
@@ -49,7 +49,7 @@ func (ch *centerChat) partnerModels() []partnerModel {
 				continue
 			}
 		}
-		if ch.key.work && (!a.RunnerInstances || !slices.Contains(driver.DevelopmentProjects(ch.team.Dir, name, a), ch.key.address.Project)) {
+		if ch.key.work && (!a.Instances || !slices.Contains(driver.DevelopmentProjects(ch.team.Dir, name, a), ch.key.address.Project)) {
 			continue
 		}
 		for _, choice := range driver.ModelChoices(ch.team.Dir, name, a) {
@@ -73,7 +73,7 @@ func (c *center) choosePartner(m partnerModel) error {
 	}
 	key := ch.key
 	key.actor = m.actor
-	if prior := c.chats[key]; prior != nil && (prior.revision != ch.revision || prior.profile != driver.ResidentBinding(ch.team.Dir, m.actor, a)) {
+	if prior := c.chats[key]; prior != nil && (prior.revision != ch.revision || prior.profile != driver.SessionBinding(ch.team.Dir, m.actor, a)) {
 		return errReload
 	}
 	if m.actor != ch.key.actor {

@@ -13,6 +13,9 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
+// maxOutput bounds an answer reader's or engine's reply, which Manager
+// holds in memory, far above any task answer; past it the task fails with
+// response_too_large.
 const maxOutput = 2 << 20
 
 type limitedOutput struct {
@@ -37,6 +40,8 @@ func (c connection) answer(ctx context.Context, lease *os.File, path string) ([]
 	defer os.RemoveAll(dir)
 	cmd := exec.CommandContext(ctx, c.AnswerReader, path)
 	cmd.Dir = dir
+	// A second after its context ends, Manager closes the reader's pipes
+	// so a child it left cannot hold the task.
 	cmd.WaitDelay = time.Second
 	cmd.Env = []string{"PATH=" + filepath.Dir(c.AnswerReader) + ":/usr/bin:/bin", "HOME=" + os.Getenv("HOME"), "TMPDIR=" + dir}
 	var out limitedOutput
@@ -53,8 +58,11 @@ func checkedResult(text string, schema *jsonschema.Resolved) (json.RawMessage, e
 	}
 	value := json.RawMessage(text)
 	var result any
-	if json.Unmarshal(value, &result) != nil || schema.Validate(result) != nil {
-		return nil, errors.New("invalid_result")
+	if json.Unmarshal(value, &result) != nil {
+		return nil, fail("invalid_result", "not_json")
+	}
+	if schema.Validate(result) != nil {
+		return nil, mismatch(schema, result)
 	}
 	return value, nil
 }

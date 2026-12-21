@@ -1,24 +1,21 @@
 # Copy to the private path from manager -p native connection path.
 # Set mode 0600. These grants allow sending messages to real model providers.
-version: 1
+version: 3
+accounts:
+  codex: {provider: openai, driver: codex-cli, executable: /absolute/path/to/codex, config_dir: /absolute/path/to/.codex}
+  claude: {provider: anthropic, driver: claude-code, executable: /absolute/path/to/claude, config_dir: /absolute/path/to/.claude}
 connections:
   codex-profile:
     actor: codex
     identity: openai
     role: contributor
-    driver: codex-cli
-    model: openai/gpt-6.3-astra
-    executable: /absolute/path/to/codex
-    config_dir: /absolute/path/to/.codex
+    accounts: [codex]
     networks: [team]
     mcp: {manager: [inbox, board]}
   claude-profile:
     actor: claude
     identity: anthropic
     role: contributor
-    driver: claude-code
-    model: anthropic/sonnet
-    executable: /absolute/path/to/claude
-    config_dir: /absolute/path/to/.claude
+    accounts: [claude]
     networks: [team]
     mcp: {manager: [inbox, board]}

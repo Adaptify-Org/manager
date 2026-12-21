@@ -10,8 +10,8 @@ import (
 )
 
 // External clients get one live Process and their permitted tools. A client
-// never becomes an echo target. Disconnecting releases the Actor.
-// Verifies: F1.12, F2.8, F2.16, F2.17, S1.7.1.
+// never becomes an echo target or gets a meter. Disconnecting releases the Actor.
+// Verifies: F1.12, F2.8, F2.16, F2.17, S1.7.1, F1.22.
 func TestExternalClient(t *testing.T) {
 	s := newSandbox(t)
 	write(t, filepath.Join(s.dir, "Guest"), strings.Replace(messageAgent, "echo", "mcp", 1))
@@ -55,7 +55,7 @@ func TestExternalClient(t *testing.T) {
 		}
 		active := s.registry().Live("guest")
 		u := active.Usage
-		if u == nil || u.Tools["manager.list"] != 1 || u.MCP == nil ||
+		if len(result.Content) != 1 || u == nil || u.Tools["manager.list"] != 1 || u.MCP == nil ||
 			u.MCP.DefinitionsBytes == nil || *u.MCP.DefinitionsBytes < 50 || u.MCP.InstructionsBytes == nil ||
 			*u.MCP.InstructionsBytes != len(cs.InitializeResult().Instructions) ||
 			u.MCP.Results != 1 || u.MCP.ResultBytes != len(result.Content[0].(*mcp.TextContent).Text) {

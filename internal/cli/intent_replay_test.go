@@ -140,7 +140,7 @@ identities: {%[2]s: {}}
 assignments: {%[2]s: [contributor]}
 networks: {team: {services: [manager]}}
 actors:
-  %[3]s: {identity: %[2]s, role: contributor, agentfile: Agentfile, connection: trial, runner_instances: true, networks: [team]}
+  %[3]s: {identity: %[2]s, role: contributor, agentfile: Agentfile, connection: trial, instances: true, networks: [team]}
 `, limit, identity, name))
 	if err := Run([]string{"-p", "probe", "compose", "apply", team}); err != nil {
 		t.Fatal(err)
@@ -155,20 +155,23 @@ actors:
 	}
 	client, profile := os.Getenv("INTENT_CLIENT"), os.Getenv("INTENT_PROFILE")
 	if client == "" && profile == "" {
-		client, profile = "/usr/bin/false", root
+		// A login folder stays apart from every granted checkout.
+		client, profile = "/usr/bin/false", filepath.Join(root, "profile")
+		if err := os.Mkdir(profile, 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	write(filepath.Join(p.Dir, "connections.yaml"), fmt.Sprintf(`version: 1
+	write(filepath.Join(p.Dir, "connections.yaml"), fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: %[3]s, driver: %[2]s, executable: %[5]q, config_dir: %[6]q}
 connections:
   trial:
-    actor: %s
-    driver: %s
-    identity: %s
+    actor: %[1]s
+    identity: %[3]s
     role: contributor
-    model: %s
-    executable: %q
-    config_dir: %q
+    accounts: [main]
     shell: {persist: true}
-    development: {demo: {root: %q, branch: main}}
+    development: {demo: {root: %[7]q, branch: main}}
     networks: [team]
     mcp: {manager: [inbox, board, shell]}
 `, name, engine, identity, model, client, profile, repo))
@@ -214,7 +217,7 @@ func replaySession(t *testing.T, host *runtime.Host, dir string, tc intentCase, 
 	}
 	replay := s.Replay()
 	replay.Address = addr
-	data, _ := json.Marshal(map[string]any{"Binding": driver.ResidentBinding(dir, name, actor), "History": []map[string]string{{"prompt": tc.prior, "answer": tc.answer}}})
+	data, _ := json.Marshal(map[string]any{"Binding": driver.SessionBinding(dir, name, actor), "History": []map[string]string{{"prompt": tc.prior, "answer": tc.answer}}})
 	if err = json.Unmarshal(data, &replay.Transcript); err != nil {
 		t.Fatal(err)
 	}

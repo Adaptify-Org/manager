@@ -60,7 +60,7 @@ type partnerSignature struct {
 func (ch *centerChat) signature() (partnerSignature, error) {
 	r, err := runtime.ReadStatus(ch.team.Dir)
 	a, ok := r.Actors[ch.key.actor]
-	if err != nil || !ok || r.Revision != ch.revision || ch.profile == "" || driver.ResidentBinding(ch.team.Dir, ch.key.actor, a) != ch.profile {
+	if err != nil || !ok || r.Revision != ch.revision || ch.profile == "" || driver.SessionBinding(ch.team.Dir, ch.key.actor, a) != ch.profile {
 		return partnerSignature{}, errSignature
 	}
 	s := partnerSignature{role: r.Roles[a.Role].Brief, system: partnerGuide, scope: ch.team.Name + " / " + ch.key.actor}

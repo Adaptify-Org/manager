@@ -3,6 +3,7 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,13 +16,16 @@ import (
 // Model drivers require an explicit provider/model and private connection.
 // Satisfies: S1.9.1.
 type Agentfile struct {
-	Volumes     []string            `yaml:"volumes,omitempty" json:"volumes,omitempty"`
-	Version     int                 `yaml:"version" json:"version"`
-	Driver      string              `yaml:"driver" json:"driver"`
-	PackRepeats bool                `yaml:"pack_repeats,omitempty" json:"pack_repeats,omitempty"`
-	Workflow    string              `yaml:"workflow,omitempty" json:"workflow,omitempty"`
-	Model       string              `yaml:"model,omitempty" json:"model,omitempty"`
-	Timeout     int                 `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	Volumes     []string `yaml:"volumes,omitempty" json:"volumes,omitempty"`
+	Version     int      `yaml:"version" json:"version"`
+	Driver      string   `yaml:"driver" json:"driver"`
+	PackRepeats bool     `yaml:"pack_repeats,omitempty" json:"pack_repeats,omitempty"`
+	Workflow    string   `yaml:"workflow,omitempty" json:"workflow,omitempty"`
+	Model       string   `yaml:"model,omitempty" json:"model,omitempty"`
+	Timeout     int      `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	// Output is the most of one shell command's output an answer shows.
+	// Zero keeps Manager's default, services.ShellOutput.
+	Output      int                 `yaml:"output_bytes,omitempty" json:"output_bytes,omitempty"`
 	Skills      map[string]string   `yaml:"skills" json:"skills,omitempty"`
 	Permissions []string            `yaml:"permissions" json:"permissions,omitempty"`
 	MCP         map[string][]string `yaml:"mcp" json:"mcp,omitempty"`
@@ -37,9 +41,9 @@ type Network struct {
 }
 
 type Actor struct {
-	Strategy        string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
-	Timeout         string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
-	RunnerInstances bool   `yaml:"runner_instances,omitempty" json:"runner_instances,omitempty"`
+	Strategy  string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
+	Timeout   string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	Instances bool   `yaml:"instances,omitempty" json:"instances,omitempty"`
 
 	Volumes    []string  `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 	Limits     *Limits   `yaml:"limits,omitempty" json:"limits,omitempty"`
@@ -51,6 +55,30 @@ type Actor struct {
 	Networks   []string  `yaml:"networks" json:"networks,omitempty"`
 	Agent      Agentfile `yaml:"-" json:"agent"`
 }
+
+// boundActor is the form in which approval keys hash an Actor: the names
+// an Actor had when approvals were first remembered. It keeps
+// runner_instances, because hashing the new name would change every key
+// and lose each remembered approval. Go converts an Actor to it only while
+// both list the same fields, so a field added to Actor must be added here.
+type boundActor struct {
+	Strategy  string `json:"strategy,omitempty"`
+	Timeout   string `json:"timeout,omitempty"`
+	Instances bool   `json:"runner_instances,omitempty"`
+
+	Volumes    []string  `json:"volumes,omitempty"`
+	Limits     *Limits   `json:"limits,omitempty"`
+	Identity   string    `json:"identity"`
+	Role       string    `json:"role"`
+	Connection string    `json:"connection,omitempty"`
+	Agentfile  string    `json:"agentfile,omitempty"`
+	Driver     string    `json:"driver,omitempty"`
+	Networks   []string  `json:"networks,omitempty"`
+	Agent      Agentfile `json:"agent"`
+}
+
+// Bound answers the Actor in the form approval keys hash.
+func (a Actor) Bound() any { return boundActor(a) }
 
 // Lifetime governs an attached Docker Agent between requests. The Agentfile
 // and limits independently control the duration of a request.
@@ -102,7 +130,14 @@ func NewTeam() Team {
 	}
 }
 
+// Names appear in paths, labels and history: 63 characters, as a DNS
+// label, hold any real one. A provider prefix of 32 characters and a model
+// ID of 128 hold any an engine lists.
 var namePattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$")
+
+// ValidName reports whether name may name an Actor.
+func ValidName(name string) bool { return namePattern.MatchString(name) }
+
 var modelPattern = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
 
 func checkNames[V any](kind string, names map[string]V) error {
@@ -149,7 +184,7 @@ func (a Agentfile) validModel() bool {
 
 // EffectiveWorkflow resolves omitted settings, including existing registrations.
 // A workflow guides a model; it does not select a driver or grant access.
-// Satisfies: S1.9.2.
+// Satisfies: S1.9.4.
 func (a Agentfile) EffectiveWorkflow() string {
 	if a.ModelTask() && a.Workflow == "" {
 		return "freehand"
@@ -174,8 +209,13 @@ func (a Agentfile) validate() error {
 	if a.PackRepeats && a.EffectiveWorkflow() != "freehand" {
 		return errors.New("pack_repeats requires the freehand workflow")
 	}
-	if a.Timeout < 0 || a.Timeout > 600 || ((a.Driver == "echo" || a.Driver == "mcp" || a.Driver == "harness") && a.Timeout != 0) {
-		return errors.New("timeout_seconds must be between 1 and 600 for a task driver")
+	if a.Timeout < 0 || int64(a.Timeout) > math.MaxInt64/int64(time.Second) || ((a.Driver == "echo" || a.Driver == "mcp" || a.Driver == "harness") && a.Timeout != 0) {
+		return errors.New("timeout_seconds must be positive, within a Go duration, for a task driver")
+	}
+	// The tool server holds up to three times this for each command, so
+	// it takes the bound of one request.
+	if a.Output < 0 || a.Output > services.RequestLimit || a.Output != 0 && !a.ModelTask() {
+		return fmt.Errorf("output_bytes must be between 1 and %d for a docker-agent driver", services.RequestLimit)
 	}
 	if a.ModelTask() || a.Driver == "mcp" || a.Driver == "harness" {
 		if len(a.Skills) != 0 || slices.Contains(a.Permissions, "skills.read") {
@@ -286,8 +326,8 @@ func (c Compose) Validate() error {
 		if err := a.validateLifetime(); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)
 		}
-		if a.RunnerInstances && !a.Agent.ModelTask() {
-			return fmt.Errorf("actor %s: runner_instances requires a model driver", name)
+		if a.Instances && !a.Agent.ModelTask() {
+			return fmt.Errorf("actor %s: instances requires a model driver", name)
 		}
 		if err := a.Limits.validate(); err != nil {
 			return fmt.Errorf("actor %s: %w", name, err)

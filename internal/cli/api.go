@@ -26,10 +26,12 @@ type processAPI struct {
 // The SDK describes and checks the envelope. Pass the original bytes to
 // RunTask so version, size, workspace identity and schema checks stay shared.
 type runInput struct {
-	Engine         string            `json:"engine,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	Account        string            `json:"account,omitempty"`
 	AllowSplit     bool              `json:"allow_split,omitempty"`
 	CaptureChanges bool              `json:"capture_changes,omitempty"`
 	VerifyChanges  bool              `json:"verify_changes,omitempty"`
+	Checks         string            `json:"checks,omitempty"`
 	Previous       string            `json:"previous_change,omitempty"`
 	Review         map[string]string `json:"review,omitempty"`
 	Version        int               `json:"version"`
@@ -102,8 +104,8 @@ func (a processAPI) inspect(_ context.Context, _ *mcp.CallToolRequest, in inspec
 		return nil, nil, err
 	}
 	return nil, map[string]any{
-		"actor": a.actor, "request_id": p.RequestID, "process_id": p.ID, "runner_id": p.RunnerID,
-		"status": p.Status, "engine": p.Engine, "model": p.ResolvedModel(), "stoppable": p.Stoppable, "events": eventCursor{}.next(p, false),
+		"actor": a.actor, "request_id": p.RequestID, "process_id": p.ID, "instance_id": p.InstanceID,
+		"status": p.Status, "account": p.Account, "model": p.ResolvedModel(), "stoppable": p.Stoppable, "events": eventCursor{}.next(p, false),
 	}, nil
 }
 
@@ -119,7 +121,7 @@ func (a processAPI) stop(ctx context.Context, _ *mcp.CallToolRequest, in stopInp
 	if err != nil {
 		return nil, nil, err
 	}
-	return nil, runtime.TaskResponse{RequestID: in.RequestID, ProcessID: in.ProcessID, RunnerID: p.RunnerID, Status: status}, nil
+	return nil, runtime.TaskResponse{RequestID: in.RequestID, ProcessID: in.ProcessID, InstanceID: p.InstanceID, Status: status}, nil
 }
 
 func (a processAPI) run(ctx context.Context, req *mcp.CallToolRequest, in runInput) (*mcp.CallToolResult, any, error) {

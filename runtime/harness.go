@@ -61,7 +61,7 @@ func (h *Host) openHarness(parent context.Context, name string, revision uint64,
 		}
 		p.Partner, p.Stoppable, p.BoardOnly, p.Pairable = true, true, boardOnly, true
 		p.SessionID, p.Project, p.WorkspaceScope = session, address.Project, address.WorkspaceID.scope()
-		p.RunnerID = (taskRequest{Project: address.Project, WorkspaceID: address.WorkspaceID}).runnerID(name, p.Definition)
+		p.InstanceID = (taskRequest{Project: address.Project, WorkspaceID: address.WorkspaceID}).instanceID(name, p.Definition)
 		p.InboxBinding = h.inboxBinding(name, p.Definition)
 		return nil
 	})

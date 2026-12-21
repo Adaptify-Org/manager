@@ -65,18 +65,34 @@ func (o options) printLive(r stats.Report) error {
 		names.add(a.Project, a.ProjectID)
 	}
 	if r.Totals.Running > 0 {
-		fmt.Fprintln(w, "\nAGENT\tELAPSED\tDRIVER\tCONNECTION\tTOKENS\tTOOLS\tREQUEST")
+		fmt.Fprintln(w, "\nAGENT\tELAPSED\tREMAINING\tDRIVER\tCONNECTION\tTOKENS\tMODEL CALLS\tCONTEXT\tEST USD\tTOOLS\tREQUEST")
 		for _, run := range r.Runs {
 			if run.ElapsedMS == nil {
 				continue
 			}
-			calls := "-"
-			if run.Usage != nil && len(run.Usage.Tools) > 0 {
-				calls = tools(run.Usage.Tools)
+			left, tokens, model, context, price, calls := "-", run.TokenStatus, "-", "-", "-", "-"
+			if run.Deadline != nil {
+				left = max(0, run.Deadline.Sub(*r.SampledAt)).Round(time.Second).String()
 			}
-			fmt.Fprintf(w, "%s/%s\t%s\t%s\t%s\t%s\t%s\t%s\n", names.label(run.Project, run.ProjectID), run.Actor,
-				time.Duration(*run.ElapsedMS)*time.Millisecond, run.Driver, run.Connection, run.TokenStatus, calls, run.RequestID)
+			if run.Tokens != nil {
+				tokens = number(run.Tokens) + " " + run.TokenStatus
+			}
+			if u := run.Usage; u != nil {
+				if run.TokenStatus != "unavailable" && run.TokenStatus != "pending" {
+					model = fmt.Sprint(u.ModelCalls)
+				}
+				if u.ContextTokens != nil || u.ContextLimit != nil {
+					context = number(u.ContextTokens) + "/" + number(u.ContextLimit)
+				}
+				price = cost(u.CostUSD)
+				if len(u.Tools) > 0 {
+					calls = tools(u.Tools)
+				}
+			}
+			fmt.Fprintf(w, "%s/%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", names.label(run.Project, run.ProjectID), run.Actor,
+				time.Duration(*run.ElapsedMS)*time.Millisecond, left, run.Driver, run.Connection, tokens, model, context, price, calls, run.RequestID)
 		}
+		fmt.Fprintln(w, "Running counts are partial until the task ends.")
 	}
 	column := strings.ToUpper(o.by)
 	if column == "" {

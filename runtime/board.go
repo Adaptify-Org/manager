@@ -98,7 +98,7 @@ func (h *Host) startBoard(r *Registry, p *Process, scope string) error {
 		at = time.Now().UTC()
 	}
 	if err := state.Start(board.Mark{
-		Actor: p.Actor, ProcessID: p.ID, RunnerID: p.RunnerID, At: at, Scope: scope,
+		Actor: p.Actor, ProcessID: p.ID, InstanceID: p.InstanceID, At: at, Scope: scope,
 	}); err != nil {
 		return err
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 // Verifies: S1.20.2.
-func TestRunnerInstances(t *testing.T) {
+func TestInstances(t *testing.T) {
 	s := newSandbox(t)
 	path := s.register("chat", "docker-agent")
 	dir := t.TempDir()
@@ -27,23 +27,25 @@ case "$input" in *hold*)
   done;;
 esac`, 1)
 	exe := script(t, dir, "docker-agent", body)
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, exe, dir))
 	file := filepath.Join(s.dir, "compose.yaml")
 	base, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, file, strings.Replace(string(base), "agentfile: Agentfile", "agentfile: Agentfile, runner_instances: true, limits: {concurrency: 2}", 1))
+	write(t, file, strings.Replace(string(base), "agentfile: Agentfile", "agentfile: Agentfile, instances: true, limits: {concurrency: 2}", 1))
 	s.run("compose", "apply")
-	contains(t, s.run("inspect", "chat", "--json"), `"supports_runner_instances": true`, `"runner_capacity": 2`)
-	if got := s.task("chat", chatRequest("missing", "no runner"), false); got.Error != "workspace_required" {
-		t.Fatal("unscoped turn on a dedicated runner", got)
+	contains(t, s.run("inspect", "chat", "--json"), `"supports_instances": true`, `"instance_capacity": 2`)
+	if got := s.task("chat", chatRequest("missing", "no instance"), false); got.Error != "workspace_required" {
+		t.Fatal("unscoped turn on a dedicated instance", got)
 	}
 	if len(s.registry().Processes) != 0 {
-		t.Fatal("inspection started a runner")
+		t.Fatal("inspection started an instance")
 	}
 	work := strings.Repeat("a", 64)
 	turn := func(id, project, scope, prompt string) string {
@@ -65,21 +67,21 @@ connections:
 	}()
 	for end := time.Now().Add(4 * time.Second); s.registry().Live("chat") == nil; {
 		if time.Now().After(end) {
-			t.Fatal("first runner missing")
+			t.Fatal("first instance missing")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	first := s.registry().Live("chat")
-	if first.RunnerID != want {
-		t.Fatal("unexpected identity", first.RunnerID)
+	if first.InstanceID != want {
+		t.Fatal("unexpected identity", first.InstanceID)
 	}
-	if got := s.task("chat", turn("duplicate", "one", work, "hi"), false); got.Error != "runner_busy" || got.ProcessID != "" {
-		t.Fatal("same runner admitted", got)
+	if got := s.task("chat", turn("duplicate", "one", work, "hi"), false); got.Error != "instance_busy" || got.ProcessID != "" {
+		t.Fatal("same instance admitted", got)
 	}
 	other := s.task("chat", turn("b", "two", work, "hi"), true)
 	second := s.task("chat", turn("c", "one", strings.Repeat("b", 64), "hi"), true)
-	if other.RunnerID == "" || second.RunnerID == "" || other.RunnerID == want || second.RunnerID == want || second.RunnerID == other.RunnerID {
-		t.Fatal("different projects or workspaces shared a runner")
+	if other.InstanceID == "" || second.InstanceID == "" || other.InstanceID == want || second.InstanceID == want || second.InstanceID == other.InstanceID {
+		t.Fatal("different projects or workspaces shared an instance")
 	}
 	write(t, filepath.Join(dir, "release"), "")
 	if err := cmd.Wait(); err != nil {
@@ -89,8 +91,8 @@ connections:
 	outcome := s.input(turn("again", "one", work, "hi"), "session", "chat", "--json")
 	contains(t, outcome, want, "succeeded")
 	r := s.registry()
-	if r.Live("chat") != nil || len(r.Processes) != 4 || len(r.Actors) != 1 || r.Processes[3].ID == first.ID || r.Processes[3].RunnerID != want {
-		t.Fatal("runner did not release and resume")
+	if r.Live("chat") != nil || len(r.Processes) != 4 || len(r.Actors) != 1 || r.Processes[3].ID == first.ID || r.Processes[3].InstanceID != want {
+		t.Fatal("instance did not release and resume")
 	}
 	if strings.Contains(s.run("history", "chat", "--json"), work) {
 		t.Fatal("raw workspace stored in history")
@@ -98,19 +100,21 @@ connections:
 }
 
 // Verifies: S1.20.2.
-func TestRunnerApproval(t *testing.T) {
+func TestInstanceApproval(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "provider")
 	if out, err := exec.Command("go", "build", "-o", exe, "./testdata/permission").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
 	s := newSandbox(t)
-	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, runner_instances: true, agentfile: Runner, connection: work, networks: [team]}\n", 1)
+	doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, instances: true, agentfile: Runner, connection: work, networks: [team]}\n", 1)
 	write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: openai/gpt-5\npermissions: [mcp.call]\nmcp: {manager: [request]}\n")
 	messageSetup(s, doc)
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  work: {actor: runner, identity: app, role: builder, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [request]}}
+  work: {actor: runner, identity: app, role: builder, accounts: [main], networks: [team], mcp: {manager: [request]}}
 `, exe, dir))
 	ask := func(id, workspace string, remember bool) {
 		t.Helper()
@@ -123,8 +127,8 @@ connections:
 		}
 		if remember {
 			q := pending(t, s)
-			if q.RunnerID == "" || q.RunnerID != s.registry().Live("runner").RunnerID || q.RequestID != id {
-				t.Fatal("permission belongs to another runner")
+			if q.InstanceID == "" || q.InstanceID != s.registry().Live("runner").InstanceID || q.RequestID != id {
+				t.Fatal("permission belongs to another instance")
 			}
 			s.run("approve", q.ID, "--always", "--confirm", q.Preview.Confirm)
 		}
@@ -136,6 +140,6 @@ connections:
 	ask("other", "b", true)
 	ask("again", "a", false)
 	if len(s.registry().Permissions(false)) != 2 {
-		t.Fatal("remembered permission crossed runners or was lost")
+		t.Fatal("remembered permission crossed instances or was lost")
 	}
 }

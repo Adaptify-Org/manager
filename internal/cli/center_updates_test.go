@@ -21,10 +21,8 @@ func TestCenterModelReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := strings.Replace(string(data), "    model: anthropic/sonnet", `    model: anthropic/sonnet
-    engines:
-      model:sonnet: {model: anthropic/sonnet, share_runner_access: true}
-      model:opus: {model: anthropic/opus, share_runner_access: true}`, 1)
+	cfg := strings.Replace(string(data), "    accounts: [claude]", `    accounts: [claude]
+    models: [anthropic/opus]`, 1)
 	if err = os.WriteFile(conf, []byte(cfg), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +87,7 @@ case "$body" in *followup*) case "$*" in *"--model opus "*) ;; *) exit 6;; esac;
 		t.Fatal(err)
 	}
 	a, b := r.Processes[0], r.Processes[1]
-	if a.SessionID != b.SessionID || a.EngineModel != "anthropic/sonnet" || b.EngineModel != "anthropic/opus" {
+	if a.SessionID != b.SessionID || a.Model != "anthropic/sonnet" || b.Model != "anthropic/opus" {
 		t.Fatal("model or session changed")
 	}
 	press(next, "\x1bhjc")
@@ -198,7 +196,7 @@ func TestCenterSlashPartners(t *testing.T) {
 	}
 }
 
-// Verifies: S2.7.3, S1.9.2.
+// Verifies: S2.7.3, S1.9.4.
 func TestCenterDisposableSkill(t *testing.T) {
 	c := offlineCenter(t)
 	exe := filepath.Join(os.Getenv("MANAGER_HOME"), "claude")

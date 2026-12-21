@@ -9,6 +9,7 @@ import (
 	"manager/agent"
 	"manager/internal/driver"
 	"manager/internal/project"
+	"manager/internal/services"
 	"manager/runtime"
 )
 
@@ -56,5 +57,45 @@ func TestLineage(t *testing.T) {
 	reg.Processes[0].From, reg.Processes[0].ParentID = "review", "two"
 	if _, err := FindTrace(p, reg, "one"); err == nil {
 		t.Fatal("accepted a cycle")
+	}
+}
+
+// Two projects that both name their login main keep separate account rows,
+// one for each account and model.
+// Verifies: F2.8.
+func TestAccountGroups(t *testing.T) {
+	var report Report
+	report.By = "account"
+	for _, id := range []string{"first", "second"} {
+		reg := runtime.Registry{Processes: []runtime.Process{{ID: "p-" + id, Actor: "chat", RequestID: "r", Status: "succeeded",
+			Account: "main", Model: "openai/gpt-5", Definition: agent.Actor{Agent: agent.Agentfile{Driver: "docker-agent", Model: "openai/gpt-5"}}}}}
+		report.Include(project.Project{Name: id, ID: id}, reg, time.Time{}, false, func(runtime.Process) bool { return true })
+	}
+	if len(report.Actors) != 2 || report.Actors[0].ProjectID == report.Actors[1].ProjectID ||
+		report.Actors[0].Group != "main/openai/gpt-5" || report.Actors[1].Group != "main/openai/gpt-5" {
+		t.Fatal(report.Actors)
+	}
+}
+
+// A trace names the copy that a run's first shell command kept behind its
+// branch, as the task's result does, and says nothing of a run without one.
+// Verifies: S1.21.4.
+func TestTraceCopy(t *testing.T) {
+	p := project.Project{Name: "example", ID: "first"}
+	kept := &services.Copy{Base: strings.Repeat("a", 40), Head: strings.Repeat("b", 40), Kept: "local_changes"}
+	reg := runtime.Registry{Processes: []runtime.Process{
+		{ID: "one", Actor: "dev", RequestID: "req-one", Status: "succeeded", Copy: kept},
+		{ID: "two", Actor: "dev", RequestID: "req-two", Status: "succeeded"},
+	}}
+	trace, err := FindTrace(p, reg, "one")
+	raw, _ := json.Marshal(trace)
+	if err != nil || trace.Root.Copy == nil || *trace.Root.Copy != *kept ||
+		!strings.Contains(string(raw), `"copy":{"base":"`+kept.Base+`","head":"`+kept.Head+`","kept":"local_changes"}`) {
+		t.Fatal(string(raw), err)
+	}
+	trace, err = FindTrace(p, reg, "two")
+	raw, _ = json.Marshal(trace)
+	if err != nil || trace.Root.Copy != nil || strings.Contains(string(raw), `"copy"`) {
+		t.Fatal(string(raw), err)
 	}
 }

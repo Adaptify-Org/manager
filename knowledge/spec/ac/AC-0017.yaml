@@ -1,0 +1,13 @@
+id: AC-0017
+story: teams
+born: 72
+supersedes: AC-0008
+title: Change models on the same instance between two tasks
+touches:
+  - Manager.run
+checked_by: test
+tests:
+  - tests/selection_engine_test.go
+given: The host approves accounts main (openai), spare (anthropic) and backup (openai) for chat, in that order. Request start used anthropic/claude-test in project one.
+when: Send request next with model openai/gpt-5 to chat in project one with the same workspace_id.
+then: Manager returns account main and model openai/gpt-5 with the same nonempty instance_id and a different Process ID. Request start ran on account spare.

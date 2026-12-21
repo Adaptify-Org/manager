@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -12,10 +13,12 @@ type workflowShell struct {
 	feedback bool
 }
 
-func (workflowShell) List(string) ([]Peer, error)                   { return nil, nil }
-func (workflowShell) PersistentShell() bool                         { return false }
-func (workflowShell) UnlimitedShell() bool                          { return false }
-func (workflowShell) Shell(context.Context, string) (string, error) { return "exit=0\n42", nil }
+func (workflowShell) List(string) ([]Peer, error) { return nil, nil }
+func (workflowShell) PersistentShell() bool       { return false }
+func (workflowShell) UnlimitedShell() bool        { return false }
+func (workflowShell) Shell(context.Context, string, time.Duration) (string, error) {
+	return "exit=0\n42", nil
+}
 func (s workflowShell) ShellFeedback() string {
 	if s.feedback {
 		return "feedback"
@@ -23,7 +26,7 @@ func (s workflowShell) ShellFeedback() string {
 	return ""
 }
 
-// Verifies: S1.9.2.
+// Verifies: S1.9.4.
 func TestShellReplyBlocks(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		srv, err := managerServer(workflowShell{feedback: enabled}, []string{"shell"}, nil)

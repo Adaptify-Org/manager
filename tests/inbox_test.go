@@ -39,15 +39,17 @@ roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}
 assignments: {app: [chat]}
 networks: {team: {services: [manager]}}
 actors:
-  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], runner_instances: true, limits: {concurrency: 2}}
+  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], instances: true, limits: {concurrency: 2}}
 `)
 	write(t, filepath.Join(s.dir, "Agentfile"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [list, inbox]}\n")
 	s.run("compose", "apply")
 	path = s.run("connection", "path")
-	binding = fmt.Sprintf(`version: 1
+	binding = fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: %s, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: %s, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list, inbox]}}
-`, model, exe, dir)
+  approved: {actor: chat, identity: app, role: chat, accounts: [main], networks: [team], mcp: {manager: [list, inbox]}}
+`, providerOf(model), exe, dir)
 	write(t, path, binding)
 	return
 }
@@ -166,10 +168,11 @@ func TestInboxAPI(t *testing.T) {
 	}
 	s.checkPrivate()
 	contains(t, call("notify", `"id":"third","mode":"now","message":"private"`), `"urgent":1`)
+	// The queue's name holds no account or model, so a new login for the
+	// account keeps it, for a client open before and one started after.
 	write(t, path, strings.Replace(binding, fmt.Sprintf("config_dir: %q", dir), fmt.Sprintf("config_dir: %q", t.TempDir()), 1))
-	contains(t, call("inbox", ""), "inbox_unavailable")
-	contains(t, run("stale", "check"), "inbox_unavailable")
-	contains(t, inboxCall(t.Context(), inboxClient(t, s, "api", "chat"), "inbox", inboxAddress), `"pending":0`)
+	contains(t, call("inbox", ""), `"urgent":1`)
+	contains(t, inboxCall(t.Context(), inboxClient(t, s, "api", "chat"), "inbox", inboxAddress), `"urgent":1`)
 	write(t, path, binding)
 	contains(t, call("ack", `"id":"third"`), `"acknowledged":true`)
 	write(t, path, strings.Replace(binding, "[list, inbox]", "[list]", 1))
@@ -215,6 +218,8 @@ func TestInboxNativeModel(t *testing.T) {
 	s.checkPrivate()
 }
 
+// actorTool returns a model task's tool result without the meter line
+// Manager adds as its last item, or with a marker when that line is missing.
 func actorTool(ctx context.Context, cs *mcp.ClientSession, tool string, args map[string]any) []string {
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil || res.IsError {
@@ -224,7 +229,10 @@ func actorTool(ctx context.Context, cs *mcp.ClientSession, tool string, args map
 	for _, block := range res.Content {
 		result = append(result, block.(*mcp.TextContent).Text)
 	}
-	return result
+	if n := len(result); n > 1 && strings.HasPrefix(result[n-1], "Manager meter: ") {
+		return result[:n-1]
+	}
+	return append(result, "missing meter")
 }
 
 // Two concurrent Actors use one project, workspace ID and published volume.
@@ -245,8 +253,8 @@ roles: {chat: {brief: Registered instructions., permissions: [mcp.call]}}
 assignments: {app: [chat]}
 networks: {team: {services: [manager]}}
 actors:
-  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], runner_instances: true, volumes: ["demo:/workspace:ro"]}
-  peer: {identity: app, role: chat, connection: peer, agentfile: Agentfile, networks: [team], runner_instances: true, volumes: ["demo:/workspace:ro"]}
+  chat: {identity: app, role: chat, connection: approved, agentfile: Agentfile, networks: [team], instances: true, volumes: ["demo:/workspace:ro"]}
+  peer: {identity: app, role: chat, connection: peer, agentfile: Agentfile, networks: [team], instances: true, volumes: ["demo:/workspace:ro"]}
 `)
 	binding = strings.Replace(binding, "[list, inbox]}}", fmt.Sprintf(`[list, inbox, read]}, volumes: {demo: {project: demo, root: %q, files: [INDEX.md]}}}`, shared), 1)
 	_, profile, _ := strings.Cut(binding, "connections:\n")
@@ -278,8 +286,8 @@ actors:
 		r = s.registry()
 	}
 	first, second := r.Live("chat"), r.Live("peer")
-	if first.WorkspaceScope == "" || first.WorkspaceScope != second.WorkspaceScope || first.RunnerID == second.RunnerID {
-		t.Fatal("incorrect runner scope")
+	if first.WorkspaceScope == "" || first.WorkspaceScope != second.WorkspaceScope || first.InstanceID == second.InstanceID {
+		t.Fatal("incorrect instance scope")
 	}
 	actor := inboxClient(t, s, "__mcp", filepath.Dir(path), "chat", first.ID)
 	other := inboxClient(t, s, "__mcp", filepath.Dir(path), "peer", second.ID)

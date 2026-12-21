@@ -25,28 +25,32 @@ func TestVolume(t *testing.T) {
 		t.Fatal(err, string(out))
 	}
 	write(t, dir+"/README.md", "secret review")
+	login := realDir(t)
 	for _, model := range []string{"openai/gpt-5", "anthropic/claude-sonnet-4-5"} {
 		t.Run(model, func(t *testing.T) {
 			s := newSandbox(t)
 			doc := strings.Replace(messageTeam, "actors:\n", "actors:\n  runner: {identity: app, role: builder, agentfile: Runner, connection: work, networks: [team]}\n", 1)
 			write(t, filepath.Join(s.dir, "Runner"), "version: 1\ndriver: docker-agent\nmodel: "+model+"\npermissions: [mcp.call]\nmcp: {manager: [read, workspace]}\nvolumes: [/workspace]\n")
 			messageSetup(s, doc)
-			host := fmt.Sprintf(`version: 1
+			host := fmt.Sprintf(`version: 3
+accounts:
+  main:
+    provider: %s
+    driver: docker-agent
+    executable: %q
+    config_dir: %q
 connections:
   work:
     actor: runner
     identity: app
     role: builder
-    driver: docker-agent
-    model: %s
-    executable: %q
-    config_dir: %q
+    accounts: [main]
     networks: [team]
     mcp: {manager: [read, workspace]}
     volumes:
       blue: {root: %q, files: [README.md]}
       green: {root: %q, files: [README.md]}
-`, model, exe, dir, dir, dir)
+`, providerOf(model), exe, login, dir, dir)
 			path := s.run("connection", "path")
 			write(t, path, host)
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -171,7 +175,7 @@ connections:
 			finish("received")
 			start("replay", "blue", "")("received")
 			// A reused alias must not carry a file grant to another profile.
-			write(t, path, strings.Replace(host, fmt.Sprintf("config_dir: %q", dir), fmt.Sprintf("config_dir: %q", t.TempDir()), 1))
+			write(t, path, strings.Replace(host, fmt.Sprintf("config_dir: %q", login), fmt.Sprintf("config_dir: %q", t.TempDir()), 1))
 			finish = start("different-profile", "blue", "")
 			q = pending(t, s)
 			if q.Tool != "manager.read" {

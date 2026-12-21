@@ -26,7 +26,7 @@ type terminalProfile struct {
 }
 
 func (t terminalProfile) Valid() bool {
-	if !t.Terminal.Valid() || len(t.Volumes) > 16 {
+	if !t.Terminal.Valid() {
 		return false
 	}
 	for name, extra := range t.Volumes {

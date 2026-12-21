@@ -15,7 +15,7 @@ import (
 
 // Exercise the shipped team through the real CLI, without a provider account.
 // The two stubs check different client protocols, not a Docker adapter.
-// Verifies: S1.9.3, F1.8, S1.9.2, F1.10.
+// Verifies: S1.9.3, F1.8, S1.9.4, F1.10.
 func TestNativeClients(t *testing.T) {
 	s := newSandbox(t)
 	example := func(name string) string {
@@ -66,7 +66,9 @@ echo '{"type":"turn.completed"}'
 			t.Fatal(r)
 		}
 		write(t, path, binding)
-		if r := s.task(actor, strings.Replace(body, `"version":1`, `"version":1,"engine":"codex"`, 1), false); r.Error != "engine_unavailable" || r.ProcessID != "" {
+		// A native connection's account serves its own provider only.
+		other := map[string]string{"claude": "openai/gpt-6.3-astra", "codex": "anthropic/sonnet"}[actor]
+		if r := s.task(actor, strings.Replace(body, `"version":1`, `"version":1,"model":"`+other+`"`, 1), false); r.Error != "model_unavailable" || r.ProcessID != "" {
 			t.Fatal(r)
 		}
 		s.run("connection", "check", actor)
@@ -85,7 +87,7 @@ echo '{"type":"turn.completed"}'
 	s.checkPrivate()
 }
 
-// Verifies: S2.7.4, S1.21.4, S1.21.3, F1.21, S1.21.1, S1.21.2, S1.9.3.
+// Verifies: S2.7.4, S1.21.7, S1.21.6, F1.21, S1.21.1, S1.21.2, S1.9.3.
 func TestNativeDevelopment(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS development sandbox")
@@ -120,18 +122,23 @@ func TestNativeDevelopment(t *testing.T) {
 		return strings.ReplaceAll(string(b), "[inbox, board]", "[inbox, board, shell, split]")
 	}
 	for _, name := range []string{"compose.yaml", "Agentfile.claude", "Agentfile.codex"} {
-		write(t, filepath.Join(s.dir, name), strings.ReplaceAll(example(name), "networks: [team]", "runner_instances: true, networks: [team]"))
+		write(t, filepath.Join(s.dir, name), strings.ReplaceAll(example(name), "networks: [team]", "instances: true, networks: [team]"))
 	}
 	s.run("compose", "apply")
 	path := s.run("connection", "path")
 	cfg := example("connections.example.yaml")
+	// A granted source folder may not sit inside an account's login folder.
+	login := filepath.Join(parent, "login")
+	if err := os.Mkdir(login, 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, actor := range []string{"codex", "claude"} {
-		cfg = strings.NewReplacer("/absolute/path/to/"+actor, exe, "/absolute/path/to/."+actor, parent).Replace(cfg)
+		cfg = strings.NewReplacer("/absolute/path/to/"+actor, exe, "/absolute/path/to/."+actor, login).Replace(cfg)
 		peer := "codex"
 		if actor == "codex" {
 			peer = "claude"
 		}
-		cfg = strings.Replace(cfg, "    actor: "+actor, "    actor: "+actor+"\n    shell: {persist: true}\n    development:\n      demo: {root: "+root+", branch: main, review_peer: "+peer+"}", 1)
+		cfg = strings.Replace(cfg, "    actor: "+actor, "    actor: "+actor+"\n    shell: {persist: true}\n    development:\n      demo: {root: "+root+", branch: main, gate: [/usr/bin/true], review_peer: "+peer+"}", 1)
 	}
 	ws := strings.Repeat("a", 64)
 	body := fmt.Sprintf(`{"version":1,"request_id":"edit","project":"demo","workspace_id":%q,"input":{"prompt":"fixture"}}`, ws)

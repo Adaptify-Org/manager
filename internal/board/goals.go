@@ -70,7 +70,7 @@ func (s *State) propose(m Mark, p Proposal) (Mark, error) {
 		return Mark{}, errors.New("goal_not_found")
 	}
 	for _, g := range s.Goals {
-		if g.State != "done" && g.Actor == m.Actor && g.RunnerID == m.RunnerID && g.Scope == m.Scope && g.Text == p.Text && g.Parent == p.Parent {
+		if g.State != "done" && g.Actor == m.Actor && g.InstanceID == m.InstanceID && g.Scope == m.Scope && g.Text == p.Text && g.Parent == p.Parent {
 			return g.Mark, nil
 		}
 	}
@@ -112,7 +112,7 @@ func (s *State) ReviseGoal(id string, expected int, text string) (Mark, error) {
 		return Mark{}, errors.New("revisions_full")
 	}
 	for _, x := range s.Goals {
-		if x.GoalID != id && x.State != "done" && x.Actor == operator && x.RunnerID == "" && x.Scope == g.Scope && x.Text == text && x.Parent == g.Parent {
+		if x.GoalID != id && x.State != "done" && x.Actor == operator && x.InstanceID == "" && x.Scope == g.Scope && x.Text == text && x.Parent == g.Parent {
 			return Mark{}, errors.New("goal_conflict")
 		}
 	}

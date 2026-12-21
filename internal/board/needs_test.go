@@ -9,7 +9,7 @@ import (
 
 // Verifies: S1.7.4.
 func TestNeedLifecycle(t *testing.T) {
-	s := State{Claims: []Mark{{Kind: "claim", Scope: "api", ProcessID: "one", Actor: "editor", RunnerID: "main"}, {Kind: "claim", Scope: "api2", ProcessID: "other", Actor: "review"}}}
+	s := State{Claims: []Mark{{Kind: "claim", Scope: "api", ProcessID: "one", Actor: "editor", InstanceID: "main"}, {Kind: "claim", Scope: "api2", ProcessID: "other", Actor: "review"}}}
 	q := "Should retries keep the ID?"
 	need, err := s.Publish("one", Input{Need: &q})
 	if err != nil || need.NeedID == "" {
@@ -56,7 +56,7 @@ func TestNeedLifecycle(t *testing.T) {
 			v.Needs[0].Text = "mutated"
 		}
 	}
-	s.Claims = append(s.Claims, Mark{Kind: "claim", Scope: "api", Actor: "editor", ProcessID: "next", RunnerID: "main"})
+	s.Claims = append(s.Claims, Mark{Kind: "claim", Scope: "api", Actor: "editor", ProcessID: "next", InstanceID: "main"})
 	if _, err := s.Publish("next", Input{Resolve: &need.NeedID}); err != nil {
 		t.Fatal(err)
 	}

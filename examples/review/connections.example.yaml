@@ -1,0 +1,30 @@
+# Store privately, mode 0600, at the path manager connection path prints here.
+version: 3
+accounts:
+  claude: {provider: anthropic, driver: docker-agent, executable: /absolute/path/to/docker-agent, config_dir: /absolute/path/to/anthropic-profile}
+  openai: {provider: openai, driver: docker-agent, executable: /absolute/path/to/docker-agent, config_dir: /absolute/path/to/openai-profile}
+connections:
+  coder:
+    actor: coder
+    identity: dev
+    role: coder
+    accounts: [claude]
+    networks: [local]
+    mcp: {manager: [shell]}
+    # On macOS the copy runs in the macOS sandbox, offline, but every shell
+    # grant still names a local Docker install and image.
+    shell: {executable: /absolute/path/to/docker, socket: /absolute/path/to/docker.sock, image: "sha256:replace-with-the-full-local-image-id", persist: true}
+    development:
+      app: {root: /absolute/path/to/your-repository, branch: main}
+  reviewer:
+    actor: reviewer
+    identity: dev
+    role: reviewer
+    accounts: [openai]
+    networks: [local]
+    mcp: {manager: [shell]}
+    shell: {executable: /absolute/path/to/docker, socket: /absolute/path/to/docker.sock, image: "sha256:replace-with-the-full-local-image-id", persist: true}
+    development:
+      # The gate runs as you, outside the sandbox, on the candidate commit
+      # before the reviewer reads it.
+      app: {root: /absolute/path/to/your-repository, branch: main, gate: [make, test]}

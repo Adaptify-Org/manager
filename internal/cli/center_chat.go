@@ -299,7 +299,7 @@ func (ch *centerChat) send() {
 	}
 	req := map[string]any{"version": 1, "request_id": "center-" + rand.Text(), "input": input}
 	if ch.model.Alias != "" {
-		req["engine"] = ch.model.Alias
+		req["model"] = ch.model.Model
 	}
 	if ch.split {
 		req["allow_split"] = true

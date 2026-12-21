@@ -2,6 +2,7 @@ package usage
 
 import (
 	"errors"
+	"os"
 
 	"manager/internal/project"
 	"manager/runtime"
@@ -20,6 +21,12 @@ type Trace struct {
 type Node struct {
 	Run
 	Children []*Node `json:"children,omitempty"`
+	// Engine names the private file that keeps the engine's own words
+	// about a failed run. Only the operator's terminal shows it.
+	Engine string `json:"-"`
+	// GateOutput names the private file that keeps all a review's gate
+	// wrote, up to its bound. Only the operator's terminal shows it.
+	GateOutput string `json:"-"`
 }
 
 type lineage map[string]*runtime.Process
@@ -66,6 +73,12 @@ func (l lineage) group(p runtime.Process, by string) string {
 			return p.Connection
 		}
 		return "(unknown)"
+	case "account":
+		// One row for each account and model it ran.
+		if p.Account == "" {
+			return "(unknown)"
+		}
+		return p.Account + "/" + p.ResolvedModel()
 	case "session":
 		if p.SessionID == "" {
 			return "(no session)"
@@ -121,6 +134,16 @@ func FindTrace(project project.Project, r runtime.Registry, id string) (*Trace, 
 	var walk func(*runtime.Process) *Node
 	walk = func(p *runtime.Process) *Node {
 		node := &Node{Run: describe(project, *p)}
+		if path := runtime.EnginePath(project.Dir, p.ID); p.Status == "failed" && path != "" {
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+				node.Engine = path
+			}
+		}
+		if path := runtime.GatePath(project.Dir, p.ID); path != "" {
+			if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+				node.GateOutput = path
+			}
+		}
 		trace.Totals.count(*p, node.Tokens)
 		for _, child := range children[p.ID] {
 			if child.From != p.Actor {

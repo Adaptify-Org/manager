@@ -70,11 +70,18 @@ func (h *Host) Done(name string) error {
 
 // Ordinary registrations still accept one-shot runs. Once explicitly
 // started, an Actor wakes on new work until manually stopped. Never retry
-// on a second engine if an attached Agent fails or the binding changes.
+// on a second engine if an attached Agent fails or the binding changes. An
+// Agent kept online serves only the Actor's own model on its account, so a
+// task on another model or account runs in a process of its own.
 func (h *Host) attachAgent(r *Registry, name string, t *driver.Task) error {
+	if !t.OnDefault() {
+		return nil
+	}
 	p := r.worker(name)
 	if p == nil {
-		if !r.Wake[name] {
+		// A wake flag left from an Agent kept online under an earlier profile
+		// never wakes one for a profile that runs one process per task.
+		if !r.Wake[name] || !t.Online() {
 			return nil
 		}
 		next, err := h.start(r, name)
@@ -83,7 +90,7 @@ func (h *Host) attachAgent(r *Registry, name string, t *driver.Task) error {
 		}
 		p = &next
 	}
-	dir, err := h.agentDir(p.ID, t.Binding())
+	dir, err := h.agentDir(p.ID, t.AgentBinding(p.Access.MCP["manager"]))
 	if err != nil {
 		return err
 	}
@@ -94,7 +101,7 @@ func (h *Host) attachAgent(r *Registry, name string, t *driver.Task) error {
 }
 
 func (h *Host) checkAgent(p Process) error {
-	_, err := h.agentDir(p.ID, driver.ResidentBinding(h.home, p.Actor, p.Definition))
+	_, err := h.agentDir(p.ID, driver.ResidentBinding(h.home, p.Actor, p.Definition, p.Access.MCP["manager"]))
 	return err
 }
 
@@ -123,7 +130,8 @@ func (h *Host) openTurn(worker, process string) (*driver.Turn, error) {
 	}
 	return &driver.Turn{ID: session, Close: func() error {
 		defer c.Close()
-		if err := c.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+		// Closing waits for the engine to end the session.
+		if err := c.SetDeadline(time.Now().Add(exchangeWait + driver.LocalWait)); err != nil {
 			return err
 		}
 		if err := c.(*net.UnixConn).CloseWrite(); err != nil {
@@ -198,6 +206,8 @@ func (h *Host) handleAgent(conn net.Conn, p Process, server *driver.Resident) bo
 			conn.Close()
 		}
 	}()
+	// The request itself arrives at once; the bound keeps a stuck caller
+	// from holding the supervisor's only listener.
 	if conn.SetDeadline(time.Now().Add(2*time.Second)) != nil {
 		return false
 	}
@@ -240,6 +250,10 @@ func (h *Host) serveTurn(conn net.Conn, worker Process, id string, server *drive
 	if p == nil || p.RequestID == "" || p.Status != "running" {
 		return
 	}
+	// Opening waits on the engine, beyond the deadline of the request.
+	if conn.SetDeadline(time.Now().Add(driver.LocalWait)) != nil {
+		return
+	}
 	turn, err := server.OpenTurn(id)
 	if err != nil {
 		return
@@ -249,6 +263,7 @@ func (h *Host) serveTurn(conn net.Conn, worker Process, id string, server *drive
 		_, _ = conn.Read(b[:])
 	}
 	if turn.Close() == nil {
+		// The owner waits for this answer; a second only covers a gone one.
 		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
 		_ = json.NewEncoder(conn).Encode(reply{Text: "closed"})
 	}

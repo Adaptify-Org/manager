@@ -10,34 +10,45 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"manager/internal/services"
 )
 
 // Permission records one bounded operation. The message stays on the
 // waiting MCP call. Only the operator can decide a pending request.
 // Satisfies: F1.16, F2.18.
 type Permission struct {
-	Project   string     `json:"source_project,omitempty"`
-	Mode      string     `json:"mode,omitempty"`
-	Engine    string     `json:"engine,omitempty"`
-	Model     string     `json:"model,omitempty"`
-	RunnerID  string     `json:"runner_id,omitempty"`
-	Mount     string     `json:"mount,omitempty"`
-	Saved     []string   `json:"saved_volumes,omitempty"`
-	Volume    string     `json:"volume,omitempty"`
-	ID        string     `json:"id"`
-	Process   string     `json:"process"`
-	RequestID string     `json:"request_id,omitempty"`
-	Actor     string     `json:"actor"`
-	Target    string     `json:"target"`
-	Tool      string     `json:"tool"`
-	Reason    string     `json:"reason"`
-	State     string     `json:"state"`
-	Scope     string     `json:"scope,omitempty"`
-	Created   time.Time  `json:"created"`
-	Deadline  time.Time  `json:"deadline"`
-	Decided   *time.Time `json:"decided,omitempty"`
-	Closed    *time.Time `json:"closed,omitempty"`
-	Binding   string     `json:"binding"`
+	Project    string    `json:"source_project,omitempty"`
+	Mode       string    `json:"mode,omitempty"`
+	Account    string    `json:"account,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	InstanceID string    `json:"instance_id,omitempty"`
+	Mount      string    `json:"mount,omitempty"`
+	Saved      []string  `json:"saved_volumes,omitempty"`
+	Volume     string    `json:"volume,omitempty"`
+	ID         string    `json:"id"`
+	Process    string    `json:"process"`
+	RequestID  string    `json:"request_id,omitempty"`
+	Actor      string    `json:"actor"`
+	Target     string    `json:"target"`
+	Tool       string    `json:"tool"`
+	Reason     string    `json:"reason"`
+	State      string    `json:"state"`
+	Scope      string    `json:"scope,omitempty"`
+	Created    time.Time `json:"created"`
+	// Deadline is the task's own deadline: a request waits as long as its
+	// task may run. A task without one leaves it zero, and the request
+	// waits until the task ends.
+	Deadline time.Time  `json:"deadline,omitzero"`
+	Decided  *time.Time `json:"decided,omitempty"`
+	Closed   *time.Time `json:"closed,omitempty"`
+	Binding  string     `json:"binding"`
+
+	// Parent and Thread name, for a reply to a message, the Process that
+	// sent it and the thread it named, so the sender's session shows the
+	// request and which teammate asks.
+	Parent string `json:"parent,omitempty"`
+	Thread string `json:"thread,omitempty"`
 }
 
 func (q *Permission) close(state string, now time.Time) {
@@ -47,7 +58,7 @@ func (q *Permission) close(state string, now time.Time) {
 func (p *Process) expirePermissions(now time.Time) {
 	for i := range p.Permissions {
 		q := &p.Permissions[i]
-		if q.State == "pending" && !now.Before(q.Deadline) {
+		if q.State == "pending" && !q.Deadline.IsZero() && !now.Before(q.Deadline) {
 			q.close("expired", q.Deadline)
 		} else if !p.active() && (q.State == "pending" || q.State == "approved" && q.Scope != "always") {
 			q.close("expired", now)
@@ -55,27 +66,29 @@ func (p *Process) expirePermissions(now time.Time) {
 	}
 }
 
-// Scope remembered approvals even when two runners use the same policy.
-// Unscoped requests retain their original binding.
-func (p *Process) bindRunner(binding string) string {
-	if p != nil && p.EngineBinding != "" {
-		binding = fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.EngineBinding)))
+// Scope remembered approvals to the account, the model and that account's
+// binding, and even when two instances use the same policy. Unscoped requests
+// retain their original binding.
+func (p *Process) bindInstance(binding string) string {
+	if p != nil && p.AccountBinding != "" {
+		binding = fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.AccountBinding)))
 	}
-	if p == nil || p.RunnerID == "" {
+	if p == nil || p.InstanceID == "" {
 		return binding
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.RunnerID)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(binding+":"+p.InstanceID)))
 }
 
 // Bind both ends to their actual definitions and effective networks.
 // Reusing a name for a different Identity or Role cannot inherit approval.
+// Each Actor hashes in its bound form, so a renamed field keeps the key.
 func (r *Registry) binding(actor, target string) string {
 	hash := sha256.New()
 	enc := json.NewEncoder(hash)
 	for _, name := range []string{actor, target} {
 		a := r.Actors[name]
 		_ = enc.Encode(name)
-		_ = enc.Encode(a)
+		_ = enc.Encode(a.Bound())
 		_ = enc.Encode(r.Roles[a.Role])
 		_ = enc.Encode(r.AccessFor(name))
 		// Terminal sessions supply their own connection. No later attachment
@@ -116,7 +129,7 @@ var stalePermission = errors.New("permission unavailable, expired or changed")
 
 func (m messenger) mayRequest(r *Registry, target string) *Process {
 	p := m.sender(r)
-	if p == nil || !slices.Contains(p.Access.MCP["manager"], "request") {
+	if p == nil || p.From != "" || !slices.Contains(p.Access.MCP["manager"], "request") {
 		return nil
 	}
 	if _, ok := m.peer(r, p, target); !ok {
@@ -132,14 +145,14 @@ func (m messenger) canSend(r *Registry, p *Process, target string) bool {
 	q := r.permission(m.permission)
 	if q == nil || q.State != "approved" || q.Actor != m.name || q.Tool != "manager.send" ||
 		q.Target != target || !slices.Contains(p.Access.MCP["manager"], "request") ||
-		q.Binding != p.bindRunner(r.binding(m.name, target)) {
+		q.Binding != p.bindInstance(r.binding(m.name, target)) {
 		return false
 	}
 	return m.inScope(q, p)
 }
 
 func (m messenger) inScope(q *Permission, p *Process) bool {
-	if q.RunnerID != p.RunnerID {
+	if q.InstanceID != p.InstanceID {
 		return false
 	}
 	switch q.Scope {
@@ -180,9 +193,15 @@ func (m messenger) beginRequest(want Permission) (Permission, error) {
 		}
 		now := time.Now().UTC()
 		request = want
-		request.Engine, request.Model = p.Engine, p.EngineModel
+		request.Account, request.Model = p.Account, p.Model
 		request.ID, request.Actor, request.Process, request.RequestID = rand.Text(), p.Actor, p.ID, p.RequestID
-		request.State, request.Created, request.Deadline = "pending", now, now.Add(90*time.Second)
+		if p.From != "" {
+			request.Parent, request.Thread = p.ParentID, p.Thread
+		}
+		request.State, request.Created = "pending", now
+		if p.Deadline != nil {
+			request.Deadline = p.Deadline.UTC()
+		}
 		p.Permissions = append(p.Permissions, request)
 		return m.host.save(r)
 	})
@@ -191,12 +210,19 @@ func (m messenger) beginRequest(want Permission) (Permission, error) {
 
 // Request asks to message a teammate. A denial is an
 // ordinary tool result so the agent can continue without calling its peer.
-func (m messenger) Request(ctx context.Context, actor, reason, message string) (string, error) {
+func (m messenger) Request(ctx context.Context, actor, reason, message string) (services.Reply, error) {
 	if !slices.Contains([]string{"review", "clarification", "assistance"}, reason) ||
-		len(message) > 65536 || strings.TrimSpace(message) == "" || ctx.Err() != nil {
-		return "", errors.New("expected a teammate, review, clarification or assistance, and a message up to 64 KiB")
+		len(message) > services.RequestLimit || strings.TrimSpace(message) == "" || ctx.Err() != nil {
+		return services.Reply{}, fmt.Errorf("expected a teammate, review, clarification or assistance, and a message up to %d bytes", services.RequestLimit)
 	}
-	return m.authorize(ctx, Permission{Tool: "manager.send", Target: actor, Reason: reason}, func(m messenger) (string, error) { return m.Send(ctx, actor, message) })
+	// An approved message is sent as send sends it, Manager's line and all.
+	var head string
+	answer, err := m.authorize(ctx, Permission{Tool: "manager.send", Target: actor, Reason: reason}, func(m messenger) (string, error) {
+		reply, err := m.Send(ctx, services.Message{Actor: actor, Message: message})
+		head = reply.Head
+		return reply.Answer, err
+	})
+	return services.Reply{Head: head, Answer: answer}, err
 }
 
 func (m messenger) authorize(ctx context.Context, want Permission, perform func(messenger) (string, error)) (string, error) {

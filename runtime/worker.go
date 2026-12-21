@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"manager/agent"
+	"manager/internal/driver"
 	"manager/internal/services"
 )
 
@@ -30,6 +31,8 @@ type reply struct {
 	Error string
 }
 
+// A unix socket connects at once whatever the load, so a dial waits a
+// second only to catch a worker that is gone.
 func (h *Host) exchange(id string, q request) (string, error) {
 	c, err := net.DialTimeout("unix", h.socket(id), time.Second)
 	if err != nil {
@@ -39,14 +42,26 @@ func (h *Host) exchange(id string, q request) (string, error) {
 	return exchangeOn(c, id, q)
 }
 
+// exchangeWait bounds one exchange with a worker. Its answers come from
+// memory, so a live worker answers in milliseconds even on a busy machine,
+// and the bound keeps a hung one from holding ps, stop or a sender. Opening
+// a resident session waits on the engine as well.
+const exchangeWait = 4 * time.Second
+
 func exchangeOn(c net.Conn, id string, q request) (string, error) {
-	if err := c.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+	wait := exchangeWait
+	if q.Op == "session" {
+		wait += driver.LocalWait
+	}
+	if err := c.SetDeadline(time.Now().Add(wait)); err != nil {
 		return "", err
 	}
 	q.ID = id
 	if err := json.NewEncoder(c).Encode(q); err != nil {
 		return "", err
 	}
+	// A reply holds one message, skill or tool answer. 8 MiB is far above
+	// any of them and stops a broken worker filling memory.
 	var res reply
 	if err := json.NewDecoder(io.LimitReader(c, 8<<20)).Decode(&res); err != nil {
 		return "", err
@@ -58,8 +73,10 @@ func exchangeOn(c net.Conn, id string, q request) (string, error) {
 }
 
 func (h *Host) invoke(name string, q request) (string, error) {
-	if len(q.Text) > 65536 || len(q.Name) > 128 {
-		return "", errors.New("input exceeds 64 KiB or name exceeds 128 bytes")
+	// Input has the bound of any request into Manager. A tool or skill
+	// name is an identifier; 128 bytes holds any that a grant lists.
+	if len(q.Text) > services.RequestLimit || len(q.Name) > 128 {
+		return "", fmt.Errorf("input exceeds %d bytes or name exceeds 128 bytes", services.RequestLimit)
 	}
 	r, err := h.Snapshot()
 	if err != nil {
@@ -91,11 +108,14 @@ func (h *Host) Call(name, tool, text string) (string, error) {
 
 func handle(conn net.Conn, id string, access agent.Access) bool {
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(exchangeWait)); err != nil {
 		return false
 	}
+	// A request carries one message or tool input of up to
+	// services.RequestLimit, which JSON escaping can grow sixfold. The bound
+	// stops a broken caller filling a worker's memory.
 	var q request
-	if err := json.NewDecoder(io.LimitReader(conn, 512<<10)).Decode(&q); err != nil || q.ID != id {
+	if err := json.NewDecoder(io.LimitReader(conn, 8<<20)).Decode(&q); err != nil || q.ID != id {
 		return false
 	}
 	var res reply

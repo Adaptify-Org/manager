@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -48,6 +49,8 @@ func readYAML(root *os.Root, path string, out any) error {
 	if err != nil {
 		return err
 	}
+	// Manager reads a project file whole; 1 MiB is far above any real one
+	// and keeps a wrong path, such as a log, from filling memory.
 	if !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return fmt.Errorf("%s must be a regular file up to 1 MiB", path)
 	}
@@ -59,6 +62,11 @@ func readYAML(root *os.Root, path string, out any) error {
 	dec := yaml.NewDecoder(io.LimitReader(f, 1<<20))
 	dec.KnownFields(true)
 	if err := dec.Decode(out); err != nil {
+		// An Actor key earlier builds read is refused like any unknown
+		// field; the refusal names its new name so the file can be fixed.
+		if strings.Contains(err.Error(), "field runner_instances not found") {
+			return fmt.Errorf("%s: %w; runner_instances is now instances", path, err)
+		}
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
@@ -130,6 +138,8 @@ func Load(path string) (Compose, error) {
 			}
 			return nil
 		}
+		// Includes may branch; 128 files is far above a real project and
+		// ends a generated chain that never repeats a file.
 		if len(seen) >= 128 {
 			return errors.New("too many Compose files")
 		}

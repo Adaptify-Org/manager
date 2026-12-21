@@ -15,6 +15,12 @@ import (
 	"manager/internal/privatejson"
 )
 
+// Every board call returns the live claims and notes whole into the
+// model's context. The board holds at most maxClaims live claims, and a
+// further claim is refused with board_full; the last maxNotes notes, older
+// ones leaving as new ones come; and the last maxChanges changes, which a
+// watcher reads by sequence, so a gap shows as a refresh. A note is one
+// line of up to 512 bytes, so a full view stays under 64 KiB.
 const (
 	maxClaims  = 128
 	maxNotes   = 32
@@ -25,6 +31,7 @@ var scopeChars = regexp.MustCompile(`^[a-zA-Z0-9._/-]+$`)
 
 // ValidScope accepts a relative label or "." for the whole board.
 // Scopes have path boundaries but never resolve to files.
+// A scope is a label like a short path; 128 bytes holds any real one.
 func ValidScope(scope string) bool {
 	return len(scope) <= 128 && fs.ValidPath(scope) && scopeChars.MatchString(scope)
 }
@@ -33,16 +40,19 @@ func ValidScope(scope string) bool {
 // GoalRevision is the goal intent a goal-linked record was made under. A
 // record keeps it when the goal is later revised; it is never relabelled.
 type Mark struct {
-	To           string    `json:"to,omitempty"` // addressed need; still shared on this Board
-	GoalID       string    `json:"goal_id,omitempty"`
-	GoalRevision int       `json:"goal_revision,omitempty"`
-	Parent       string    `json:"parent,omitempty"`
-	Kind         string    `json:"kind"`
-	Scope        string    `json:"scope"`
-	Actor        string    `json:"actor"`
-	ProcessID    string    `json:"process_id,omitempty"`
-	NeedID       string    `json:"need_id,omitempty"`
-	RunnerID     string    `json:"runner_id,omitempty"`
+	To           string `json:"to,omitempty"` // addressed need; still shared on this Board
+	GoalID       string `json:"goal_id,omitempty"`
+	GoalRevision int    `json:"goal_revision,omitempty"`
+	Parent       string `json:"parent,omitempty"`
+	Kind         string `json:"kind"`
+	Scope        string `json:"scope"`
+	Actor        string `json:"actor"`
+	ProcessID    string `json:"process_id,omitempty"`
+	NeedID       string `json:"need_id,omitempty"`
+	InstanceID   string `json:"instance_id,omitempty"`
+	// Runner is the name an earlier build gave InstanceID. Read moves it
+	// there, so the board is written back with instance_id alone.
+	Runner       string    `json:"runner_id,omitempty"`
 	At           time.Time `json:"at"`
 	Text         string    `json:"text,omitempty"`
 	Submission   string    `json:"submission,omitempty"`   // operator confirmation ID, see SubmitWork
@@ -52,7 +62,7 @@ type Mark struct {
 // Notification renders an untrusted board event for a subscriber's inbox.
 func (m Mark) Notification() string {
 	if m.Kind == "refresh" {
-		return "Board changes exceeded the replay window. Read the current board."
+		return "Board changes exceeded the replay window; board shows the current state."
 	}
 	body := fmt.Sprintf("%s %s %s", m.Kind, m.Scope, m.Actor)
 	if m.To != "" {
@@ -103,8 +113,27 @@ func Read(path string) (*State, error) {
 		uint64(len(s.Changes)) != min(s.Sequence, maxChanges) {
 		return nil, errors.New("board_unavailable")
 	}
+	renamed := func(marks []Mark) {
+		for i := range marks {
+			m := &marks[i]
+			if m.InstanceID == "" {
+				m.InstanceID = m.Runner
+			}
+			m.Runner = ""
+		}
+	}
+	for _, marks := range [][]Mark{s.Claims, s.Reservations, s.Notes, s.Needs, s.Changes} {
+		renamed(marks)
+	}
 	for i := range s.Goals {
 		g := &s.Goals[i]
+		if g.InstanceID == "" {
+			g.InstanceID = g.Runner
+		}
+		g.Runner = ""
+		renamed(g.Evidence)
+		renamed(g.Prior)
+		renamed(g.Journal)
 		if g.Holder != nil || len(g.Evidence) > maxEvidence || g.GoalID == "" || !ValidScope(g.Scope) || !validText(g.Text) || g.State != "open" && g.State != "parked" && g.State != "done" ||
 			!legacyRevision(&g.Mark) || g.GoalRevision != len(g.Prior)+1 || !validPrior(*g) {
 			return nil, errors.New("board_unavailable")

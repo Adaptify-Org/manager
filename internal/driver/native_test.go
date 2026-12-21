@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const claudeStart = `{"type":"system","subtype":"init","session_id":"01234567-abcd-1234-dead-0123456789ab","tools":["mcp__manager__send"]}` + "\n"
+const nativeStart = `{"type":"system","subtype":"init","session_id":"01234567-abcd-1234-dead-0123456789ab","tools":["mcp__manager__send"]}` + "\n"
 const claudeProgress = `{"type":"system","subtype":"thinking_tokens","session_id":"01234567-abcd-1234-dead-0123456789ab"}` + "\n"
 const claudeCall = `{"type":"assistant","session_id":"01234567-abcd-1234-dead-0123456789ab","message":{"content":[{"type":"tool_use","id":"a","name":"mcp__manager__send"}]}}` + "\n"
 const claudeReply = `{"type":"user","session_id":"01234567-abcd-1234-dead-0123456789ab","message":{"content":[{"type":"tool_result","tool_use_id":"a","is_error":false}]}}` + "\n"
@@ -22,7 +22,7 @@ const codexStop = `{"type":"turn.completed","usage":{"input_tokens":10,"cached_i
 // Verifies: S1.9.3, F1.12, F2.8.
 func TestNativeTranscript(t *testing.T) {
 	for _, tc := range []struct{ driver, start, call, reply, finish string }{
-		{"claude-code", claudeStart, claudeCall, claudeReply + claudeProgress, claudeStop},
+		{"claude-code", nativeStart, claudeCall, claudeReply + claudeProgress, claudeStop},
 		{"codex-cli", codexStart, codexCall, codexReply, codexAnswer + codexStop},
 	} {
 		parse := func(data string) (*Usage, string, error) {
@@ -56,17 +56,17 @@ func TestNativeTranscript(t *testing.T) {
 // Verifies: S1.9.3.
 func TestNativeRefusals(t *testing.T) {
 	for _, data := range []string{
-		claudeStart + strings.Replace(claudeProgress, "thinking_tokens", "unknown", 1) + claudeStop,
-		claudeStart + strings.Replace(claudeStop, "false", "true", 1),
-		claudeStart + strings.Replace(claudeStop, "end_turn", "max_tokens", 1),
-		claudeStart + strings.Replace(claudeStop, "dead", "beef", 1),
+		nativeStart + strings.Replace(claudeProgress, "thinking_tokens", "unknown", 1) + claudeStop,
+		nativeStart + strings.Replace(claudeStop, "false", "true", 1),
+		nativeStart + strings.Replace(claudeStop, "end_turn", "max_tokens", 1),
+		nativeStart + strings.Replace(claudeStop, "dead", "beef", 1),
 		codexStart + strings.Replace(codexAnswer, "final_answer", "commentary", 1) + codexStop,
 		codexStart + strings.Replace(codexAnswer, "agent_message", "command_execution", 1) + codexStop,
 		codexStart + codexAnswer + `{"type":"turn.failed"}`,
 	} {
 		w := newTranscript()
 		w.task.profile.Driver = "codex-cli"
-		if strings.HasPrefix(data, claudeStart) {
+		if strings.HasPrefix(data, nativeStart) {
 			w.task.profile.Driver = "claude-code"
 		}
 		w.Write([]byte(data))

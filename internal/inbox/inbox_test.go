@@ -99,15 +99,37 @@ func TestFailedUpdate(t *testing.T) {
 // Verifies: S1.7.2.
 func TestBounds(t *testing.T) {
 	var q Queue
-	for _, w := range []Watch{{Count: -1}, {Count: 65}, {AfterSeconds: -1}, {AfterSeconds: 604801}, {Topic: "../"}} {
+	for _, w := range []Watch{{Count: -1}, {Count: 65}, {AfterSeconds: -1}, {Topic: "../"}} {
 		if q.SetWatch(w) == nil {
 			t.Fatal(w)
 		}
 	}
-	for _, m := range []Message{{Body: "missing id"}, {ID: "1", Body: " "}, {ID: "2", Body: "a", Mode: "other"}, {ID: "3", Body: strings.Repeat("x", 1025)}} {
+	// A wait of any length the application chooses is kept.
+	if q.SetWatch(Watch{AfterSeconds: 30 * 24 * 60 * 60}) != nil || q.SetWatch(Watch{}) != nil {
+		t.Fatal("refused a long wait")
+	}
+	for _, m := range []Message{{Body: "missing id"}, {ID: "1", Body: " "}, {ID: "2", Body: "a", Mode: "other"}} {
 		if _, err := q.Notify(m, time.Now()); err == nil {
 			t.Fatal(m)
 		}
+	}
+	// One message has no bound of its own: it may take the whole queue.
+	// One that alone passes the queue's bound is too large, on every
+	// retry, while a full queue says inbox_full.
+	for range 2 {
+		if _, err := q.Notify(Message{ID: "long", Body: strings.Repeat("x", maxBytes+1)}, time.Now()); err == nil || err.Error() != "message_too_large" {
+			t.Fatal(err)
+		}
+	}
+	whole := Message{ID: "fits", Body: strings.Repeat("x", maxBytes-64)}
+	if fits([]entry{{Update: whole}}) == false {
+		t.Fatal("the test message does not fit alone")
+	}
+	if _, err := q.Notify(whole, time.Now()); err != nil || q.Ack("fits") != nil {
+		t.Fatal("refused a message that fits alone", err)
+	}
+	if _, err := q.Notify(Message{ID: "whole", Body: strings.Repeat("x", 4096)}, time.Now()); err != nil || q.Ack("whole") != nil {
+		t.Fatal("refused a message past the old 1 KiB", err)
 	}
 	for i := 0; i < 8; i++ {
 		_, err := q.Notify(Message{ID: string(rune('a' + i)), Body: strings.Repeat("a", 1024)}, time.Now())

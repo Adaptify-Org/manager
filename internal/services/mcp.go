@@ -42,7 +42,9 @@ func Call(service, tool, input string) (string, error) {
 	mcp.AddTool(server, &mcp.Tool{Name: tool}, func(_ context.Context, _ *mcp.CallToolRequest, in textInput) (*mcp.CallToolResult, any, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fn(in.Text)}}}, nil, nil
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// The provider is an in-memory function that answers at once; the bound
+	// only ends one that hangs, with room for a busy machine.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return call(ctx, server, tool, textInput{input})
 }
@@ -64,10 +66,15 @@ func call(ctx context.Context, server *mcp.Server, tool string, input any) (stri
 	if err != nil {
 		return "", err
 	}
-	if !result.IsError && len(result.Content) == 1 {
-		if c, ok := result.Content[0].(*mcp.TextContent); ok {
-			return c.Text, nil
+	// A reply may end with Manager's own line, as a second text item.
+	var texts []string
+	for _, content := range result.Content {
+		if c, ok := content.(*mcp.TextContent); ok {
+			texts = append(texts, c.Text)
 		}
 	}
-	return "", errors.New("MCP service did not return text")
+	if result.IsError || len(texts) == 0 || len(texts) != len(result.Content) {
+		return "", errors.New("MCP service did not return text")
+	}
+	return strings.Join(texts, "\n"), nil
 }

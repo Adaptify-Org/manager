@@ -7,5 +7,5 @@ identities: {openai: {}, anthropic: {}}
 assignments: {openai: [contributor], anthropic: [contributor]}
 networks: {team: {services: [manager]}}
 actors:
-  codex: {identity: openai, role: contributor, agentfile: Agentfile.codex, connection: codex-profile, runner_instances: true, networks: [team]}
-  claude: {identity: anthropic, role: contributor, agentfile: Agentfile.claude, connection: claude-profile, runner_instances: true, networks: [team]}
+  codex: {identity: openai, role: contributor, agentfile: Agentfile.codex, connection: codex-profile, instances: true, networks: [team]}
+  claude: {identity: anthropic, role: contributor, agentfile: Agentfile.claude, connection: claude-profile, instances: true, networks: [team]}

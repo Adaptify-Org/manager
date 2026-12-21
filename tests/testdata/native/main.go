@@ -66,11 +66,11 @@ func main() {
 	if claude {
 		script = `echo private >"$HOME/MEMORY.md" && echo evidence >new`
 	}
-	if !claude && strings.Contains(string(input), "S1.21.3") {
-		script = `test ! -e "$HOME/MEMORY.md" && test "$(git show :new)" = evidence && grep -q S1.21.3 knowledge/index.md && echo addition >>new && echo contribution >child`
+	if !claude && strings.Contains(string(input), "S1.21.6") {
+		script = `test ! -e "$HOME/MEMORY.md" && test "$(git show :new)" = evidence && grep -q S1.21.6 knowledge/index.md && echo addition >>new && echo contribution >child`
 	}
 	if claude && split {
-		script += ` && mkdir -p knowledge && echo S1.21.3 >knowledge/index.md && echo '// Satisfies: S1.21.3.' >match.sh && mkdir -p knowledge/spec && echo '- S1.21.3 Keep the patch isolated.' >knowledge/spec/check.md && mkdir -p .agents/skills/check && printf 'Related: match.sh\nCompare staged results first.\n' >.agents/skills/check/SKILL.md`
+		script += ` && mkdir -p knowledge && echo S1.21.6 >knowledge/index.md && echo '// Satisfies: S1.21.6.' >match.sh && mkdir -p knowledge/spec && echo '- S1.21.6 Keep the patch isolated.' >knowledge/spec/check.md && mkdir -p .agents/skills/check && printf 'Related: match.sh\nCompare staged results first.\n' >.agents/skills/check/SKILL.md`
 	}
 	var res *mcp.CallToolResult
 	if publish {
@@ -84,7 +84,7 @@ func main() {
 	}
 	if split && strings.Contains(string(input), "split fixture") {
 		view, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "board", Arguments: map[string]string{"map": "match"}})
-		if e != nil || view.IsError || len(view.Content) != 1 {
+		if e != nil || view.IsError || !single(view) {
 			os.Exit(10)
 		}
 		data := view.Content[0].(*mcp.TextContent).Text
@@ -97,11 +97,11 @@ func main() {
 			os.Exit(13)
 		}
 		found, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "board", Arguments: map[string]string{"find": "staged results"}})
-		if e != nil || found.IsError || len(found.Content) != 1 || !strings.Contains(found.Content[0].(*mcp.TextContent).Text, "Compare staged results first.") {
+		if e != nil || found.IsError || !single(found) || !strings.Contains(found.Content[0].(*mcp.TextContent).Text, "Compare staged results first.") {
 			os.Exit(14)
 		}
 		call := func() (*mcp.CallToolResult, error) {
-			return session.CallTool(ctx, &mcp.CallToolParams{Name: "split", Arguments: map[string]string{"goal": "Read S1.21.3 in knowledge/index.md and contribute"}})
+			return session.CallTool(ctx, &mcp.CallToolParams{Name: "split", Arguments: map[string]string{"goal": "Read S1.21.6 in knowledge/index.md and contribute"}})
 		}
 		out, err := call()
 		var answer struct{ Patch, Reply string }
@@ -135,4 +135,14 @@ func main() {
 {"type":"item.completed","item":{"type":"agent_message","text":"verified"}}
 {"type":"turn.completed"}`)
 	}
+}
+
+// single reports one answer, which Manager ends with its meter line when
+// it serves a model task.
+func single(res *mcp.CallToolResult) bool {
+	if len(res.Content) == 2 {
+		meter, ok := res.Content[1].(*mcp.TextContent)
+		return ok && strings.HasPrefix(meter.Text, "Manager meter: ")
+	}
+	return len(res.Content) == 1
 }

@@ -42,7 +42,7 @@ func (b *Inbox) questions(r *Registry, address InboxAddress, needs []board.Mark)
 	binding := taskRequest{Project: address.Project, WorkspaceID: address.WorkspaceID}
 	for i := range r.Processes {
 		p := &r.Processes[i]
-		if len(p.Wakes) == 0 || p.Revision != r.Revision || p.Project != address.Project || p.Definition.Agent.Driver != "harness" || p.RunnerID == "" || p.RunnerID != binding.runnerID(p.Actor, p.Definition) || boardNetworks(p.Access) != b.networks {
+		if len(p.Wakes) == 0 || p.Revision != r.Revision || p.Project != address.Project || p.Definition.Agent.Driver != "harness" || p.InstanceID == "" || p.InstanceID != binding.instanceID(p.Actor, p.Definition) || boardNetworks(p.Access) != b.networks {
 			continue
 		}
 		for _, w := range p.Wakes {

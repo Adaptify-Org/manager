@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"slices"
@@ -395,6 +396,7 @@ func (o options) printRows(name string, rows []actorStatus, hidden int) error {
 		}
 		fmt.Fprintln(w)
 		o.printAgents(w, rows[i:end])
+		printNext(w, rows[i:end])
 		for _, row := range rows[i:end] {
 			if g := row.Listening; g != nil {
 				fmt.Fprintf(w, "  %s listens to %s · %d Board turns left until %s · shell %t\n", row.Actor, strings.Join(g.From, ","), g.Remaining, g.Until.Local().Format(time.RFC3339), g.Shell)
@@ -494,5 +496,28 @@ func (o options) printAgents(w *tabwriter.Writer, rows []actorStatus) {
 			fmt.Fprint(w, "\t", row.processLabels())
 		}
 		fmt.Fprintln(w)
+	}
+}
+
+// printNext writes, below a project's checked Actors, what to do about
+// each refusal Manager knows a next step for, once, with the Actors it
+// blocks.
+// Satisfies: F1.10.
+func printNext(w io.Writer, rows []actorStatus) {
+	var nexts []string
+	actors := map[string][]string{}
+	for _, row := range rows {
+		if row.Readiness == nil {
+			continue
+		}
+		if _, next := refusalParts(row.Readiness.Reason, row.Readiness.Cause); next != "" {
+			if actors[next] == nil {
+				nexts = append(nexts, next)
+			}
+			actors[next] = append(actors[next], row.Actor)
+		}
+	}
+	for _, next := range nexts {
+		fmt.Fprintf(w, "  %s: %s\n", strings.Join(actors[next], ", "), next)
 	}
 }

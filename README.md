@@ -996,7 +996,7 @@ Freehand does not require a team. For a one-shot development task or [work chat]
 you can let the parent decide whether one extra model call is worthwhile.
 Ordinary `send` and `request` replies still get no tools.
 
-1. In [the native example](examples/native/), add `runner_instances: true`
+1. In [the native example](examples/native/), add `instances: true`
    to both Actors. Keep their shared Manager network. Grant `shell` and
    `split` alongside the existing tools in **both** Agentfiles and private
    connections. Allow two simultaneous Processes in the team budget.
@@ -1252,7 +1252,7 @@ host or local network as well as the internet. Leave it off unless needed.
 ### Approve an additional checkout
 
 The optional `volumes` map above lists extra checkouts for this runner.
-Use `runner_instances: true` on the Actor. An agent can ask for one extra
+Use `instances: true` on the Actor. An agent can ask for one extra
 checkout per shell command by supplying `mount: "sdk:ro"` alongside
 `command`. For example, it can compare `/repo/go.mod` with `/mnt/sdk/go.mod`.
 Manager resolves the alias, keeps host paths private and waits on the
@@ -1365,10 +1365,10 @@ the ID later returns `session_changed`. Start another session to switch.
 The ID grants no volume access. Keep it under application control and
 authorize the caller before selecting a runner's files.
 
-Set `runner_instances: true` on a model Actor to require a workspace
+Set `instances: true` on a model Actor to require a workspace
 ID and create a runner on demand. Check `inspect --json` for
-`supports_runner_instances: true` and `runner_capacity`.
-The result and Process history identify it by `runner_id`. This is the
+`supports_instances: true` and `instance_capacity`.
+The result and Process history identify it by `instance_id`. This is the
 lowercase SHA-256 digest of the compact JSON string array
 `["manager-runner-v1",actor,identity,role,project,workspace_id]` using
 Go JSON encoding. The ID is local to the registry. A delegated question
@@ -1386,69 +1386,50 @@ while the existing Actor concurrency limit applies.
 
 ### Choose a model per turn
 
-**Native clients.** To enable **Esc m** in partner or work chat, add
-`engines` to the Actor's private connection, not its Agentfile. For example,
-for a `claude-code` Actor registered with `anthropic/sonnet`:
+A private connection lists the [accounts](#accounts-gates-and-the-meter-line)
+an Actor may use. The Actor's own model comes from its Agentfile and runs
+on the first listed account of its provider.
+
+**Offer a choice in chat.** To enable **Esc m** in partner or work chat,
+add `models` to the Actor's private connection, not its Agentfile. For
+example, for a `claude-code` Actor registered with `anthropic/sonnet`:
 
 ```yaml
-engines:
-  model:sonnet: {model: anthropic/sonnet, share_runner_access: true}
-  model:haiku: {model: anthropic/haiku, share_runner_access: true}
-  model:opus: {model: anthropic/opus, share_runner_access: true}
+connections:
+  claude-profile:
+    # actor, identity, role and accounts as before
+    models: [anthropic/haiku, anthropic/opus]
 ```
 
-The `model:` suffix must match the model after `/`. A `codex-cli` entry
-looks like `model:gpt-6.3-astra: {model: openai/gpt-6.3-astra, share_runner_access: true}`.
-Only include models allowed to see the same history, workspace and tools.
-Include the registered default. Each native profile stays on its own provider
-and account. Omit the map for a fixed model. A trusted v1 client can pass
-`"engine":"model:haiku"` for a single turn; Manager does not silently retry
-on another model. Local approval does not guarantee account availability.
+List each model once. Every entry needs an approved account of its
+provider, or the connection is refused as `connection_invalid`. A native
+profile stays on its own provider: a `claude-code` account serves only
+`anthropic/…` and a `codex-cli` account only `openai/…`. Only include
+models allowed to see the same history, workspace and tools. Omit the
+list for a fixed model.
 
-**Docker Agent.** To let a trusted application choose a model,
-add `engines` under the Actor's **private** connection in `connections.yaml`.
-For example, the [tasks Agentfile](examples/tasks/Agentfile) already sets
-`anthropic/claude-sonnet-4-5` as the default. Keep that model and add these
-fields alongside `model`, `executable` and `config_dir` on `company-chat`.
-
-```yaml
-engines:
-  claude: {model: anthropic/claude-sonnet-4-5, share_runner_access: true}
-  codex: {model: openai/gpt-5, share_runner_access: true}
-```
-
-**Enable sharing only when both providers may receive the runner's
-conversation and use its authorized files and tools.** Both aliases use
-the same Docker Agent executable and private profile. Configure access
-to the providers there. The `codex` alias accepts `openai/…` for an API
-profile or `chatgpt/…` for a Docker Agent ChatGPT login. For example,
-when the Agentfile and its private connection use `chatgpt/gpt-5.6`,
-set the `codex` entry to that exact model. The `claude` alias accepts
-`anthropic/…`. Manager never imports a host CLI login or switches
-between accounts on failure. Each entry must grant shared access and
-one must match the registered model. Without this map only the default
-model can run and the request must omit `engine`.
-
-Check `manager -p support inspect chat --check --json`. The `engines` list
-puts the default first. Each `engine_readiness` entry reports the same
-local check. Provider access and quota still require a real request.
-
-Pass `"engine":"codex"` or `"engine":"claude"` at the top level of a v1
-`run`, JSON session turn or API `run`. For example, this request selects
-the OpenAI model for one turn.
+**Choose from an application.** Pass `"model"`, and optionally
+`"account"`, at the top level of a v1 `run`, JSON session turn or API
+`run`. For example, this request runs one turn on GPT-5:
 
 ```json
-{"version":1,"request_id":"review-2","engine":"codex","input":{"prompt":"Summarize the proposed change."}}
+{"version":1,"request_id":"review-2","model":"openai/gpt-5","input":{"prompt":"Summarize the proposed change."}}
 ```
 
-Omission selects the registered default. Keep the same project and
-`workspace_id` and give each turn a fresh request ID. The runner keeps
-its identity, workspace and concurrency limit. With aliases enabled,
-results and history include the selected `engine` and `model`.
+Omitting `model` selects the Actor's own model. Manager refuses a model
+that no approved account serves with `model_unavailable` before a Process
+exists, rejects the old `engine` field as `invalid_request`, and never
+retries on another model or account. **Add an account only when its
+provider may receive the instance's conversation and use its authorized
+files and tools.** The [reference](docs/reference.md#choose-a-model-per-turn)
+covers account order, refusal causes and what `inspect --check` reports.
+
+Keep the same project and `workspace_id` and give each turn a fresh
+request ID. The instance keeps its identity, workspace and concurrency
+limit. Results and history include the `account` and `model` of each run.
 `manager stats --by model` attributes usage to the selected model.
-Approvals stay separate by alias. A delegated question uses the
-recipient's default. Manager rejects unknown or unapproved choices
-before dispatch and never retries on another model.
+Approvals stay separate by account and model. A delegated question uses
+the recipient's own model.
 
 Changing the private binding invalidates the session. Restart an online
 Agent after editing its profile. Start a fresh conversation after a change.
@@ -2282,17 +2263,18 @@ mode `0600` as its owner, or add this entry to its `connections` map.
 Use a dedicated private directory for each Docker Agent profile.
 
 ```yaml
-version: 1
+version: 3
+accounts:
+  main: {provider: anthropic, driver: docker-agent, executable: /absolute/path/to/docker-agent, config_dir: /absolute/path/to/anthropic-profile}
 connections:
   company-chat:
     actor: chat
     identity: assistant
     role: chat
-    driver: docker-agent
-    model: anthropic/claude-sonnet-4-5
-    executable: /absolute/path/to/docker-agent
-    config_dir: /absolute/path/to/anthropic-profile
+    accounts: [main]
 ```
+
+The connection names no model: the Actor's model comes from its Agentfile.
 
 Manager sets `DOCKER_AGENT_DATA_DIR` to `config_dir`. To supply a provider
 key, put it in `agent.env` inside that directory, for example as an
@@ -2333,6 +2315,27 @@ manager -p support connection path
 Check each binding and test the new team before switching application
 traffic. Old sessions, approvals, inboxes, saved workspaces and usage
 history do not move automatically. Keep the old home intact.
+
+### Accounts, gates and the meter line
+
+An **account** is one provider with one login: a Docker Agent profile, a
+Claude CLI login, or a native Claude Code or Codex CLI login. The private
+connection file, version 3, declares accounts once under `accounts` and
+each connection lists the ones its Actor may use, so several Actors can
+share a login. Each turn runs on exactly one account.
+
+A development entry may name a **gate**, a command Manager runs as you on
+a candidate commit before a reviewer reads it, for example
+`gate: [make, test]`. A review reports its checks as `passed` only when a
+gate is configured and succeeds, and as `not_run` otherwise.
+
+Every tool result Manager serves to a model task ends with one separate
+**meter line**, starting `Manager meter: `, that tells the model what the
+task has spent.
+
+The [reference](docs/reference.md) describes all three in full. It was
+written for Docker Agent and Claude CLI accounts and does not yet cover
+the native clients, partner chat or the terminal chat described here.
 
 ## Architecture
 
@@ -2448,7 +2451,7 @@ This can incur usage charges. Applications should pipe requests directly.
   JSON `schema`. Manager validates the result locally when given a schema.
   Applications can include a top-level
   [`workspace_id`](#separate-runners-of-the-same-actor) to isolate saved files
-  and [`engine`](#choose-a-model-per-turn) to select a host-approved model.
+  and [`model`](#choose-a-model-per-turn) to select a host-approved model.
 - **Output** contains `request_id`, `process_id`, `status` and either `result`
   or a safe `error` code. Model runs also include `backend_id`. Accept
   a result only on exit zero with matching IDs and status `succeeded`.
@@ -2491,7 +2494,7 @@ handshake, call the following tools with JSON arguments.
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
-| `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, [`engine`](#choose-a-model-per-turn), [board scope](#workspace-board), system instructions and schema rules apply. |
+| `run` | `{"version":1,"request_id":"review-1","input":{"prompt":"Review this draft."}}` | One ordinary task response. The same optional `project`, `workspace_id`, [`model`](#choose-a-model-per-turn), [board scope](#workspace-board), system instructions and schema rules apply. |
 | `inspect` | `{"request_id":"review-1"}` | Actor, Process and runner IDs, selected model and alias, status, whether it can be stopped and recorded events. Prompts and answers stay private. |
 | `stop` | `{"request_id":"review-1","process_id":"<exact ID>"}` | The Process's terminal status. Both IDs must match a live task on this Actor. |
 

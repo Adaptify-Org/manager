@@ -1,0 +1,8 @@
+version: 1
+driver: docker-agent
+model: anthropic/claude-sonnet-5-5
+# Fifteen minutes for one reply, as for a turn of the terminal, which waits
+# for it.
+timeout_seconds: 900
+permissions: [mcp.call]
+mcp: {manager: [shell, send]}

@@ -12,6 +12,7 @@ import (
 
 	"manager/agent"
 	"manager/internal/project"
+	"manager/internal/testenv"
 	"manager/runtime"
 )
 
@@ -80,7 +81,7 @@ func TestLocalWalkthrough(t *testing.T) {
 	}
 	// macOS limits socket paths to 104 bytes. The standard test temp path can
 	// already exceed that before the socket filename is appended.
-	home, err := os.MkdirTemp("/tmp", "ar-")
+	home, err := os.MkdirTemp(testenv.Temp(), "ar-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestLocalWalkthrough(t *testing.T) {
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command(exe, args...)
 		cmd.Dir = "../examples/team"
-		cmd.Env = []string{"MANAGER_HOME=" + home}
+		cmd.Env = append([]string{"MANAGER_HOME=" + home}, testenv.Env()...)
 		out, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}

@@ -1,6 +1,10 @@
 (version 1)
 ; Private development copy, system toolchain and explicitly selected
-; read-only dependencies. No home directory, control sockets or internet.
+; read-only dependencies. No home directory, control sockets or internet;
+; it can open by path only the pseudo terminals it allocated.
+; OUTPUT, the full output of earlier commands beside the copy, is read-only.
+; RECORD, Manager's record of the copy's runs, is read-only too.
+; TEMP, a short link to the copy's tmp folder or /dev/null, is only read.
 (deny default)
 (allow process-exec)
 (allow process-fork)
@@ -10,6 +14,8 @@
   (literal "/")
   (literal "/private/var/select/sh")
   (subpath (param "WORK"))
+  (subpath (param "OUTPUT"))
+  (subpath (param "RECORD"))
   (subpath (param "GO"))
   (subpath (param "NODE"))
   (subpath (param "MODULES"))
@@ -23,8 +29,18 @@
   (subpath "/private/var/db/timezone")
   (subpath "/dev/fd")
   (literal "/dev/null" "/dev/zero" "/dev/random" "/dev/urandom" "/dev/dtracehelper" "/dev/autofs_nowait" "/etc" "/private/etc/localtime" "/private/etc/paths" "/var" "/tmp"))
+(allow file-read-metadata (literal (param "TEMP")))
 (deny file-read* (subpath "/usr/local"))
 (deny file-read* (subpath (string-append (param "MODULES") "/cache/vcs")))
 (allow file-write* (subpath (param "WORK")) (literal "/dev/null") (subpath "/dev/fd"))
 (allow network-bind (local unix-socket (subpath (param "WORK"))))
 (allow network-outbound (remote unix-socket (subpath (param "WORK"))))
+; Lets a command allocate pseudo terminals, for script, pty tests and TUIs; the operator allowed it (op:11881).
+(allow pseudo-tty)
+; Lets it open /dev/ptmx, which only hands out a new pair, so it reaches no existing terminal.
+(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))
+; Lets it open by path only terminals it allocated: the kernel gives this sandbox their pty extension.
+; tty and ttyname fail there because they read the list of devices in /dev, which stays refused.
+; file-ioctl lets it set its own terminal's attributes (raw mode, for full-screen programs) and make it its controlling terminal (script, login_tty); reading attributes never needed it.
+; Pushing input (TIOCSTI) stays refused even on its own terminal.
+(allow file-read* file-write* file-ioctl (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))

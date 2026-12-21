@@ -86,7 +86,7 @@ func (o options) inspect() error {
 		return err
 	}
 	a := r.Actors[name]
-	hideEngineBindings(r)
+	hideAccountBindings(r)
 	access := r.AccessFor(name)
 	brief := r.Roles[a.Role].Brief
 	active := []runtime.Process{}
@@ -111,16 +111,30 @@ func (o options) inspect() error {
 		switch {
 		case !ok:
 			workspace = "unavailable"
+		case config.Host:
+			workspace = "host"
 		case config.Persist:
 			workspace = "persistent"
 		default:
 			workspace = "temporary"
 		}
 	}
+	accounts := driver.Accounts(p.Dir, name, a)
+	var accountChecks map[string]runtime.Readiness
 	if o.check {
 		ctx, cancel := interrupt()
 		defer cancel()
+		// The Actor's check is the account that serves its own model. Each
+		// other account is checked on its own login: a key in its env file,
+		// a ChatGPT sign-in or a Claude CLI login.
 		check := r.CheckTask(ctx, p.Dir, name)
+		accountChecks = make(map[string]runtime.Readiness)
+		for _, account := range accounts {
+			accountChecks[account.Name] = check
+			if !account.Default {
+				accountChecks[account.Name] = r.CheckAccount(ctx, p.Dir, name, account.Name)
+			}
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -143,24 +157,35 @@ func (o options) inspect() error {
 		if a.Agent.ModelTask() {
 			report["workflow"] = a.Agent.EffectiveWorkflow()
 		}
-		if engines := driver.Engines(p.Dir, name, a); len(engines) > 0 {
-			report["engines"] = engines
-			if row.Readiness != nil {
-				// Every selector uses the same local client and slots.
-				checks := make(map[string]runtime.Readiness)
-				for _, engine := range engines {
-					checks[engine] = *row.Readiness
-				}
-				report["engine_readiness"] = checks
-			}
+		if driver.ClaudeCLI(p.Dir, name, a) {
+			report["model_engine"] = "claude-cli"
 		}
-		if a.RunnerInstances {
+		if len(accounts) > 0 {
+			type accountView struct {
+				driver.Account
+				Readiness *runtime.Readiness `json:"readiness,omitempty"`
+			}
+			var views []accountView
+			for _, account := range accounts {
+				view := accountView{Account: account}
+				if check, ok := accountChecks[account.Name]; ok {
+					view.Readiness = &check
+				}
+				views = append(views, view)
+			}
+			report["accounts"] = views
+		}
+		if a.Instances {
 			capacity := a.Capacity()
 			if r.Limits != nil && r.Limits.Concurrency != nil {
 				capacity = min(capacity, *r.Limits.Concurrency)
 			}
-			report["supports_runner_instances"] = true
-			report["runner_capacity"] = capacity
+			report["supports_instances"] = true
+			report["instance_capacity"] = capacity
+		}
+		if workspace == "host" {
+			// The grant is shown plainly: commands run as the operator.
+			report["host_shell"] = true
 		}
 		if workspace != "" {
 			report["shell_workspace"] = workspace
@@ -169,9 +194,17 @@ func (o options) inspect() error {
 			}
 			if names := driver.DevelopmentProjects(p.Dir, name, a); len(names) != 0 && workspace == "persistent" {
 				report["development_projects"] = names
-				if a.RunnerInstances {
+				report["supports_read_folders"] = true
+				// Only whether each project's grant names a gate, never
+				// the gate's command.
+				report["development_gates"] = driver.DevelopmentGates(p.Dir, name, a)
+				if a.Instances {
 					report["supports_review_handoff"] = true
 					report["supports_checked_candidate"] = true
+					report["supports_candidate_handover"] = true
+					if a.Agent.ModelTask() {
+						report["supports_session_capture"] = true
+					}
 				}
 			}
 		}
@@ -183,7 +216,7 @@ func (o options) inspect() error {
 		}
 		return output(report)
 	}
-	return printInspection(p, r, row, access, lastRun, workspace)
+	return printInspection(p, r, row, access, lastRun, workspace, accountChecks)
 }
 
 func checkText(check runtime.Readiness) string {
@@ -201,7 +234,7 @@ func checkText(check runtime.Readiness) string {
 	}
 }
 
-func printInspection(p project.Project, r runtime.Registry, row actorStatus, access agent.Access, last *runtime.Process, workspace string) error {
+func printInspection(p project.Project, r runtime.Registry, row actorStatus, access agent.Access, last *runtime.Process, workspace string, checks map[string]runtime.Readiness) error {
 	a := r.Actors[row.Actor]
 	title := p.Display() + "/" + row.Actor
 	if row.Archived {
@@ -232,6 +265,11 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 	if a.Agent.ModelTask() {
 		field("Workflow", a.Agent.EffectiveWorkflow())
 	}
+	if driver.ClaudeCLI(p.Dir, row.Actor, a) {
+		field("Engine", "Claude CLI, one process per task")
+	} else if a.Agent.ModelTask() && driver.StayOnline(p.Dir, row.Actor, a) != nil {
+		field("Engine", "each account's own engine, one process per task")
+	}
 	terminals := driver.Terminals(p.Dir, row.Actor, a, access)
 	for _, name := range slices.Sorted(maps.Keys(terminals)) {
 		grant := terminals[name]
@@ -241,8 +279,33 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		}
 		field("Terminal", fmt.Sprintf("%s (live=%t, network=%t, memory=%s)", name, grant.Live, grant.Network, memory))
 	}
-	if engines := driver.Engines(p.Dir, row.Actor, a); len(engines) > 0 {
-		field("Engines", strings.Join(engines, ", ")+" (default first)")
+	// Each approved account in the operator's order, with its provider,
+	// the one that serves the Actor's own model and, when checked, its state.
+	if accounts := driver.Accounts(p.Dir, row.Actor, a); len(accounts) > 0 {
+		var names []string
+		for _, account := range accounts {
+			about := account.Provider
+			if account.Default {
+				about += ", default"
+			}
+			if check, ok := checks[account.Name]; ok {
+				about += ", " + checkText(check)
+			}
+			names = append(names, fmt.Sprintf("%s (%s)", account.Name, about))
+		}
+		field("Accounts", strings.Join(names, ", "))
+	}
+	// The projects whose gate runs a reviewed change's code as the
+	// operator, never the gate's command.
+	var gated []string
+	for project, granted := range driver.DevelopmentGates(p.Dir, row.Actor, a) {
+		if granted {
+			gated = append(gated, project)
+		}
+	}
+	if len(gated) > 0 {
+		slices.Sort(gated)
+		field("Gates", strings.Join(gated, ", ")+" (run reviewed code as you, unsandboxed)")
 	}
 	if len(a.Connection) > 0 {
 		field("Profile", a.Connection)
@@ -256,6 +319,9 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 			desc += " (quota unknown)"
 		}
 		field("Check", desc)
+		if _, next := refusalParts(check.Reason, check.Cause); next != "" {
+			field("Next", next)
+		}
 	}
 	status := row.Status
 	if row.State != "" {
@@ -312,7 +378,9 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 	}
 	slices.Sort(tools)
 	list("MCP tools", tools)
-	if workspace != "" {
+	if workspace == "host" {
+		field("Shell workspace", "host: your own computer, as you, in the folder you start manager session in, with no sandbox")
+	} else if workspace != "" {
 		field("Shell workspace", workspace)
 	}
 	field("Runs", row.Runs)

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"manager/agent"
+	"manager/internal/driver"
 	"manager/internal/project"
 	"manager/runtime"
 )
@@ -25,8 +27,9 @@ type options struct {
 	live                             bool
 	interval                         time.Duration
 	count                            int
-	detach                           bool
+	detach, plain                    bool
 	resume, closeID                  string
+	model, account                   string
 	by                               string
 	since                            time.Duration
 	today                            bool
@@ -37,6 +40,9 @@ type options struct {
 	name                             string
 	json, legacy, foreground, follow bool
 	expected                         *uint64
+	// agui and commands select events' AG-UI stream and, apart, the
+	// command text and send arguments in it.
+	agui, commands bool
 }
 
 func required(value *string) func(string) error {
@@ -61,6 +67,8 @@ func (o *options) flags(f *flag.FlagSet) {
 	}
 	if o.action == "events" {
 		f.Func("process", "follow one Process through completion", required(&o.process))
+		f.BoolVar(&o.agui, "ag-ui", false, "write one request's run as AG-UI events")
+		f.BoolVar(&o.commands, "commands", false, "include command text and send arguments in AG-UI events")
 	}
 	if o.action == "mount" {
 		f.BoolVar(&o.save, "save", false, "keep this named mount in the private project config")
@@ -78,8 +86,23 @@ func (o *options) flags(f *flag.FlagSet) {
 	}
 	if o.action == "session" {
 		f.BoolVar(&o.detach, "detach", false, "start a session in the background")
+		f.BoolVar(&o.plain, "plain", false, "show text mode without its theme on a terminal")
 		f.Func("resume", "attach to a live session", required(&o.resume))
 		f.Func("close", "close a detached session", required(&o.closeID))
+		f.Func("model", "model for this conversation", func(s string) error {
+			if !agent.ValidModel(s) {
+				return errors.New("use --model PROVIDER/MODEL, such as anthropic/claude-sonnet-4-5")
+			}
+			o.model = s
+			return nil
+		})
+		f.Func("account", "account for this conversation", func(s string) error {
+			if !driver.ValidName(s) {
+				return errors.New("use --account with the name of an account in your connections file")
+			}
+			o.account = s
+			return nil
+		})
 	}
 	if o.action == "ps" || o.action == "inspect" {
 		f.BoolVar(&o.check, "check", false, "check capacity, budget and local engine")
@@ -222,9 +245,9 @@ func parse(args []string) (options, error) {
 			o.interval = time.Second
 		}
 		switch o.by {
-		case "", "actor", "workflow", "request", "connection", "model", "identity", "role", "session":
+		case "", "actor", "workflow", "request", "connection", "account", "model", "identity", "role", "session":
 		default:
-			return o, errors.New("use --by actor, workflow, request, connection, model, identity, role or session")
+			return o, errors.New("use --by actor, workflow, request, connection, account, model, identity, role or session")
 		}
 		if len(args) > 1 {
 			return o, errors.New("use manager stats [ACTOR] [--since 24h] [--filter FIELD=VALUE] [--details] [--json]")
@@ -257,6 +280,9 @@ func parse(args []string) (options, error) {
 		o.action == "ps" || o.action == "stats" || o.action == "trace" || o.action == "inspect" ||
 		o.action == "permissions" || o.action == "approve" || o.action == "deny" || o.action == "revoke" {
 		o.global = !compose && !o.legacy && o.file == "" && o.name == ""
+	}
+	if o.commands && !o.agui || o.agui && (o.request == "" || o.process != "" || o.json || len(args) != 0) {
+		return o, errors.New("use manager events --request-id ID --ag-ui [--commands]")
 	}
 	if o.file == "" {
 		o.file = "compose.yaml"

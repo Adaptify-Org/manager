@@ -1,8 +1,11 @@
 package tests
 
 import (
+	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -46,6 +49,49 @@ func TestComposition(t *testing.T) {
 	if c.Actors["bob-review"].Agentfile != "Agentfile" || c.AccessFor("bob-review").Skills["review"] == "" {
 		t.Fatal("the copied team lost its local Agentfile or review skill")
 	}
+
+	// The review example on the front page loads through the Compose
+	// parser and, with its placeholders filled in, through the connection
+	// parser, so what the README shows cannot rot.
+	t.Run("review example", func(t *testing.T) {
+		review := load(t, "examples/review/compose.yaml")
+		if len(review.Actors) != 2 || !slices.Equal(review.Start, []string{"coder", "reviewer"}) ||
+			review.Actors["coder"].Agent.Model == review.Actors["reviewer"].Agent.Model {
+			t.Fatalf("incorrect review team: %+v", review)
+		}
+		// A development grant exists only on macOS.
+		if runtime.GOOS != "darwin" {
+			t.Skip("development copies need macOS")
+		}
+		s := newSandbox(t)
+		s.dir, s.project = filepath.Join(realDir(t), "review"), "review"
+		if err := os.CopyFS(s.dir, os.DirFS("../examples/review")); err != nil {
+			t.Fatal(err)
+		}
+		contains(t, s.run("check"), "2 actors, 2 starts")
+		s.run("compose", "apply")
+		listener, err := net.Listen("unix", s.exe+".sock")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		example := strings.NewReplacer("/absolute/path/to/docker-agent", "/usr/bin/false",
+			"/absolute/path/to/anthropic-profile", realDir(t), "/absolute/path/to/openai-profile", realDir(t),
+			"/absolute/path/to/docker.sock", s.exe+".sock", "/absolute/path/to/docker", "/usr/bin/false",
+			"/absolute/path/to/your-repository", realDir(t),
+			"sha256:replace-with-the-full-local-image-id", "sha256:"+strings.Repeat("a", 64)).Replace(read(t, filepath.Join(s.dir, "connections.example.yaml")))
+		write(t, s.run("connection", "path"), example)
+		for actor, gate := range map[string]bool{"coder": false, "reviewer": true} {
+			var report struct {
+				Gates  map[string]bool `json:"development_gates"`
+				Review bool            `json:"supports_review_handoff"`
+			}
+			raw := s.run("inspect", actor, "--json")
+			if json.Unmarshal([]byte(raw), &report) != nil || len(report.Gates) != 1 || report.Gates["app"] != gate || !report.Review {
+				t.Fatal(actor, raw)
+			}
+		}
+	})
 }
 
 // Resolve nested includes relative to the declaring file exactly once.
@@ -92,6 +138,7 @@ func TestBadInput(t *testing.T) {
 		{"escape", "include: [../outside]", ""},
 		{"symlink", "include: [link]", ""},
 		{"schema", "roless: {}", "roless"},
+		{"renamed", "actors: {dev: {agentfile: Agentfile, runner_instances: true}}", "runner_instances is now instances"},
 		{"multidoc", "---\nversion: 1", "one YAML"},
 		{"assignment", "assignments: {bob: [reader]}", "unknown identity"},
 		{"start", "start: [missing]", "unknown actor"},

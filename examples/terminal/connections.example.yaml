@@ -1,0 +1,48 @@
+# Store privately at the path printed by manager -p terminal connection
+# path, mode 0600.
+#
+# host_shell gives this one Actor your own computer: every command runs as
+# you, through your login shell, in the folder where you start manager
+# session, with your files, your environment and your network, and no
+# sandbox. That includes Manager's own files and its record, so the record
+# is a log, not evidence, and no limit can be enforced. Only a foreground
+# manager session in text mode can run this Actor.
+#
+# send lets it give the coder a task with manager.send. The coder works on
+# it as itself, with its own shell in its own development copy: sandboxed,
+# offline, and with no messaging while it answers. Its answer is text the
+# terminal Actor reads with your rights: nothing stops it acting on it.
+version: 3
+accounts:
+  claude-login:
+    provider: anthropic
+    driver: claude
+    executable: /absolute/path/to/claude
+    config_dir: /absolute/path/to/claude-profile
+connections:
+  terminal:
+    actor: terminal
+    identity: operator
+    role: terminal
+    accounts: [claude-login]
+    networks: [local]
+    mcp: {manager: [shell, send]}
+    host_shell: true
+  coder:
+    actor: coder
+    identity: operator
+    role: coder
+    accounts: [claude-login]
+    networks: [local]
+    # send lets the coder receive messages. It has no send while it answers
+    # one.
+    mcp: {manager: [shell, send]}
+    # A development copy runs sandboxed on macOS, offline. The shell still
+    # names a local Docker install and image, as every shell grant does.
+    shell:
+      executable: /absolute/path/to/docker
+      socket: /absolute/path/to/docker.sock
+      image: "sha256:replace-with-the-full-local-image-id"
+      persist: true
+    development:
+      app: {root: /absolute/path/to/app-checkout, branch: main}

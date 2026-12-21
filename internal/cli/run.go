@@ -1,4 +1,4 @@
-// implements Manager.select, Manager.plan, Manager.run, Manager.show
+// implements Manager.select, Manager.plan, Manager.run, Manager.candidate, Manager.show, Manager.login, Manager.session
 
 // Package cli interprets Manager commands and presents project state.
 // Satisfies: F1.5, F1.6, F2.1, F2.3, F2.4, F2.7, F2.8, F2.11, F2.12, F2.13, F2.14, F2.15.
@@ -46,6 +46,7 @@ Everyday
   manager harness [options]                     same partner, also supports scripts
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
+  manager candidate CANDIDATE FILE
   manager shell ACTOR PROJECT
   manager api ACTOR
   manager center [ACTOR PROJECT WORKSPACE_ID]   interactive command center
@@ -55,7 +56,7 @@ Everyday
   manager board ACTOR PROJECT WORKSPACE_ID [needs | need SCOPE | answer ID | resolve ID] [--json]
   manager board ACTOR PROJECT WORKSPACE_ID [goals | goal SCOPE | park ID | reopen ID | done ID | forget ID] [--json]
     need, answer and goal read one line from stdin
-  manager session ACTOR [--detach | --resume ID | --close ID] [--json]
+  manager session ACTOR [--detach | --resume ID | --close ID] [--json | --plain] [--model M] [--account A]
   manager down
   manager ps [-a] [--check] [--details] [-q | --json] [--filter FIELD=VALUE]
   manager rename PROJECT_NAME_OR_ID DISPLAY_NAME
@@ -65,6 +66,7 @@ Everyday
   manager trace REQUEST_OR_PROCESS_ID [--json]
   manager logs [-f] [ACTOR]
   manager events [--process ID | --request-id ID] [--json]
+  manager events --request-id ID --ag-ui [--commands]
   manager mount ACTOR [VOLUME:/target:ro [--save]] [--json]
   manager unmount ACTOR /target
   manager permissions [--all] [--request-id ID] [--json]
@@ -86,6 +88,7 @@ Definitions and tools
   manager compose check|config|apply [FILE]
   manager connection path
   manager connection check ACTOR
+  manager connection login ACCOUNT
   manager actor|role|identity|network|process [list | inspect NAME]
   manager send ACTOR TEXT
   manager skill ACTOR NAME
@@ -101,7 +104,7 @@ Across this Manager home
   archive hides a project after you stop workers and close sessions.
   Use ps -a to include archived projects.
   stats ranks Actors by reported tokens. Name an Actor for individual runs.
-  Use --by actor, workflow, request, connection, model, identity, role or session.
+  Use --by actor, workflow, request, connection, account, model, identity, role or session.
   Use --since today for the UTC budget day or --since 24h for a rolling day.
   stats --live watches active tasks and completions until Ctrl-C. Set --since
   for a history window, --interval 1s for refresh or --count N to stop.
@@ -116,6 +119,16 @@ One project
   start ACTOR keeps Docker Agent online according to the Actor's strategy.
   done ACTOR releases an on-demand Agent after the assignment ends.
   api ACTOR serves a trusted application over MCP stdio for one Actor.
+  session ACTOR in text mode shows each shell command a recorded run starts,
+  its exit and a meter line after every turn that ran, on standard error.
+  Ctrl-C ends the running turn, or the session when none runs, as the end
+  of input does. A second Ctrl-C during a turn kills the engine, Manager's
+  tool server and each running command's process group, says what it
+  killed and ends Manager. With --resume the turn runs in the detached
+  session, and Ctrl-C names the manager stop command that stops it.
+  --model and --account choose for it. On a terminal it draws a theme in
+  the terminal's colours unless NO_COLOR is set, TERM is dumb or --plain
+  is given. It is the only way to talk to an Actor with a host shell.
   compose ps shows the current team, including idle Actors.
   Use -f FILE for its directory, -p NAME for a shared named project or
   --legacy for the original registry. These also limit ps, stats, trace, events and stop.
@@ -344,6 +357,8 @@ func runCLI(args []string) error {
 		return o.session()
 	case "connection", "run":
 		return o.task()
+	case "candidate":
+		return o.candidate()
 	case "check", "config", "apply", "plan", "up":
 		return o.compose()
 	case "ps":
@@ -353,6 +368,9 @@ func runCLI(args []string) error {
 	case "trace":
 		return o.trace()
 	case "events", "logs":
+		if o.agui {
+			return o.followRun()
+		}
 		return o.logs()
 	case "list", "history", "actor", "role", "identity", "network", "process":
 		return o.show()

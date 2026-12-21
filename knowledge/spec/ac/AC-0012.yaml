@@ -1,0 +1,13 @@
+id: AC-0012
+story: teams
+born: 42
+superseded_by: AC-0013
+title: Start each run on the Actor's own notes
+touches:
+  - Manager.run
+checked_by: test
+tests:
+  - tests/notes_test.go
+given: The builder Actor's private connection saves its shell workspace and has no save yet.
+when: The application runs a task. After a save with MEMORY.md holding one line of notes, it runs a task and a two-turn session. The operator turns saving off and it runs one more task.
+then: The first task's memory is empty. The next task and both turns get the notes as memory and in no prompt, and no record, event, trace, log or stat holds them. The last envelope has no memory field.

@@ -73,7 +73,7 @@ func (s *State) changeNeed(m Mark, in Input) (Mark, error) {
 			}
 			count++
 			// Operator submissions are identified by ID, never merged by text.
-			if n.Submission == "" && n.To == m.To && n.Actor == m.Actor && n.RunnerID == m.RunnerID && n.Scope == m.Scope && n.Text == *in.Need && n.GoalID == m.GoalID && n.GoalRevision == m.GoalRevision {
+			if n.Submission == "" && n.To == m.To && n.Actor == m.Actor && n.InstanceID == m.InstanceID && n.Scope == m.Scope && n.Text == *in.Need && n.GoalID == m.GoalID && n.GoalRevision == m.GoalRevision {
 				return n, nil
 			}
 		}
@@ -117,7 +117,7 @@ func (s *State) changeNeed(m Mark, in Input) (Mark, error) {
 			if a.Kind != "answer" || a.NeedID != id {
 				continue
 			}
-			if a.Actor == m.Actor && a.RunnerID == m.RunnerID && a.Text == in.Answer.Text {
+			if a.Actor == m.Actor && a.InstanceID == m.InstanceID && a.Text == in.Answer.Text {
 				return a, nil
 			}
 			count++
@@ -134,7 +134,7 @@ func (s *State) changeNeed(m Mark, in Input) (Mark, error) {
 			g.archive(m)
 		}
 	} else {
-		if m.Actor != operator && (m.Actor != question.Actor || m.RunnerID != question.RunnerID) {
+		if m.Actor != operator && (m.Actor != question.Actor || m.InstanceID != question.InstanceID) {
 			return Mark{}, errors.New("not_requester")
 		}
 		// Archive into ordinary rolling notes without replaying old events.

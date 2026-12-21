@@ -227,6 +227,7 @@ func toolFreeRole(t *testing.T, driver, model, client, profile, role string) *ce
 			t.Fatal(err)
 		}
 	}
+	provider, _, _ := strings.Cut(model, "/")
 	write(filepath.Join(dir, "Agentfile"), fmt.Sprintf("version: 1\ndriver: %s\nmodel: %s\n", driver, model))
 	team := filepath.Join(dir, "compose.yaml")
 	write(team, fmt.Sprintf(`version: 1
@@ -247,17 +248,16 @@ actors: {partner: {identity: trial, role: partner, agentfile: Agentfile, connect
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(filepath.Join(p.Dir, "connections.yaml"), fmt.Sprintf(`version: 1
+	write(filepath.Join(p.Dir, "connections.yaml"), fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: %s, driver: %s, executable: %q, config_dir: %q}
 connections:
   trial:
     actor: partner
-    driver: %s
     identity: trial
     role: partner
-    model: %s
-    executable: %q
-    config_dir: %q
-`, driver, model, client, profile))
+    accounts: [main]
+`, provider, driver, client, profile))
 	c := &center{options: o}
 	t.Cleanup(c.closeChats)
 	c.refresh()

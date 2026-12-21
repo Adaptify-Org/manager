@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -138,4 +139,55 @@ func TestProcessAcrossProjects(t *testing.T) {
 	contains(t, line(), id, "stopped")
 	closeFeed()
 	contains(t, s.run("events", "--process", id, "--json"), "stopped", `"project":"red"`)
+}
+
+// The AG-UI stream of a request: a follower started before the task and
+// one started after it write the same lines, a Process without a record
+// still starts and finishes, and a record kept under the project home for
+// that Process adds its commands, with their text only on request.
+// Verifies: S2.6.1.
+func TestAGUIEvents(t *testing.T) {
+	s := newSandbox(t)
+	s.run("compose", "apply")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var before strings.Builder
+	follower := s.command(ctx, "events", "--request-id", "agui", "--ag-ui")
+	follower.Stdout = &before
+	if err := follower.Start(); err != nil {
+		t.Fatal(err)
+	}
+	res := s.task("alice-dev", `{"version":1,"request_id":"agui","input":{"text":"secret"}}`, true)
+	if err := follower.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	after := s.run("events", "--request-id", "agui", "--ag-ui", "--commands")
+	lines := strings.Split(after, "\n")
+	if strings.TrimSpace(before.String()) != after || len(lines) != 2 || strings.Contains(after, "secret") ||
+		!strings.HasPrefix(lines[0], `{"type":"RUN_STARTED","timestamp":`) || !strings.Contains(lines[0], `"runId":"agui","metadata":{"actor":"alice-dev","process":"`+res.ProcessID+`"`) ||
+		!strings.Contains(lines[1], `"outcome":{"type":"success"},"metadata":{"status":"succeeded"}}`) {
+		t.Fatalf("before\n%s\nafter\n%s", before.String(), after)
+	}
+	var started time.Time
+	for _, p := range s.registry().Processes {
+		if p.ID == res.ProcessID {
+			started = p.Started
+		}
+	}
+	dir := filepath.Join(filepath.Dir(s.run("connection", "path")), "workspaces", "fixture.record")
+	body := "=== command %s 9 bytes\nls secret\n=== result %[1]s 7 bytes\nexit=0\n\n=== end %[1]s 2 bytes\n{}\n"
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, started.UTC().Format("20060102T150405.000Z")+"-"+res.ProcessID+".txt"), fmt.Sprintf(body, started.UTC().Format("2006-01-02T15:04:05.000Z")))
+	plain, commands := s.run("events", "--request-id", "agui", "--ag-ui"), s.run("events", "--request-id", "agui", "--ag-ui", "--commands")
+	if strings.Count(plain, "\n") != 4 || strings.Contains(plain, "secret") || strings.Count(commands, "\n") != 5 ||
+		!strings.Contains(commands, `"delta":"{\"command\":\"ls secret\"}"`) || !strings.Contains(plain, `"content":"{\"exit\":0,\"duration_ms\":0,\"output_bytes\":0}"`) {
+		t.Fatalf("%s\n%s", plain, commands)
+	}
+	for _, args := range [][]string{{"--ag-ui"}, {"--request-id", "agui", "--commands"}, {"--request-id", "bad id", "--ag-ui"}} {
+		if s.command(ctx, append([]string{"events"}, args...)...).Run() == nil || ctx.Err() != nil {
+			t.Fatal("accepted", args)
+		}
+	}
 }

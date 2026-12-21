@@ -1,0 +1,38 @@
+# Checks
+
+- F2.17 Validation, Tuan, 2026-12-14: met: confirmed the new wording (op:11661).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F1.10 Validation, Tuan, 2026-12-15: met: confirmed that an Actor with several accounts never stays online (op:11703), and that an account is a provider with its signed-in identity while a connection lists accounts and names no model (op:11811, op:11813).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F1.20 Validation, Tuan, 2026-12-15: met: confirmed that the model and account no longer choose the saved workspace (op:11710), and that a read folder is not part of what identifies a workspace (op:11778).
+  - Characteristic: S3.95.8
+  - Judge: person
+- S1.20.3 Validation, Tuan, 2026-12-15: met: confirmed several accounts on one Actor (op:11703), a model chosen freely per task (op:11811), and with two accounts of one provider the task naming one or else the first listed (op:11813).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F1.9 Validation, Tuan, 2026-12-15: met: confirmed the Claude CLI as an engine for an anthropic/ Actor (op:11712).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F2.8 Validation, Tuan, 2026-12-15: met: confirmed usage grouped by account and model (op:11720).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F1.22 Validation, Tuan, 2026-12-15: met: confirmed the meter line counting as served result bytes (op:11720).
+  - Characteristic: S3.95.8
+  - Judge: person
+- F1.21 Validation, Tuan, 2026-12-15: met: confirmed long development output answered with its start, end, sizes and a readable file, notes at `$HOME/MEMORY.md` shown at each start, and the short `TMPDIR` link (op:11778).
+  - Characteristic: S3.95.8
+  - Judge: person
+- S1.21.1 Validation, Tuan, 2026-12-15: met: confirmed that a session turn captures changes like a one-shot task and never reviews (op:11778).
+  - Characteristic: S3.95.8
+  - Judge: person
+- S1.21.2 Validation, Tuan, 2026-12-15: met: confirmed that `manager candidate` hands over only a candidate that a succeeded review recorded (op:11778).
+  - Characteristic: S3.95.8
+  - Judge: person
+- S1.21.3 Validation, Tuan, 2026-12-15: met: confirmed read folders named in the grant, read-only, kept out of capture and checks, with a missing folder refusing the command (op:11778).
+  - Characteristic: S3.95.8
+  - Judge: person
+- S1.9.2 Validation, Tuan, 2026-12-15: met: confirmed that a claude account may hold a shell, terminals and development checkouts and that the Actor keeps one workspace across accounts (op:11778).
+  - Characteristic: S3.95.8
+  - Judge: person

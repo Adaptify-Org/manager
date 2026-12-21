@@ -31,7 +31,7 @@ func saveBoard(t *testing.T, s *State) string {
 
 func TestReviseGoal(t *testing.T) {
 	s := &State{Claims: []Mark{
-		{Kind: "claim", Scope: ".", Actor: "wide", ProcessID: "one", RunnerID: "r"},
+		{Kind: "claim", Scope: ".", Actor: "wide", ProcessID: "one", InstanceID: "r"},
 		{Kind: "claim", Scope: "api", Actor: "narrow", ProcessID: "two"},
 	}}
 	g0, err := s.Publish("two", Input{Goal: &Proposal{Text: "Fix retries"}})
@@ -126,7 +126,7 @@ func TestReviseGoalBounded(t *testing.T) {
 
 func TestRevisionNeeds(t *testing.T) {
 	s := &State{Claims: []Mark{
-		{Kind: "claim", Scope: ".", Actor: "wide", ProcessID: "one", RunnerID: "r"},
+		{Kind: "claim", Scope: ".", Actor: "wide", ProcessID: "one", InstanceID: "r"},
 		{Kind: "claim", Scope: "api", Actor: "narrow", ProcessID: "two"},
 		{Kind: "claim", Scope: "api", Actor: "helper", ProcessID: "three"},
 	}}

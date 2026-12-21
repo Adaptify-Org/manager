@@ -63,8 +63,8 @@ func (m messenger) file(r *Registry, path string, inspect bool) *fileAccess {
 		if inspect && !v.Covers(relative) || !inspect && !v.Allows(relative) {
 			return nil
 		}
-		data, _ := json.Marshal([]any{m.name, p.Definition, p.Access, p.Brief, p.Project, source, target, v})
-		return &fileAccess{p, v.Storage, source, target, relative, p.bindRunner(fmt.Sprintf("%x", sha256.Sum256(data))), mounts, attached}
+		data, _ := json.Marshal([]any{m.name, p.Definition.Bound(), p.Access, p.Brief, p.Project, source, target, v})
+		return &fileAccess{p, v.Storage, source, target, relative, p.bindInstance(fmt.Sprintf("%x", sha256.Sum256(data))), mounts, attached}
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func (m messenger) resolve(r *Registry, q *Permission) *Process {
 		p, binding = m.resolveTerminal(r, q)
 	case "manager.send":
 		p = m.mayRequest(r, q.Target)
-		binding = p.bindRunner(r.binding(m.name, q.Target))
+		binding = p.bindInstance(r.binding(m.name, q.Target))
 	case "manager.read", "manager.workspace", "manager.mount":
 		inspect := q.Tool == "manager.workspace" || q.Tool == "manager.mount" && q.Reason == "inspect"
 		file := m.file(r, q.Target, inspect)
@@ -105,11 +105,11 @@ func (m messenger) resolve(r *Registry, q *Permission) *Process {
 	default:
 		return nil
 	}
-	if p == nil || q.ID != "" && (q.Actor != m.name || q.Binding != binding || q.RunnerID != p.RunnerID) {
+	if p == nil || q.ID != "" && (q.Actor != m.name || q.Binding != binding || q.InstanceID != p.InstanceID) {
 		return nil
 	}
 	q.Binding = binding
-	q.RunnerID = p.RunnerID
+	q.InstanceID = p.InstanceID
 	return p
 }
 
@@ -144,12 +144,12 @@ func (m messenger) approveMount(r *Registry, q *Permission, decision, confirm st
 // Read waits for a decision, then rechecks the exact attachment under the
 // registry lock. Only a successful reservation can open the approved file.
 // Satisfies: F1.17.
-func (m messenger) Read(ctx context.Context, path string) (string, error) {
-	if ctx.Err() != nil || !volume.ValidPath(path) {
+func (m messenger) Read(ctx context.Context, path string, offset int64) (string, error) {
+	if ctx.Err() != nil || !volume.ValidPath(path) || offset < 0 {
 		return "", unavailable
 	}
 	return m.useVolume(ctx, Permission{Tool: "manager.read", Target: path, Reason: "read"}, func(file *fileAccess) (string, error) {
-		return file.storage.Read(file.relative)
+		return file.storage.Read(file.relative, offset, m.output)
 	})
 }
 

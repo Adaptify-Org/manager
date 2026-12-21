@@ -20,9 +20,11 @@ func controlHost(t *testing.T, s sandbox) {
 	body := strings.Replace(chatCLI, "input=$(cat)", `input=$(cat)
 case "$input" in *hold-secret*) exec sleep 15;; esac`, 1)
 	exe := script(t, dir, "docker-agent", body)
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q}
+  approved: {actor: chat, identity: app, role: chat, accounts: [main]}
 `, exe, dir))
 	write(t, filepath.Join(s.dir, "compose.yaml"), `version: 1
 identities: {app: {}}
@@ -41,12 +43,6 @@ actors:
 func TestProcessAPI(t *testing.T) {
 	s := newSandbox(t)
 	controlHost(t, s)
-	path := s.run("connection", "path")
-	base, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, path, strings.Replace(string(base), "config_dir:", "engines: {codex: {model: openai/gpt-5, share_runner_access: true}}, config_dir:", 1))
 	contains(t, s.run("inspect", "chat", "--json"), `"supports_process_api": true`)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -133,10 +129,17 @@ func TestProcessAPI(t *testing.T) {
 	in["workspace_id"] = "invalid"
 	contains(t, call(cs, "run", in, ""), "invalid_request")
 	delete(in, "workspace_id")
-	in["engine"] = "claude"
-	contains(t, call(cs, "run", in, ""), "engine_unavailable")
+	// The tool's own schema refuses the old engine field, as any unknown
+	// field, before Manager reads the request.
 	in["engine"] = "codex"
-	contains(t, call(cs, "run", in, "two"), "secret-response", "succeeded", "codex")
+	if got := call(cs, "run", in, ""); got != "refused" {
+		t.Fatal("the old engine field was accepted", got)
+	}
+	delete(in, "engine")
+	in["model"] = "anthropic/claude-test"
+	contains(t, call(cs, "run", in, ""), "model_unavailable", "no_account")
+	in["model"], in["account"] = "openai/gpt-5", "main"
+	contains(t, call(cs, "run", in, "two"), "secret-response", "succeeded", "main", "openai/gpt-5")
 	next("two", "start", 1)
 	contains(t, next("two", "succeeded", 2), `"tokens":65`)
 	info = call(cs, "inspect", map[string]string{"request_id": "quick"}, "")

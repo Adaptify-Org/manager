@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"manager/internal/board"
 )
@@ -35,7 +36,7 @@ func (p *mapProvider) Board(in board.Input) (string, error) {
 	}
 	return `{"notes":[{"text":"peer lead"}]}`, nil
 }
-func (p *mapProvider) Shell(ctx context.Context, script string) (string, error) {
+func (p *mapProvider) Shell(ctx context.Context, script string, _ time.Duration) (string, error) {
 	p.calls++
 	if p.dir == "" {
 		return "exit=1\nprivate diagnostic", nil
@@ -48,7 +49,7 @@ func (p *mapProvider) Shell(ctx context.Context, script string) (string, error) 
 	return "exit=0\n" + string(out), err
 }
 
-// Verifies: S1.21.4.
+// Verifies: S1.21.7.
 func TestScopeMapAccess(t *testing.T) {
 	p := &mapProvider{}
 	grants := []string{"board", "inbox", "shell"}
@@ -90,7 +91,7 @@ func TestScopeMapAccess(t *testing.T) {
 	}
 }
 
-// Verifies: S1.21.4.
+// Verifies: S1.21.7.
 func TestScopeMap(t *testing.T) {
 	p := &mapProvider{dir: t.TempDir()}
 	cmd := exec.Command("git", "init", "--template=", p.dir)
@@ -139,7 +140,7 @@ func TestScopeMap(t *testing.T) {
 	}
 }
 
-// Verifies: S1.21.4.
+// Verifies: S1.21.7.
 func TestKnowledgeSignals(t *testing.T) {
 	p := &mapProvider{dir: t.TempDir()}
 	if err := exec.Command("git", "init", "--template=", p.dir).Run(); err != nil {
@@ -166,6 +167,7 @@ func TestKnowledgeSignals(t *testing.T) {
 	write("runtime/handoff.go", `package demo
 // Satisfies: S1.2.3.
 import (
+	"time"
  alias "example.org/lib"
 )
 import "example.org/test"

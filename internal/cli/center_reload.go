@@ -44,7 +44,7 @@ func (c *center) handoff() ([]byte, error) {
 			return nil, errors.New("finish current action")
 		}
 		r, err := runtime.ReadStatus(ch.team.Dir)
-		if err != nil || r.Revision != ch.revision || ch.profile == "" || driver.ResidentBinding(ch.team.Dir, ch.key.actor, r.Actors[ch.key.actor]) != ch.profile {
+		if err != nil || r.Revision != ch.revision || ch.profile == "" || driver.SessionBinding(ch.team.Dir, ch.key.actor, r.Actors[ch.key.actor]) != ch.profile {
 			return nil, errReload
 		}
 		record := reloadChat{

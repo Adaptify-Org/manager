@@ -1,5 +1,5 @@
 // Authorize a single helper for an opted-in capture task.
-// Satisfies: S1.21.3.
+// Satisfies: S1.21.6.
 package runtime
 
 import (
@@ -26,7 +26,7 @@ type branch struct {
 func (h *Host) splitPeer(r *Registry, name, project string, src shell.Config, scope string) (shell.Config, bool) {
 	peer := src.Checkout.ReviewPeer
 	a, b := r.AccessFor(name), r.AccessFor(peer)
-	if peer == "" || peer == name || !r.Actors[peer].RunnerInstances || !shared(a, b) ||
+	if peer == "" || peer == name || !r.Actors[peer].Instances || !shared(a, b) ||
 		!slices.Contains(a.MCP["manager"], "split") || !slices.Contains(b.MCP["manager"], "split") {
 		return shell.Config{}, false
 	}
@@ -41,7 +41,7 @@ func (b *branch) current(r *Registry) *Process {
 		return nil
 	}
 	src, ok := p.shellBinding(m.host.home)
-	if !ok || src != m.binding {
+	if !ok || !src.Equal(m.binding) {
 		return nil
 	}
 	return p
@@ -89,7 +89,7 @@ func (b *branch) run(ctx context.Context, h *Host, name, id string, run func() (
 	if err != nil {
 		return nil, err
 	}
-	if end, ok := current(true); !ok || end != dst {
+	if end, ok := current(true); !ok || !end.Equal(dst) {
 		return nil, handoffUnavailable
 	}
 	b.patch, err = dst.Contribution(ctx, b.start)
@@ -101,7 +101,7 @@ func (b *branch) run(ctx context.Context, h *Host, name, id string, run func() (
 
 // Split starts one shell-only helper and returns to this same provider turn.
 // The parent, not the runtime, decides whether to use the contribution.
-// Satisfies: S1.21.3.
+// Satisfies: S1.21.6.
 func (m messenger) Split(ctx context.Context, goal string) (string, error) {
 	if m.scratch == nil || m.review || len(goal) > 4096 || strings.TrimSpace(goal) == "" {
 		return "", unavailable

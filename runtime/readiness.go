@@ -11,9 +11,10 @@ import (
 // neither reserve a task slot nor establish remaining subscription quota.
 // Satisfies: F2.14.
 type Readiness struct {
-	State      string `json:"state"`
-	Reason     string `json:"reason,omitempty"`
-	Connection string `json:"connection,omitempty"`
+	State      string        `json:"state"`
+	Reason     string        `json:"reason,omitempty"`
+	Cause      *driver.Cause `json:"cause,omitempty"`
+	Connection string        `json:"connection,omitempty"`
 }
 
 // ReadyLocally checks the saved policy and limits without probing a provider.
@@ -22,8 +23,16 @@ func (r Registry) ReadyLocally(home, name string) bool {
 }
 
 // CheckTask checks the same slot and daily limits as a new task before
-// asking the driver for the approved profile.
+// asking the driver for the approved profile. It checks the account that
+// serves the Actor's own model, as a request that names no model finds it,
+// so one other account signed out never blocks the Actor.
 func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
+	return r.CheckAccount(ctx, home, name, "")
+}
+
+// CheckAccount runs the checks of CheckTask with the login of the named
+// approved account, or of the one that serves the Actor's own model for none.
+func (r Registry) CheckAccount(ctx context.Context, home, name, account string) Readiness {
 	a, ok := r.Actors[name]
 	if !ok {
 		return Readiness{State: "blocked", Reason: "unknown_actor"}
@@ -48,9 +57,9 @@ func (r Registry) CheckTask(ctx context.Context, home, name string) Readiness {
 			return Readiness{State: "blocked", Reason: err.Error()}
 		}
 	}
-	profile, err := driver.Probe(ctx, home, name, a)
+	profile, err := driver.Probe(ctx, home, name, a, account)
 	if err != nil {
-		return Readiness{State: "blocked", Reason: err.Error()}
+		return Readiness{State: "blocked", Reason: err.Error(), Cause: driver.CauseOf(err)}
 	}
 	state := "ready"
 	if a.Agent.Driver == "cortexos" {

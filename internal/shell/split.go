@@ -1,5 +1,5 @@
 // Round-trip a private working tree without applying a helper’s edits.
-// Satisfies: S1.21.3.
+// Satisfies: S1.21.6.
 package shell
 
 import (
@@ -10,16 +10,16 @@ import (
 
 // Split holds the existing session's writer lock across the round trip. The
 // untrusted patch is data in the parent's sandbox, never an implicit edit.
-// Satisfies: S1.21.3.
+// Satisfies: S1.21.6.
 func (s *Session) Split(ctx context.Context, c Config, work func(Change) ([]byte, error)) (string, error) {
 	if !s.mu.TryLock() {
 		return "", busyWorkspace
 	}
 	defer s.mu.Unlock()
-	if s.closed || s.lock == nil || s.config != c || c.Binding() == "" {
+	if s.closed || s.lock == nil || !s.config.Equal(c) || c.Binding() == "" {
 		return "", unavailable
 	}
-	start, err := c.snapshot(ctx, "")
+	start, err := c.export(ctx, "")
 	if err != nil {
 		return "", err
 	}
@@ -49,7 +49,7 @@ func (c Config) Contribution(ctx context.Context, start Change) ([]byte, error) 
 	if !c.review || !gitObject.MatchString(start.tree) {
 		return nil, unavailable
 	}
-	result, err := c.snapshot(ctx, start.tree)
+	result, err := c.export(ctx, start.tree)
 	if err != nil || result.base != start.tree || len(result.patch) > 1<<20 {
 		return nil, unavailable
 	}

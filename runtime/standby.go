@@ -96,7 +96,7 @@ func standbyLimits(r *Registry) error {
 func (h *Host) standbyBind(p *Process, rec *standbyRecord, addr InboxAddress, session string) {
 	p.Partner, p.Stoppable, p.BoardOnly, p.Pairable = true, true, true, false
 	p.SessionID, p.Project, p.WorkspaceScope = session, addr.Project, addr.WorkspaceID.scope()
-	p.RunnerID = (taskRequest{Project: addr.Project, WorkspaceID: addr.WorkspaceID}).runnerID(p.Actor, p.Definition)
+	p.InstanceID = (taskRequest{Project: addr.Project, WorkspaceID: addr.WorkspaceID}).instanceID(p.Actor, p.Definition)
 	p.InboxBinding = h.inboxBinding(p.Actor, p.Definition)
 	p.Listening = &Participation{From: []string{rec.From}, Until: rec.Until, Remaining: 1, After: rec.After, GoalID: rec.GoalID, GoalRevision: rec.GoalRevision}
 }

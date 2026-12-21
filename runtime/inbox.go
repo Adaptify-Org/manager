@@ -18,7 +18,7 @@ import (
 )
 
 // InboxAddress uses the same optional project and opaque workspace as a
-// task. Omitting a workspace never selects a dedicated runner.
+// task. Omitting a workspace never selects a dedicated instance.
 type InboxAddress struct {
 	Project     string      `json:"project,omitempty"`
 	WorkspaceID workspaceID `json:"workspace_id,omitempty"`
@@ -117,7 +117,7 @@ func (b *Inbox) locked(address InboxAddress, fn func(*Registry, mailbox) error) 
 		if r.Revision != b.revision {
 			return errors.New("revision_changed")
 		}
-		if r.Actors[b.name].RunnerInstances && address.WorkspaceID == "" {
+		if r.Actors[b.name].Instances && address.WorkspaceID == "" {
 			return errors.New("workspace_required")
 		}
 		current := b.host.OpenInbox(r, b.name)

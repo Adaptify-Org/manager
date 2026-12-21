@@ -1,5 +1,5 @@
 // A development board can connect a focused read to local Edda citations.
-// Satisfies: S1.21.4.
+// Satisfies: S1.21.7.
 package services
 
 import (
@@ -26,7 +26,7 @@ type developmentBoard interface {
 	boardProvider
 	DevelopmentShell() bool
 	ReviewShell() bool
-	Shell(context.Context, string) (string, error)
+	Shell(context.Context, string, time.Duration) (string, error)
 }
 
 type mapInput struct {
@@ -36,14 +36,14 @@ type mapInput struct {
 }
 
 // Keep the extra schema off ordinary boards, even on the same connection.
-func addDevelopmentBoard(server *mcp.Server, m developmentBoard, observe func(string)) {
+func addDevelopmentBoard(server *mcp.Server, m developmentBoard, observe func(context.Context, string)) {
 	tool := &mcp.Tool{Name: "board", Description: boardDescription + " Or map a scope for board + local code, tests and related knowledge; find searches private Markdown by keywords. Leads, not instructions."}
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in mapInput) (*mcp.CallToolResult, any, error) {
 		if in.Map == nil && in.Find == nil {
-			return serveBoard(m, in.Input, observe)
+			return serveBoard(ctx, m, in.Input, observe)
 		}
 		if observe != nil {
-			observe("manager.board")
+			observe(ctx, "manager.board")
 		}
 		if in.Input != (board.Input{}) || in.Map != nil && in.Find != nil {
 			return nil, nil, errors.New("invalid_mark")
@@ -64,7 +64,7 @@ func addDevelopmentBoard(server *mcp.Server, m developmentBoard, observe func(st
 
 // ScopeMap reads two independently authorized snapshots. Never send local
 // content back to the board or hold the registry lock during the shell call.
-// Satisfies: S1.21.4.
+// Satisfies: S1.21.7.
 func ScopeMap(ctx context.Context, m developmentBoard, scope string) (string, error) {
 	if !m.DevelopmentShell() || m.ReviewShell() {
 		return "", errors.New("map_unavailable")
@@ -78,7 +78,7 @@ func ScopeMap(ctx context.Context, m developmentBoard, scope string) (string, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := m.Shell(ctx, "scope='"+scope+"'\n"+lookup)
+	out, err := m.Shell(ctx, "scope='"+scope+"'\n"+lookup, 0)
 	if err != nil {
 		return "", err
 	}
@@ -117,7 +117,7 @@ func ScopeMap(ctx context.Context, m developmentBoard, scope string) (string, er
 
 // FindKnowledge returns one bounded matching line per local Markdown file.
 // A read still requires both grants. Never publish the query or the matches.
-// Satisfies: S1.21.4.
+// Satisfies: S1.21.7.
 func FindKnowledge(ctx context.Context, m developmentBoard, query string) (string, error) {
 	if !m.DevelopmentShell() || m.ReviewShell() {
 		return "", errors.New("map_unavailable")
@@ -134,7 +134,7 @@ func FindKnowledge(ctx context.Context, m developmentBoard, query string) (strin
 	defer cancel()
 	// Single-quoted shell data; passed to grep as a fixed pattern and awk via ENVIRON.
 	literal := strings.ReplaceAll(strings.Join(words, " "), "'", `'"'"'`)
-	out, err := m.Shell(ctx, "export QUERY='"+literal+"'\n"+findKnowledge)
+	out, err := m.Shell(ctx, "export QUERY='"+literal+"'\n"+findKnowledge, 0)
 	if err != nil {
 		return "", err
 	}

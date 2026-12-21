@@ -3,7 +3,9 @@ package shell
 import (
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -36,6 +38,36 @@ func TestTerminalMemory(t *testing.T) {
 	}
 }
 
+// The container keeps one CPU, 64 processes and 64 MiB of /work unless a
+// grant sets more, up to the host's own CPUs. A grant cannot remove a
+// bound: zero keeps the default and a negative or malformed value fails.
+// Verifies: S1.19.2.
+func TestTerminalLimits(t *testing.T) {
+	key := strings.Repeat("a", 64)
+	limits := func(config Terminal) []string {
+		t.Helper()
+		args, err := (&Session{config: Config{Terminal: config}}).dockerAccess()
+		if !config.Valid() || err != nil {
+			t.Fatal(config, err)
+		}
+		return args
+	}
+	args := limits(Terminal{Workspace: key})
+	if !slices.Contains(args, "--cpus=1") || !slices.Contains(args, "--pids-limit=64") || !strings.Contains(strings.Join(args, " "), "/work:rw,exec,nosuid,nodev,size=64m,") {
+		t.Fatal("wrong defaults", args)
+	}
+	args = limits(Terminal{Workspace: key, CPUs: goruntime.NumCPU(), Processes: 512, Work: "1g"})
+	if !slices.Contains(args, "--cpus="+strconv.Itoa(goruntime.NumCPU())) || !slices.Contains(args, "--pids-limit=512") || !strings.Contains(strings.Join(args, " "), "/work:rw,exec,nosuid,nodev,size=1g,") {
+		t.Fatal("grant not applied", args)
+	}
+	for _, bad := range []Terminal{{CPUs: -1}, {CPUs: goruntime.NumCPU() + 1}, {Processes: -1}, {Work: "0m"}, {Work: "64"}, {Work: "1t"}, {Work: "64m,uid=0"}} {
+		bad.Workspace = key
+		if _, err := (&Session{config: Config{Terminal: bad}}).dockerAccess(); bad.Valid() || err == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+}
+
 // Only a standalone working branch with ordinary metadata can be granted.
 // Verifies: S1.19.2, S1.19.3.
 func TestTerminalBranches(t *testing.T) {
@@ -48,12 +80,19 @@ func TestTerminalBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := Terminal{Root: dir, Workspace: strings.Repeat("a", 64)}
-	for _, branch := range []string{"main", "master", "MaIn", "../outside", "feature/test"} {
+	// A HEAD longer than the granted branch's line is not read.
+	profile.Branch = "feature/test"
+	if os.WriteFile(filepath.Join(git, "HEAD"), []byte("ref: refs/heads/feature/test\n\n"), 0600) != nil || profile.Valid() {
+		t.Fatal("read a HEAD past the branch's line")
+	}
+	// A branch name has no length of Manager's own.
+	long := "feature/" + strings.Repeat("x", 240)
+	for _, branch := range []string{"main", "master", "MaIn", "../outside", "-x", long, "feature/test"} {
 		profile.Branch = branch
 		if err := os.WriteFile(filepath.Join(git, "HEAD"), []byte("ref: refs/heads/"+branch+"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if profile.Valid() != (branch == "feature/test" && os.Geteuid() != 0) {
+		if profile.Valid() != ((branch == "feature/test" || branch == long) && os.Geteuid() != 0) {
 			t.Fatal("unexpected branch result", branch)
 		}
 	}
@@ -63,7 +102,7 @@ func TestTerminalBranches(t *testing.T) {
 	}
 	profile.Workspace = strings.Repeat("A", 64)
 	if profile.Valid() {
-		t.Fatal("invalid runner")
+		t.Fatal("invalid instance")
 	}
 	profile.Workspace = strings.Repeat("a", 64)
 	profile.Root = filepath.Join(t.TempDir(), "alias")

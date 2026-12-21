@@ -1,10 +1,9 @@
-version: 1
+version: 3
+accounts:
+  codex: {provider: openai, driver: codex-cli, executable: /absolute/path/to/codex, config_dir: /absolute/path/to/.codex}
 connections:
   improvement-review:
     actor: improver
     identity: manager
     role: improvement
-    driver: codex-cli
-    model: openai/gpt-6.3-astra
-    executable: /absolute/path/to/codex
-    config_dir: /absolute/path/to/.codex
+    accounts: [codex]

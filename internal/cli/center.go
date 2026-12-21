@@ -205,13 +205,13 @@ func (c *center) actors() ([]centerRow, error) {
 				info += "\n\nWaiting for permission. See manager permissions."
 			}
 			var workProjects []string
-			if canOpen && r.Actors[row.Actor].RunnerInstances {
+			if canOpen && r.Actors[row.Actor].Instances {
 				workProjects = driver.DevelopmentProjects(p.Dir, row.Actor, r.Actors[row.Actor])
 				if len(workProjects) > 0 {
 					info += "\nWork     " + strings.Join(workProjects, ", ")
 				}
 			}
-			rows = append(rows, centerRow{workProjects: workProjects, driver: row.Driver, id: p.ID + "/" + row.Actor, title: row.Actor, meta: p.Display() + " · " + row.Driver, tag: state, body: info, team: p, canOpen: canOpen, revision: r.Revision, canRun: r.Actors[row.Actor].Agent.ModelTask() && !r.Actors[row.Actor].RunnerInstances})
+			rows = append(rows, centerRow{workProjects: workProjects, driver: row.Driver, id: p.ID + "/" + row.Actor, title: row.Actor, meta: p.Display() + " · " + row.Driver, tag: state, body: info, team: p, canOpen: canOpen, revision: r.Revision, canRun: r.Actors[row.Actor].Agent.ModelTask() && !r.Actors[row.Actor].Instances})
 		}
 	}, func(p project.Project, err error) {
 		state := "unreadable"

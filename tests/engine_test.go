@@ -86,9 +86,11 @@ actors:
   chat: {identity: app, role: chat, connection: work, agentfile: Agentfile, networks: [team], limits: {concurrency: 3}}
 `)
 	s.run("compose", "apply")
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  work: {actor: chat, identity: app, role: chat, driver: docker-agent, model: openai/gpt-4o, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list]}, engines: {codex: {model: openai/gpt-4o, share_runner_access: true}}}
+  work: {actor: chat, identity: app, role: chat, accounts: [main], networks: [team], mcp: {manager: [list]}}
 `, exe, dir))
 	got := s.task("chat", `{"version":1,"request_id":"offline","input":{"prompt":"List teammates."}}`, true)
 	if string(got.Result) != `"done"` || calls.Load() != 2 || got.BackendID == "" {
@@ -104,8 +106,8 @@ connections:
 	}
 	for _, id := range []string{"first", "second"} {
 		calls.Store(0)
-		response := s.task("chat", fmt.Sprintf(`{"version":1,"request_id":"%s","engine":"codex","input":{"prompt":"List teammates."}}`, id), true)
-		if response.Engine != "codex" || response.Model != "openai/gpt-4o" {
+		response := s.task("chat", fmt.Sprintf(`{"version":1,"request_id":"%s","model":"openai/gpt-4o","input":{"prompt":"List teammates."}}`, id), true)
+		if response.Account != "main" || response.Model != "openai/gpt-4o" {
 			t.Fatal("wrong model selection", response)
 		}
 		if string(response.Result) != `"done"` || response.BackendID == "" || response.BackendID == got.BackendID || calls.Load() != 2 || s.registry().Live("chat").ID != agent.ID {

@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// The API supports runner isolation even if a particular Actor lacks a shell.
+// The API supports instance isolation even if a particular Actor lacks a shell.
 // An invalid or ambiguous ID must never fall back to the shared workspace.
 // Verifies: S1.20.1.
-func TestRunnerRequest(t *testing.T) {
+func TestInstanceRequest(t *testing.T) {
 	s := newSandbox(t)
 	chatHost(t, s)
 	inspect := s.run("inspect", "chat", "--json")
@@ -31,10 +31,10 @@ func TestRunnerRequest(t *testing.T) {
 	}
 }
 
-// A reconnect cannot switch runners or claim a session that began without
-// a runner ID. Reject a switch even after an unsuccessful provider turn.
+// A reconnect cannot switch instances or claim a session that began without
+// an instance ID. Reject a switch even after an unsuccessful provider turn.
 // Verifies: F1.13, S1.20.1.
-func TestRunnerSession(t *testing.T) {
+func TestInstanceSession(t *testing.T) {
 	s := newSandbox(t)
 	chatHost(t, s)
 	id := s.run("session", "chat", "--detach")

@@ -1,13 +1,13 @@
 id: AC-0009
 story: teams
 born: 37
-title: Approve an additional checkout while the runner works
+title: Approve an additional checkout while the instance works
 touches:
   - Manager.run
 checked_by: test
 tests:
   - tests/terminal_test.go
   - tests/terminal_engine_test.go
-given: The builder runner has a terminal on project red. Its private profile lists sdk with a maximum mode of rw.
-when: The runner requests sdk:ro for a shell command, the operator confirms a saved read-only grant, and the runner later requests sdk:rw.
+given: The builder instance has a terminal on project red. Its private profile lists sdk with a maximum mode of rw.
+when: The instance requests sdk:ro for a shell command, the operator confirms a saved read-only grant, and the instance later requests sdk:rw.
 then: The read runs offline with sdk mounted read-only. The write waits for a new decision and the ordinary terminal never sees sdk.

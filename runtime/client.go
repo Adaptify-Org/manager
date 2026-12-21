@@ -30,7 +30,7 @@ func (h *Host) attach(ctx context.Context, name string) error {
 			mu.Unlock()
 		}
 		m.observe(o)
-	})
+	}, nil)
 	mu.Lock()
 	defer mu.Unlock()
 	saveErr := h.finishClient(name, p.ID, err != nil && ctx.Err() == nil, calls)

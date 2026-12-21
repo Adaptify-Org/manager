@@ -1,0 +1,12 @@
+id: AC-0011
+story: teams
+born: 40
+title: See the task's own meter in each tool result
+touches:
+  - Manager.run
+checked_by: test
+tests:
+  - tests/meter_test.go
+given: The runner Actor runs a task with a two-minute timeout and may call manager.list. Docker Agent has not reported a model call yet.
+when: The model calls list. Docker Agent then reports one model call of 41.5K tokens, 36K cached, a context of 18.2K of 200K and an estimated cost of 0.0412 USD. The model calls list again.
+then: The first result ends with a Manager meter line showing only elapsed time and time left. The second adds 1 model call, context 18.2K of 200K, 41.5K tokens (36K cached) and est $0.0412. Events and history hold neither line.

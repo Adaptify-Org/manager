@@ -9,8 +9,8 @@ import (
 
 // Verifies: S1.7.3.
 func TestReservationLifecycle(t *testing.T) {
-	a := Mark{Kind: "claim", Scope: "src", Actor: "A", ProcessID: "p1", RunnerID: "r1"}
-	b := Mark{Kind: "claim", Scope: ".", Actor: "B", ProcessID: "p2", RunnerID: "r2"}
+	a := Mark{Kind: "claim", Scope: "src", Actor: "A", ProcessID: "p1", InstanceID: "r1"}
+	b := Mark{Kind: "claim", Scope: ".", Actor: "B", ProcessID: "p2", InstanceID: "r2"}
 	s := State{Claims: []Mark{a, b}}
 	parent, child := "src", "src/api"
 

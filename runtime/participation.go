@@ -109,7 +109,7 @@ func (r *Registry) nextWake(p *Process, state *board.State) *Wake {
 	source := func(m board.Mark) *Process {
 		for i := len(r.Processes) - 1; i >= 0; i-- {
 			q := &r.Processes[i]
-			if q.ID == m.ProcessID && q.Actor == m.Actor && q.RunnerID == m.RunnerID && q.Revision == r.Revision && q.Definition.Agent.Driver == "harness" {
+			if q.ID == m.ProcessID && q.Actor == m.Actor && q.InstanceID == m.InstanceID && q.Revision == r.Revision && q.Definition.Agent.Driver == "harness" {
 				return q
 			}
 		}
@@ -140,7 +140,7 @@ func (r *Registry) nextWake(p *Process, state *board.State) *Wake {
 		switch {
 		case n.To == p.Actor && !answered:
 			w.Kind, w.From = "need", n.Actor
-		case author != nil && n.Actor == p.Actor && answered && author.SessionID == p.SessionID && author.RunnerID == p.RunnerID:
+		case author != nil && n.Actor == p.Actor && answered && author.SessionID == p.SessionID && author.InstanceID == p.InstanceID:
 			w.Kind, w.From = "answer", n.To
 		default:
 			continue
@@ -149,7 +149,7 @@ func (r *Registry) nextWake(p *Process, state *board.State) *Wake {
 			continue
 		}
 		consumed := slices.ContainsFunc(r.Processes, func(q Process) bool {
-			return q.Actor == p.Actor && q.RunnerID == p.RunnerID && slices.ContainsFunc(q.Wakes, func(old Wake) bool { return old.NeedID == w.NeedID && old.Kind == w.Kind })
+			return q.Actor == p.Actor && q.InstanceID == p.InstanceID && slices.ContainsFunc(q.Wakes, func(old Wake) bool { return old.NeedID == w.NeedID && old.Kind == w.Kind })
 		})
 		if !consumed {
 			return &w

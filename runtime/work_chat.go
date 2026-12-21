@@ -24,7 +24,7 @@ func (w *workChat) current() (shell.Config, string, error) {
 	var peer string
 	err := b.locked(w.address, func(r *Registry, _ mailbox) error {
 		a := r.Actors[b.name]
-		if !a.RunnerInstances || !slices.Contains(r.AccessFor(b.name).MCP["manager"], "shell") {
+		if !a.Instances || !slices.Contains(r.AccessFor(b.name).MCP["manager"], "shell") {
 			return handoffUnavailable
 		}
 		var ok bool

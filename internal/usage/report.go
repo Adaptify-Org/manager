@@ -10,6 +10,7 @@ import (
 
 	"manager/internal/driver"
 	"manager/internal/project"
+	"manager/internal/services"
 	"manager/runtime"
 )
 
@@ -78,6 +79,7 @@ type Run struct {
 	Context      []Component  `json:"context,omitempty"`
 	ContextTotal *ContextSize `json:"context_total,omitempty"`
 	ElapsedMS    *int64       `json:"elapsed_ms,omitempty"`
+	Deadline     *time.Time   `json:"deadline,omitempty"`
 
 	Project    string        `json:"project"`
 	ProjectID  string        `json:"project_id"`
@@ -88,18 +90,30 @@ type Run struct {
 	Process    string        `json:"process"`
 	ParentID   string        `json:"parent_id,omitempty"`
 	From       string        `json:"from,omitempty"`
+	Thread     string        `json:"thread,omitempty"`
 	RequestID  string        `json:"request_id"`
 	SessionID  string        `json:"session_id,omitempty"`
 	Started    time.Time     `json:"started"`
 	DurationMS *int64        `json:"duration_ms,omitempty"`
 	Status     string        `json:"status"`
 	Failure    string        `json:"failure,omitempty"`
+	Cause      *driver.Cause `json:"cause,omitempty"`
 	Driver     string        `json:"driver"`
-	Engine     string        `json:"engine,omitempty"`
+	Account    string        `json:"account,omitempty"`
 	Model      string        `json:"model,omitempty"`
 	Connection string        `json:"connection,omitempty"`
-	Tokens     *int64        `json:"tokens"`
-	Usage      *driver.Usage `json:"usage,omitempty"`
+	// Checks is what a succeeded review answered for its candidate:
+	// passed or checks_failed after its project's gate, not_run without
+	// one. A send's review that its gate failed keeps it too.
+	Checks string `json:"checks,omitempty"`
+	// Gate is what that gate did: whether it ran, how it ended and the
+	// end of its output, as data.
+	Gate *services.Gate `json:"gate,omitempty"`
+	// Copy is the regular development copy the run's first shell command
+	// kept behind its branch, as the task's result names it.
+	Copy   *services.Copy `json:"copy,omitempty"`
+	Tokens *int64         `json:"tokens"`
+	Usage  *driver.Usage  `json:"usage,omitempty"`
 }
 
 func add[T int64 | float64](sum **T, n *T) {
@@ -127,9 +141,6 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 		s.NoRecord++
 		return
 	}
-	if u.InvalidCounters {
-		s.Invalid++
-	}
 	s.PromptBytes += int64(u.PromptBytes)
 	s.InboxBytes += int64(u.InboxBytes)
 	s.SystemBytes += int64(u.SystemBytes)
@@ -138,10 +149,6 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 	s.HistoryBytes += int64(u.HistoryBytes)
 	if u.Repeated {
 		s.Repeated++
-	}
-	if u.CostUSD != nil {
-		s.CostRuns++
-		add(&s.CostUSD, u.CostUSD)
 	}
 	if u.Tools != nil {
 		s.ToolRuns++
@@ -152,6 +159,18 @@ func (s *Summary) count(p runtime.Process, total *int64) {
 			s.Tools[name] += n
 			s.Calls += n
 		}
+	}
+	// A running task's counts are partial. Totals, averages and peaks wait
+	// for the provider's final counts.
+	if p.Status == "running" || p.Status == "starting" {
+		return
+	}
+	if u.InvalidCounters {
+		s.Invalid++
+	}
+	if u.CostUSD != nil {
+		s.CostRuns++
+		add(&s.CostUSD, u.CostUSD)
 	}
 	if t := u.Tokens; t != nil {
 		s.TokenRuns++
@@ -182,11 +201,15 @@ func describe(project project.Project, p runtime.Process) Run {
 	a := p.Definition
 	run := Run{
 		Project: project.Name, ProjectID: project.ID, Actor: p.Actor, Identity: a.Identity, Role: a.Role,
-		Revision: p.Revision, Process: p.ID, ParentID: p.ParentID, From: p.From, RequestID: p.RequestID,
-		Started: p.Started, Status: p.Status, Failure: p.Failure, Driver: a.Agent.Driver, Model: p.ResolvedModel(), Engine: p.Engine,
-		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage,
+		Revision: p.Revision, Process: p.ID, ParentID: p.ParentID, From: p.From, Thread: p.Thread, RequestID: p.RequestID,
+		Started: p.Started, Status: p.Status, Failure: p.Failure, Cause: p.Cause, Driver: a.Agent.Driver, Model: p.ResolvedModel(), Account: p.Account,
+		Connection: p.Connection, SessionID: p.SessionID, Usage: p.Usage, Deadline: p.Deadline,
 	}
 	run.account()
+	run.Copy = p.Copy
+	if p.Handoff != nil {
+		run.Checks, run.Gate = p.Handoff.Checks, p.Handoff.Gate
+	}
 	if p.Ended != nil && p.Status != "exited" {
 		ms := p.Ended.Sub(p.Started).Milliseconds()
 		run.DurationMS = &ms
@@ -217,6 +240,13 @@ func (r *Report) Include(project project.Project, reg runtime.Registry, since ti
 				group.Actor, group.Group = "", key
 			}
 			r.Actors = append(r.Actors, group)
+		}
+		if u := p.Usage; u != nil && u.Partial && p.Status != "running" && p.Status != "starting" {
+			// A task that ended without its final write left only a running
+			// reading. Its tokens and cost are unknown, not reported.
+			gap := *u
+			gap.Tokens, gap.CostUSD = nil, nil
+			p.Usage = &gap
 		}
 		total := p.Usage.Total()
 		r.Actors[index].count(p, total)

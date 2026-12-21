@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"manager/internal/driver"
 )
 
 const messageTeam = `version: 1
@@ -42,8 +44,9 @@ func messageSetup(s sandbox, compose string) {
 }
 
 // A real stdio client sees the same grants as the CLI. Sharing a network
-// without the Manager service cannot bridge two unrelated teams.
-// Verifies: F1.11, F1.4.
+// without the Manager service cannot bridge two unrelated teams. Neither
+// an attached client nor manager call gets a meter line.
+// Verifies: F1.11, F1.4, F1.22.
 func TestActorMessaging(t *testing.T) {
 	s := newSandbox(t)
 	messageSetup(s, messageTeam)
@@ -83,7 +86,9 @@ func TestActorMessaging(t *testing.T) {
 	for _, name := range []string{"builder", "hidden", "blocked", "observer", "dormant", "unknown"} {
 		call("send", map[string]string{"actor": name, "message": "secret"}, "")
 	}
-	call("send", map[string]string{"actor": "reviewer", "message": strings.Repeat("x", 65537)}, "")
+	// A message has the bound of any request, 1 MiB.
+	call("send", map[string]string{"actor": "reviewer", "message": strings.Repeat("x", 65537)}, strings.Repeat("x", 65537))
+	call("send", map[string]string{"actor": "reviewer", "message": strings.Repeat("x", 1<<20+1)}, "")
 	if got := s.run("call", "builder", "manager.list", "{}"); got != directory {
 		t.Fatal(got)
 	}
@@ -121,9 +126,11 @@ actors:
 case "$config" in *toolsets*) exit 7;; esac
 echo '{"type":"agent_choice","content":"reviewed"}'
 `+engineStop)
-	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 1
+	write(t, s.run("connection", "path"), fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: reviewer, identity: app, role: review, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [send]}}
+  approved: {actor: reviewer, identity: app, role: review, accounts: [main], networks: [team], mcp: {manager: [send]}}
 `, exe, dir))
 	r := s.task("reviewer", `{"version":1,"request_id":"solo","input":{"prompt":"check draft"}}`, true)
 	if string(r.Result) != `"reviewed"` {
@@ -143,9 +150,11 @@ func TestModelMessages(t *testing.T) {
 	dir := t.TempDir()
 	exe := script(t, dir, "docker-agent", messageCLI)
 	path := s.run("connection", "path")
-	host := fmt.Sprintf(`version: 1
+	host := fmt.Sprintf(`version: 3
+accounts:
+  main: {provider: openai, driver: docker-agent, executable: %q, config_dir: %q}
 connections:
-  approved: {actor: reviewer, identity: app, role: review, driver: docker-agent, model: openai/gpt-5, executable: %q, config_dir: %q, networks: [team], mcp: {manager: [list, send]}}
+  approved: {actor: reviewer, identity: app, role: review, accounts: [main], networks: [team], mcp: {manager: [list, send]}}
 `, exe, dir)
 	write(t, path, strings.Replace(host, "networks: [team]", "networks: [other]", 1))
 	if got := s.run("call", "builder", "manager.list", "{}"); got != "[]" {
@@ -171,17 +180,22 @@ connections:
 	contains(t, s.run("logs", "reviewer"), "from=builder", "parent="+p.ParentID)
 	contains(t, s.run("trace", p.RequestID), "builder", "└── reviewer", "1 delegated", p.ParentID)
 	contains(t, s.run("stats", "--by", "workflow"), "builder", "WORKFLOW")
-	run := func(id, code string) {
+	run := func(id, code string) *driver.Cause {
 		r := s.task("reviewer", fmt.Sprintf(`{"version":1,"request_id":%q,"input":{"prompt":%q}}`, id, id), code == "")
 		if r.Error != code || code == "" && string(r.Result) != `"secret answer"` {
 			t.Fatal(r)
 		}
+		return r.Cause
 	}
 	run("allowed", "")
 	run("wrong-server", "unexpected_tool")
 	run("wrong-tool", "unexpected_tool")
 	run("unfinished", "invalid_response")
-	run("rejected", "tool_failed")
+	// A failure the engine reports for a call Manager's tool server never
+	// failed has no word of Manager's own.
+	if c := run("rejected", "tool_failed"); c == nil || *c != (driver.Cause{Reason: "unreported", Tool: "manager.list"}) {
+		t.Fatal(c)
+	}
 	contains(t, s.run("stats", "reviewer"), "from=builder", "parent="+p.ParentID, "manager.list=3")
 	if got := s.run("stats", "--json"); strings.Contains(got, "secret") || strings.Contains(got, "manager.other") {
 		t.Fatal("unexpected tool name or content in usage")

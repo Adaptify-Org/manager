@@ -86,7 +86,7 @@ func (seen eventCursor) next(p *runtime.Process, permissionTargets bool) []event
 		return nil
 	}
 	var events []event
-	e := event{At: p.Started, Actor: p.Actor, ID: p.ID, Action: "start", RequestID: p.RequestID, RunnerID: p.RunnerID}
+	e := event{At: p.Started, Actor: p.Actor, ID: p.ID, Action: "start", RequestID: p.RequestID, InstanceID: p.InstanceID, Account: p.Account, Model: p.Model}
 	if seen[p.ID] == 0 {
 		e.From, e.ParentID = p.From, p.ParentID
 		events = append(events, e)
@@ -121,9 +121,11 @@ func (seen eventCursor) next(p *runtime.Process, permissionTargets bool) []event
 	}
 	if p.Ended != nil {
 		e.At, e.Action, e.From, e.ParentID = *p.Ended, p.Status, "", ""
-		e.Tokens, e.Failure = p.Usage.Total(), p.Failure
-		if p.Usage != nil {
-			e.CostUSD = p.Usage.CostUSD
+		e.Failure, e.Cause = p.Failure, p.Cause
+		// A running reading left by a task that never wrote its final
+		// counts is no measurement of the task.
+		if p.Usage != nil && !p.Usage.Partial {
+			e.Tokens, e.CostUSD = p.Usage.Total(), p.Usage.CostUSD
 		}
 		events = append(events, e)
 		seen[p.ID+"/end"] = 1

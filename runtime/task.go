@@ -17,9 +17,12 @@ import (
 
 	"manager/agent"
 	"manager/internal/driver"
+	"manager/internal/services"
 	"manager/internal/volume"
 )
 
+// A request ID is the application's key for a retry; 128 characters hold
+// a UUID or any composite key.
 var requestID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var workspacePattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
@@ -27,7 +30,7 @@ var workspacePattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 func ValidRequestID(id string) bool { return requestID.MatchString(id) }
 
 // Only absence selects the shared workspace. Explicit null, an empty
-// string or a duplicate key must never silently select another runner.
+// string or a duplicate key must never silently select another instance.
 type workspaceID string
 
 func (id *workspaceID) UnmarshalJSON(data []byte) error {
@@ -39,15 +42,43 @@ func (id *workspaceID) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Only an omitted selector may use the registered default implicitly.
-type engineName string
+// Only an omitted model uses the Actor's own model implicitly. The Actor's
+// private connection decides which well-formed model has an account.
+type modelName string
 
-func (e *engineName) UnmarshalJSON(data []byte) error {
+func (m *modelName) UnmarshalJSON(data []byte) error {
 	var value string
-	if *e != "" || json.Unmarshal(data, &value) != nil || value != "codex" && value != "claude" && !driver.NativeSelector(value) {
-		return errors.New("invalid engine")
+	if *m != "" || json.Unmarshal(data, &value) != nil || !agent.ValidModel(value) {
+		return errors.New("invalid model")
 	}
-	*e = engineName(value)
+	*m = modelName(value)
+	return nil
+}
+
+// Only an omitted account lets the operator's order choose. The private
+// connection decides which well-formed names it approves.
+type accountName string
+
+func (n *accountName) UnmarshalJSON(data []byte) error {
+	var value string
+	if *n != "" || json.Unmarshal(data, &value) != nil || !driver.ValidName(value) {
+		return errors.New("invalid account")
+	}
+	*n = accountName(value)
+	return nil
+}
+
+// Only "none" is a word for checks: it asks a review for its candidate
+// without the project's gate. Absence runs the gate where the operator
+// granted one.
+type checksWord string
+
+func (w *checksWord) UnmarshalJSON(data []byte) error {
+	var value string
+	if *w != "" || json.Unmarshal(data, &value) != nil || value != "none" {
+		return errors.New("invalid checks")
+	}
+	*w = checksWord(value)
 	return nil
 }
 
@@ -55,29 +86,36 @@ func (e *engineName) UnmarshalJSON(data []byte) error {
 // status and safe failure codes are retained after completion.
 // Satisfies: F1.7.
 type TaskResponse struct {
-	Engine    string          `json:"engine,omitempty"`
-	Model     string          `json:"model,omitempty"`
-	Candidate string          `json:"candidate,omitempty"`
-	Checks    string          `json:"checks,omitempty"`
-	ChangeID  string          `json:"change_id,omitempty"`
-	RunnerID  string          `json:"runner_id,omitempty"`
-	RequestID string          `json:"request_id,omitempty"`
-	ProcessID string          `json:"process_id,omitempty"`
-	BackendID string          `json:"backend_id,omitempty"`
-	Status    string          `json:"status"`
-	Result    json.RawMessage `json:"result,omitempty"`
-	Error     string          `json:"error,omitempty"`
+	Account    string          `json:"account,omitempty"`
+	Model      string          `json:"model,omitempty"`
+	Candidate  string          `json:"candidate,omitempty"`
+	Checks     string          `json:"checks,omitempty"`
+	Gate       *services.Gate  `json:"gate,omitempty"`
+	ChangeID   string          `json:"change_id,omitempty"`
+	InstanceID string          `json:"instance_id,omitempty"`
+	RequestID  string          `json:"request_id,omitempty"`
+	ProcessID  string          `json:"process_id,omitempty"`
+	BackendID  string          `json:"backend_id,omitempty"`
+	Status     string          `json:"status"`
+	Result     json.RawMessage `json:"result,omitempty"`
+	Error      string          `json:"error,omitempty"`
+	Cause      *driver.Cause   `json:"cause,omitempty"`
+	// Copy is present only when the task's first shell command kept its
+	// regular development copy behind the granted branch.
+	Copy *services.Copy `json:"copy,omitempty"`
 }
 
 func (res *TaskResponse) bind(p Process) {
-	res.Engine, res.Model = p.Engine, p.EngineModel
-	res.RunnerID = p.RunnerID
+	res.Account, res.Model, res.Copy = p.Account, p.Model, p.Copy
+	res.InstanceID = p.InstanceID
 	res.ProcessID, res.BackendID, res.Status = p.ID, p.BackendID, p.Status
 }
 
 type taskRequest struct {
-	Engine         engineName  `json:"engine,omitempty"`
+	Model          modelName   `json:"model,omitempty"`
+	Account        accountName `json:"account,omitempty"`
 	VerifyChanges  bool        `json:"verify_changes,omitempty"`
+	Checks         checksWord  `json:"checks,omitempty"`
 	Previous       string      `json:"previous_change,omitempty"`
 	AllowSplit     bool        `json:"allow_split,omitempty"`
 	CaptureChanges bool        `json:"capture_changes,omitempty"`
@@ -90,9 +128,11 @@ type taskRequest struct {
 	started        func(string)
 	expected       *uint64
 	apiBinding     *string
-	Version        int             `json:"version"`
-	RequestID      string          `json:"request_id"`
-	Input          json.RawMessage `json:"input"`
+	// copy addresses a reply of a teammate with a shell: its own instance.
+	copy      *replyCopy
+	Version   int             `json:"version"`
+	RequestID string          `json:"request_id"`
+	Input     json.RawMessage `json:"input"`
 }
 
 // UniqueFields checks the original envelope before Go or the MCP SDK can
@@ -117,7 +157,7 @@ func UniqueFields(data []byte) bool {
 }
 
 func readTask(src io.Reader) (taskRequest, bool) {
-	const limit = 1 << 20
+	const limit = services.RequestLimit
 	data, err := io.ReadAll(io.LimitReader(src, limit+1))
 	var q taskRequest
 	if err != nil || len(data) > limit || !utf8.Valid(data) || !UniqueFields(data) {
@@ -130,8 +170,9 @@ func readTask(src io.Reader) (taskRequest, bool) {
 		Review json.RawMessage `json:"review"`
 	}
 	envelope.taskRequest = &q
+	// checks belongs only to a request that asks for a candidate.
 	if d.Decode(&envelope) != nil || d.Decode(new(any)) != io.EOF || q.Version != 1 || !requestID.MatchString(q.RequestID) ||
-		q.Project != "" && !volume.ValidName(q.Project) || len(q.Input) == 0 || q.Input[0] != '{' {
+		q.Project != "" && !volume.ValidName(q.Project) || len(q.Input) == 0 || q.Input[0] != '{' || q.Checks != "" && !q.VerifyChanges {
 		return q, false
 	}
 	if envelope.Review != nil {
@@ -158,10 +199,17 @@ func (h *Host) CheckConnection(ctx context.Context, name string) error {
 	return driver.Check(ctx, h.home, name, a)
 }
 
-// A runner is a logical address within the current registry. Keep the
-// workspace key out of history and the provider input.
-func (q taskRequest) runnerID(name string, a agent.Actor) string {
-	if (!a.RunnerInstances && a.Agent.Driver != "harness") || q.WorkspaceID == "" {
+// An instance is a logical address within the current registry. Keep the
+// workspace key out of history and the provider input. The hashed label
+// keeps the word runner, as every instance ID stored so far was made
+// with it.
+func (q taskRequest) instanceID(name string, a agent.Actor) string {
+	// A reply's instance follows its sender, project and thread, never a
+	// workspace ID a request chose.
+	if q.copy != nil {
+		return q.copy.instance
+	}
+	if (!a.Instances && a.Agent.Driver != "harness") || q.WorkspaceID == "" {
 		return ""
 	}
 	data, _ := json.Marshal([]string{"manager-runner-v1", name, a.Identity, a.Role, q.Project, string(q.WorkspaceID)})
@@ -169,12 +217,12 @@ func (q taskRequest) runnerID(name string, a agent.Actor) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (res *TaskResponse) admit(r *Registry, name, runner string) (int, bool) {
+func (res *TaskResponse) admit(r *Registry, name, instance string) (int, bool) {
 	for _, p := range r.Processes {
 		if p.RequestID != res.RequestID {
 			continue
 		}
-		if p.Actor != name || p.RunnerID != runner {
+		if p.Actor != name || p.InstanceID != instance {
 			res.Error = "request_conflict"
 		} else {
 			res.bind(p)
@@ -186,10 +234,10 @@ func (res *TaskResponse) admit(r *Registry, name, runner string) (int, bool) {
 		res.Error = "unknown_actor"
 		return 0, false
 	}
-	if runner != "" {
+	if instance != "" {
 		for _, p := range r.Processes {
-			if p.active() && p.RunnerID == runner {
-				res.Error = "runner_busy"
+			if p.active() && p.InstanceID == instance {
+				res.Error = "instance_busy"
 				return 0, false
 			}
 		}
@@ -247,12 +295,19 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.Error = "revision_changed"
 		return res
 	}
-	runner := q.runnerID(name, before.Actors[name])
-	if before.Actors[name].RunnerInstances && runner == "" {
+	host := driver.HostShell(h.home, name, before.Actors[name])
+	if host {
+		if err := q.hostShell(before.Actors[name], from); err != nil {
+			res.refuse(err)
+			return res
+		}
+	}
+	instance := q.instanceID(name, before.Actors[name])
+	if before.Actors[name].Instances && instance == "" {
 		res.Error = "workspace_required"
 		return res
 	}
-	if _, ok := res.admit(&before, name, runner); !ok {
+	if _, ok := res.admit(&before, name, instance); !ok {
 		return res
 	}
 	if from != nil && !from.allowed(&before, name) {
@@ -260,9 +315,9 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		return res
 	}
 	a := before.Actors[name]
-	transfer, ok := h.authorizeHandoff(before, name, q, from)
-	if !ok {
-		res.Error = "handoff_unavailable"
+	transfer, err := h.authorizeHandoff(ctx, before, name, q, from)
+	if err != nil {
+		res.refuse(err)
 		return res
 	}
 	if q.Scope != "" && (from != nil || q.Review != nil || q.Project == "" || q.WorkspaceID == "" || !h.OpenInbox(&before, name).SupportsBoard()) {
@@ -276,10 +331,25 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			return res
 		}
 		stream = &q.session.stream
+		// A development copy's run record replaces the replay of earlier
+		// turns. Decide it as admission wires the record, which refuses the
+		// turn if the two disagree.
+		probe := before.newProcess(name)
+		probe.Project, probe.WorkspaceScope, probe.Handoff = q.Project, q.WorkspaceID.scope(), transfer
+		if host {
+			probe.Operator = q.session.operator
+		}
+		// A native client's shell carries its terminal key before the task
+		// that confirms it exists; admission checks the real one.
+		if bound, ok := driver.Shell(h.home, name, q.Project, q.WorkspaceID.scope(), a); ok {
+			probe.TerminalBinding = bound.TerminalKey
+		}
+		config, ok := probe.shellTool(h.home, before.modelTools(&probe))
+		stream.Recorded = ok && config.Recorded()
 	}
-	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name), string(q.Engine))
+	task, err := driver.Prepare(ctx, h.home, name, a, before.Roles[a.Role].Brief, q.Input, stream, before.Timeout(name), string(q.Model), string(q.Account))
 	if err != nil {
-		res.Error = err.Error()
+		res.refuse(err)
 		return res
 	}
 	shellGranted := from == nil && slices.Contains(before.AccessFor(name).MCP["manager"], "shell")
@@ -288,9 +358,13 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.Error = "terminal_unavailable"
 		return res
 	}
+	if err := task.Ready(ctx); err != nil {
+		res.refuse(err)
+		return res
+	}
 	var lease *os.File
 	err = h.locked(func(r *Registry) error {
-		slot, ok := res.admit(r, name, runner)
+		slot, ok := res.admit(r, name, instance)
 		if !ok {
 			return nil
 		}
@@ -306,21 +380,23 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			res.Error = "message_denied"
 			return nil
 		}
-		if task.Engine != "" && !driver.EnginePermitted(h.home, name, a, task.Engine, task.EngineBinding) {
-			res.Error = "engine_unavailable"
-			return nil
-		}
-		if a.Agent.Driver == "docker-agent" {
-			if err := h.attachAgent(r, name, task); err != nil {
-				res.Error = err.Error()
+		if a.Agent.ModelTask() {
+			if !driver.AccountPermitted(h.home, name, a, task.Account, task.Model(), task.AccountBinding) {
+				res.refuse(driver.Fail("model_unavailable", "no_account"))
 				return nil
+			}
+			// A reply in a copy runs its own engine process, in a group its
+			// sender's second Ctrl-C can find, never an Agent kept online.
+			if q.copy == nil {
+				if err := h.attachAgent(r, name, task); err != nil {
+					res.refuse(err)
+					return nil
+				}
 			}
 		}
 		p := r.newProcess(name)
 		p.TerminalBinding = terminal
-		if task.Engine != "" {
-			p.Engine, p.EngineModel, p.EngineBinding = task.Engine, task.Model(), task.EngineBinding
-		}
+		p.Account, p.Model, p.AccountBinding = task.Account, task.Model(), task.AccountBinding
 		task.ProcessID, p.RequestID = p.ID, q.RequestID
 		if q.branch != nil {
 			current, ok := q.branch.authorize(r, name, q)
@@ -331,7 +407,7 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			p.ParentID = transfer.Source
 		}
 		p.Handoff = transfer
-		p.RunnerID = runner
+		p.InstanceID = instance
 		p.Stoppable = a.Agent.ModelTask()
 		p.Project = q.Project
 		// Volume grants continue to use Project alone.
@@ -349,12 +425,45 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		if q.session != nil {
 			p.SessionID = q.session.id
 		}
+		if host {
+			p.Operator = q.session.operator
+		}
+		// A reply names its sender before its tools are chosen. A teammate
+		// with a shell answers with its own tools but no send, request,
+		// inbox or board; any other answers with none. Its engine and
+		// commands are listed where the sender's second Ctrl-C ends them,
+		// when the sender's tool server lists itself there.
 		if from != nil {
-			p.From, p.ParentID, p.Access = from.name, from.id, agent.Access{}
-			if from.permission != "" {
-				from.recordSend(r)
+			p.From, p.ParentID = from.name, from.id
+			if from.listed {
+				task.Groups = from.groups
 			}
-		} else if tools := r.modelTools(&p); a.Agent.ModelTask() && len(tools) > 0 {
+			if q.copy == nil {
+				p.Access = agent.Access{}
+			} else {
+				p.Thread = q.copy.thread
+			}
+		}
+		var tools []string
+		if (from == nil || q.copy != nil) && a.Agent.ModelTask() {
+			tools = r.modelTools(&p)
+		}
+		// The model starts on the notes in the workspace its shell uses.
+		if config, ok := p.shellTool(h.home, tools); ok {
+			task.Workspace = config
+			task.Record = config.Record(p.ID, p.Started)
+		}
+		// A session turn decided before admission whether a run record
+		// replaces its replay. Refuse it when the record here disagrees, so
+		// no turn runs with neither.
+		if stream != nil && stream.Recorded != task.Record.Kept() {
+			res.Error = "session_connection_changed"
+			return nil
+		}
+		if from != nil && from.permission != "" {
+			from.recordSend(r)
+		}
+		if len(tools) > 0 {
 			if slices.Contains(tools, "inbox") && h.claimInbox(r, &p, task, q.apiBinding) != nil {
 				res.Error = "inbox_unavailable"
 				return nil
@@ -386,20 +495,40 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 	if res.Error != "" {
 		return res
 	}
+	// Until the run ends, a second Ctrl-C finds what its tool server lists.
+	defer h.holdRun(res.ProcessID)()
+	// The task's own process writes the record's opening, request, answer
+	// and end entries; its tool server writes the shell calls.
+	task.Record.Start(task.Account, task.Model())
 	if a.Agent.ModelTask() {
-		var release func()
+		var release, stopMeter func()
 		ctx, release = h.watchStop(ctx, res.ProcessID)
 		defer release()
+		// A reading after the final write finds no running Process.
+		task.Meter, stopMeter = h.meter(name, res.ProcessID)
+		defer stopMeter()
 	}
 	if q.started != nil {
 		q.started(res.ProcessID)
 	}
+	shown := func() {}
 	if stream != nil {
 		stream.Emit("started", res.ProcessID)
+		if task.Record.Kept() {
+			// Each shell call of this run shows as its command, so a
+			// themed session leaves out the shell's tool name.
+			stream.Emit("record", "")
+			shown = follow(task.Record, stream.Emit)
+		}
 	}
-	result, runErr := taskWithHandoff(ctx, h, name, q, &res, func() (json.RawMessage, error) {
-		return task.Run(ctx, lease)
+	// One deadline for the task: a review's gate and staging and the
+	// engine's turn all come out of it, on either route.
+	timed, cancel := task.Start(ctx)
+	defer cancel()
+	result, runErr := taskWithHandoff(timed, h, name, task.Groups, q, &res, func() (json.RawMessage, error) {
+		return task.Run(timed, lease)
 	})
+	shown()
 	err = h.locked(func(r *Registry) error {
 		p := r.live(name, res.ProcessID)
 		if p == nil {
@@ -407,10 +536,16 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		}
 		p.BackendID, p.Connection = task.BackendID, task.Connection
 		if runErr == nil && q.Review != nil && q.source(*r, name) == nil {
-			runErr, result, res.ChangeID = handoffUnavailable, nil, ""
+			runErr, result, res.ChangeID = handoffFailed("changed"), nil, ""
 		}
+		// A send's review whose gate failed, and a review whose gate used
+		// the deadline up, keep what the gate did.
+		gated := errors.Is(runErr, errGateFailed) || errors.Is(runErr, errGateTimeout)
 		if runErr != nil {
-			res.Candidate, res.Checks = "", ""
+			res.Candidate = ""
+			if !gated {
+				res.Checks, res.Gate = "", nil
+			}
 		}
 		mergeObservations(task.Usage, p.Usage)
 		p.Usage = task.Usage
@@ -418,15 +553,23 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		if p.InboxBinding != "" {
 			box = p.mailbox()
 		}
-		if runErr != nil && context.Cause(ctx) == errStopped && runErr.Error() == "interrupted" {
+		if runErr != nil && errors.Is(context.Cause(ctx), errStopped) && runErr.Error() == "interrupted" {
 			p.Failure = "interrupted"
+			// Only the stop its sender's end made lets a reply count the
+			// usage measured until then (Process.cut).
+			p.EndedBySender = p.EndedBySender || context.Cause(ctx) == errSenderEnded
 			p.finish("stopped")
 		} else if runErr != nil {
-			p.Failure = runErr.Error()
+			p.Failure, p.Cause = runErr.Error(), p.cause(runErr)
+			if gated && p.Handoff != nil {
+				p.Handoff.Checks, p.Handoff.Gate = res.Checks, res.Gate
+			}
 			p.finish("failed")
 		} else {
 			if p.Handoff != nil {
-				p.Handoff.ChangeID = res.ChangeID
+				// Only a recorded candidate can be handed over later.
+				p.Handoff.ChangeID, p.Handoff.Candidate, p.Handoff.Checks = res.ChangeID, res.Candidate, res.Checks
+				p.Handoff.Gate = res.Gate
 			}
 			p.finish("succeeded")
 		}
@@ -442,13 +585,48 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 			_ = h.withQueue(r, box, nil)
 		}
 		res.bind(*p)
-		res.Error, res.Result = p.Failure, result
+		res.Error, res.Cause, res.Result = p.Failure, p.Cause, result
 		return nil
 	})
 	if err != nil {
-		res.Status, res.Error = "unknown", "registry_unavailable"
+		res.Status, res.Error, res.Cause = "unknown", "registry_unavailable", nil
 	} else if runErr == nil {
 		task.Remember(result)
 	}
+	if res.Status == "failed" {
+		h.keepEngineWords(res.ProcessID, task.EngineWords())
+	}
+	if res.Status == "succeeded" {
+		task.Record.Answer(result)
+	}
+	var cause json.RawMessage
+	if res.Cause != nil {
+		cause, _ = json.Marshal(res.Cause)
+	}
+	task.Record.End(res.Status, res.Error, cause)
 	return res
+}
+
+// hostShell refuses every way in for an Actor with a host shell but a turn
+// of the operator's own foreground session, before anything starts. The
+// reason names what was refused: message for another Actor's message,
+// board for board work, handoff for a capture, check or review, foreground
+// for any other way in, and instances for an Actor that may run more than
+// one task at once.
+// Satisfies: S1.21.5.
+func (q taskRequest) hostShell(a agent.Actor, from *messenger) error {
+	refuse := func(reason string) error { return driver.Fail("host_shell_refused", reason) }
+	switch {
+	case from != nil:
+		return refuse("message")
+	case q.Scope != "":
+		return refuse("board")
+	case q.CaptureChanges || q.VerifyChanges || q.Review != nil || q.Previous != "":
+		return refuse("handoff")
+	case q.session == nil || q.session.operator == nil:
+		return refuse("foreground")
+	case q.session.instances || a.Capacity() > 1:
+		return refuse("instances")
+	}
+	return nil
 }

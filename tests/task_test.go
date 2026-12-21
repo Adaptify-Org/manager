@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"manager/internal/driver"
 	"manager/runtime"
 )
 
@@ -39,8 +40,16 @@ func (s sandbox) checkPrivate() {
 		if err != nil || !d.Type().IsRegular() {
 			return err
 		}
+		// What an engine said about a failed run stays in its own private
+		// file, which may hold any of it.
+		if strings.HasSuffix(path, ".engine") {
+			if info, err := d.Info(); err != nil || info.Mode().Perm() != 0600 {
+				s.t.Errorf("engine output %s is not private", path)
+			}
+			return nil
+		}
 		b, err := os.ReadFile(path)
-		if bytes.Contains(b, []byte("secret")) || bytes.Contains(b, []byte("private-error")) {
+		if bytes.Contains(b, []byte("secret")) || bytes.Contains(b, []byte("private-error")) || bytes.Contains(b, []byte("engine-words")) {
 			s.t.Errorf("task content leaked to %s", path)
 		}
 		return err
@@ -86,6 +95,13 @@ func TestOneTask(t *testing.T) {
 	s.checkPrivate()
 }
 
+// providerOf is the provider part of a provider/model name, which an
+// account that serves the model declares.
+func providerOf(model string) string {
+	provider, _, _ := strings.Cut(model, "/")
+	return provider
+}
+
 func script(t *testing.T, dir, name, body string) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
@@ -113,11 +129,20 @@ actors:
 	return s.run("connection", "path")
 }
 
+// agentDoctor answers the readiness check as Docker Agent's doctor does.
+// A login folder holding signed-out lacks the provider's credential.
+const agentDoctor = `if test "$1" = doctor; then
+  found=true; test ! -f "$DOCKER_AGENT_DATA_DIR/signed-out" || found=false
+  for team; do :; done
+  printf '{"agent_file":{"ref":"%s","requirements":[{"env_var":"PROVIDER_KEY","required_by":"models","found":%s}]}}\n' "$team" "$found"
+  test "$found" = true; exit
+fi
+`
+
 // A protocol fixture for the standalone Docker Agent binary. Its input
 // checks exercise the actual host binding, flags and private team document.
 const engineStart = `
-if test "$*" = version; then exit 0; fi
-case "$*" in "run --exec --json --session-db :memory: --safety restricted "*"agent.yaml -") ;; *) exit 5;; esac
+` + agentDoctor + `case "$*" in "run --exec --json --session-db :memory: --safety restricted "*"agent.yaml -") ;; *) exit 5;; esac
 case "$*" in *secret*) exit 6;; esac
 test ! -f compose.yaml
 test -n "$DOCKER_AGENT_DATA_DIR"
@@ -133,7 +158,7 @@ echo '{"type":"stream_stopped","reason":"normal","finish_reason":"stop","session
 
 const schemaEngine = `
 if env | grep -E '^(ANTHROPIC_API_KEY|UNRELATED_API_KEY|CORTEXOS_SOCKET)='; then exit 5; fi
-if test "$*" = version; then test -f "$DOCKER_AGENT_DATA_DIR/ready"; exit; fi
+if test "$1" = doctor; then test -f "$DOCKER_AGENT_DATA_DIR/ready"; fi
 ` + engineStart + `
 case "$input" in *"Registered instructions."*"secret-policy"*"schema"*) ;; *) exit 4;; esac
 echo hit >> "$DOCKER_AGENT_DATA_DIR/hits"
@@ -150,16 +175,19 @@ func engineSetup(t *testing.T, s sandbox, timeout int) (string, string, string) 
 	dir := t.TempDir()
 	path := s.register("chat", fmt.Sprintf("docker-agent\nmodel: anthropic/claude-sonnet-4-5\ntimeout_seconds: %d", timeout))
 	exe := script(t, dir, "docker-agent", schemaEngine)
-	host := fmt.Sprintf(`version: 1
+	host := fmt.Sprintf(`version: 3
+accounts:
+  main:
+    provider: anthropic
+    driver: docker-agent
+    executable: %q
+    config_dir: %q
 connections:
   approved:
-    driver: docker-agent
-    model: anthropic/claude-sonnet-4-5
+    accounts: [main]
     actor: chat
     identity: app
     role: chat
-    executable: %q
-    config_dir: %q
 `, exe, dir)
 	return dir, path, host
 }
@@ -175,29 +203,40 @@ func TestEngineConnection(t *testing.T) {
 	s := newSandbox(t)
 	dir, path, host := engineSetup(t, s, 30)
 	body := chatRequest("first", "secret-prompt")
-	for _, test := range []struct{ profile, code string }{
-		{"", "connection_unavailable"},
-		{strings.Replace(host, "identity: app", "identity: other", 1), "connection_denied"},
-		{strings.Replace(host, "actor: chat", "actor: other", 1), "connection_denied"},
-		{strings.Replace(host, "role: chat", "role: other", 1), "connection_denied"},
-		{strings.Replace(host, "driver: docker-agent", "driver: cortexos", 1), "connection_denied"},
-		{host + "    token: secret-value\n", "connection_invalid"},
-		{host, "engine_unavailable"},
+	// A refusal names the rule it broke with a fixed word. A missing
+	// connection and one for another Actor, identity or role answer alike.
+	for _, test := range []struct{ profile, code, reason, account string }{
+		{"", "connection_unavailable", "", ""},
+		{strings.Replace(host, "  approved:", "  renamed:", 1), "connection_denied", "unmatched", ""},
+		{strings.Replace(host, "identity: app", "identity: other", 1), "connection_denied", "unmatched", ""},
+		{strings.Replace(host, "actor: chat", "actor: other", 1), "connection_denied", "unmatched", ""},
+		{strings.Replace(host, "role: chat", "role: other", 1), "connection_denied", "unmatched", ""},
+		{strings.Replace(host, "driver: docker-agent", "driver: cortexos", 1), "connection_denied", "engine", ""},
+		{host + "    token: secret-value\n", "connection_invalid", "format", ""},
+		// A check that cannot answer names the account it was for.
+		{host, "engine_unavailable", "check_failed", "main"},
 	} {
 		if test.profile != "" {
 			write(t, path, test.profile)
 		}
 		contains(t, s.run("ps", "--check", "--json"), test.code)
-		if r := s.task("chat", body, false); r.Error != test.code || r.ProcessID != "" {
-			t.Fatalf("want %s, got %+v", test.code, r)
+		r := s.task("chat", body, false)
+		if r.Error != test.code || r.ProcessID != "" || (r.Cause == nil) != (test.reason == "") || r.Cause != nil && *r.Cause != (driver.Cause{Reason: test.reason, Account: test.account}) {
+			t.Fatalf("want %s %s, got %+v", test.code, test.reason, r)
+		}
+		if test.reason != "" {
+			contains(t, s.run("ps", "--check", "--json"), `"cause": {`, `"reason": "`+test.reason+`"`)
 		}
 	}
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
 	contains(t, s.run("ps", "--check", "--json"), "connection_unsafe")
-	if r := s.task("chat", body, false); r.Error != "connection_unsafe" {
+	if r := s.task("chat", body, false); r.Error != "connection_unsafe" || r.Cause == nil || *r.Cause != (driver.Cause{Reason: "file"}) {
 		t.Fatal(r)
+	}
+	if out, err := s.command(t.Context(), "connection", "check", "chat").CombinedOutput(); err == nil || !strings.Contains(string(out), "connection_unsafe cause=file") {
+		t.Fatal(string(out), err)
 	}
 	if err := os.Chmod(path, 0600); err != nil {
 		t.Fatal(err)
@@ -211,11 +250,17 @@ func TestEngineConnection(t *testing.T) {
 			t.Fatal(command, "started an engine without serve api support")
 		}
 	}
-	if r := s.task("chat", strings.Replace(body, `"prompt"`, `"tools":["shell"],"prompt"`, 1), false); r.Error != "invalid_input" {
-		t.Fatal(r)
-	}
-	if r := s.task("chat", strings.Replace(body, `"type":"object"`, `"$ref":"#"`, 1), false); r.Error != "invalid_schema" {
-		t.Fatal(r)
+	for _, test := range []struct{ request, code, reason string }{
+		{strings.Replace(body, `"prompt"`, `"tools":["shell"],"prompt"`, 1), "invalid_input", "fields"},
+		{strings.Replace(body, `"secret-prompt"`, `" "`, 1), "invalid_input", "prompt"},
+		{strings.Replace(body, `"type":"object"`, `"$ref":"#"`, 1), "invalid_schema", "not_inline"},
+		{strings.Replace(body, `"type":"object"`, `"type":7`, 1), "invalid_schema", "keyword"},
+		{strings.Replace(body, `"type":"object"`, `"title":"`+strings.Repeat("x", 65536)+`"`, 1), "invalid_schema", "too_large"},
+		{strings.Replace(body, `"schema":{"type":"object","properties":{"reply":{"type":"string"}},"required":["reply"]}`, `"schema":[1]`, 1), "invalid_schema", "not_object"},
+	} {
+		if r := s.task("chat", test.request, false); r.Error != test.code || r.Cause == nil || *r.Cause != (driver.Cause{Reason: test.reason}) {
+			t.Fatal(test.reason, r)
+		}
 	}
 	// Each explicit launch records its failure. Rejected tasks must add none.
 	history := s.registry().Processes
@@ -234,9 +279,11 @@ func TestEngineConnection(t *testing.T) {
 	if r := s.task("chat", chatRequest("bad", "bad"), false); r.Error != "invalid_result" {
 		t.Fatal(r)
 	}
-	if r := s.task("chat", chatRequest("fail", "fail"), false); r.Error != "driver_failed" {
+	// The engine's own words stay in the operator's private file.
+	if r := s.task("chat", chatRequest("fail", "fail"), false); r.Error != "driver_failed" || r.Cause == nil || r.Cause.Reason != "no_result" {
 		t.Fatal(r)
 	}
+	contains(t, s.engineOutput("fail"), "secret-private-error")
 	if r := s.task("chat", body, false); r.Error != "duplicate_request" {
 		t.Fatal(r)
 	}
@@ -327,10 +374,9 @@ func TestCortexReview(t *testing.T) {
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
 	reader := script(t, dir, "reader", `printf '{"path":"%s","kind":"answer","content_encoding":"utf-8","content":"secret-review"}' "$1"`)
-	write(t, path, fmt.Sprintf(`version: 1
+	write(t, path, fmt.Sprintf(`version: 3
 connections:
   approved:
-    driver: cortexos
     actor: goldfish
     identity: app
     role: goldfish
@@ -351,7 +397,7 @@ connections:
 	s.checkPrivate()
 }
 
-// Verifies: S1.9.2.
+// Verifies: S1.9.4.
 func TestAgentWorkflow(t *testing.T) {
 	s := newSandbox(t)
 	dir, path, host := engineSetup(t, s, 30)

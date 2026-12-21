@@ -1,6 +1,7 @@
 id: AC-0008
 story: teams
 born: 35
+superseded_by: AC-0017
 title: Change models on the same runner between two tasks
 touches:
   - Manager.run

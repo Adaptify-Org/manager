@@ -5,7 +5,7 @@ Related: runtime/split.go
 On a small scope-matching fix, **working alone was enough**. When offered
 `split`, the parent chose not to call it. Requiring a helper produced more
 regression cases but did not change the result of the independent checks.
-For S1.21.3, the extra turn bought more regression cases, not a better score on this task.
+For S1.21.6, the extra turn bought more regression cases, not a better score on this task.
 Keep the [split tool opt-in](../../../README.md#let-a-native-runner-ask-for-a-contribution).
 
 ## Live pilot, 16 December 2026
