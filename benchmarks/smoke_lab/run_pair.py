@@ -24,14 +24,23 @@ ARMS = {"solo": "smoke_lab.agent:Solo", "goldfish": "smoke_lab.agent:Goldfish"}
 DATA = run.DATA["terminal-bench-2.1"]
 NAMES = ["configure-git-webserver", "portfolio-optimization", "rstan-to-pystan"]
 COMMIT = "d49e28f1e4ddd13d289e85a5f312a66750951932"
+# About one hour each at concurrency one. Chosen on 20 December 2026 from published
+# GLM low trials of other harnesses (40-70% pass, short); never run with Manager before.
+BATCHES = {
+    "1": ["pypi-server", "kv-store-grpc", "cancel-async-tasks"],
+    "2": ["headless-terminal", "sparql-university"],
+    "3": ["pytorch-model-cli", "torch-tensor-parallelism"],
+    "4": ["overfull-hbox", "dna-insert"],
+    "5": ["financial-document-processor", "gcode-to-text"],
+}
 
 
-def config(name, tasks, check, arch):
+def config(name, tasks, check, arch, attempts=3):
     return JobConfig(
         job_name=name,
         jobs_dir=run.ROOT / "results",
         tasks=tasks,
-        n_attempts=1 if check else 3,
+        n_attempts=1 if check else attempts,
         n_concurrent_trials=1,
         agents=[
             {
@@ -119,7 +128,35 @@ def report(out, plan):
         raise SystemExit("Fixture failed")
 
 
-async def launch(check, work):
+def pool():
+    """Sum completed batch jobs. Arms are paired within a job, not across builds."""
+    rows, builds, skipped = [], set(), []
+    for path in sorted((run.ROOT / "results").glob("*-goldfish-batch/plan.json")):
+        plan = json.loads(path.read_text())
+        file = path.with_name("comparison.json")
+        if plan["mock"] or plan["brief"] != BRIEF or plan["model"] != run.MODEL:
+            continue
+        job = json.loads(file.read_text()) if file.exists() else []
+        if len(job) != len(plan["tasks"]) * 2 * plan["attempts"] or any(
+            r["reward"] is None for r in job
+        ):
+            skipped.append(path.parent.name)
+            continue
+        rows += job
+        builds.add(plan["build"][:16])
+    tasks = sorted({r["task"] for r in rows})
+
+    def score(arm, task=None):
+        group = [r for r in rows if r["arm"] == arm and task in (None, r["task"])]
+        return f"{sum(r['reward'] >= 1 for r in group)}/{len(group)}"
+
+    for task in [*tasks, None]:
+        print(f"{task or 'TOTAL':32s}", *(f"{arm} {score(arm, task):7s}" for arm in ARMS))
+    print(len(builds), "Manager build(s) ·", "incomplete jobs left out:", skipped or "none")
+    return rows
+
+
+async def launch(check, work, names=None, attempts=3):
     key = os.environ.pop("HLB_TOKEN", None)
     os.environ["HARBOR_TELEMETRY"] = "0"
     run.docker()
@@ -136,7 +173,10 @@ async def launch(check, work):
     )
     if DATA["commit"] != COMMIT or run.stage_tasks("terminal-bench-2.1", "smoke") != NAMES:
         raise SystemExit("Unexpected task revision or roster")
-    names = ["manager-check"] if check else NAMES
+    stage = "goldfish-batch" if names else "goldfish-smoke"
+    names = ["manager-check"] if check else names or NAMES
+    if not check and not set(names) <= set(run.stage_tasks("terminal-bench-2.1", "full")):
+        raise SystemExit("Unknown task. No trials started.")
     tasks = (
         [TaskConfig(path=run.ROOT / "fixture/manager-check")]
         if check
@@ -162,11 +202,11 @@ async def launch(check, work):
         return hashlib.sha256(p.read_bytes()).hexdigest()
 
     name = datetime.now().strftime("%Y%m%d-%H%M%S-%f-") + (
-        "goldfish-check" if check else "goldfish-smoke"
+        "goldfish-check" if check else stage
     )
-    cfg = config(name, tasks, check, arch)
+    cfg = config(name, tasks, check, arch, attempts)
     plan = {
-        "stage": "goldfish-smoke",
+        "stage": stage,
         "benchmark": "goldfish-pair",
         "mock": check,
         "tasks": names,
@@ -196,9 +236,7 @@ async def launch(check, work):
     )
     if not check:
         if not sys.stdin.isatty():
-            raise SystemExit(
-                "Run make bench-goldfish-smoke in Manager's embedded terminal. No trials started."
-            )
+            raise SystemExit("Run this make target in a terminal. No trials started.")
         manager_agent.provider_key = run.prompt_token(key)
         if not manager_agent.provider_key:
             raise SystemExit("Cancelled. No trials started.")
@@ -216,7 +254,16 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--interactive", action="store_true")
+    mode.add_argument("--pool", action="store_true", help="sum completed batch jobs")
+    parser.add_argument("--batch", choices=BATCHES, help="one-hour task batch instead of smoke")
+    parser.add_argument("--attempts", type=int, default=3, choices=range(1, 6))
     args = parser.parse_args()
+    if args.pool:
+        pool()
+        return
+    names = BATCHES[args.batch] if args.batch else None
+    if args.check and names or not names and args.attempts != 3:
+        parser.error("--batch needs --interactive; --attempts needs --batch")
     os.umask(0o077)
     cache = run.ROOT / ".cache"
     cache.mkdir(exist_ok=True)
@@ -227,7 +274,7 @@ def main():
         except BlockingIOError:
             raise SystemExit("Experiment busy; no duplicate launched.") from None
         try:
-            asyncio.run(launch(args.check, Path(tmp).resolve()))
+            asyncio.run(launch(args.check, Path(tmp).resolve(), names, args.attempts))
         finally:
             manager_agent.provider_key = None
             manager_agent.BIN = original

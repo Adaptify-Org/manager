@@ -17,8 +17,12 @@ import (
 
 const defaultShellSeconds = 120
 
-// A model may shorten the host limit, never extend it. Keep tool timeouts
-// distinct from cancellation of the entire turn.
+// A host limit above this applies only on request. An unattended run otherwise
+// loses the whole limit to one stuck foreground command.
+const unrequestedShellSeconds = 300
+
+// A model may request any limit up to the host limit, never beyond it. Keep
+// tool timeouts distinct from cancellation of the entire turn.
 var errToolTimeout = errors.New("shell command timed out")
 
 func (c *conversation) local(ctx context.Context, cwd string, in io.Reader, out io.Writer) error {
@@ -51,7 +55,11 @@ func (c *conversation) local(ctx context.Context, cwd string, in io.Reader, out 
 	if seconds == 0 {
 		seconds = defaultShellSeconds
 	}
-	c.attachShell(dir, "$MANAGER_TRANSCRIPT", fmt.Sprintf("Local Bash as the current user, starting in %q on each call. Real files and network; edits take effect immediately. Commands time out after %d seconds.", cwd, seconds), func(ctx context.Context, script string) (string, error) {
+	limit := fmt.Sprintf("Commands time out after %d seconds.", seconds)
+	if seconds > unrequestedShellSeconds {
+		limit = fmt.Sprintf("Commands time out after %d seconds; a longer one needs timeout_s, up to %d.", unrequestedShellSeconds, seconds)
+	}
+	c.attachShell(dir, "$MANAGER_TRANSCRIPT", fmt.Sprintf("Local Bash as the current user, starting in %q on each call. Real files and network; edits take effect immediately. %s", cwd, limit), func(ctx context.Context, script string) (string, error) {
 		run := func() (string, error) { return runWithLogs(ctx, cwd, transcript, script, seconds, logs) }
 		if c.undo != nil {
 			return c.undo.wrap(cwd, run)
@@ -134,7 +142,9 @@ func runLocalShell(parent context.Context, cwd, transcript, script string, secon
 	cmd.WaitDelay = time.Second
 	var output compactOutput
 	cmd.Stdout, cmd.Stderr = &output, &output
+	before, valid := memoryKills()
 	err := cmd.Run()
+	after, known := memoryKills()
 	// Only a directly observed process event can add a diagnostic. In particular,
 	// timeout cancellation also sends SIGKILL; report the deadline instead.
 	obs, _ := parent.Value(shellObservationKey{}).(*shellObservation)
@@ -168,5 +178,5 @@ func runLocalShell(parent context.Context, cwd, transcript, script string, secon
 		}
 		result += waitDelayMarker
 	}
-	return result, nil
+	return result + memoryNotice(before, valid, after, known), nil
 }
