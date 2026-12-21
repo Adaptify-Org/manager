@@ -42,6 +42,32 @@ func TestGatewaySignInFailure(t *testing.T) {
 	}
 }
 
+// Verifies: S2.7.6. A provider that hangs up without an HTTP status is named
+// as that kind of connection failure, without its address.
+func TestConnectionFailureNamesItsKind(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("MANAGER_HOME", filepath.Join(t.TempDir(), "state"))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			io.WriteString(w, `{"data":[{"id":"fixture"}]}`)
+			return
+		}
+		io.Copy(io.Discard, r.Body)
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	}))
+	defer server.Close()
+	t.Setenv("MANAGER_BASE_URL", server.URL+"/v1")
+	t.Setenv("MANAGER_API_KEY", "fixture-secret")
+	t.Setenv("MANAGER_MODEL", "fixture")
+	err := Run([]string{"--chat-only", "-p", "test"})
+	if err == nil || !strings.Contains(err.Error(), "provider connection failed · closed without a reply") || strings.Contains(err.Error(), "127.0.0.1") {
+		t.Fatalf("error: %v", err)
+	}
+}
+
 func runnerFixture(t *testing.T) (preferences, func(string) string) {
 	t.Helper()
 	t.Chdir(t.TempDir())

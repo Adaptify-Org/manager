@@ -1126,8 +1126,10 @@ func (a *Agent) gaveUp(last error, local bool) *ModelError {
 			"That address is on this machine: start the server there (a gateway such as LiteLLM, "+
 			"or Ollama), or point api_base at the right port. Not retried for longer, because "+
 			"waiting does not start a server")
+		err.Cause = "nothing is listening at the local address"
 	default:
 		err = NewModelError(0, connectionProblem(last, a.responseStarted))
+		err.Cause = connectionCause(last, a.responseStarted)
 	}
 	err.RetriedS = a.retryWaited
 	a.log("model call failed " + waited + ": " + err.Error())
