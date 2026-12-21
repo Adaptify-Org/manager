@@ -1,0 +1,7 @@
+goal: matched first request; replace, resume and clear OK; older note blocks in history: 1 blank, 2 suggested
+pause: matched first request; replace, resume and clear OK; older note blocks in history: 1 blank, 2 suggested
+correction: matched first request; replace, resume and clear OK; older note blocks in history: 1 blank, 2 suggested
+unknown: matched first request; replace, resume and clear OK; older note blocks in history: 1 blank, 2 suggested
+agreement: matched first request; replace, resume and clear OK; older note blocks in history: 1 blank, 2 suggested
+approval: matched first request; replace, resume and clear OK; older note blocks in history: 1 blank, 2 suggested
+6 scripted pairs, 86 starter bytes. No model decisions scored.

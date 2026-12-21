@@ -25,6 +25,7 @@ import (
 type engineState struct {
 	gohand.Snapshot
 	Desk         string `json:",omitempty"`
+	TaskShown    string `json:",omitempty"` // digest of the task already in native replay
 	DeskShown    string `json:",omitempty"` // last copy placed in the native replay
 	Imported     bool   `json:",omitempty"`
 	Instructions string `json:"-"`
@@ -371,6 +372,9 @@ func (c *conversation) submitEngine(ctx context.Context, prompt string) (string,
 			host.Prompt += " Native shell is available for investigation within your existing authority only."
 		}
 	}
+	if c.launch.task != nil && c.live && !automatic {
+		host.Prompt += taskGuide
+	}
 	next, answer, err := route.submit(ctx, host, request)
 	if err != nil {
 		return "", err
@@ -431,7 +435,7 @@ func (c *conversation) engineContext(command string) (string, error) {
 	if command == "/context restore" {
 		if state.Original != "" {
 			state.Items, state.Original = state.Original, ""
-			state.DeskShown = ""
+			state.DeskShown, state.TaskShown = "", ""
 			t := c.Harness.Transcript()
 			t.Last = harness.Tokens{}
 			if err := c.Harness.Resume(t); err != nil {

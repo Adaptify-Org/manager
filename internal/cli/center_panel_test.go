@@ -225,7 +225,7 @@ func TestRestorePartnerPanel(t *testing.T) {
 				t.Fatalf("width %d layout %+v", w, layout)
 			}
 			got := screenText(t, a.partner, w, 26)
-			if strings.Contains(got, "d Details") != (d.panelOpen && !layout.Team && !layout.Tasks) || strings.Contains(got, "Manage board") != (d.panelOpen && (layout.Tasks || layout.Team)) {
+			if strings.Contains(got, "d Details") != (d.panelOpen && !layout.Team && !layout.Tasks) || strings.Contains(got, "Open tasks") != (d.panelOpen && (layout.Tasks || layout.Team)) {
 				t.Fatal(got)
 			}
 		}
@@ -279,7 +279,7 @@ func TestPartnerTasksTab(t *testing.T) {
 		t.Fatal("Tasks tab not clickable")
 	}
 	press(c, "?")
-	if got := screenText(t, c, 100, 24); !strings.Contains(got, "new idea") {
+	if got := screenText(t, c, 100, 24); !strings.Contains(got, "private notes") {
 		t.Fatal(got)
 	}
 	press(c, "\x1bnfirst card")
@@ -291,6 +291,10 @@ func TestPartnerTasksTab(t *testing.T) {
 		a.click(p.right+10, 1)
 		a.draw()
 	}
+	if ch.menu == nil || ch.menu.tasks.editor != nil || ch.pausedIdea == nil {
+		t.Fatal("Board must open in browse mode and keep the note")
+	}
+	press(c, "i")
 	if ch.menu == nil || ch.menu.tasks.editor == nil || ch.menu.tasks.editor.GetText() != "first card" {
 		t.Fatal("tab switch discarded editor")
 	}
@@ -307,6 +311,10 @@ func TestPartnerTasksTab(t *testing.T) {
 	if ch.menu == nil || ch.menu.tasks == nil {
 		t.Fatal("reopening forgot task tab")
 	}
+	if ch.menu.tasks.notes {
+		t.Fatal("private notes visible by default")
+	}
+	press(c, "P")
 	key(tcell.KeyEscape)
 	press(c, " text")
 	for _, width := range []int{80, 102, 150, 60, 115} {

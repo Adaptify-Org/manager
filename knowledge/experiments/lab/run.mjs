@@ -1,3 +1,4 @@
+import {signals} from './signal.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync} from 'node:fs';
 import {resolve, relative} from 'node:path';
@@ -9,9 +10,10 @@ const cases = `${dir}/cases`;
 const output = 'bin/lab';
 const hash = text => createHash('sha256').update(text).digest('hex');
 const valid = name => typeof name === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(name);
-const reserved = ['new', 'list', 'history', 'help', 'report', 'view', 'find', 'observe'];
+const reserved = ['new', 'list', 'history', 'help', 'report', 'view', 'find', 'observe', 'signal'];
 const help = `./lab                   run the offline return experiment
 ./lab find QUESTION      look up evidence by question or source path, read only
+./lab signal [TEXT]     read local notes or append one line in this checkout
 ./lab observe PAGE TEXT  append a project-visible observation to a shared note
 ./lab now               check for changes since the last successful Steward visit
 ./lab view              terminal workspace · --once for a plain snapshot
@@ -140,6 +142,11 @@ async function run(name, json) {
 }
 
 async function main(args) {
+  if (args[0] === 'signal') {
+    if (args.length > 2) throw Error('Usage: ./lab signal "one line"');
+    console.log(args.length === 2 ? signals(args[1]) : signals().join('\n') || 'No local signals yet.');
+    return;
+  }
   if (args[0] === 'observe') {
     if (args.length!==3) throw Error('Usage: ./lab observe knowledge/understanding/NAME.md "short public observation"');
     const {observe}=await import('./observation.mjs');
@@ -165,7 +172,7 @@ async function main(args) {
       !options.slice(1,4).every(s => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(s)) ||
       !/^(?:shared|[a-f0-9]{64})$/.test(options[4]))) throw Error(help);
     const {view} = await import('./view.mjs');
-    return view({read, hash, history, experiments}, once, options.slice(1));
+    return view({read, hash, history, experiments, signals}, once, options.slice(1));
   }
   if (name === '' || json && (reserved.includes(cmd) || cmd === '--help')) throw Error(help);
   if (args.length > 2 || (name && !valid(name)) || (args.length === 2 && !['history','new'].includes(cmd))) throw Error(help);

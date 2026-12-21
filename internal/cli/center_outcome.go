@@ -23,6 +23,9 @@ type workDraft struct {
 }
 
 type workPane struct {
+	details           *linkReview
+	attach            *direct.WorkEntry
+	attempt           *privateAttempt
 	questions         []runtime.WorkQuestion
 	question          int
 	closing           bool
@@ -76,6 +79,7 @@ func (m *taskMenu) openWork(d *harnessView, ref direct.WorkRef, linkCard int) {
 		m.notice = err.Error()
 		return
 	}
+	d.loadLinks()
 	m.work = w
 	m.scroll = 0
 }
@@ -119,7 +123,13 @@ func (w *workPane) refresh(d *harnessView, sameIntent bool) error {
 	return nil
 }
 
-func (w *workPane) key() workDraft { return workDraft{w.ref, w.mode, w.to} }
+func (w *workPane) key() workDraft {
+	k := workDraft{w.ref, w.mode, w.to}
+	if w.mode == "turn" {
+		k.to = fmt.Sprint(w.goals[w.index].GoalRevision)
+	}
+	return k
+}
 func (d *harnessView) keepWork(k workDraft, text string) {
 	if d.workDrafts == nil {
 		d.workDrafts = map[workDraft]string{}
@@ -133,6 +143,7 @@ func (d *harnessView) keepWork(k workDraft, text string) {
 func (m *taskMenu) composeWork(d *harnessView, kind, to string) {
 	w := m.work
 	w.mode, w.to, w.preview = kind, to, ""
+	m.newIdea = false
 	w.post, w.pair = nil, nil
 	text := d.workDrafts[w.key()]
 	if text == "" && kind == "revise" {
@@ -157,6 +168,10 @@ func (m *taskMenu) previewWork(d *harnessView) {
 		return
 	}
 	g := w.goals[w.index]
+	if w.mode == "turn" {
+		m.previewAttempt(d, text)
+		return
+	}
 	if w.mode == "recipient" {
 		m.composeWork(d, "ask", text)
 		return
@@ -199,6 +214,14 @@ func (m *taskMenu) confirmWork(d *harnessView) {
 	}
 	var err error
 	switch {
+	case w.mode == "bookmark":
+		if err := w.refresh(d, true); err != nil {
+			m.notice = err.Error()
+			return
+		}
+		if !m.saveWorkChat(d) {
+			return
+		}
 	case w.linkCard != 0:
 		if err := w.refresh(d, true); err != nil {
 			m.notice = err.Error()
@@ -258,6 +281,10 @@ func (c *center) workKey(k *tcell.EventKey) {
 	if k.Key() == tcell.KeyRune {
 		key = string(k.Rune())
 	}
+	if w.details != nil {
+		c.entryKey(key, k.Modifiers())
+		return
+	}
 	if w.mode == "questions" {
 		m.questionKey(d, key, k.Modifiers())
 		return
@@ -265,10 +292,19 @@ func (c *center) workKey(k *tcell.EventKey) {
 	if w.preview != "" {
 		switch key {
 		case "Esc":
-			if w.linkCard != 0 {
+			if w.mode == "link" {
+				w.preview = ""
+				w.mode = ""
+				w.ref = direct.WorkRef{}
+				m.scroll = 0
+			} else if w.mode == "bookmark" {
+				w.mode, w.preview = "", ""
+				m.scroll = 0
+			} else if w.linkCard != 0 {
 				w.ref = direct.WorkRef{}
 				w.preview = ""
 			} else {
+				w.attempt = nil
 				m.composeWork(d, w.mode, w.to)
 			}
 		case "Up", "k":
@@ -277,7 +313,14 @@ func (c *center) workKey(k *tcell.EventKey) {
 			m.scroll++
 		case "y":
 			if k.Modifiers()&(tcell.ModAlt|tcell.ModCtrl) == 0 {
-				m.confirmWork(d)
+				switch w.mode {
+				case "link":
+					m.confirmLink(d)
+				case "turn":
+					c.confirmAttempt()
+				default:
+					m.confirmWork(d)
+				}
 			}
 		}
 		return
@@ -301,19 +344,61 @@ func (c *center) workKey(k *tcell.EventKey) {
 				w.ref = direct.WorkRef{}
 				return
 			}
-			if w.linkCard != 0 {
+			if w.attach != nil {
+				m.previewLink(d)
+			} else if w.linkCard != 0 {
 				w.preview = fmt.Sprintf("Link private card #%d to #%s r%d?\n%s\n%s via %s · %s\n%s\n\nPrivate bookmark only · no publication", w.linkCard, g.GoalID, g.GoalRevision, g.Text, w.ref.Team, w.reader, w.addr.Project, w.addr.WorkspaceID)
 			}
 		}
 		return
 	}
 	switch key {
+	case "E":
+		m.inspectEntries(d)
+	case "F", "C", "A":
+		if d.privateWork() && d.onBoard(w.ref) {
+			m.work = nil
+			m.openFolders(d, key)
+			m.browser.target = w
+		}
+	case "t":
+		if !ch.canStartWork() {
+			m.notice = "Finish pending work or save drafts first"
+			return
+		}
+		if err := w.refresh(d, true); err != nil {
+			m.notice = err.Error()
+			return
+		}
+		m.composeWork(d, "turn", "")
+	case "l":
+		m.reviewWorkChat(d)
+	case "r":
+		if err := w.refresh(d, false); err != nil {
+			m.notice = err.Error()
+			return
+		}
+		if d.privateWork() && !d.loadLinks() {
+			m.notice = "Private links unavailable"
+			return
+		}
+		card, n := m.linkedChat(d)
+		if card.Session == "" {
+			m.notice = "No linked chat · l to link"
+			return
+		}
+		if n > 1 && card.Session != d.session.ID {
+			m.notice = "Choose source · E links or P notes"
+			return
+		}
+		c.resumeCard(card)
 	case "R":
 		if err := w.refresh(d, false); err != nil {
 			m.notice = err.Error()
 			m.work = nil
 		} else {
 			m.scroll = 0
+			d.loadLinks()
 			m.notice = "Refreshed"
 		}
 	case "Up", "k":
@@ -408,7 +493,7 @@ func workHistoryWithSummary(g board.Goal, goals []board.Goal, questions string) 
 			b.WriteByte('\n')
 		}
 		if !found {
-			b.WriteString("No contributions on this revision.\n")
+			b.WriteString("No shared contributions on this revision.\n")
 		}
 	}
 	if g.Unarchived > 0 {
@@ -424,7 +509,9 @@ func (c *center) drawWork(s tcell.Screen, put func(int, tcell.Style, string), ac
 	g := w.goals[w.index]
 	title := "Board / #" + g.GoalID
 	text := w.preview
-	if w.mode == "questions" {
+	if w.details != nil {
+		title, text = c.entryView(put, x, width, h)
+	} else if w.mode == "questions" {
 		title = fmt.Sprintf("Question %d/%d", w.question+1, len(w.questions))
 		text = w.questionText()
 		if w.closing {
@@ -437,25 +524,40 @@ func (c *center) drawWork(s tcell.Screen, put func(int, tcell.Style, string), ac
 	} else if text != "" {
 		title = "Review · " + w.mode
 		label := "y share"
+		if w.mode == "turn" {
+			title = "Review private turn"
+			label = "y send turn"
+		}
+		if w.mode == "link" {
+			title = "Review private link"
+			label = "y link"
+		}
 		if w.pair != nil {
 			label = "y allow"
 		}
-		if w.linkCard != 0 {
-			title = "Review bookmark"
+		if w.linkCard != 0 || w.mode == "bookmark" {
+			title = "Review private bookmark"
 			label = "y link"
 		}
 		c.controlsRow(put, x, h-2, width, label, "y", "Esc back", "Esc", "↑", "Up", "↓", "Down")
 	} else if m.editor != nil {
-		title = map[string]string{"recipient": "Ask · type an Actor name", "pair": "Pair · type a peer name", "note": "Shared note · no run", "ask": "Board request → " + w.to, "revise": "Revise shared objective"}[w.mode]
+		title = map[string]string{"turn": "One private turn · this chat", "recipient": "Ask · type an Actor name", "pair": "Pair · type a peer name", "note": "Shared note · no run", "ask": "Board request → " + w.to, "revise": "Revise shared objective"}[w.mode]
 		put(1, accent, title)
 		put(3, normal, fmt.Sprintf("#%s r%d · %s", g.GoalID, g.GoalRevision, g.Text))
 		m.editor.SetRect(x, 5, width, max(1, h-9))
 		m.editor.Draw(s)
-		put(h-3, warning, "Board readers · no private chat")
+		if w.mode == "turn" {
+			put(h-3, warning, "Current account · tools unchanged")
+		} else {
+			put(h-3, warning, "Board readers · no private chat")
+		}
 		c.controlsRow(put, x, h-2, width, "Enter review", "Enter", "Esc keep", "Esc")
 		return
 	} else if w.ref.Goal == "" {
 		title = "Open shared work"
+		if w.attach != nil {
+			title = "Link to which task?"
+		}
 		if w.linkCard != 0 {
 			title = fmt.Sprintf("Link private #%d by ID", w.linkCard)
 		}
@@ -472,13 +574,39 @@ func (c *center) drawWork(s tcell.Screen, put func(int, tcell.Style, string), ac
 		c.controlsRow(put, x, h-2, width, "Enter select", "Enter", "Esc back", "Esc", "↑", "Up", "↓", "Down")
 		return
 	} else {
-		text = workHistoryWithSummary(g, w.goals, w.openQuestions())
-		c.controlsRow(put, x, h-4, width, "m private", "m", "n note", "n", "a ask", "a")
-		c.controlsRow(put, x, h-3, width, "Q questions", "Q", "e revise", "e", "R refresh", "R", "Esc back", "Esc")
+		text = workHistoryWithSummary(g, w.goals, w.openQuestions()+w.linkSummary(c.chat.direct))
+		if g.Holder == nil && g.State == "open" {
+			text += "No Actor has claimed this task.\n"
+		}
+		card, n := m.linkedChat(c.chat.direct)
+		if card.Session != "" {
+			if card.Session == c.chat.direct.session.ID {
+				text += "Linked to this chat · private\n"
+			} else {
+				text += fmt.Sprintf("Private chat bookmarks: %d\n", n)
+			}
+		}
+		if c.chat.direct.privateWork() && c.chat.direct.onBoard(w.ref) {
+			c.controlsRow(put, x, h-4, width, "t turn", "t", "E links", "E", "C files", "C", "A turns", "A")
+			c.controlsRow(put, x, h-3, width, "Esc back", "Esc", "m private", "m", "a ask", "a", "n note", "n", "↑", "Up", "↓", "Down")
+		} else {
+			c.controlsRow(put, x, h-4, width, "a ask", "a", "n note", "n", "m private", "m")
+			c.controlsRow(put, x, h-3, width, "Esc back", "Esc", "Q questions", "Q", "e edit", "e", "R refresh", "R")
+		}
 		if c.chat.direct.actorLease != nil {
 			c.controlsRow(put, x, h-2, width, "p pair", "p", "x pause turns", "x", "↑", "Up", "↓", "Down")
 		} else {
-			put(h-2, normal.Dim(true), "↑↓ history · Enter private")
+			linkLabel, resumeLabel := "l Link this chat", ""
+			if card.Session != "" {
+				resumeLabel = "r Resume chat"
+				if card.Session == c.chat.direct.session.ID {
+					linkLabel, resumeLabel = "", "r Back to this chat"
+				}
+			}
+			if c.chat.direct.session.ID == "ephemeral" {
+				linkLabel = ""
+			}
+			c.controlsRow(put, x, h-2, width, linkLabel, "l", resumeLabel, "r", "Q questions", "Q", "e edit", "e", "R refresh", "R")
 		}
 	}
 	put(1, accent, title)

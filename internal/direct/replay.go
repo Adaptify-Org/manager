@@ -2,6 +2,8 @@ package direct
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"strings"
 
 	gohand "github.com/SARTHAK2511/GoHand"
@@ -69,6 +71,9 @@ func (c *conversation) canEditTranscript() bool {
 // empty context.
 func (c *conversation) newReplay(automatic, fresh bool) replay {
 	t := turn{c: c, fresh: fresh, editing: !automatic && c.canEditTranscript(), desk: !automatic && c.hasDesk(), archive: &archiveFile{history: c.Context}}
+	if !automatic && c.live {
+		t.task = c.launch.task
+	}
 	if c.engine == nil {
 		return &messageReplay{t}
 	}
@@ -106,6 +111,8 @@ type archiveKey struct{}
 type turn struct {
 	c           *conversation
 	state       *engineState
+	task        *TaskLease
+	taskShown   string
 	editing     bool // the agent may edit its working file
 	desk        bool
 	fresh       bool
@@ -170,6 +177,16 @@ func (t *turn) send(ctx context.Context, host gohand.Host, request string) (goha
 	if !t.fresh {
 		snapshot = t.state.Snapshot
 	}
+	if t.task != nil {
+		block, err := t.task.contextBlock()
+		if err != nil {
+			return gohand.Snapshot{}, "", err
+		}
+		t.taskShown = fmt.Sprintf("%x", sha256.Sum256([]byte(block)))
+		if snapshot.Items == "" || t.state.Imported || t.taskShown != t.state.TaskShown {
+			request += block
+		}
+	}
 	if t.desk {
 		host.Prompt += deskPrompt
 		if t.note != "" && t.note != t.state.DeskShown {
@@ -187,6 +204,10 @@ func (t *turn) keep(state *engineState, next gohand.Snapshot) {
 		if t.rewritten {
 			state.DeskShown = ""
 		}
+	}
+	state.TaskShown = t.taskShown
+	if t.rewritten {
+		state.TaskShown = ""
 	}
 	state.Snapshot, state.Instructions, state.Imported = next, "", false
 }
@@ -287,6 +308,15 @@ func (r *exchangeReplay) submit(ctx context.Context, host gohand.Host, request s
 	if r.desk {
 		host.Prompt += r.guide() + "\n[harness] cache comparisons are estimates for a ready, smaller replay, not instructions. \"context N of W\" is the size of your last request against the model's window: use it, not a guess, to judge how much room is left. Transcript edits free room only from the next turn." + deskPrompt
 		desk = r.note
+	}
+	// Exchange replay rebuilds the input from the original human messages;
+	// unlike native replay it never retains an injected task brief.
+	if r.task != nil {
+		block, err := r.task.contextBlock()
+		if err != nil {
+			return gohand.Snapshot{}, "", err
+		}
+		request += block
 	}
 	answer, err := runClaudeView(ctx, host, view, omitted, desk, request)
 	return gohand.Snapshot{}, answer, err

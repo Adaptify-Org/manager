@@ -26,7 +26,7 @@ func (a *terminalApp) clipIdea(text string) {
 	}
 	_, top, _, bottom := a.mouse.bounds()
 	w, _ := a.frame.Size()
-	if p, ok := a.partner.panel(w); ok && a.mouse.x0 >= p.right-2 {
+	if p, ok := a.partner.panel(w); ok && (a.mouse.x0 < p.left || a.mouse.x0 >= p.right-2) {
 		return
 	}
 	if top < 3 || bottom >= 3+a.partner.pageSize || ch.scroll+bottom-3 >= len(ch.lines) {

@@ -98,7 +98,7 @@ func (ch *centerChat) panelTabsAvailable() bool {
 		return true
 	}
 	m := ch.menu.tasks
-	return m != nil && m.work == nil && m.editor == nil && m.review == "" && m.picker == nil
+	return m != nil && m.nav == nil && m.work == nil && m.editor == nil && m.review == "" && m.picker == nil
 }
 
 func (c *center) selectPanel(tab int) {

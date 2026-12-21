@@ -231,3 +231,35 @@ test('observations cannot create pages or target files outside the selected evid
   assert.equal(readFileSync(join(root,'private.md'),'utf8'),'untouched');
   assert.equal(existsSync(join(root,'bin/lab')),false);
 });
+
+test('one free-text signal needs no classification, never becomes a result or reads a link', t => {
+  const {root,run,write}=fixture(t);
+  const path='bin/lab/signals.md';
+  assert.match(run('signal').stdout,/No local signals/);
+  assert.equal(existsSync(join(root,'bin')),false);
+  assert.equal(run('new','signal').status,2);
+  const line='A root was missing. Why?';
+  for (const text of ['','one\ntwo','\x1b[2J']) assert.equal(run('signal',text).status,2);
+  assert.equal(run('signal',line).status,0);
+  assert.equal(run('signal',line).status,0); // Two observations are not necessarily duplicates.
+  assert.equal(readFileSync(join(root,path),'utf8'),line+'\n'+line+'\n');
+  assert.equal(run('signal').stdout,line+'\n'+line+'\n');
+  assert.match(run('history').stdout,/No recorded runs/);
+  assert.doesNotMatch(run('report').stdout,/A root was missing/);
+  for (const args of [['view'],['view','--once']]) {
+    const out=run(...args);
+    assert.equal(out.status,0,out.stderr);
+    assert.doesNotMatch(out.stdout,/A root was missing/);
+  }
+  write('private','private data');
+  for (const link of [linkSync,symlinkSync]) {
+    rmSync(join(root,path)); link(join(root,'private'),join(root,path));
+    assert.equal(run('signal','new').status,2);
+    assert.equal(run('signal').status,2);
+    assert.equal(readFileSync(join(root,'private'),'utf8'),'private data');
+  }
+  rmSync(join(root,'bin'),{recursive:true});
+  symlinkSync(root,join(root,'bin'));
+  assert.equal(run('signal','new').status,2);
+  assert.equal(existsSync(join(root,'lab/signals.md')),false);
+});

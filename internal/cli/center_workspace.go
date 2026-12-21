@@ -154,8 +154,9 @@ func (a *terminalApp) pointerFocus(target paneID) {
 		a.dock.tabs[a.dock.index].normal = !write
 	case chatPane:
 		ch.focusChat(write)
+	// A Board is a list. A click is never an instruction to create a note.
 	case sidePane:
-		if write {
+		if write && ch.direct.taskTab == nil {
 			ch.enterPaneInput()
 		}
 	}
@@ -167,7 +168,7 @@ func (a *terminalApp) hoverTarget(x, y int) (paneID, bool) {
 	}
 	d := &a.dock
 	ch := a.partner.chat
-	if d.dragging || d.pasting || d.closing || d.review != nil || !ch.movableInput() || ch.reset || ch.diff != nil || ch.pendingReview() != "" {
+	if ch.direct.outline != nil && ch.direct.outline.focus || d.dragging || d.pasting || d.closing || d.review != nil || !ch.movableInput() || ch.reset || ch.diff != nil || ch.pendingReview() != "" {
 		return 0, false
 	}
 	w, h := a.frame.Screen.Size()
@@ -185,9 +186,13 @@ func (a *terminalApp) hoverTarget(x, y int) (paneID, bool) {
 	}
 	if panel, split := a.partner.panel(w); split {
 		if x >= panel.right {
+			// Do not steal a typing user's keys for Board actions on hover.
+			if ch.direct.taskTab != nil && inputLabel(a.focusLabel()) {
+				return 0, false
+			}
 			return sidePane, true
 		}
-		if x >= panel.left+panel.chatWidth {
+		if x < panel.left || x >= panel.left+panel.chatWidth {
 			return 0, false
 		}
 	} else if a.pane() == sidePane || ch.menu != nil || ch.inspect != nil {
@@ -198,6 +203,12 @@ func (a *terminalApp) hoverTarget(x, y int) (paneID, bool) {
 }
 
 func (a *terminalApp) trackHover(m *tcell.EventMouse) bool {
+	if a.partner != nil && m.Buttons() == tcell.ButtonNone {
+		if o := a.partner.chat.direct.outline; o != nil && o.pressed {
+			o.pressed = false
+			return true
+		}
+	}
 	// tcell uses ButtonNone for both motion and release. Captured releases
 	// must still reach the selection, button or divider that owns the press.
 	if m.Buttons() != tcell.ButtonNone || a.mouse.down || a.dock.dragging {
@@ -280,7 +291,7 @@ func (a *terminalApp) resizeDivider(ev *tcell.EventMouse) bool {
 	switch m.resize {
 	case columnDivider:
 		if split {
-			total := splitColumns(w)
+			total := panel.chatWidth + panel.panelWidth
 			main := max(38, min(total-34, m.x1+x-m.x0))
 			if main != panel.chatWidth {
 				ch.direct.chatPercent = max(minSplit, min(maxSplit, (100*main+total/2)/total))
@@ -396,6 +407,9 @@ func (a *terminalApp) drawPaneFocus(w, top int) {
 		focus = a.workspace.candidate
 		active = active.Reverse(true)
 	}
+	if o := a.partner.chat.direct.outline; o != nil && o.focus && a.partner.workWidth(w) > 0 {
+		writing = false
+	}
 	overlay := a.partner.chat.dialog().title != "" || a.partner.chat.previewQuestion()
 	highlight := !a.native
 	rail := func(x, first, end int, focused bool) {
@@ -411,7 +425,12 @@ func (a *terminalApp) drawPaneFocus(w, top int) {
 	panel, split := a.partner.panel(w)
 	bottom := a.frame.viewHeight
 	if !overlay {
-		rail(left-1, 1, bottom, focus == chatPane || !split && focus == sidePane)
+		chatLeft := left
+		if split && panel.left > left {
+			chatLeft = panel.left
+			rail(panel.left-2, 1, bottom, focus == chatPane)
+		}
+		rail(left-1, 1, bottom, focus == chatPane && chatLeft == left || !split && focus == sidePane)
 		if split {
 			rail(panel.right-2, 1, bottom, focus != shellPane)
 		}
@@ -421,7 +440,10 @@ func (a *terminalApp) drawPaneFocus(w, top int) {
 			if split {
 				right = panel.right - 2
 			}
-			a.drawComposerOutline(left, right, bottom, active)
+			if chatLeft > left {
+				chatLeft--
+			}
+			a.drawComposerOutline(chatLeft, right, bottom, active)
 		}
 		if split && highlight {
 			handle := active.Reverse(a.mouse.resize == columnDivider)
@@ -440,6 +462,9 @@ func (a *terminalApp) drawPaneFocus(w, top int) {
 		}
 		if split && !overlay {
 			a.frame.SetContent(panel.right-2, bottom, '┴', nil, bar)
+			if panel.left > left {
+				a.frame.SetContent(panel.left-2, bottom, '┴', nil, bar)
+			}
 		}
 		a.frame.SetContent(left+width, bottom, '┤', nil, bar)
 		a.frame.SetContent(left+width-3, bottom, '↕', nil, bar)

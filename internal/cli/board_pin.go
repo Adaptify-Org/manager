@@ -20,7 +20,8 @@ type boardPin struct {
 	Revision, Device, Inode uint64
 }
 
-func pinPath() (string, error) {
+func pinPath() (string, error) { return pinPathAt("") }
+func pinPathAt(dirName string) (string, error) {
 	home, err := managerHome()
 	if err != nil {
 		return "", err
@@ -29,7 +30,7 @@ func pinPath() (string, error) {
 		return "", err
 	}
 	// Same canonical launch-directory identity as a directory registration.
-	dir, err := project.Resolve(home, "compose.yaml", "")
+	dir, err := project.Resolve(home, filepath.Join(dirName, "compose.yaml"), "")
 	if err != nil {
 		return "", err
 	}
@@ -120,7 +121,7 @@ func (d *harnessView) loadDirectoryBoard() {
 	if d.actorLease != nil || d.session.Owned() || d.session.ID == "ephemeral" || d.session.Mode == "Private Git copy" || d.board == nil || !d.board.integrated {
 		return
 	}
-	path, err := pinPath()
+	path, err := pinPathAt(d.session.LaunchFolder())
 	if err != nil {
 		return
 	}

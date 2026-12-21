@@ -69,21 +69,30 @@ type partnerPanel struct {
 
 func (c *center) panel(w int) (partnerPanel, bool) {
 	ch := c.chat
-	if w < 80 || ch == nil || ch.direct == nil || (ch.inspect == nil && ch.menu == nil && ch.direct.dock == nil) {
+	tw := c.workWidth(w)
+	if w-tw < 80 || ch == nil || ch.direct == nil {
+		return partnerPanel{}, false
+	}
+	if ch.inspect == nil && ch.menu == nil && ch.direct.dock == nil && (tw == 0 || ch.direct.outline.hidden && !ch.direct.outline.focus) {
 		return partnerPanel{}, false
 	}
 	// The split belongs to the workspace. Switching tabs or opening a menu
 	// must not move the divider or rewrap the conversation.
-	available := splitColumns(w)
-	main := available - max(34, (w-2*workspaceInset)*2/5)
+	left := workspaceInset + tw
+	if tw == 0 && w >= 120 && ch.direct.taskTab != nil && ch.direct.privateWork() && !ch.direct.hideChats {
+		left += chatsWidth + 3
+	}
+	available := splitColumns(w) - (left - workspaceInset)
+	main := available - max(34, (available+3)*2/5)
 	if percent := ch.direct.chatPercent; percent != 0 {
 		main = max(38, min(available-34, (available*percent+50)/100))
 	}
-	return partnerPanel{left: workspaceInset, chatWidth: main, right: workspaceInset + main + 3, panelWidth: available - main}, true
+	return partnerPanel{left: left, chatWidth: main, right: left + main + 3, panelWidth: available - main}, true
 }
 
 func (c *center) contentBounds(w int) (int, int) {
-	return workspaceInset, w - 2*workspaceInset
+	left := workspaceInset + c.workWidth(w)
+	return left, w - workspaceInset - left
 }
 
 // All four tabs and Hide fit even at the 34-column minimum.
@@ -95,8 +104,21 @@ func (c *center) drawPanel(s tcell.Screen, p partnerPanel, accent, warning tcell
 	ch := c.chat
 	// Only dock when a side panel was actually shown. A narrow full-screen
 	// command should not leave a new panel behind on a later resize.
-	if ch.direct.dock == nil {
+	o := ch.direct.outline
+	w, _ := s.Size()
+	if o != nil && o.focus && c.workWidth(w) > 0 {
+		c.drawConversation(s, main, accent, warning, p.left, p.chatWidth, h)
+		o.details(side, accent, p.panelWidth, h)
+		return
+	}
+	if ch.direct.dock == nil && (!o.visible() || !o.hidden || ch.inspect != nil && ch.inspect.live || ch.menu != nil && ch.menu.tasks != nil) {
+		if o != nil {
+			o.hidden = false
+		}
 		ch.direct.dock = &signatureView{page: "context", live: true}
+	}
+	if p.left > workspaceInset+c.workWidth(w) {
+		c.drawChatRail(s, accent, h)
 	}
 	c.drawConversation(s, main, accent, warning, p.left, p.chatWidth, h)
 	if ch.managerView() != nil {

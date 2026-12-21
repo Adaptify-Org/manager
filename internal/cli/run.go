@@ -28,8 +28,13 @@ var version = "dev"
 const usage = `Manager registers Actors and runs their Processes.
 
 Everyday
-  manager [tui] [options]                       partner chat · Tab for command center
-  manager [-c | --chatgpt | --claude | --model ID | --chat-only]
+  manager                                      personal task tree · isolated root workspaces
+  manager tasks                                same tree in this directory
+  manager windows                              list persistent windows here
+  manager attach [ID]                          reconnect here · Ctrl-b d detaches
+  manager tui [options]                        partner chat here · Tab for command center
+  manager -c | --resume ID                     resume a matching chat here
+  manager [--chatgpt | --claude | --model ID | --chat-only]
   manager versions [add ABSOLUTE_PATH SHA256]  list or enroll a verified local release
   manager install | rollback                  latest or previous local release
   manager auto-update on|off|status             idle partner restarts after local installs
@@ -205,11 +210,15 @@ func (o options) compose() error {
 	return err
 }
 
+func interactiveTerminal() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+}
+
 // Keep project flags (especially -p TEAM) with the operator CLI. Only the
 // interactive shortcuts below route to the partner; harness owns piped tasks.
 func partnerArgs(args []string) ([]string, bool) {
 	if len(args) == 0 {
-		return nil, true
+		return nil, false
 	}
 	if args[0] == "tui" {
 		if len(args) == 1 {
@@ -235,6 +244,30 @@ func partnerArgs(args []string) ([]string, bool) {
 
 // Run dispatches one command using the arguments after the executable name.
 func Run(args []string) error {
+	if len(args) == 2 && args[0] == "__work_window" {
+		return runWorkWindow(args[1])
+	}
+	if len(args) > 0 && (args[0] == "windows" || args[0] == "attach") {
+		return workWindows(args)
+	}
+	if interactiveTerminal() {
+		if kind := workWindowKind(args); kind != "" {
+			return startWorkWindow(kind, args)
+		}
+	}
+	return runCLI(args)
+}
+
+func runCLI(args []string) error {
+	if len(args) == 0 && interactiveTerminal() {
+		return taskTreeUI(nil)
+	}
+	if len(args) > 0 && args[0] == "tasks" {
+		return taskTreeUI(args[1:])
+	}
+	if len(args) > 0 && args[0] == "__task_partner" {
+		return taskPartner(args[1:])
+	}
 	if len(args) == 1 && args[0] == "__actor_standby" {
 		return runStandby()
 	}
@@ -256,7 +289,7 @@ func Run(args []string) error {
 	if len(args) > 0 && args[0] == "harness" {
 		return runPartner(args[1:])
 	}
-	if partner, ok := partnerArgs(args); ok && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
+	if partner, ok := partnerArgs(args); ok && interactiveTerminal() {
 		err := runPartner(partner)
 		if len(partner) == 0 && errors.Is(err, direct.ErrNoProvider) {
 			o, _ := parse([]string{"center"})

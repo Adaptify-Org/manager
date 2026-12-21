@@ -36,6 +36,9 @@ func (o options) scope() string {
 	if o.protocol != "openai-chat" && o.protocol != "" {
 		scope = o.protocol + ":" + scope
 	}
+	if o.task != nil && !o.task.folder {
+		scope = "task:" + o.task.id + ":" + o.task.identity + ":" + scope
+	}
 	if o.owner != "" {
 		scope = "actor:" + o.owner + ":" + scope
 	}
@@ -290,6 +293,7 @@ func (c *conversation) configureSwitch(o options, base, key string) {
 		if err := next.bind(&state, base, key, c.modelID); err != nil {
 			return err
 		}
+		next.followTask(o)
 		if action == freshSession && c.engine != nil {
 			next.saved.Engine = new(engineState)
 		}
@@ -310,6 +314,11 @@ func (c *conversation) configureSwitch(o options, base, key string) {
 		}
 		if (next.saved.Engine == nil) != (c.engine == nil) {
 			return errors.New("different runtime; reopen with --resume ID")
+		}
+		if action == resumeSession && o.task != nil && o.task.folder {
+			if err := c.switchOriginal(next); err != nil {
+				return err
+			}
 		}
 		if err := c.Resume(state.Transcript()); err != nil {
 			return err

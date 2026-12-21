@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/mattn/go-runewidth"
 	"github.com/rivo/tview"
 	"github.com/rivo/uniseg"
 
@@ -738,12 +739,20 @@ func (c *center) chatKey(key string) bool {
 func (c *center) drawChat(s tcell.Screen, put func(int, tcell.Style, string), accent, warning tcell.Style, x, width, h int) {
 	ch := c.chat
 	w, _ := s.Size()
+	if tw := c.workWidth(w); tw > 0 {
+		ch.direct.outline.draw(s, tw, h, accent)
+	}
 	p, ok := c.panel(w)
 	if ch.direct != nil {
 		ch.direct.panelOpen = ok
+		ch.direct.railVisible = ok && p.left > workspaceInset+c.workWidth(w)
 		if !ok && ch.inspect != nil && ch.inspect.live {
 			ch.editing = false
 		}
+	}
+	if !ok && c.workWidth(w) > 0 && ch.direct.outline.focus {
+		ch.direct.outline.details(put, accent, width, h)
+		return
 	}
 	if ok {
 		c.drawPanel(s, p, accent, warning, h)
@@ -820,6 +829,25 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 		} else {
 			put(h-1, muted, ch.direct.footer(width))
 		}
+	}
+	if ch.direct != nil && ch.direct.outline.visible() && ch.direct.session.TaskLabel == "" {
+		prefix = "◆ Direct · no task · "
+		if width < 54 {
+			title = ch.key.actor + " · " + ch.direct.session.Mode
+		}
+	}
+	if ch.direct != nil && ch.direct.session.TaskLabel != "" {
+		prefix = "◆ /tasks · "
+		label := ch.direct.session.TaskLabel
+		if o := ch.direct.outline; o != nil {
+			label = o.tree.Node(o.active).Label()
+		}
+		title = label + " · " + title
+	}
+	if d := ch.direct; d != nil && d.outline.visible() && uniseg.StringWidth(prefix+title) > width {
+		// Long task/model labels must never hide the shell access mode.
+		access := " · " + d.session.Mode
+		title = runewidth.Truncate(strings.TrimSuffix(title, access), max(1, width-uniseg.StringWidth(prefix+access)), "…") + access
 	}
 	put(1, accent, prefix+title)
 	footer := "i write  j/k scroll  h back  N new  q quit"
@@ -951,7 +979,7 @@ func (c *center) drawConversation(s tcell.Screen, put func(int, tcell.Style, str
 	if ch.run != nil || ch.direct != nil && len(ch.direct.batch.parts) > 0 {
 		footerStyle = normal
 	}
-	if ch.direct != nil && !ch.reset && ch.menu == nil && ch.inspect == nil && ch.diff == nil && (ch.direct.dockView == nil || !ch.direct.dockView.focus) {
+	if ch.direct != nil && (ch.direct.outline == nil || !ch.direct.outline.focus) && !ch.reset && ch.menu == nil && ch.inspect == nil && ch.diff == nil && (ch.direct.dockView == nil || !ch.direct.dockView.focus) {
 		// The gap below the draft stays put in both modes, even during a turn.
 		badge, hint, action := " NORMAL ", "i  Write", "write"
 		if ch.editing {

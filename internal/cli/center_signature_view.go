@@ -140,7 +140,7 @@ func (ch *centerChat) signatureKey(key string) {
 				v.notice = err.Error()
 				return
 			}
-			ch.reloadHarness()
+			ch.changedModel()
 		} else if key != "Esc" && key != "n" && key != "q" {
 			return
 		}

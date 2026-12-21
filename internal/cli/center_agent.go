@@ -334,6 +334,11 @@ func (c *center) drawAgent(screen tcell.Screen, v *signatureView, put func(int, 
 		}
 	}
 	if details {
+		if note, ok := desk(); !ok {
+			add(muted, "Desk · unavailable")
+		} else if strings.TrimSpace(note) == "" {
+			add(muted, "Desk · empty")
+		}
 		add(accent, "Context · /context budget")
 		if m := d.meter; m.Input > 0 && m.CacheKnown && m.Cached >= 0 && m.Cached <= m.Input {
 			add(normal, fmt.Sprintf("Cached %d · fresh %d", m.Cached, m.Input-m.Cached))

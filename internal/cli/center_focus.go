@@ -22,7 +22,9 @@ func (ch *centerChat) enterPaneInput() {
 	}
 	switch {
 	case ch.menu != nil:
-		ch.writeIdea()
+		if ch.menu.tasks.browser == nil {
+			ch.writeIdea()
+		}
 	case ch.inspect != nil:
 		return // Agent, Lab and Usage are read-only.
 	default:
@@ -86,6 +88,8 @@ func (a *terminalApp) focusLabel() string {
 		}
 		if b := m.tasks; b != nil {
 			switch {
+			case b.nav != nil:
+				return "NORMAL · Chats"
 			case b.editor != nil || b.review == taskScope:
 				return "WRITE · Board"
 			case b.work != nil && b.work.preview != "":
@@ -164,6 +168,8 @@ type focusOwner struct {
 	editor           any
 	review           string
 	selection, tab   int
+	selectedWork     string
+	notes            bool
 	editing, confirm bool
 }
 
@@ -181,12 +187,27 @@ func (c *center) inputOwner() focusOwner {
 				o.editing = v.writing()
 			}
 			if b := m.tasks; b != nil {
+				o.selectedWork, o.notes = b.shared.Goal, b.notes
 				o.selection, o.review, o.editor = b.index, b.review, b.editor
+				if f := b.browser; f != nil {
+					o.selection, o.review, o.editor = f.cursor, f.page, f
+				}
 				if w := b.work; w != nil {
 					o.selection, o.review = w.index, w.preview
 					if b.editor == nil {
 						o.editor = w
+						if v := w.details; v != nil {
+							o.editor = v
+							o.confirm = v.removing
+							o.selection = v.index
+						}
 					}
+				}
+				if n := b.nav; n != nil {
+					o.editor = n
+					o.selection = n.index
+					o.review = n.id
+					o.tab = n.goal
 				}
 				if b.picker != nil {
 					o.run = b.picker.task
@@ -317,6 +338,17 @@ func (a *terminalApp) clickControl(x, y int) bool {
 			return true
 		}
 		action := b.action
+		if key, ok := strings.CutPrefix(action, "folders:"); ok {
+			if ch != nil && ch.direct != nil && ch.direct.taskTab != nil && ch.panelTabsAvailable() {
+				if ch.menu == nil {
+					a.focusPane(sidePane)
+				}
+				if ch.menu != nil && ch.menu.tasks == ch.direct.taskTab {
+					ch.menu.tasks.openFolders(ch.direct, key)
+				}
+			}
+			return true
+		}
 		if name, ok := strings.CutPrefix(action, "source:"); ok {
 			if ch != nil && ch.menu != nil && ch.menu.providerIDs != nil {
 				for i, src := range ch.menu.sources {
@@ -376,15 +408,19 @@ func (a *terminalApp) clickControl(x, y int) bool {
 					ch.menu, ch.inspect = menu, inspector
 				}
 			}
-		case "newIdea":
+		case "showNotes":
 			if ch.menu == nil && ch.direct.taskTab != nil && ch.panelTabsAvailable() {
 				a.focusPane(sidePane)
-				if ch.menu != nil && ch.menu.tasks == ch.direct.taskTab {
-					ch.writeIdea()
+				if ch.menu != nil && ch.menu.tasks == ch.direct.taskTab && !ch.menu.tasks.notes {
+					a.input(tcell.NewEventKey(tcell.KeyRune, 'P', 0))
 				}
 			}
 		case "nativeCopy":
 			a.startNativeCopy()
+		case "chats":
+			c.openChats("")
+		case "focusFolders":
+			a.focusPane(sidePane)
 		case "focusBoard":
 			c.selectPanel(boardTab)
 		case "hide":
