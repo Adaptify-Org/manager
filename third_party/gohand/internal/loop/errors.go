@@ -65,11 +65,13 @@ type ValueError struct{ Msg string }
 func (e *ValueError) Error() string { return e.Msg }
 
 // ModelError: an API call that failed for good. Status 0: no answer at all (the connection, not the service).
+// Cause: for Status 0, which kind of connection failure it was, in fixed words a host may show.
 type ModelError struct {
 	Status   int
 	Body     string
 	Code     string
 	RetriedS float64
+	Cause    string
 }
 
 // NewModelError is ModelError.__init__.
@@ -377,6 +379,47 @@ func connectionProblem(err error, started bool) string {
 		return "the connection failed"
 	}
 	return n.msg
+}
+
+// connectionCause names the kind of connection failure in fixed words, or "" when the kind is unknown.
+// Because: connectionProblem quotes the transport error, which can carry an address or account detail.
+func connectionCause(err error, started bool) string {
+	var si *common.StreamInterrupted
+	var sic *chat.StreamInterrupted
+	var sia *anthropic.StreamInterrupted
+	var ae *auth.AuthError
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &si) || errors.As(err, &sic) || errors.As(err, &sia):
+		return "cut before the reply finished"
+	case errors.As(err, &ae):
+		return "sign-in refresh failed"
+	}
+	n := classify(err, started)
+	switch {
+	case n == nil:
+		return ""
+	case n.stalled:
+		return "the reply stalled"
+	case n.timeout:
+		return "no answer in time"
+	case n.refused:
+		return "connection refused"
+	case n.gai:
+		return "address not found (DNS)"
+	case n.ssl:
+		return "secure connection (TLS) failed"
+	case n.netErrno:
+		return "network unreachable"
+	case n.httpExc:
+		return "cut before the reply finished"
+	case n.pyName == "RemoteDisconnected":
+		return "closed without a reply"
+	case n.connection:
+		return "connection dropped"
+	}
+	return ""
 }
 
 func reasonText(n *netError) string {

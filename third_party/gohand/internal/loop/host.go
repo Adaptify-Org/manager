@@ -513,7 +513,7 @@ func (h Host) Submit(ctx context.Context, s Snapshot, prompt string) (next Snaps
 		return next, "", e
 	}
 	if status != "replied" {
-		return next, "", fmt.Errorf("model turn stopped (%s)", status)
+		return next, "", stopError(status)
 	}
 	next.Items = jsonx.MustMarshal(a.items, jsonx.Compact)
 	h.log.save(a)
@@ -522,6 +522,24 @@ func (h Host) Submit(ctx context.Context, s Snapshot, prompt string) (next Snaps
 		next.Original = jsonx.MustMarshal(h.archive, jsonx.Compact)
 	}
 	return next, text, nil
+}
+
+// stopError says in fixed words why a turn ended without a reply.
+// Because: the runtime's own summary can quote provider text.
+func stopError(status string) error {
+	switch status {
+	case "context_full":
+		return errors.New("model turn stopped · context full · ask the agent to trim its context, or /clear")
+	case "stopped_usage_limit":
+		return errors.New("model turn stopped · plan usage limit reached")
+	case "stopped_refusal":
+		return errors.New("model turn stopped · the model refused this request")
+	case "stopped_max_turns":
+		return errors.New("model turn stopped · turn limit reached")
+	case "stopped_max_cost":
+		return errors.New("model turn stopped · cost limit reached")
+	}
+	return fmt.Errorf("model turn stopped (%s)", status)
 }
 
 // A gateway may wrap a failed OAuth refresh in a generic server_error 503.
@@ -539,25 +557,27 @@ func (h *Host) providerError(e *ModelError) error {
 	case e.rejectedGrant():
 		return fmt.Errorf("sign in again at the provider or gateway (HTTP %d · invalid_grant)", e.Status)
 	case e.Status == 503 && e.needsLogin():
-		return errors.New("gateway sign-in unavailable (HTTP 503 · auth_unavailable)")
+		return errors.New("gateway has no working sign-in (HTTP 503 · auth_unavailable) · sign in again at the gateway")
 	case e.Code == "model_not_found":
 		return fmt.Errorf("model not found (HTTP %d) · check /models", e.Status)
 	case e.Code == "insufficient_quota" || e.Status == 402:
-		return fmt.Errorf("provider quota exhausted (HTTP %d)", e.Status)
+		return fmt.Errorf("provider quota exhausted (HTTP %d) · check your plan or billing", e.Status)
 	case e.Status == 401 && h.ChatGPT != nil:
 		return errors.New("ChatGPT sign-in rejected (HTTP 401) · run manager harness login")
 	case e.Status == 401:
-		return errors.New("provider rejected credentials (HTTP 401)")
+		return errors.New("provider rejected credentials (HTTP 401) · check the API key or sign in again")
 	case e.Status == 403:
-		return errors.New("provider denied access (HTTP 403)")
+		return errors.New("provider denied access (HTTP 403) · check this account's access to the model")
 	case e.Status == 429:
-		return errors.New("provider rate or usage limit (HTTP 429)")
+		return errors.New("provider rate or usage limit (HTTP 429) · wait, then retry")
+	case e.Status == 0 && e.Cause != "":
+		return errors.New("provider connection failed · " + e.Cause)
 	case e.Status == 0:
 		return errors.New("provider connection failed · check service and network")
 	case e.Status == 200:
-		return errors.New("incomplete or invalid provider reply")
+		return errors.New("provider reply was incomplete or unreadable · retry the turn")
 	case e.Status >= 500:
-		return fmt.Errorf("provider unavailable (HTTP %d) · check /models", e.Status)
+		return fmt.Errorf("provider unavailable (HTTP %d) · retry shortly, or check /models", e.Status)
 	default:
 		return fmt.Errorf("provider rejected request (HTTP %d) · check /models", e.Status)
 	}
