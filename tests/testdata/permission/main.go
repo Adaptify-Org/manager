@@ -26,15 +26,21 @@ import (
 )
 
 // served returns the tool's own answer. Manager ends every result it
-// serves to a model task with one separate meter line.
+// serves to a model task with one separate meter line. A shell result near
+// the task's deadline carries one Manager note before it.
 func served(res *mcp.CallToolResult) (string, bool) {
-	if res == nil || res.IsError || len(res.Content) != 2 {
+	if res == nil || res.IsError || len(res.Content) < 2 || len(res.Content) > 3 {
 		return "", false
 	}
 	answer, ok := res.Content[0].(*mcp.TextContent)
-	meter, metered := res.Content[1].(*mcp.TextContent)
+	meter, metered := res.Content[len(res.Content)-1].(*mcp.TextContent)
 	if !ok || !metered || !strings.HasPrefix(meter.Text, "Manager meter: ") {
 		return "", false
+	}
+	if len(res.Content) == 3 {
+		if note, ok := res.Content[1].(*mcp.TextContent); !ok || !strings.HasPrefix(note.Text, "[Manager: ") {
+			return "", false
+		}
 	}
 	return answer.Text, true
 }
@@ -1063,4 +1069,8 @@ func started(ctx context.Context, cs *mcp.ClientSession, server *exec.Cmd, mode,
 	cs.Close()
 	fmt.Println(answered)
 	finish(answer)
+}
+
+func shellReply(result *mcp.CallToolResult) bool {
+	return len(result.Content) == 1 || len(result.Content) == 2 && strings.HasPrefix(result.Content[1].(*mcp.TextContent).Text, "[Manager: ")
 }

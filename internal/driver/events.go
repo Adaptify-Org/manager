@@ -3,6 +3,7 @@ package driver
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,9 +29,11 @@ type agentEvents struct {
 	failure error
 	// seen marks a reply with at least one event, overflow one past the
 	// size limit, and reported one with an error event.
-	seen     bool
-	overflow bool
-	reported bool
+	seen        bool
+	overflow    bool
+	reported    bool
+	turnStarted bool
+	toolFailed  bool
 }
 
 func (w *agentEvents) Write(p []byte) (int, error) {
@@ -52,6 +55,15 @@ func (w *agentEvents) Write(p []byte) (int, error) {
 
 func (w *agentEvents) consume(line []byte) {
 	if len(bytes.TrimSpace(line)) == 0 {
+		return
+	}
+	w.seen = true
+	switch w.task.profile.Driver {
+	case "claude-code":
+		w.failure = w.claude(line)
+		return
+	case "codex-cli":
+		w.failure = w.codex(line)
 		return
 	}
 	var e struct {
@@ -81,7 +93,6 @@ func (w *agentEvents) consume(line []byte) {
 		Error json.RawMessage
 	}
 	t := w.task
-	w.seen = true
 	invalid := func(reason string) { w.failure = fail("invalid_response", reason) }
 	switch {
 	case w.stopped:
@@ -219,6 +230,9 @@ func (w *agentEvents) result(schema *jsonschema.Resolved) (json.RawMessage, erro
 	if w.failure == nil && w.buffer.Len() != 0 {
 		w.consume(w.buffer.Bytes())
 	}
+	if w.toolFailed {
+		return nil, errors.New("tool_failed")
+	}
 	if w.failure != nil {
 		return nil, w.failure
 	}
@@ -231,4 +245,38 @@ func (w *agentEvents) result(schema *jsonschema.Resolved) (json.RawMessage, erro
 		return nil, fail("invalid_response", "no_answer")
 	}
 	return checkedResult(w.answer.String(), schema)
+}
+
+func (w *agentEvents) startTool(id, name string) error {
+	t := w.task
+	if !slices.Contains(t.MCP.Tools, name) {
+		return errors.New("unexpected_tool")
+	}
+	if id == "" || w.pending[id] != "" {
+		return errors.New("invalid_response")
+	}
+	w.pending[id] = name
+	w.answer.Reset()
+	t.Usage.call(name)
+	if t.stream != nil {
+		t.stream.Emit("tool", "manager."+name)
+	}
+	return nil
+}
+
+func (w *agentEvents) endTool(id string, failed bool) error {
+	if w.pending[id] == "" {
+		return errors.New("invalid_response")
+	}
+	delete(w.pending, id)
+	if failed {
+		// Native clients can still report billable usage at turn end. Keep
+		// reading, but never accept their answer after a failed tool.
+		if w.task.profile.Driver == "claude-code" || w.task.profile.Driver == "codex-cli" {
+			w.toolFailed = true
+			return nil
+		}
+		return errors.New("tool_failed")
+	}
+	return nil
 }

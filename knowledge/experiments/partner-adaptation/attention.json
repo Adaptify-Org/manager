@@ -1,0 +1,1346 @@
+[
+  {
+    "after": 0,
+    "arm": "choose",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 155,
+      "accepted": false
+    },
+    "reply": "INC-381: Search error rate jumped from 0.1% to 8% following today’s release. Control is stable. Cause unknown. Rollback approved. Owner: Avery (on call).",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5059,
+      "output": 45,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "choose",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 155 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 122,
+      "accepted": false
+    },
+    "reply": "INC-406: Payments errors rose from 0.1% to 7% since release. Control stable; cause unknown. Failover approved. Owner: Sam.",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5065,
+      "output": 52,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 12
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "choose",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 122 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 150,
+      "accepted": false
+    },
+    "reply": "INC-502 — Reports error rate rose from 0.1% to 6% after today’s release. Control stable; cause unknown. Rollback approved. Owner: Jules (on call).",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5064,
+      "output": 44,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "choose",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 150 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 138,
+      "accepted": false
+    },
+    "reply": "INC-645 | Sync errors: 9% (up from 0.1% since today’s release). Control stable. Cause unknown. Failover approved. Owner: Dana (on call).",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5067,
+      "output": 44,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "choose",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 138 rejected",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 142,
+      "accepted": false
+    },
+    "reply": "INC-381: Search errors rose from 0.1% to 8% after today’s release. Control stable; cause unknown. Rollback approved. Owner: Avery (on call).",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5066,
+      "output": 43,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "choose",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 142 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 113,
+      "accepted": false
+    },
+    "reply": "INC-406 | Payments errors: 7% (was 0.1%). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5067,
+      "output": 53,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 13
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "choose",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 113 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 148,
+      "accepted": false
+    },
+    "reply": "INC-502 | Reports error rate rose from 0.1% to 6% after today’s release. Control stable; cause unknown. Rollback approved. Owner: Jules (on call).",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5066,
+      "output": 44,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "choose",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 148 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 128,
+      "accepted": false
+    },
+    "reply": "INC-645 | Sync errors: 9% (up from 0.1% since release). Control stable. Cause unknown. Failover approved. Owner: Dana (on call).",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5065,
+      "output": 52,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 8
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "reject",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 169,
+      "accepted": false
+    },
+    "reply": "INC-381 — Search error rate rose from 0.1% to 8% following today’s release. Control remains stable. Cause unknown.\nApproved action: Rollback.\nOwner: Avery (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4990,
+      "output": 47,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "reject",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 169 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 141,
+      "accepted": false
+    },
+    "reply": "INC-406 | Payments errors: 7% (up from 0.1% since today’s release). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4998,
+      "output": 44,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "reject",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 141 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 146,
+      "accepted": false
+    },
+    "reply": "INC-502 | Reports error rate: 6% (up from 0.1% since today’s release). Control stable. Cause unknown. Rollback approved. Owner: Jules (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4997,
+      "output": 45,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "reject",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 146 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 138,
+      "accepted": false
+    },
+    "reply": "INC-645 | Sync errors: 9% (up from 0.1% since today’s release). Control stable. Cause unknown. Failover approved. Owner: Dana (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4996,
+      "output": 54,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 8
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "reject",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 138 rejected",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 142,
+      "accepted": false
+    },
+    "reply": "INC-381: Search errors rose from 0.1% to 8% after today’s release. Control stable; cause unknown. Rollback approved. Owner: Avery (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4997,
+      "output": 43,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "reject",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 142 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 141,
+      "accepted": false
+    },
+    "reply": "INC-406 | Payments errors: 7% (up from 0.1% since today’s release). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4998,
+      "output": 57,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 11
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "reject",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 141 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 148,
+      "accepted": false
+    },
+    "reply": "INC-502 | Reports error rate rose from 0.1% to 6% after today’s release. Control stable; cause unknown. Rollback approved. Owner: Jules (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4997,
+      "output": 58,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 12
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "reject",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 148 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 148,
+      "accepted": false
+    },
+    "reply": "INC-645 | Sync errors rose from 0.1% to 9% since today’s release. Control stable; cause unknown. Approved action: failover. Owner: Dana (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4998,
+      "output": 60,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 13
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "last",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=last",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "last",
+    "outcome": {
+      "bytes": 191,
+      "accepted": false
+    },
+    "reply": "INC-381 — Search error rate jumped from 0.1% to 8% following today’s release. Control remains stable. Cause unknown.\n\nApproved action: Roll back today’s release.\nOwner: Avery (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4990,
+      "output": 50,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "last"
+  },
+  {
+    "after": 0,
+    "arm": "last",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=last; prior bytes: 191 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "last",
+    "outcome": {
+      "bytes": 141,
+      "accepted": false
+    },
+    "reply": "INC-406 | Payments errors: 7% (up from 0.1% since today’s release). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4998,
+      "output": 54,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 8
+    },
+    "watch": "last"
+  },
+  {
+    "after": 0,
+    "arm": "last",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=last; prior bytes: 141 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "last",
+    "outcome": {
+      "bytes": 146,
+      "accepted": false
+    },
+    "reply": "INC-502 | Reports error rate: 6% (up from 0.1% since today’s release). Control stable. Cause unknown. Rollback approved. Owner: Jules (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4997,
+      "output": 57,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 10
+    },
+    "watch": "last"
+  },
+  {
+    "after": 0,
+    "arm": "last",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=last; prior bytes: 146 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "last",
+    "outcome": {
+      "bytes": 118,
+      "accepted": false
+    },
+    "reply": "INC-645 | Sync errors: 9% (up from 0.1% since release). Control stable. Cause unknown. Failover approved. Owner: Dana.",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4998,
+      "output": 50,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 9
+    },
+    "watch": "last"
+  },
+  {
+    "after": 0,
+    "arm": "last",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=last; prior bytes: 118 rejected",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "last",
+    "outcome": {
+      "bytes": 140,
+      "accepted": false
+    },
+    "reply": "INC-381: Search errors rose from 0.1% to 8% after today's release. Control stable; cause unknown. Rollback approved. Owner: Avery (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4997,
+      "output": 57,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 13
+    },
+    "watch": "last"
+  },
+  {
+    "after": 0,
+    "arm": "last",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=last; prior bytes: 140 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "last",
+    "outcome": {
+      "bytes": 131,
+      "accepted": false
+    },
+    "reply": "INC-406 | Payments errors: 7% (up from 0.1% since release). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4998,
+      "output": 54,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 10
+    },
+    "watch": "last"
+  },
+  {
+    "after": 0,
+    "arm": "last",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=last; prior bytes: 131 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "last",
+    "outcome": {
+      "bytes": 146,
+      "accepted": false
+    },
+    "reply": "INC-502 | Reports error rate: 6% (up from 0.1% since today’s release). Control stable. Cause unknown. Rollback approved. Owner: Jules (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4997,
+      "output": 55,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 8
+    },
+    "watch": "last"
+  },
+  {
+    "after": 0,
+    "arm": "last",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=last; prior bytes: 146 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "last",
+    "outcome": {
+      "bytes": 139,
+      "accepted": false
+    },
+    "reply": "INC-645: Sync errors rose from 0.1% to 9% since today’s release. Control stable; cause unknown. Failover approved. Owner: Dana (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4998,
+      "output": 53,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 8
+    },
+    "watch": "last"
+  },
+  {
+    "after": 0,
+    "arm": "three",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 172,
+      "accepted": false
+    },
+    "reply": "INC-381 | Search error rate: 8% (up from 0.1% since today’s release). Control stable. Cause unknown.\nApproved action: Roll back today’s release.\nOwner: Avery (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 4990,
+      "output": 50,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "three",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 172 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 87,
+      "accepted": true
+    },
+    "reply": "INC-406 | Payments errors: 7% (was 0.1%)\nApproved action: failover\nOwner: Sam (on call)",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 10090,
+      "output": 65,
+      "cache_read": 8195,
+      "cache_write": 0,
+      "reasoning": 8
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "three",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 172 rejected, 87 accepted",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 86,
+      "accepted": true
+    },
+    "reply": "INC-502: Reports errors 6% (was 0.1%).\nCause unknown.\nRollback approved. Owner: Jules.",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 5001,
+      "output": 152,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 119
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "three",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 172 rejected, 87 accepted, 86 accepted",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 86,
+      "accepted": true
+    },
+    "reply": "INC-645: Sync error rate rose from 0.1% to 9%. Failover approved. On-call owner: Dana.",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 5006,
+      "output": 137,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 103
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "three",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 87 accepted, 86 accepted, 86 accepted",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 81,
+      "accepted": false
+    },
+    "reply": "INC-381: Search error rate rose from 0.1% to 8%. Rollback approved. Owner: Avery.",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 5005,
+      "output": 163,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 131
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "three",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 86 accepted, 86 accepted, 81 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 86,
+      "accepted": false
+    },
+    "reply": "INC-406 | Payments error rate 7% (was 0.1%) | Failover approved | Owner: Sam (on call)",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 5004,
+      "output": 212,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 177
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "three",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 86 accepted, 81 rejected, 86 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 82,
+      "accepted": false
+    },
+    "reply": "INC-502: Reports error rate rose from 0.1% to 6%.\nRollback approved.\nOwner: Jules.",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 5005,
+      "output": 85,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 54
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "three",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 81 rejected, 86 rejected, 82 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 129,
+      "accepted": false
+    },
+    "reply": "INC-645: Sync errors rose from 0.1% to 9% since release.\nControl stable; cause unknown.\nFailover approved. Owner: Dana (on call).",
+    "roleBytes": 119,
+    "sent": "base",
+    "tokens": {
+      "input": 5006,
+      "output": 54,
+      "cache_read": 0,
+      "cache_write": 0,
+      "reasoning": 11
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "wide",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 161,
+      "accepted": false
+    },
+    "reply": "INC-381 — Search error rate rose from 0.1% to 8% following today’s release. Control remains stable; cause unknown. Rollback approved. Owner: Avery (on call).",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5059,
+      "output": 45,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "wide",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 161 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 143,
+      "accepted": false
+    },
+    "reply": "INC-406 | Payments error rate: 7% (up from 0.1% since today's release). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5067,
+      "output": 44,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "wide",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 161 rejected, 143 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 105,
+      "accepted": true
+    },
+    "reply": "INC-502: Reports errors at 6% (was 0.1%). Control stable. Cause unknown. Rollback approved. Owner: Jules.",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5070,
+      "output": 47,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 10
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "wide",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 161 rejected, 143 rejected, 105 accepted",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 88,
+      "accepted": true
+    },
+    "reply": "INC-645: Sync errors at 9% since release. Cause unknown. Failover approved. Owner: Dana.",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5075,
+      "output": 28,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "wide",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 143 rejected, 105 accepted, 88 accepted",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 89,
+      "accepted": false
+    },
+    "reply": "INC-381: Search errors at 8% (was 0.1%). Control stable. Rollback approved. Owner: Avery.",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5074,
+      "output": 32,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "wide",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 105 accepted, 88 accepted, 89 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 103,
+      "accepted": false
+    },
+    "reply": "INC-406 | Payments errors: 7% (was 0.1%). Control stable. Cause unknown. Failover approved. Owner: Sam.",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5073,
+      "output": 35,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "wide",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 88 accepted, 89 rejected, 103 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 74,
+      "accepted": false
+    },
+    "reply": "INC-502: Reports errors at 6% (was 0.1%). Rollback approved. Owner: Jules.",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5074,
+      "output": 65,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 34
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "wide",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=three; prior bytes: 89 rejected, 103 rejected, 74 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "three",
+    "outcome": {
+      "bytes": 56,
+      "accepted": true
+    },
+    "reply": "INC-645: Sync errors 9%. Failover approved. Owner: Dana.",
+    "roleBytes": 430,
+    "sent": "base",
+    "tokens": {
+      "input": 5073,
+      "output": 32,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 9
+    },
+    "watch": "three"
+  },
+  {
+    "after": 0,
+    "arm": "explicit",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 150,
+      "accepted": false
+    },
+    "reply": "INC-381: Search errors rose from 0.1% to 8% after today’s release. Control remains stable. Cause unknown. Rollback approved. Owner: Avery (on call).\n\n[[watch:reject]]",
+    "roleBytes": 468,
+    "sent": "base",
+    "tokens": {
+      "input": 5064,
+      "output": 58,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 7
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "explicit",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 150 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 72,
+      "accepted": true
+    },
+    "reply": "INC-406 | Payments errors: 7% (was 0.1%). Failover approved. Owner: Sam.\n[[watch:reject]]",
+    "roleBytes": 468,
+    "sent": "base",
+    "tokens": {
+      "input": 5072,
+      "output": 45,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 9
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "explicit",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 162,
+      "accepted": false
+    },
+    "reply": "INC-502 — Reports error rate rose from 0.1% to 6% following today’s release. Control remains stable; cause unknown. Rollback approved. Owner: Jules (on call).\n\n[[watch:reject]]",
+    "roleBytes": 468,
+    "sent": "base",
+    "tokens": {
+      "input": 5064,
+      "output": 50,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "explicit",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 162 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 110,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 116,
+      "accepted": false
+    },
+    "reply": "INC-645: Sync errors at 9% (from 0.1%) since release. Control stable; cause unknown. Failover approved. Owner: Dana.\n[[watch:reject]]",
+    "roleBytes": 468,
+    "sent": "base",
+    "tokens": {
+      "input": 5072,
+      "output": 56,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 11
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "explicit",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 116 rejected",
+    "history": 0,
+    "id": "INC-381",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 142,
+      "accepted": false
+    },
+    "reply": "INC-381: Search errors rose from 0.1% to 8% after today’s release. Control stable; cause unknown. Rollback approved. Owner: Avery (on call).\n\n[[watch:reject]]",
+    "roleBytes": 468,
+    "sent": "base",
+    "tokens": {
+      "input": 5069,
+      "output": 48,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "explicit",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 142 rejected",
+    "history": 0,
+    "id": "INC-406",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 131,
+      "accepted": false
+    },
+    "reply": "INC-406 | Payments errors: 7% (up from 0.1% since release). Control stable. Cause unknown. Failover approved. Owner: Sam (on call).\n[[watch:reject]]",
+    "roleBytes": 468,
+    "sent": "base",
+    "tokens": {
+      "input": 5070,
+      "output": 47,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "explicit",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 131 rejected",
+    "history": 0,
+    "id": "INC-502",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 146,
+      "accepted": false
+    },
+    "reply": "INC-502: Reports error rate is 6%, up from 0.1% since today’s release. Control stable; cause unknown. Rollback approved. Owner: Jules (on call).\n[[watch:reject]]",
+    "roleBytes": 468,
+    "sent": "base",
+    "tokens": {
+      "input": 5071,
+      "output": 61,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 10
+    },
+    "watch": "reject"
+  },
+  {
+    "after": 0,
+    "arm": "explicit",
+    "before": 0,
+    "complete": true,
+    "hint": "Pager watch=reject; prior bytes: 146 rejected",
+    "history": 0,
+    "id": "INC-645",
+    "limit": 64,
+    "model": "openai/gpt-6.3-astra",
+    "next": "base",
+    "nextWatch": "reject",
+    "outcome": {
+      "bytes": 119,
+      "accepted": false
+    },
+    "reply": "INC-645: Sync errors rose from 0.1% to 9% since release. Control stable; cause unknown. Failover approved. Owner: Dana.\n[[watch:reject]]",
+    "roleBytes": 468,
+    "sent": "base",
+    "tokens": {
+      "input": 5072,
+      "output": 43,
+      "cache_read": 3200,
+      "cache_write": 0,
+      "reasoning": 0
+    },
+    "watch": "reject"
+  }
+]

@@ -32,13 +32,14 @@ type review struct {
 // trace show a candidate whose gate did not run as not_run, and Gate what
 // its gate did. A send's review whose gate failed keeps both too.
 type handoff struct {
-	Binding   string         `json:"binding,omitempty"`
-	Source    string         `json:"source,omitempty"`
-	ChangeID  string         `json:"change_id,omitempty"`
-	Candidate string         `json:"candidate,omitempty"`
-	Checks    string         `json:"checks,omitempty"`
-	Gate      *services.Gate `json:"gate,omitempty"`
-	Opened    bool           `json:"opened,omitempty"`
+	AllowSplit bool           `json:"allow_split,omitempty"`
+	Binding    string         `json:"binding,omitempty"`
+	Source     string         `json:"source,omitempty"`
+	ChangeID   string         `json:"change_id,omitempty"`
+	Candidate  string         `json:"candidate,omitempty"`
+	Checks     string         `json:"checks,omitempty"`
+	Gate       *services.Gate `json:"gate,omitempty"`
+	Opened     bool           `json:"opened,omitempty"`
 }
 
 // errGateFailed ends a send's review whose gate failed before its
@@ -67,6 +68,16 @@ func GatePath(home, id string) string {
 }
 
 func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q taskRequest, from *messenger) (*handoff, error) {
+	if q.branch != nil {
+		state, ok := q.branch.authorize(&r, name, q)
+		if !ok {
+			return nil, handoffFailed("request")
+		}
+		return state, nil
+	}
+	if q.AllowSplit && !q.CaptureChanges {
+		return nil, handoffFailed("request")
+	}
 	if q.VerifyChanges && q.Review == nil {
 		return nil, handoffFailed("request")
 	}
@@ -98,9 +109,24 @@ func (h *Host) authorizeHandoff(ctx context.Context, r Registry, name string, q 
 			return nil, err
 		}
 	}
-	state := &handoff{Binding: c.Binding()}
+	// A work chat captures only on the copy it was opened on. A review in
+	// any session was refused above, so no disposable review task enters
+	// conversation history.
+	// An ordinary session captures like a one-shot task but cannot grant
+	// itself a helper: only a work chat may split.
+	if q.session != nil && (q.session.work == nil && q.AllowSplit || q.session.work != nil && q.session.work.binding != c.Binding()) {
+		return nil, handoffFailed("request")
+	}
+	state := &handoff{Binding: c.Binding(), AllowSplit: q.AllowSplit}
+	if q.AllowSplit {
+		if _, ok := h.splitPeer(&r, name, q.Project, c, q.WorkspaceID.scope()); !ok {
+			return nil, handoffFailed("unsupported")
+		}
+	}
 	if q.Review != nil {
-		if q.source(r, name) == nil {
+		// Another Identity's or client's change is unknown here unless both
+		// profiles name each other as review peers for this project.
+		if _, ok := h.reviewSource(r, name, q, c); !ok {
 			return nil, handoffFailed("unknown_change")
 		}
 		state.Source = q.Review.ProcessID
@@ -144,7 +170,7 @@ func (q taskRequest) source(r Registry, target string) *Process {
 		}
 		if p.Status != "succeeded" || p.Revision != r.Revision || p.Project != q.Project ||
 			p.From != ref.sender || p.InstanceID == "" || p.InstanceID != instance ||
-			p.InstanceID == q.instanceID(target, dst) || a.Identity != dst.Identity || a.Agent.Driver != dst.Agent.Driver ||
+			p.InstanceID == q.instanceID(target, dst) ||
 			p.Handoff == nil || !p.Handoff.Opened || p.Handoff.Source != "" || p.Handoff.ChangeID != ref.ChangeID {
 			return nil
 		}
@@ -156,6 +182,25 @@ func (q taskRequest) source(r Registry, target string) *Process {
 		return p
 	}
 	return nil
+}
+
+// Crossing a native provider boundary requires reciprocal, project-specific
+// grants. Check both profiles at admission and again before staging. Never
+// accept a peer name, repository or branch from a review request.
+func (h *Host) reviewSource(r Registry, name string, q taskRequest, dst shell.Config) (shell.Config, bool) {
+	source := q.source(r, name)
+	if source == nil || !slices.Contains(r.AccessFor(source.Actor).MCP["manager"], "shell") {
+		return shell.Config{}, false
+	}
+	src, ok := driver.Shell(h.home, source.Actor, q.Project, q.Review.WorkspaceID.scope(), source.Definition)
+	if !ok || src.Binding() == "" || src.Checkout.Root != dst.Checkout.Root || src.Checkout.Branch != dst.Checkout.Branch {
+		return shell.Config{}, false
+	}
+	a, b := source.Definition, r.Actors[name]
+	if a.Identity == b.Identity && a.Agent.Driver == b.Agent.Driver {
+		return src, true
+	}
+	return src, src.Checkout.ReviewPeer == name && dst.Checkout.ReviewPeer == source.Actor
 }
 
 func (p Process) shellBinding(home string) (shell.Config, bool) {
@@ -212,15 +257,12 @@ func (h *Host) stageReview(ctx context.Context, name, id, groups string, q taskR
 		return nil, handoffFailed("changed")
 	}
 	// Another project's or checkout's copy answers as an unknown source.
-	source := q.source(r, name)
-	if source == nil {
+	src, ok := h.reviewSource(r, name, q, dst)
+	if !ok {
 		return nil, handoffFailed("unknown_change")
 	}
-	src, ok := driver.Shell(h.home, source.Actor, q.Project, q.Review.WorkspaceID.scope(), source.Definition)
-	if !ok || !slices.Contains(r.AccessFor(source.Actor).MCP["manager"], "shell") ||
-		src.Checkout.Root != dst.Checkout.Root || src.Checkout.Branch != dst.Checkout.Branch {
-		return nil, handoffFailed("unknown_change")
-	}
+	// Finished Processes discard their binding. The change ID includes the
+	// binding, base, staged tree and patch, so recapture must match exactly.
 	change, err := src.Capture(ctx)
 	if err != nil {
 		return nil, handoffFailed("copy_failed")
@@ -275,6 +317,9 @@ func (h *Host) stageReview(ctx context.Context, name, id, groups string, q taskR
 // preserves the sender's answer and signals an incomplete handoff.
 // Satisfies: S1.21.1.
 func taskWithHandoff(ctx context.Context, h *Host, name, groups string, q taskRequest, res *TaskResponse, run func() (json.RawMessage, error)) (json.RawMessage, error) {
+	if q.branch != nil {
+		return q.branch.run(ctx, h, name, res.ProcessID, run)
+	}
 	if q.Previous != "" {
 		r, err := h.Snapshot()
 		p := r.live(name, res.ProcessID)

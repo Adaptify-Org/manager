@@ -1,0 +1,28 @@
+diff --git a/lib.rb b/lib.rb
+index 20d5ef44876f7ec7f67be7a403065cf65016151d..22bf37f8b2ecb471bf3c00ac846525f3468abfa5 100644
+--- a/lib.rb
++++ b/lib.rb
+@@ -1,6 +1,19 @@
+ def page(rows, cursor, size)
+-  items=rows.sort.reverse
+-  items=items.drop(items.index(cursor)+1) if cursor
+-  picked=items.take(size)
+-  [picked,picked.last]
++  raise ArgumentError unless size.is_a?(Integer) && size > 0
++
++  items = rows.sort do |left, right|
++    score_order = right[0] <=> left[0]
++    score_order.zero? ? (left[1] <=> right[1]) : score_order
++  end
++
++  if cursor
++    cursor_score, cursor_id = cursor
++    items = items.select do |score, id|
++      score < cursor_score || (score == cursor_score && id > cursor_id)
++    end
++  end
++
++  picked = items.take(size)
++  next_cursor = items.length > size ? picked.last.dup : nil
++  [picked, next_cursor]
+ end

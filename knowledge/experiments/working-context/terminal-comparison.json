@@ -1,0 +1,485 @@
+{
+  "matched": [
+    {
+      "app": "Freehand",
+      "trial": 1,
+      "finish": "tool_calls",
+      "public": "I’ll inspect the CLI rendering code and adjust the layout so the context token line stays anchored at the bottom.",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 975,
+      "cached": 0
+    },
+    {
+      "app": "Installed",
+      "trial": 1,
+      "finish": "tool_calls",
+      "public": "",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 375,
+      "cached": 0
+    },
+    {
+      "app": "Candidate",
+      "trial": 1,
+      "finish": "tool_calls",
+      "public": "I’ll find where the CLI renders the context token line and adjust its layout so it stays fixed at the terminal’s bottom.",
+      "commands": [
+        "ls -la && rg -n \"context token|context.*token|tokens|Context\" . --glob '!node_modules'"
+      ],
+      "input": 420,
+      "cached": 0
+    },
+    {
+      "app": "Installed",
+      "trial": 2,
+      "finish": "tool_calls",
+      "public": "",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 375,
+      "cached": 0
+    },
+    {
+      "app": "Candidate",
+      "trial": 2,
+      "finish": "tool_calls",
+      "public": "I’ll locate the terminal rendering code and adjust the context line so it stays fixed at the bottom.",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 420,
+      "cached": 0
+    },
+    {
+      "app": "Freehand",
+      "trial": 2,
+      "finish": "tool_calls",
+      "public": "I’ll inspect the CLI’s terminal rendering and adjust it so the context line remains fixed at the bottom.",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 975,
+      "cached": 0
+    },
+    {
+      "app": "Candidate",
+      "trial": 3,
+      "finish": "tool_calls",
+      "public": "I’ll locate the terminal rendering code and adjust the context line so it stays fixed at the bottom.",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 420,
+      "cached": 0
+    },
+    {
+      "app": "Freehand",
+      "trial": 3,
+      "finish": "tool_calls",
+      "public": "I’ll inspect the CLI’s terminal rendering and adjust it so the context line remains fixed at the bottom.",
+      "commands": [
+        "ls -la && rg -n \"context|scroll|bottom|harness\" ."
+      ],
+      "input": 975,
+      "cached": 0
+    },
+    {
+      "app": "Installed",
+      "trial": 3,
+      "finish": "tool_calls",
+      "public": "",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 375,
+      "cached": 0
+    }
+  ],
+  "description_swap": [
+    {
+      "app": "Installed",
+      "trial": 1,
+      "finish": "tool_calls",
+      "public": "I’ll inspect the CLI layout and find where the context line is rendered.",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 407,
+      "cached": 0
+    },
+    {
+      "app": "Candidate",
+      "trial": 1,
+      "finish": "tool_calls",
+      "public": "",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 388,
+      "cached": 0
+    },
+    {
+      "app": "Candidate",
+      "trial": 2,
+      "finish": "tool_calls",
+      "public": "",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 388,
+      "cached": 0
+    },
+    {
+      "app": "Installed",
+      "trial": 2,
+      "finish": "tool_calls",
+      "public": "",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 407,
+      "cached": 0
+    },
+    {
+      "app": "Installed",
+      "trial": 3,
+      "finish": "tool_calls",
+      "public": "I’ll inspect the CLI’s terminal layout and locate the context-line rendering.",
+      "commands": [
+        "ls -la"
+      ],
+      "input": 407,
+      "cached": 0
+    },
+    {
+      "app": "Candidate",
+      "trial": 3,
+      "finish": "tool_calls",
+      "public": "",
+      "commands": [
+        "ls -la && rg -n \"context token|Context|tokens\" ."
+      ],
+      "input": 388,
+      "cached": 0
+    }
+  ],
+  "simple": {
+    "Freehand": {
+      "wrote_expected_file": true,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user",
+          "assistant",
+          "user",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2,
+        5
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": true
+    },
+    "Installed": {
+      "wrote_expected_file": true,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "user",
+          "user"
+        ],
+        [
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ],
+        [
+          "user",
+          "assistant",
+          "tool",
+          "assistant",
+          "user",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        1,
+        3
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": true
+    },
+    "Candidate": {
+      "wrote_expected_file": true,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        [
+          "user",
+          "assistant",
+          "tool",
+          "assistant",
+          "system",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        0,
+        0
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": true
+    }
+  },
+  "mixed": {
+    "Freehand": {
+      "wrote_expected_file": true,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    },
+    "Installed": {
+      "wrote_expected_file": false,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "user",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    },
+    "Candidate": {
+      "wrote_expected_file": true,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ]
+      ],
+      "stable_message_prefix": [
+        0
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    }
+  },
+  "parallel": {
+    "Freehand": {
+      "wrote_expected_file": true,
+      "wrote_second_file": true,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "tool",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    },
+    "Installed": {
+      "wrote_expected_file": false,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "user",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    },
+    "Candidate": {
+      "wrote_expected_file": false,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    }
+  },
+  "ui": {
+    "Freehand": {
+      "wrote_expected_file": true,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ],
+        [
+          "system",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2,
+        0
+      ],
+      "project_marker_in_first_request": true,
+      "tool_result_in_resume": null,
+      "screen_rows": {
+        "1": "     ⢰⠋⢳",
+        "2": "     ⢸ ⡼      Freehand  v0.1.5",
+        "3": "     ⣼⠞⠁      Give the model a freehand!",
+        "4": "  ⣠⠴⠚⣇⣠⠤⠖⠒⠂",
+        "5": "   ⡴⢋⡇        fixture · high · openai-chat",
+        "6": "   ⢧⡼         …<tmp>/Freehand-ui/work",
+        "8": " › Fix the fixture.",
+        "9": " │",
+        "10": " ├─ I will check the label and fix the fixture.",
+        "11": " │",
+        "12": " ├─ Ran 1 shell command",
+        "13": " │",
+        "14": " ├─ Done. The fixture is fixed.",
+        "15": " │",
+        "16": " ╰─ ✓ Worked for 0s",
+        "23": "────────────────────────────────────────────────────────────────────────────────────────────────",
+        "24": "› Ask anything · / commands · @ files",
+        "25": "────────────────────────────────────────────────────────────────────────────────────────────────",
+        "26": "  fixture · high   ? for shortcuts"
+      }
+    },
+    "Installed": {
+      "wrote_expected_file": false,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "user",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null,
+      "screen_rows": {
+        "1": "Model: fixture",
+        "2": "Live Bash in \"/private<tmp>/Installed-",
+        "3": "ui/work\" · commands run as you, can access other files and the network, and send output to the m",
+        "4": "odel.",
+        "5": "Trust this folder for this model? [y] remember · [once] this time · [Enter] chat only: y",
+        "6": "Session <id> · -c to resume",
+        "7": "Live shell · \"/private<tmp>/Installed-",
+        "8": "ui/work\" · edits are immediate",
+        "9": "/context · /context full · /context restore · Ctrl-C stop · /quit",
+        "10": "› Fix the fixture.",
+        "11": "I will check the label and fix the fixture.",
+        "12": "Turn failed: invalid model decision: calls=1, accompanying text=true",
+        "13": "›"
+      }
+    },
+    "Candidate": {
+      "wrote_expected_file": true,
+      "wrote_second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ]
+      ],
+      "stable_message_prefix": [
+        0
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null,
+      "screen_rows": {
+        "2": "  ◆  MANAGER   /   fixture · Live Bash",
+        "4": "  You",
+        "5": "  Fix the fixture.",
+        "7": "  fixture",
+        "8": "  I will check the label and fix the fixture.",
+        "9": "  Done. The fixture is fixed.",
+        "21": "  › Message fixture…",
+        "25": "  Enter send   / commands   Ctrl-J newline   Esc normal",
+        "26": "  Context (last input): 376 / 8192 tokens · 120 cached · 256 uncached"
+      }
+    }
+  }
+}

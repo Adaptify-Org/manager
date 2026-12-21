@@ -339,6 +339,9 @@ func (r Registry) prepare(c agent.Compose, expected *uint64) (Registry, error) {
 			conflicts = append(conflicts, fmt.Errorf("wait for %s to finish before reducing concurrency for %s", p.ID, p.Actor))
 			continue
 		}
+		if p.Resident() && a.Agent.EffectiveWorkflow() != p.Definition.Agent.EffectiveWorkflow() {
+			conflicts = append(conflicts, fmt.Errorf("stop %s before changing its workflow", p.Actor))
+		}
 		if p.Resident() && (a.Lifetime() != p.Definition.Lifetime() || a.Timeout != p.Definition.Timeout) {
 			conflicts = append(conflicts, fmt.Errorf("stop %s before changing its strategy", p.Actor))
 		}

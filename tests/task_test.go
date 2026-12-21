@@ -396,3 +396,43 @@ connections:
 	}
 	s.checkPrivate()
 }
+
+// Verifies: S1.9.4.
+func TestAgentWorkflow(t *testing.T) {
+	s := newSandbox(t)
+	dir, path, host := engineSetup(t, s, 30)
+	write(t, path, host)
+	write(t, filepath.Join(dir, "ready"), "yes")
+	file := filepath.Join(s.dir, "Agentfile")
+	definition, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{string(definition) + "workflow: typo\n", string(definition) + "workflow: direct\npack_repeats: true\n", "version: 1\ndriver: echo\nworkflow: freehand\n"} {
+		write(t, file, bad)
+		if s.command(t.Context(), "compose", "check").Run() == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+	var defaultBytes int
+	for _, tc := range []struct{ id, setting, want string }{
+		{"default", "", "freehand"}, {"explicit", "workflow: freehand\n", "freehand"}, {"other", "workflow: direct\n", "direct"},
+	} {
+		write(t, file, string(definition)+tc.setting)
+		s.run("compose", "apply")
+		contains(t, s.run("inspect", "chat", "--json"), `"workflow": "`+tc.want+`"`)
+		contains(t, s.run("inspect", "chat", "--json=false"), "Workflow", tc.want)
+		r := s.task("chat", chatRequest(tc.id, "valid"), true)
+		processes := s.registry().Processes
+		p := processes[len(processes)-1]
+		if p.ID != r.ProcessID || p.Usage == nil || p.Usage.FramingBytes == nil {
+			t.Fatal("missing framing usage")
+		}
+		got := *p.Usage.FramingBytes
+		if tc.id == "default" {
+			defaultBytes = got
+		} else if tc.want == "freehand" && got != defaultBytes || tc.want == "direct" && got >= defaultBytes {
+			t.Fatal("wrong workflow framing", tc, got, defaultBytes)
+		}
+	}
+}

@@ -1,0 +1,323 @@
+{
+  "version": "3.54.1",
+  "definition": "CREATE VIEW reply_queue AS\nWITH ranked AS (\n  SELECT m.ticket_id, m.author, m.at,\n         ROW_NUMBER() OVER (PARTITION BY m.ticket_id ORDER BY m.at DESC, m.id DESC) AS rn\n  FROM app_messages m WHERE m.public = 1\n)\nSELECT t.id AS ticket_id, c.name AS customer_name, r.at AS last_public_at\nFROM app_tickets t\nJOIN app_customers c ON c.id = t.customer_id\nJOIN ranked r ON r.ticket_id = t.id AND r.rn = 1\nWHERE c.plan = 'Pro' AND t.status <> 'closed' AND r.author = 'customer'",
+  "before": [
+    [
+      "T101",
+      "Amber Labs",
+      "2026-11-01T00:10:00Z"
+    ],
+    [
+      "T119",
+      "Cedar Ltd",
+      "2026-11-01T02:10:00Z"
+    ],
+    [
+      "T124",
+      "Sun Bird",
+      "2026-11-01T09:10:00Z"
+    ],
+    [
+      "T104",
+      "North Wind",
+      "2026-11-01T10:10:00Z"
+    ],
+    [
+      "T109",
+      "Amber Labs",
+      "2026-11-01T17:10:00Z"
+    ],
+    [
+      "T107",
+      "Maple",
+      "2026-11-01T20:10:00Z"
+    ],
+    [
+      "T116",
+      "Sun Bird",
+      "2026-11-01T21:10:00Z"
+    ],
+    [
+      "T112",
+      "North Wind",
+      "2026-11-02T03:10:00Z"
+    ],
+    [
+      "T121",
+      "Moss",
+      "2026-11-02T04:10:00Z"
+    ]
+  ],
+  "blocked": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "old_read": [
+    [
+      "T101",
+      "Amber Labs",
+      "2026-11-01T00:10:00Z"
+    ],
+    [
+      "T119",
+      "Cedar Ltd",
+      "2026-11-01T02:10:00Z"
+    ],
+    [
+      "T124",
+      "Sun Bird",
+      "2026-11-01T09:10:00Z"
+    ],
+    [
+      "T104",
+      "North Wind",
+      "2026-11-01T10:10:00Z"
+    ],
+    [
+      "T109",
+      "Amber Labs",
+      "2026-11-01T17:10:00Z"
+    ],
+    [
+      "T107",
+      "Maple",
+      "2026-11-01T20:10:00Z"
+    ],
+    [
+      "T116",
+      "Sun Bird",
+      "2026-11-01T21:10:00Z"
+    ],
+    [
+      "T112",
+      "North Wind",
+      "2026-11-02T03:10:00Z"
+    ],
+    [
+      "T121",
+      "Moss",
+      "2026-11-02T04:10:00Z"
+    ]
+  ],
+  "new_read": [
+    [
+      "T119",
+      "Cedar Ltd",
+      "2026-11-01T02:10:00Z"
+    ],
+    [
+      "T124",
+      "Sun Bird",
+      "2026-11-01T09:10:00Z"
+    ],
+    [
+      "T104",
+      "North Wind",
+      "2026-11-01T10:10:00Z"
+    ],
+    [
+      "T109",
+      "Amber Labs",
+      "2026-11-01T17:10:00Z"
+    ],
+    [
+      "T107",
+      "Maple",
+      "2026-11-01T20:10:00Z"
+    ],
+    [
+      "T116",
+      "Sun Bird",
+      "2026-11-01T21:10:00Z"
+    ],
+    [
+      "T112",
+      "North Wind",
+      "2026-11-02T03:10:00Z"
+    ],
+    [
+      "T121",
+      "Moss",
+      "2026-11-02T04:10:00Z"
+    ]
+  ],
+  "unchanged": true,
+  "private": true,
+  "restored": [
+    [
+      "T119",
+      "Cedar Ltd",
+      "2026-11-01T02:10:00Z"
+    ],
+    [
+      "T124",
+      "Sun Bird",
+      "2026-11-01T09:10:00Z"
+    ],
+    [
+      "T104",
+      "North Wind",
+      "2026-11-01T10:10:00Z"
+    ],
+    [
+      "T109",
+      "Amber Labs",
+      "2026-11-01T17:10:00Z"
+    ],
+    [
+      "T107",
+      "Maple",
+      "2026-11-01T20:10:00Z"
+    ],
+    [
+      "T116",
+      "Sun Bird",
+      "2026-11-01T21:10:00Z"
+    ],
+    [
+      "T112",
+      "North Wind",
+      "2026-11-02T03:10:00Z"
+    ],
+    [
+      "T121",
+      "Moss",
+      "2026-11-02T04:10:00Z"
+    ]
+  ],
+  "revoked": [
+    [
+      "T124",
+      "Sun Bird",
+      "2026-11-01T09:10:00Z"
+    ],
+    [
+      "T104",
+      "North Wind",
+      "2026-11-01T10:10:00Z"
+    ],
+    [
+      "T109",
+      "Amber Labs",
+      "2026-11-01T17:10:00Z"
+    ],
+    [
+      "T107",
+      "Maple",
+      "2026-11-01T20:10:00Z"
+    ],
+    [
+      "T116",
+      "Sun Bird",
+      "2026-11-01T21:10:00Z"
+    ],
+    [
+      "T112",
+      "North Wind",
+      "2026-11-02T03:10:00Z"
+    ],
+    [
+      "T121",
+      "Moss",
+      "2026-11-02T04:10:00Z"
+    ]
+  ],
+  "scope": [
+    7,
+    21,
+    85
+  ],
+  "tie": [
+    [
+      "T124",
+      "Sun Bird",
+      "2026-11-01T09:10:00Z"
+    ],
+    [
+      "T104",
+      "North Wind",
+      "2026-11-01T10:10:00Z"
+    ],
+    [
+      "T109",
+      "Amber Labs",
+      "2026-11-01T17:10:00Z"
+    ],
+    [
+      "T107",
+      "Maple",
+      "2026-11-01T20:10:00Z"
+    ],
+    [
+      "T116",
+      "Sun Bird",
+      "2026-11-01T21:10:00Z"
+    ],
+    [
+      "T112",
+      "North Wind",
+      "2026-11-02T03:10:00Z"
+    ],
+    [
+      "T121",
+      "Moss",
+      "2026-11-02T04:10:00Z"
+    ],
+    [
+      "T101",
+      "Amber Labs",
+      "2026-11-04T00:00:00Z"
+    ]
+  ],
+  "internal": [
+    [
+      "T124",
+      "Sun Bird",
+      "2026-11-01T09:10:00Z"
+    ],
+    [
+      "T104",
+      "North Wind",
+      "2026-11-01T10:10:00Z"
+    ],
+    [
+      "T109",
+      "Amber Labs",
+      "2026-11-01T17:10:00Z"
+    ],
+    [
+      "T107",
+      "Maple",
+      "2026-11-01T20:10:00Z"
+    ],
+    [
+      "T116",
+      "Sun Bird",
+      "2026-11-01T21:10:00Z"
+    ],
+    [
+      "T112",
+      "North Wind",
+      "2026-11-02T03:10:00Z"
+    ],
+    [
+      "T121",
+      "Moss",
+      "2026-11-02T04:10:00Z"
+    ],
+    [
+      "T101",
+      "Amber Labs",
+      "2026-11-04T00:00:00Z"
+    ]
+  ],
+  "only_view": true
+}

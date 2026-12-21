@@ -1,0 +1,42 @@
+// State is private to the registry. Keep observations independently of
+// claim traffic so a burst of short runs cannot erase all the findings.
+type State struct {
+	Claims       []Mark `json:"claims"`
+	Reservations []Mark `json:"reservations,omitempty"`
+	Notes        []Mark `json:"notes"`
+	Needs        []Mark `json:"needs,omitempty"`
+	Changes      []Mark `json:"changes"`
+	Sequence     uint64 `json:"sequence"`
+}
+
+// Focus returns a snapshot restricted to scope and its descendants by path
+// segment. The dot scope matches everything. An invalid scope, including the
+// empty string, returns the zero View and an invalid_scope error.
+// The receiver is not modified and the result shares no slice storage with it.
+// Satisfies: S1.7.3.
+func (v View) Focus(scope string) (View, error) {
+	if !ValidScope(scope) {
+		return View{}, errors.New("invalid_scope")
+	}
+	var needs []Mark
+	if len(v.Needs) > 0 {
+		needs = focusMarks(v.Needs, scope)
+	}
+	return View{
+		Needs:        needs,
+		Claims:       focusMarks(v.Claims, scope),
+		Reservations: focusMarks(v.Reservations, scope),
+		Notes:        focusMarks(v.Notes, scope),
+		Watching:     v.Watching,
+		OwnScope:     v.OwnScope,
+	}, nil
+}
+
+// Answer links an independent contribution to one open question.
+type Answer struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+"manager/internal/privatejson"
+)

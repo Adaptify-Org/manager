@@ -1,0 +1,66 @@
+{
+  "case": "fail",
+  "arm": "T",
+  "initialBytes": 419,
+  "taskHash": "7b15a1dadc17547dcc1e682f9ae24ca8bdf1a0ed1cbc46646ea5da218d7390dc",
+  "prepS": 4.604,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "estimate": 0.09194619999999999,
+  "input": 31632,
+  "output": 1397,
+  "turns": 6,
+  "rc": 0,
+  "subtype": "success",
+  "answer": "I've made the fix and all tests pass. Here's the summary.\n\nThe inbox was keeping the last **256** message IDs for duplicate detection (`recentIDs = 256` in `internal/inbox/inbox.go`). The approved window is 128. I changed that one constant to 128 and didn't touch any tests.\n\n**The two failing cases.** In both, the original message is sent and acknowledged, then 128 other messages are sent. At that point the original ID should have dropped out of the window and be treated as new:\n- **`ack=true/later=128/edit=false`:** resending the same message was wrongly reported as a duplicate (`duplicate=true`), because with 256 slots the ID was still remembered.\n- **`ack=true/later=128/edit=true`:** resending it with a changed body was wrongly rejected with `message_conflict`, for the same reason.\n\nThe third FAIL line is just the parent test reporting that its subtests failed. The cases with 127 later messages, which should still be caught as duplicates, kept passing.\n\n**Verified:** `go test -count=1 ./...` passes for all packages.\n\n**Decision for you:** `Read` in `internal/inbox/read.go` uses the same constant and refuses to load a saved inbox with more than `recentIDs` receipts. Any inbox saved under the old limit with 129\u2013256 receipts will now fail to load with `inbox_unavailable`. If saved inboxes like that exist, `Read` could keep only the newest 128 receipts instead of failing. I left it alone because that changes how saved data is loaded, which goes beyond this fix. Tell me if you want it.",
+  "elapsed": 15.358,
+  "calls": [
+    {
+      "status": 1,
+      "length": 729,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    },
+    {
+      "status": 0,
+      "length": 9219,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    },
+    {
+      "status": 1,
+      "length": 1071,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": true
+    },
+    {
+      "status": 0,
+      "length": 585,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": true
+    },
+    {
+      "status": 0,
+      "length": 777,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    }
+  ],
+  "check": true
+}

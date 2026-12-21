@@ -1,0 +1,33 @@
+{
+  "label": "fresh-review",
+  "prompt": "67e052e418c90ccbb3811dddc4b8149242791674d149222e54ba8bfdd8b06991",
+  "system": "3c7944a4da33d6daa9662a6caf49493acbf28d8442f252ef3931d2d591339a9f",
+  "version": "2.1.328",
+  "calls": [],
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 3180,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 589
+  },
+  "status": "success",
+  "seconds": 6.87,
+  "exit": 0,
+  "model": "claude-opus-5-5",
+  "tools": [],
+  "turns": 1,
+  "estimate": 0.037228,
+  "models": [
+    "claude-opus-5-5"
+  ],
+  "answers": {
+    "A": 0,
+    "B": 0,
+    "C": 2,
+    "D": 5,
+    "E": 0,
+    "F": 129,
+    "G": 0,
+    "H": 1
+  }
+}

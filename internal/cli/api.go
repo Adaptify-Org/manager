@@ -28,6 +28,7 @@ type processAPI struct {
 type runInput struct {
 	Model          string            `json:"model,omitempty"`
 	Account        string            `json:"account,omitempty"`
+	AllowSplit     bool              `json:"allow_split,omitempty"`
 	CaptureChanges bool              `json:"capture_changes,omitempty"`
 	VerifyChanges  bool              `json:"verify_changes,omitempty"`
 	Checks         string            `json:"checks,omitempty"`
@@ -60,7 +61,7 @@ func (o options) api() error {
 	}
 	r, err := runtime.Read(p.Dir)
 	if err != nil || !r.Actors[o.args[0]].Agent.ModelTask() {
-		return errors.New("api requires a registered Docker Agent Actor")
+		return errors.New("api requires a registered model Actor")
 	}
 	h, err := open(p)
 	if err != nil {

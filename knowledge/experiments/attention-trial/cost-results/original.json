@@ -1,0 +1,247 @@
+{
+  "binary": "40b97bba2a90a7deab6409855b81e6fadefe90ac2bddb55ebb8798ef84624f9e",
+  "model": "qwen3",
+  "developer": {
+    "baseline": [
+      {
+        "first": "078e0a52bb3162c98bf2595a13454a377a0afd1c25cf3cbcb089d45d0c2c4269",
+        "status": 0,
+        "relay_error": null,
+        "requests": 1,
+        "tools": 0,
+        "seconds": 0.847,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 902,
+            "output": 40,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 0,
+        "tool_result_bytes": 0,
+        "task": "retry",
+        "verified": false
+      },
+      {
+        "first": "f041dbebf7c07d3d0806219925207b582a896e2d385970e5cf5b0cdfd378d041",
+        "status": 0,
+        "relay_error": null,
+        "requests": 1,
+        "tools": 0,
+        "seconds": 0.837,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 891,
+            "output": 45,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 0,
+        "tool_result_bytes": 0,
+        "task": "restore",
+        "verified": false
+      }
+    ],
+    "index": [
+      {
+        "first": "078e0a52bb3162c98bf2595a13454a377a0afd1c25cf3cbcb089d45d0c2c4269",
+        "status": 0,
+        "relay_error": null,
+        "requests": 1,
+        "tools": 0,
+        "seconds": 0.814,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 902,
+            "output": 40,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 0,
+        "tool_result_bytes": 0,
+        "task": "retry",
+        "verified": false
+      },
+      {
+        "first": "f041dbebf7c07d3d0806219925207b582a896e2d385970e5cf5b0cdfd378d041",
+        "status": 0,
+        "relay_error": null,
+        "requests": 1,
+        "tools": 0,
+        "seconds": 0.837,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 891,
+            "output": 45,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 0,
+        "tool_result_bytes": 0,
+        "task": "restore",
+        "verified": false
+      }
+    ],
+    "model": [
+      {
+        "first": "078e0a52bb3162c98bf2595a13454a377a0afd1c25cf3cbcb089d45d0c2c4269",
+        "status": 0,
+        "relay_error": null,
+        "requests": 1,
+        "tools": 0,
+        "seconds": 0.832,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 902,
+            "output": 40,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 0,
+        "tool_result_bytes": 0,
+        "task": "retry",
+        "verified": false
+      },
+      {
+        "first": "f041dbebf7c07d3d0806219925207b582a896e2d385970e5cf5b0cdfd378d041",
+        "status": 0,
+        "relay_error": null,
+        "requests": 1,
+        "tools": 0,
+        "seconds": 0.838,
+        "calls": [
+          {
+            "completed": true,
+            "http": 200,
+            "input": 891,
+            "output": 45,
+            "cached": 0,
+            "finish": "stop"
+          }
+        ],
+        "patch_bytes": 0,
+        "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "duplicate_commands": 0,
+        "tool_result_bytes": 0,
+        "task": "restore",
+        "verified": false
+      }
+    ]
+  },
+  "arms": {
+    "baseline": {
+      "requests": 2,
+      "tools": 0,
+      "seconds": 1.684,
+      "duplicate_commands": 0,
+      "input": 1793,
+      "output": 85,
+      "cached": 0,
+      "verified": 0,
+      "developer": {
+        "requests": 2,
+        "tools": 0,
+        "seconds": 1.684,
+        "duplicate_commands": 0,
+        "input": 1793,
+        "output": 85,
+        "cached": 0
+      },
+      "tokens_per_verified": null
+    },
+    "index": {
+      "requests": 2,
+      "tools": 0,
+      "seconds": 1.977,
+      "duplicate_commands": 0,
+      "input": 1793,
+      "output": 85,
+      "cached": 0,
+      "verified": 0,
+      "developer": {
+        "requests": 2,
+        "tools": 0,
+        "seconds": 1.651,
+        "duplicate_commands": 0,
+        "input": 1793,
+        "output": 85,
+        "cached": 0
+      },
+      "tokens_per_verified": null
+    },
+    "model": {
+      "requests": 3,
+      "tools": 0,
+      "seconds": 2.669,
+      "duplicate_commands": 0,
+      "input": 2664,
+      "output": 107,
+      "cached": 0,
+      "verified": 0,
+      "developer": {
+        "requests": 2,
+        "tools": 0,
+        "seconds": 1.67,
+        "duplicate_commands": 0,
+        "input": 1793,
+        "output": 85,
+        "cached": 0
+      },
+      "tokens_per_verified": null
+    }
+  },
+  "index": {
+    "cards": 2,
+    "snapshot_bytes": 6021,
+    "index_bytes": 540,
+    "elapsed_ms": 325.6
+  },
+  "steward": {
+    "first": "678242531da385bafd4407dc25930125272b9711729ee3411816c7b41d89f840",
+    "status": 0,
+    "relay_error": null,
+    "requests": 1,
+    "tools": 0,
+    "seconds": 0.999,
+    "calls": [
+      {
+        "completed": true,
+        "http": 200,
+        "input": 871,
+        "output": 22,
+        "cached": 0,
+        "finish": "stop"
+      }
+    ],
+    "patch_bytes": 0,
+    "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "duplicate_commands": 0,
+    "tool_result_bytes": 0,
+    "guide_used": false
+  }
+}

@@ -1,0 +1,68 @@
+package loop
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestHistoryRelated(t *testing.T) {
+	msg := func(text string) any { return obj("role", "user", "content", text) }
+	h := Host{archive: []any{
+		msg("Assign delivery zone Λ-27 to Berlin."),
+		msg("unrelated delivery note"),
+		msg("Find the assigned delivery zone again."),
+		msg("assigned delivery zone is pending"),
+	}, archiveEnd: 3}
+	search := func(q string) string { return h.lookupHistory(obj("query", q)) }
+	got := search("assigned delivery zone")
+	if !strings.HasPrefix(got, "m3 ") || !strings.Contains(got, "[related]") || !strings.Contains(got, "m1 ") || !strings.Contains(got, "Λ-27") || strings.Contains(got, "m2 ") || strings.Contains(got, "pending") {
+		t.Fatalf("expected exact first, then related, within delivered archive: %s", got)
+	}
+	if got := search("λ-27"); !strings.Contains(got, "Λ-27") || !utf8.ValidString(got) {
+		t.Fatalf("case-fold: %s", got)
+	}
+	if got := search("delivery zones"); got != "No matching history." {
+		t.Fatalf("unexpected single-term fallback: %s", got)
+	}
+	if got := search(".*"); got != "No matching history." {
+		t.Fatalf("query treated as regex: %s", got)
+	}
+	if got := h.lookupHistory(obj("ref", "m1")); strings.Contains(got, "[related]") || !strings.Contains(got, "Λ-27") {
+		t.Fatalf("reference changed: %s", got)
+	}
+}
+
+func TestHistoryRelatedBounded(t *testing.T) {
+	var h Host
+	for range 20 {
+		h.archive = append(h.archive, obj("role", "user", "content", strings.Repeat("界", 100)+"Delta region"+strings.Repeat("城", 80)))
+	}
+	h.archiveEnd = len(h.archive)
+	got := h.lookupHistory(obj("query", "DELTA REGION"))
+	if !utf8.ValidString(got) || strings.Count(got, "Delta region") != 3 || !strings.Contains(got, "m20 ") {
+		t.Fatalf("expected bounded recent related matches: %s", got)
+	}
+	got = h.lookupHistory(obj("query", "Delta region"))
+	if strings.Count(got, "Delta region") != 20 || strings.Contains(got, "[related]") {
+		t.Fatalf("exact hits changed: %s", got)
+	}
+}
+func BenchmarkArchiveMiss(b *testing.B) {
+	var h Host
+	for range 128 {
+		h.archive = append(h.archive, obj("role", "tool", "content", strings.Repeat("sample line 0123456789xxxx blank", 256)))
+	}
+	h.archiveEnd = len(h.archive)
+	for _, q := range []string{"missing", "assigned delivery zone"} {
+		b.Run(q, func(b *testing.B) {
+			args := obj("query", q)
+			b.ReportAllocs()
+			for b.Loop() {
+				if got := h.lookupHistory(args); got != "No matching history." {
+					b.Fatal(got)
+				}
+			}
+		})
+	}
+}

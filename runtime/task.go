@@ -117,11 +117,13 @@ type taskRequest struct {
 	VerifyChanges  bool        `json:"verify_changes,omitempty"`
 	Checks         checksWord  `json:"checks,omitempty"`
 	Previous       string      `json:"previous_change,omitempty"`
+	AllowSplit     bool        `json:"allow_split,omitempty"`
 	CaptureChanges bool        `json:"capture_changes,omitempty"`
 	Review         *review     `json:"-"`
 	Project        string      `json:"project,omitempty"`
 	WorkspaceID    workspaceID `json:"workspace_id,omitempty"`
 	Scope          workScope   `json:"scope,omitempty"`
+	branch         *branch
 	session        *Session
 	started        func(string)
 	expected       *uint64
@@ -207,7 +209,7 @@ func (q taskRequest) instanceID(name string, a agent.Actor) string {
 	if q.copy != nil {
 		return q.copy.instance
 	}
-	if !a.Instances || q.WorkspaceID == "" {
+	if (!a.Instances && a.Agent.Driver != "harness") || q.WorkspaceID == "" {
 		return ""
 	}
 	data, _ := json.Marshal([]string{"manager-runner-v1", name, a.Identity, a.Role, q.Project, string(q.WorkspaceID)})
@@ -337,6 +339,11 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		if host {
 			probe.Operator = q.session.operator
 		}
+		// A native client's shell carries its terminal key before the task
+		// that confirms it exists; admission checks the real one.
+		if bound, ok := driver.Shell(h.home, name, q.Project, q.WorkspaceID.scope(), a); ok {
+			probe.TerminalBinding = bound.TerminalKey
+		}
 		config, ok := probe.shellTool(h.home, before.modelTools(&probe))
 		stream.Recorded = ok && config.Recorded()
 	}
@@ -345,7 +352,8 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		res.refuse(err)
 		return res
 	}
-	terminal, ok := task.TerminalBinding(q.Project, q.WorkspaceID.scope())
+	shellGranted := from == nil && slices.Contains(before.AccessFor(name).MCP["manager"], "shell")
+	terminal, ok := task.TerminalBinding(q.Project, q.WorkspaceID.scope(), shellGranted)
 	if !ok {
 		res.Error = "terminal_unavailable"
 		return res
@@ -390,6 +398,14 @@ func (h *Host) runTask(ctx context.Context, name string, q taskRequest, from *me
 		p.TerminalBinding = terminal
 		p.Account, p.Model, p.AccountBinding = task.Account, task.Model(), task.AccountBinding
 		task.ProcessID, p.RequestID = p.ID, q.RequestID
+		if q.branch != nil {
+			current, ok := q.branch.authorize(r, name, q)
+			if !ok || *current != *transfer {
+				res.Error = "handoff_unavailable"
+				return nil
+			}
+			p.ParentID = transfer.Source
+		}
 		p.Handoff = transfer
 		p.InstanceID = instance
 		p.Stoppable = a.Agent.ModelTask()

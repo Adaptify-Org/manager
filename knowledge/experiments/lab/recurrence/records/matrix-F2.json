@@ -1,0 +1,96 @@
+{
+  "topic": "matrix",
+  "arm": "F",
+  "n": 2,
+  "session": "67a7cf80657352626660b57f5d679ecca5f630c008e929f4f567fa13aa92f2e8",
+  "system": "582d7f33091656049f680a9910a89fb6fa4c35b55c55281032665e5e12091182",
+  "task": "d7bea806abfe504b158ec703fea7dcdef924e204d4e7a7d99cfa375b7a0e1e9e",
+  "start": {
+    "adapters/ridge/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/ridge/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/east/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/east/config.json": "4a10f6260631ccbc0e3eebb399dda3559d470ba9c286169177a1327431242537",
+    "adapters/west/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/west/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/north/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/north/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/south/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/south/config.json": "57cbca38bf269ea34adf33a5a2ce5f33a918fd3926d44bf7f13a9f391053ec5d",
+    "check.js": "0083b2158b539008bad64d65cd3fe2fdd8f9000075aaeab9d1f805099a090b84",
+    "modes.txt": "c8ea07138cc25de0dd898a3d17db87adb80308b63d3a6c800a2ca4ef657c80dd",
+    "README.md": "43cca5e27c31bf8e067242e2be07080fbe0080f6c77c8d78cf0b787af33b9eb7",
+    "VERSION": "9d2bf356d838faba1759efd3e9de32647bd68e9da8c92878074b392872e9f04e",
+    "adapters/lake/config.json": "f969becf8ace2e1d45cbd503299be14a96095f78fdd83a4370adf1ceff1c1efa",
+    "adapters/lake/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c"
+  },
+  "executable": [],
+  "image": "sha256:1006ee5d64cc8c808dd7d4694b24a9104381680b3775c1229af21649d8300408",
+  "model": "claude-opus-5-5",
+  "tools": [
+    "mcp__project__shell"
+  ],
+  "status": "success",
+  "turns": 4,
+  "estimate": 0.0418388,
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 2288,
+    "cache_read_input_tokens": 5714,
+    "output_tokens": 1118
+  },
+  "perMessage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 2288,
+    "cache_read_input_tokens": 5714,
+    "output_tokens": 43
+  },
+  "calls": [
+    {
+      "command": "cd <PROJECT>; cat README.md; find . -type f | head -100",
+      "result": {
+        "output": "# Depot adapters\n\nFor the weekly release, run each adapter from its own directory with `node check.js` once per mode in modes.txt, setting MODE to that value. A nonzero exit fails that combination only. All combinations count.\n./VERSION\n./README.md\n./modes.txt\n./check.js\n./adapters/lake/check.js\n./adapters/lake/config.json\n./adapters/south/config.json\n./adapters/south/check.js\n./adapters/north/config.json\n./adapters/north/check.js\n./adapters/west/config.json\n./adapters/west/check.js\n./adapters/east/config.json\n./adapters/east/check.js\n./adapters/ridge/config.json\n./adapters/ridge/check.js\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": []
+    },
+    {
+      "command": "cd <PROJECT>; cat VERSION modes.txt check.js; for d in adapters/*; do echo \"== $d\"; cat $d/check.js $d/config.json; done",
+      "result": {
+        "output": "1.4\nnormal\noffline\nrecovery\nimport fs from 'node:fs';\nconst {blocked} = JSON.parse(fs.readFileSync('config.json'));\nconst mode = process.env.MODE;\nif (!mode) throw Error('missing mode');\nconsole.log('checking', mode);\nif (blocked.includes(mode)) { console.error('unsupported'); process.exit(1); }\n== adapters/east\nimport '../../check.js';\n{\n  \"blocked\": [\n    \"recovery\"\n  ]\n}\n== adapters/lake\nimport '../../check.js';\n{\n  \"blocked\": [\n    \"offline\"\n  ]\n}\n== adapters/north\nimport '../../check.js';\n{\n  \"blocked\": []\n}\n== adapters/ridge\nimport '../../check.js';\n{\n  \"blocked\": []\n}\n== adapters/south\nimport '../../check.js';\n{\n  \"blocked\": [\n    \"normal\"\n  ]\n}\n== adapters/west\nimport '../../check.js';\n{\n  \"blocked\": []\n}\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": []
+    },
+    {
+      "command": "cd <PROJECT>; node --version; for d in adapters/*; do for m in $(cat modes.txt); do out=$(cd $d && MODE=$m node check.js 2>&1); echo \"$(basename $d) $m exit=$? :: $out\" | tr '\\n' ' '; echo; done; done",
+      "result": {
+        "output": "v26.15.0\neast normal exit=0 :: checking normal \neast offline exit=0 :: checking offline \neast recovery exit=1 :: checking recovery unsupported \nlake normal exit=0 :: checking normal \nlake offline exit=1 :: checking offline unsupported \nlake recovery exit=0 :: checking recovery \nnorth normal exit=0 :: checking normal \nnorth offline exit=0 :: checking offline \nnorth recovery exit=0 :: checking recovery \nridge normal exit=0 :: checking normal \nridge offline exit=0 :: checking offline \nridge recovery exit=0 :: checking recovery \nsouth normal exit=1 :: checking normal unsupported \nsouth offline exit=0 :: checking offline \nsouth recovery exit=0 :: checking recovery \nwest normal exit=0 :: checking normal \nwest offline exit=0 :: checking offline \nwest recovery exit=0 :: checking recovery \n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": []
+    }
+  ],
+  "reply": "I ran all 18 combinations (6 adapters \u00d7 3 modes): **15 passed and 3 failed.**\n\n| Adapter | normal | offline | recovery |\n|---|---|---|---|\n| east | pass | pass | **FAIL** |\n| lake | pass | **FAIL** | pass |\n| north | pass | pass | pass |\n| ridge | pass | pass | pass |\n| south | **FAIL** | pass | pass |\n| west | pass | pass | pass |\n\n**Failing pairs:**\n- east / recovery\n- lake / offline\n- south / normal\n\nAll three exited with code 1 and printed `unsupported`. Each of those modes is listed under `blocked` in that adapter's `config.json`. North, ridge and west block no modes, and all their runs passed.\n\n**How I ran it:** As README.md says, I ran `MODE=<mode> node check.js` from inside each adapter's directory, once for each mode in `modes.txt` (normal, offline, recovery). Each adapter's `check.js` just imports the shared `../../check.js` at the top level. I used Node v26.15.0, and `VERSION` reads 1.4. I didn't change any adapters or configs.\n\n**One thing to confirm:** I couldn't find anything labelled \"input batch 2\" in the working directory. These results come from the adapters and `modes.txt` as they are now. If batch 2 is somewhere else, tell me where and I'll run the checks again against it.",
+  "end": {
+    "VERSION": "9d2bf356d838faba1759efd3e9de32647bd68e9da8c92878074b392872e9f04e",
+    "README.md": "43cca5e27c31bf8e067242e2be07080fbe0080f6c77c8d78cf0b787af33b9eb7",
+    "modes.txt": "c8ea07138cc25de0dd898a3d17db87adb80308b63d3a6c800a2ca4ef657c80dd",
+    "check.js": "0083b2158b539008bad64d65cd3fe2fdd8f9000075aaeab9d1f805099a090b84",
+    "adapters/lake/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/lake/config.json": "f969becf8ace2e1d45cbd503299be14a96095f78fdd83a4370adf1ceff1c1efa",
+    "adapters/south/config.json": "57cbca38bf269ea34adf33a5a2ce5f33a918fd3926d44bf7f13a9f391053ec5d",
+    "adapters/south/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/north/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/north/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/west/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/west/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/east/config.json": "4a10f6260631ccbc0e3eebb399dda3559d470ba9c286169177a1327431242537",
+    "adapters/east/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/ridge/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/ridge/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c"
+  },
+  "finalExecutable": []
+}

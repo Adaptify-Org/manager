@@ -1,0 +1,39 @@
+{
+  "case": "diff",
+  "arm": "M",
+  "initialBytes": 16512,
+  "taskHash": "341b04abf0d1287e3f5fc6e07351081425fe2263dddbf1bc300d3f9c7a892259",
+  "prepS": 0.322,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "estimate": 0.08639920000000001,
+  "input": 28289,
+  "output": 453,
+  "turns": 3,
+  "rc": 0,
+  "subtype": "success",
+  "answer": "Apart from the east\u2192west rename, the only delay change is **item303**: it went from **4** to **913**.\n\n**retry_budget** went from **28** (HEAD) to **41** (current). This change is staged, so plain `git diff` doesn't show it. Your diff must have included staged changes.\n\nThere's also an untracked file, `queue pending.md`, which isn't in the diff.",
+  "elapsed": 6.662,
+  "calls": [
+    {
+      "status": 1,
+      "length": 26,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    },
+    {
+      "status": 0,
+      "length": 358,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    }
+  ],
+  "check": true
+}

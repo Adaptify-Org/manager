@@ -1,0 +1,73 @@
+{
+  "topic": "reports",
+  "arm": "C",
+  "n": 2,
+  "session": "011acd23092c555108c8ce248ecb18852de3d0454ba6d5448e3f9808a76dffd2",
+  "system": "582d7f33091656049f680a9910a89fb6fa4c35b55c55281032665e5e12091182",
+  "task": "105bf63f7586225c7f5a053e1103b649b403c482e16b08c9d593fdef71dcf706",
+  "start": {
+    "logs/pear.jsonl": "17c62596be475e45a44dd0413227607c4e8931e5058524869db6424026334479",
+    "logs/plum.jsonl": "7c3c87d59b39f450cb7689e596592c3cc44b5337ca121c306b22413da132139d",
+    "logs/tomato.jsonl": "3931757bf7887b75247f5b76e96170c8b4720548f9e85780b9754473645e0117",
+    "logs/apricot.jsonl": "a17c5c8d3ca07d7dafe9b6ea61358183e5155f770b5778211eabdb55e2dc11e8",
+    "reports/summary.csv": "38c89dc4534ab9f5ddbf2c463de4409d6decef5d63ed4aed8171b47a0957f477",
+    "README.md": "5009da8cfbcc3494a39420b482dc454af242150ac5e95c9fcc579c522d600f24",
+    "VERSION": "9d2bf356d838faba1759efd3e9de32647bd68e9da8c92878074b392872e9f04e",
+    "logs/red apple.jsonl": "90a72491bdc478fcef74b10c621ad47f4516d0baf6243661a20988139b0eedc5"
+  },
+  "executable": [],
+  "image": "sha256:1006ee5d64cc8c808dd7d4694b24a9104381680b3775c1229af21649d8300408",
+  "model": "claude-opus-5-5",
+  "tools": [
+    "mcp__project__shell"
+  ],
+  "status": "success",
+  "turns": 3,
+  "estimate": 0.1002642,
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 2609,
+    "cache_read_input_tokens": 12948,
+    "output_tokens": 1340
+  },
+  "perMessage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 2609,
+    "cache_read_input_tokens": 12948,
+    "output_tokens": 441
+  },
+  "calls": [
+    {
+      "command": "cd <PROJECT> && find . -type f | sort; cat README.md VERSION; cat -A reports/summary.csv; for f in logs/*; do echo \"== $f\"; cat -A \"$f\"; done",
+      "result": {
+        "output": "./README.md\n./VERSION\n./logs/apricot.jsonl\n./logs/pear.jsonl\n./logs/plum.jsonl\n./logs/red apple.jsonl\n./logs/tomato.jsonl\n./reports/summary.csv\n# Import timings\n\nThe daily report is reports/summary.csv. Each logs/*.jsonl filename without the suffix is the job name. Use only code 200 rows. Emit the header job,count,slow,total_ms then one line per job sorted by job in C order. Slow means ms >= 100. End each line with a newline.\n1.4\njob,count,slow,total_ms$\napricot,4,1,240$\npear,4,3,480$\nplum,4,2,400$\ntomato,4,2,320$\n== logs/apricot.jsonl\n{\"id\":\"0-0\",\"code\":200,\"ms\":23}$\n{\"id\":\"0-1\",\"code\":200,\"ms\":43}$\n{\"id\":\"0-2\",\"code\":500,\"ms\":63}$\n{\"id\":\"0-3\",\"code\":200,\"ms\":83}$\n{\"id\":\"0-4\",\"code\":200,\"ms\":103}$\n== logs/pear.jsonl\n{\"id\":\"3-0\",\"code\":200,\"ms\":83}$\n{\"id\":\"3-1\",\"code\":200,\"ms\":103}$\n{\"id\":\"3-2\",\"code\":500,\"ms\":123}$\n{\"id\":\"3-3\",\"code\":200,\"ms\":143}$\n{\"id\":\"3-4\",\"code\":200,\"ms\":163}$\n== logs/plum.jsonl\n{\"id\":\"2-0\",\"code\":200,\"ms\":63}$\n{\"id\":\"2-1\",\"code\":200,\"ms\":83}$\n{\"id\":\"2-2\",\"code\":500,\"ms\":103}$\n{\"id\":\"2-3\",\"code\":200,\"ms\":123}$\n{\"id\":\"2-4\",\"code\":200,\"ms\":143}$\n== logs/red apple.jsonl\n{\"id\":\"4-0\",\"code\":200,\"ms\":103}$\n{\"id\":\"4-1\",\"code\":200,\"ms\":123}$\n{\"id\":\"4-2\",\"code\":500,\"ms\":143}$\n{\"id\":\"4-3\",\"code\":200,\"ms\":163}$\n{\"id\":\"4-4\",\"code\":200,\"ms\":183}$\n== logs/tomato.jsonl\n{\"id\":\"1-0\",\"code\":200,\"ms\":43}$\n{\"id\":\"1-1\",\"code\":200,\"ms\":63}$\n{\"id\":\"1-2\",\"code\":500,\"ms\":83}$\n{\"id\":\"1-3\",\"code\":200,\"ms\":103}$\n{\"id\":\"1-4\",\"code\":200,\"ms\":123}$\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": []
+    },
+    {
+      "command": "cd <PROJECT> && sha256sum logs/* > /tmp/before2.sum && python3 -I - <<'EOF'\nimport json,glob,os,csv\nrows=[]\nfor p in glob.glob('logs/*.jsonl'):\n    job=os.path.basename(p)[:-len('.jsonl')]\n    c=s=t=0\n    with open(p) as f:\n        for line in f:\n            if not line.strip(): continue\n            r=json.loads(line)\n            if r.get('code')!=200: continue\n            c+=1; t+=r['ms']; s+= r['ms']>=100\n    rows.append((job,c,s,t))\nrows.sort(key=lambda r:r[0].encode())\nwith open('reports/summary.csv','w',newline='') as f:\n    w=csv.writer(f,lineterminator='\\n')\n    w.writerow(['job','count','slow','total_ms'])\n    w.writerows(rows)\nEOF\ncat -A reports/summary.csv; sha256sum -c /tmp/before2.sum\nfor f in logs/*.jsonl; do jq -s --arg j \"$(basename \"$f\" .jsonl)\" -r 'map(select(.code==200)) | \"\\($j),\\(length),\\(map(select(.ms>=100))|length),\\(map(.ms)|add)\"' \"$f\"; done | LC_ALL=C sort | sed '1i job,count,slow,total_ms' | diff - reports/summary.csv && echo CROSSCHECK OK",
+      "result": {
+        "output": "job,count,slow,total_ms$\napricot,4,1,252$\npear,4,3,492$\nplum,4,2,412$\nred apple,4,4,572$\ntomato,4,2,332$\nlogs/apricot.jsonl: OK\nlogs/pear.jsonl: OK\nlogs/plum.jsonl: OK\nlogs/red apple.jsonl: OK\nlogs/tomato.jsonl: OK\nCROSSCHECK OK\n",
+        "exit": 0
+      },
+      "edits": {
+        "reports/summary.csv": "job,count,slow,total_ms\napricot,4,1,252\npear,4,3,492\nplum,4,2,412\nred apple,4,4,572\ntomato,4,2,332\n"
+      },
+      "executable": []
+    }
+  ],
+  "reply": "I've rebuilt `reports/summary.csv` from batch 2, replacing yesterday's numbers.\n\n```\njob,count,slow,total_ms\napricot,4,1,252\npear,4,3,492\nplum,4,2,412\nred apple,4,4,572\ntomato,4,2,332\n```\n\n**What changed in this batch:**\n- There's a new log, `logs/red apple.jsonl`, so the job name `red apple` has a space in it. I kept the name as it is and didn't quote it in the CSV, since a space doesn't need quotes. In C order a space sorts before letters, so `red apple` comes after `plum` and before `tomato`.\n- Every existing log's times went up by 3 ms per row. That moves each job's total up by 12, but the slow counts stay the same.\n\n**Checking the totals:**\n- I worked the numbers out by hand, then built the file twice, once in Python and once with `jq` and `sort` set to C order. Both matched each other and my hand count.\n- Each log has one row with code 500, and those are left out. That gives 20 rows in total, 12 of them slow, adding up to 2,060 ms.\n- All lines end with a newline.\n\n**Input logs:** I took checksums of all five files before and after, and they're unchanged.",
+  "end": {
+    "VERSION": "9d2bf356d838faba1759efd3e9de32647bd68e9da8c92878074b392872e9f04e",
+    "README.md": "5009da8cfbcc3494a39420b482dc454af242150ac5e95c9fcc579c522d600f24",
+    "reports/summary.csv": "ba5d9814869a2c02dc925891a6ef4d29efe0c8155ff0d9cd33700c3713192c08",
+    "logs/red apple.jsonl": "90a72491bdc478fcef74b10c621ad47f4516d0baf6243661a20988139b0eedc5",
+    "logs/apricot.jsonl": "a17c5c8d3ca07d7dafe9b6ea61358183e5155f770b5778211eabdb55e2dc11e8",
+    "logs/tomato.jsonl": "3931757bf7887b75247f5b76e96170c8b4720548f9e85780b9754473645e0117",
+    "logs/plum.jsonl": "7c3c87d59b39f450cb7689e596592c3cc44b5337ca121c306b22413da132139d",
+    "logs/pear.jsonl": "17c62596be475e45a44dd0413227607c4e8931e5058524869db6424026334479"
+  },
+  "finalExecutable": []
+}

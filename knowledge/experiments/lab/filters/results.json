@@ -1,0 +1,1427 @@
+[
+  {
+    "name": "pass",
+    "tokf_rule": "go/test",
+    "raw_sha256": "790f4e2aec05db76391944824cbbb4f034e6998814c591c63062665237ad2a04",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 794,
+        "bytes": 2596,
+        "sha256": "790f4e2aec05db76391944824cbbb4f034e6998814c591c63062665237ad2a04",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 794,
+        "bytes": 2596,
+        "sha256": "790f4e2aec05db76391944824cbbb4f034e6998814c591c63062665237ad2a04",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 12,
+        "bytes": 28,
+        "sha256": "535edd3a27f680a19bb49061cd4cf3a707e24e8e01f6c8ad4753a74198834fc0",
+        "absent": [
+          "TestInboxRetryWindow",
+          "TestNeedLifecycle",
+          "manager/internal/board",
+          "manager/internal/inbox"
+        ]
+      },
+      "token-saver": {
+        "tokens": 28,
+        "bytes": 87,
+        "sha256": "bb199058677b964488fbc39c9b7d62e5c375a2f5fea342a1585aff35afe71368",
+        "absent": [
+          "TestInboxRetryWindow",
+          "TestNeedLifecycle"
+        ]
+      },
+      "Sieve": {
+        "tokens": 23,
+        "bytes": 69,
+        "sha256": "b29bf56f02e6d83738a7d29f288ff8aa661515c9b8f0356ebf9d8fb08456d34e",
+        "absent": [
+          "TestInboxRetryWindow",
+          "TestNeedLifecycle"
+        ]
+      },
+      "sqz": {
+        "tokens": 427,
+        "bytes": 1353,
+        "sha256": "c459caa8536972b5641a7a2ddb7fd5605a9a39706af9f93decc09d4b4374cb32",
+        "absent": [
+          "TestNeedLifecycle"
+        ]
+      },
+      "tokf": {
+        "tokens": 51,
+        "bytes": 146,
+        "sha256": "de4154ef6e335c5843a7ed92d2587fbc289c85d7d10699260bea44e43afa9c01",
+        "absent": [
+          "TestInboxRetryWindow",
+          "TestNeedLifecycle"
+        ]
+      }
+    }
+  },
+  {
+    "name": "clean",
+    "tokf_rule": null,
+    "raw_sha256": "71146b3206bed116ec614aec81067913db5074bc1462a43ec05e5683b5d1802b",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "71146b3206bed116ec614aec81067913db5074bc1462a43ec05e5683b5d1802b",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "71146b3206bed116ec614aec81067913db5074bc1462a43ec05e5683b5d1802b",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 1,
+        "bytes": 5,
+        "sha256": "3b066804f6d1d077173cfe4d06002e6a61e6f21c2b2e648417962115f1afcd8e",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 11,
+        "bytes": 54,
+        "sha256": "2d1b968e7db12087045274adc3a3e718eae9417b9ad9a1840fc98d3f194b4bf2",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "71146b3206bed116ec614aec81067913db5074bc1462a43ec05e5683b5d1802b",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "71146b3206bed116ec614aec81067913db5074bc1462a43ec05e5683b5d1802b",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "71146b3206bed116ec614aec81067913db5074bc1462a43ec05e5683b5d1802b",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "install",
+    "tokf_rule": null,
+    "raw_sha256": "767fce20234368795061c384e62b61b81c80502541f91ed0aac331833ff180a8",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 11,
+        "bytes": 26,
+        "sha256": "767fce20234368795061c384e62b61b81c80502541f91ed0aac331833ff180a8",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 11,
+        "bytes": 26,
+        "sha256": "767fce20234368795061c384e62b61b81c80502541f91ed0aac331833ff180a8",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 4,
+        "bytes": 16,
+        "sha256": "d7385452be9285d94174f4c2c74b9067e2795452ed8ea36c12378e7d13b1ba57",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 3,
+        "bytes": 16,
+        "sha256": "be03acf8c4cdf446d5d4fbb7bba41b09290f4801870350385a18e5160db1224d",
+        "absent": [
+          "1 package"
+        ]
+      },
+      "Sieve": {
+        "tokens": 11,
+        "bytes": 26,
+        "sha256": "767fce20234368795061c384e62b61b81c80502541f91ed0aac331833ff180a8",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 11,
+        "bytes": 26,
+        "sha256": "767fce20234368795061c384e62b61b81c80502541f91ed0aac331833ff180a8",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 11,
+        "bytes": 26,
+        "sha256": "767fce20234368795061c384e62b61b81c80502541f91ed0aac331833ff180a8",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "status",
+    "tokf_rule": null,
+    "raw_sha256": "a96ff917dff7592902edc3090dd0962744015b66b00cd4d6bf16c2c20a0448dc",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 127,
+        "bytes": 481,
+        "sha256": "a96ff917dff7592902edc3090dd0962744015b66b00cd4d6bf16c2c20a0448dc",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 127,
+        "bytes": 481,
+        "sha256": "a96ff917dff7592902edc3090dd0962744015b66b00cd4d6bf16c2c20a0448dc",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 37,
+        "bytes": 131,
+        "sha256": "415d4abecc464d3dd20c97b886b05004db3aa084a3d91c5c248644122143c057",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 53,
+        "bytes": 151,
+        "sha256": "bb8c5f6e4d099d408050f8d0a0b14759bbd065e2674c9891d1b363c4ddec04a1",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 127,
+        "bytes": 481,
+        "sha256": "a96ff917dff7592902edc3090dd0962744015b66b00cd4d6bf16c2c20a0448dc",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 51,
+        "bytes": 187,
+        "sha256": "7a092faf081d5e6cd26daaa94b414e1da1e4c8dd1930c4371805151d107f0f4f",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 127,
+        "bytes": 481,
+        "sha256": "a96ff917dff7592902edc3090dd0962744015b66b00cd4d6bf16c2c20a0448dc",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "porcelain",
+    "tokf_rule": null,
+    "raw_sha256": "0a4ae56b6abceae5133976bcbfd47f51d8b00670c192dc1b9ecc48e14f1ba02f",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 29,
+        "bytes": 101,
+        "sha256": "0a4ae56b6abceae5133976bcbfd47f51d8b00670c192dc1b9ecc48e14f1ba02f",
+        "absent": [],
+        "same_after_rstrip": true
+      },
+      "Manager": {
+        "tokens": 29,
+        "bytes": 101,
+        "sha256": "0a4ae56b6abceae5133976bcbfd47f51d8b00670c192dc1b9ecc48e14f1ba02f",
+        "absent": [],
+        "same_after_rstrip": true
+      },
+      "chop": {
+        "tokens": 29,
+        "bytes": 101,
+        "sha256": "0a4ae56b6abceae5133976bcbfd47f51d8b00670c192dc1b9ecc48e14f1ba02f",
+        "absent": [],
+        "same_after_rstrip": true
+      },
+      "token-saver": {
+        "tokens": 29,
+        "bytes": 100,
+        "sha256": "70acb6627f98b2933b2abc726549f17912e0cfadd1ca5ebfeffdc199e8cc874b",
+        "absent": [],
+        "same_after_rstrip": true
+      },
+      "Sieve": {
+        "tokens": 29,
+        "bytes": 101,
+        "sha256": "0a4ae56b6abceae5133976bcbfd47f51d8b00670c192dc1b9ecc48e14f1ba02f",
+        "absent": [],
+        "same_after_rstrip": true
+      },
+      "sqz": {
+        "tokens": 29,
+        "bytes": 101,
+        "sha256": "0a4ae56b6abceae5133976bcbfd47f51d8b00670c192dc1b9ecc48e14f1ba02f",
+        "absent": [],
+        "same_after_rstrip": true
+      },
+      "tokf": {
+        "tokens": 29,
+        "bytes": 101,
+        "sha256": "0a4ae56b6abceae5133976bcbfd47f51d8b00670c192dc1b9ecc48e14f1ba02f",
+        "absent": [],
+        "same_after_rstrip": true
+      }
+    }
+  },
+  {
+    "name": "diff",
+    "tokf_rule": "git/diff",
+    "raw_sha256": "24cf1ac34c42478abd50dbe1b4040050dc9e66ef8bd7381be4258ba10aebfebb",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 8496,
+        "bytes": 17638,
+        "sha256": "24cf1ac34c42478abd50dbe1b4040050dc9e66ef8bd7381be4258ba10aebfebb",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 7926,
+        "bytes": 16460,
+        "sha256": "f0576c4c56a3abf662d19a0f575f5dc8094dc49b0f2f37466c8df2632274d04a",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 8495,
+        "bytes": 17637,
+        "sha256": "4a989b88187f7b5278a9851c8aa3dd8fc42f3d37176a2a6ee6325657ada83ffb",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 592,
+        "bytes": 1389,
+        "sha256": "bd24cc42797c053e338bd808ecb89ee02ddc6f26f7d0f0c2cce51e1eb27de56c",
+        "absent": [
+          "+item303,west,913"
+        ]
+      },
+      "Sieve": {
+        "tokens": 8496,
+        "bytes": 17638,
+        "sha256": "24cf1ac34c42478abd50dbe1b4040050dc9e66ef8bd7381be4258ba10aebfebb",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 8459,
+        "bytes": 17543,
+        "sha256": "e0e79be60efd3b1b68a8c4f93b051d3083e14327dee25d8f5e5ab7877693c00e",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 55,
+        "bytes": 154,
+        "sha256": "d25508a8679c7107109f7d98dbd28a42a6edfd919145b61681f790e4ceed1d8a",
+        "absent": [
+          "+item303,west,913",
+          "+retry_budget=41",
+          "-retry_budget=28",
+          "+\trecentIDs   = 256"
+        ]
+      }
+    }
+  },
+  {
+    "name": "small-diff",
+    "tokf_rule": "git/diff",
+    "raw_sha256": "ce87e6202dd8a40940ccfe477605a1cd0cf51ffbb560fd9c70bddb1f56944d25",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 68,
+        "bytes": 163,
+        "sha256": "ce87e6202dd8a40940ccfe477605a1cd0cf51ffbb560fd9c70bddb1f56944d25",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 68,
+        "bytes": 163,
+        "sha256": "ce87e6202dd8a40940ccfe477605a1cd0cf51ffbb560fd9c70bddb1f56944d25",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 67,
+        "bytes": 162,
+        "sha256": "bbd2bfb1c84e2d787ea4199eba47d15da76e9b107def1e7945b3f515aba1ac47",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 37,
+        "bytes": 98,
+        "sha256": "57721b4947e69231fcc2c81afc51faf1935e4aa8f276b6731ec66d6485ce8a4e",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 68,
+        "bytes": 163,
+        "sha256": "ce87e6202dd8a40940ccfe477605a1cd0cf51ffbb560fd9c70bddb1f56944d25",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 68,
+        "bytes": 163,
+        "sha256": "ce87e6202dd8a40940ccfe477605a1cd0cf51ffbb560fd9c70bddb1f56944d25",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 24,
+        "bytes": 68,
+        "sha256": "8f62f8acba414ed9afa1f4a62555afdc60d96ec56ec16d28422695a442ae3b16",
+        "absent": [
+          "+retry_budget=41",
+          "-retry_budget=28"
+        ]
+      }
+    }
+  },
+  {
+    "name": "rg",
+    "tokf_rule": null,
+    "raw_sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 85,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 85,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 85,
+        "bytes": 250,
+        "sha256": "5c1b8c6bf3b3b9fecca4af3fcd476eef8ada8c9cb3003648624f3835befb8548",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 85,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 85,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 85,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 85,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "no-match",
+    "tokf_rule": null,
+    "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "exit": 1,
+    "bodies": {
+      "plain": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "wide-rg",
+    "tokf_rule": null,
+    "raw_sha256": "5d3f155d520b5d09ca600a7c735eb58e4c6effaf534a7e34a9cbe1be39325e73",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 10532,
+        "bytes": 27221,
+        "sha256": "5d3f155d520b5d09ca600a7c735eb58e4c6effaf534a7e34a9cbe1be39325e73",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 6372,
+        "bytes": 16462,
+        "sha256": "9a21ed64f428ece17c4839ce8645d16c6b55b91ad805d30e26d3994dcf1c5a0e",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 332,
+        "bytes": 958,
+        "sha256": "dae4680e91009ca3a62ff01e072f04c635aaf5ab79f54e1f49666e90d4651e6a",
+        "absent": [
+          "outcome=late-retry",
+          "delta=771",
+          "phase=0559"
+        ]
+      },
+      "token-saver": {
+        "tokens": 407,
+        "bytes": 1173,
+        "sha256": "f1a1ff255c477b139aea17c52227f64f3ef98cb899d90340521271088b2343ec",
+        "absent": [
+          "outcome=late-retry",
+          "delta=771",
+          "phase=0559"
+        ]
+      },
+      "Sieve": {
+        "tokens": 3153,
+        "bytes": 8063,
+        "sha256": "15e937dafb62a225e8aea768ff1255de70566713bcddd9fb6ae4042d24cd8f1f",
+        "absent": [
+          "outcome=late-retry",
+          "delta=771"
+        ]
+      },
+      "sqz": {
+        "tokens": 5443,
+        "bytes": 13852,
+        "sha256": "951d39457e9d889edea5ffdd67c635c1454d37fbd4c3e0f5316e71c5dffae360",
+        "absent": [
+          "phase=0000",
+          "phase=0559"
+        ]
+      },
+      "tokf": {
+        "tokens": 10532,
+        "bytes": 27221,
+        "sha256": "5d3f155d520b5d09ca600a7c735eb58e4c6effaf534a7e34a9cbe1be39325e73",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "fail",
+    "tokf_rule": "go/test",
+    "raw_sha256": "2668a3998f1fccad6e44918f12a9cd68bd7ff8c57a680665536abf4ab8b3443d",
+    "exit": 1,
+    "bodies": {
+      "plain": {
+        "tokens": 833,
+        "bytes": 2755,
+        "sha256": "2668a3998f1fccad6e44918f12a9cd68bd7ff8c57a680665536abf4ab8b3443d",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 833,
+        "bytes": 2755,
+        "sha256": "2668a3998f1fccad6e44918f12a9cd68bd7ff8c57a680665536abf4ab8b3443d",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 81,
+        "bytes": 263,
+        "sha256": "735a128979faab67945d5278173f5789bbc2b749454fd4bf9d1aba284ba07ea1",
+        "absent": [
+          "duplicate=true"
+        ],
+        "body": "retry_window_test.go:45: want fresh=true: duplicate=false err=message_conflict\nFAIL: TestInboxRetryWindow (0.00s)\nFAIL: TestInboxRetryWindow/ack=true/later=128/edit=false (0.00s)\nFAIL: TestInboxRetryWindow/ack=true/later=128/edit=true (0.00s)\n\n24 passed, 3 failed"
+      },
+      "token-saver": {
+        "tokens": 92,
+        "bytes": 276,
+        "sha256": "1fc2b68698dc420469e657305060656d6d6d1467b66e37894dadd312a47de779",
+        "absent": [
+          "duplicate=true",
+          "message_conflict",
+          "retry_window_test.go:45"
+        ],
+        "body": "[24 tests passed]\nok  \tmanager/internal/board\t0.003s\n--- FAIL: TestInboxRetryWindow (0.00s)\n    --- FAIL: TestInboxRetryWindow/ack=true/later=128/edit=false (0.00s)\n    --- FAIL: TestInboxRetryWindow/ack=true/later=128/edit=true (0.00s)\nFAIL\nFAIL\tmanager/internal/inbox\t0.003s"
+      },
+      "Sieve": {
+        "tokens": 104,
+        "bytes": 336,
+        "sha256": "cd9d3cf11b06949a34e147fb13a91858a03cc5d3d5e7442c80717e450d136ce9",
+        "absent": [
+          "duplicate=true"
+        ],
+        "body": "ok  \tmanager/internal/board\t0.003s\n    retry_window_test.go:45: want fresh=true: duplicate=false err=message_conflict\n--- FAIL: TestInboxRetryWindow (0.00s)\n    --- FAIL: TestInboxRetryWindow/ack=true/later=128/edit=false (0.00s)\n    --- FAIL: TestInboxRetryWindow/ack=true/later=128/edit=true (0.00s)\nFAIL\tmanager/internal/inbox\t0.003s"
+      },
+      "sqz": {
+        "tokens": 239,
+        "bytes": 732,
+        "sha256": "055a81088f04f9e1de5f0814fd7cae43915bc17e608e86ace96cc8cf79d8a043",
+        "absent": [
+          "duplicate=true",
+          "message_conflict",
+          "retry_window_test.go:45"
+        ],
+        "body": "FAILURES (1):\n--- FAIL: TestInboxRetryWindow (0.00s)\n    --- PASS: TestInboxRetryWindow/ack=false/later=127/edit=false (0.00s)\n    --- PASS: TestInboxRetryWindow/ack=false/later=127/edit=true (0.00s)\n    --- PASS: TestInboxRetryWindow/ack=false/later=128/edit=false (0.00s)\n    --- PASS: TestInboxRetryWindow/ack=false/later=128/edit=true (0.00s)\n    --- PASS: TestInboxRetryWindow/ack=true/later=127/edit=false (0.00s)\n    --- PASS: TestInboxRetryWindow/ack=true/later=127/edit=true (0.00s)\n    --- FAIL: TestInboxRetryWindow/ack=true/later=128/edit=false (0.00s)\n    --- FAIL: TestInboxRetryWindow/ack=true/later=128/edit=true (0.00s)\nFAIL\nFAIL\tmanager/internal/inbox\t0.003s\n?   \tmanager/internal/privatejson\t[no test files]\nFAIL\n"
+      },
+      "tokf": {
+        "tokens": 137,
+        "bytes": 447,
+        "sha256": "961a4cc244f1838c1fb20e342b0973b547cb61c077699878d87297d37d76e8af",
+        "absent": [],
+        "body": "    focus_test.go:139: board JSON: 6089 bytes full, 813 focused\n    retry_window_test.go:45: want fresh=true: duplicate=true err=<nil>\n    retry_window_test.go:45: want fresh=true: duplicate=false err=message_conflict\n--- FAIL: TestInboxRetryWindow (0.00s)\n    --- FAIL: TestInboxRetryWindow/ack=true/later=128/edit=false (0.00s)\n    --- FAIL: TestInboxRetryWindow/ack=true/later=128/edit=true (0.00s)\nFAIL\nFAIL\tmanager/internal/inbox\t0.003s\nFAIL\n"
+      }
+    }
+  },
+  {
+    "name": "json",
+    "tokf_rule": "go/test",
+    "raw_sha256": "c20b56f3663ea8576af220771dd4209251857070ddce7239a3ba48318883c6b9",
+    "exit": 1,
+    "bodies": {
+      "plain": {
+        "tokens": 3156,
+        "bytes": 9481,
+        "sha256": "c20b56f3663ea8576af220771dd4209251857070ddce7239a3ba48318883c6b9",
+        "absent": [],
+        "json_items": 54,
+        "same_json": true,
+        "same_after_rstrip": true
+      },
+      "Manager": {
+        "tokens": 3156,
+        "bytes": 9481,
+        "sha256": "c20b56f3663ea8576af220771dd4209251857070ddce7239a3ba48318883c6b9",
+        "absent": [],
+        "json_items": 54,
+        "same_json": true,
+        "same_after_rstrip": true
+      },
+      "chop": {
+        "tokens": 3156,
+        "bytes": 9480,
+        "sha256": "ca71da59bc8b1efaf55c4dda4ccf45f18e6b266a76cef5d07ad292a7457b6a6a",
+        "absent": [],
+        "json_items": 54,
+        "same_json": true,
+        "same_after_rstrip": true
+      },
+      "token-saver": {
+        "tokens": 3156,
+        "bytes": 9480,
+        "sha256": "ca71da59bc8b1efaf55c4dda4ccf45f18e6b266a76cef5d07ad292a7457b6a6a",
+        "absent": [],
+        "json_items": 54,
+        "same_json": true,
+        "same_after_rstrip": true
+      },
+      "Sieve": {
+        "tokens": 3156,
+        "bytes": 9481,
+        "sha256": "c20b56f3663ea8576af220771dd4209251857070ddce7239a3ba48318883c6b9",
+        "absent": [],
+        "json_items": 54,
+        "same_json": true,
+        "same_after_rstrip": true
+      },
+      "sqz": {
+        "tokens": 124,
+        "bytes": 384,
+        "sha256": "1d86ecce8caa43c14ff8a43d3b310af47260efa3121ef6a05c7bb775d2f865ae",
+        "absent": [
+          "\"Action\":\"fail\"",
+          "message_conflict"
+        ],
+        "json_items": null,
+        "same_json": false,
+        "same_after_rstrip": false
+      },
+      "tokf": {
+        "tokens": 2518,
+        "bytes": 7578,
+        "sha256": "1ef1980f8aa2ad5092ca328d72e2c28486f73b4c982db9034591af421f5424b9",
+        "absent": [],
+        "json_items": 45,
+        "same_json": false,
+        "same_after_rstrip": false
+      }
+    }
+  },
+  {
+    "name": "build",
+    "tokf_rule": "go/build",
+    "raw_sha256": "1db928a61b007d446904de3b3104910f76ea22c9b5d0f7c8f38d72671b5d2d92",
+    "exit": 1,
+    "bodies": {
+      "plain": {
+        "tokens": 25,
+        "bytes": 84,
+        "sha256": "1db928a61b007d446904de3b3104910f76ea22c9b5d0f7c8f38d72671b5d2d92",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 25,
+        "bytes": 84,
+        "sha256": "1db928a61b007d446904de3b3104910f76ea22c9b5d0f7c8f38d72671b5d2d92",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 21,
+        "bytes": 68,
+        "sha256": "93084897229a691a398d04f4ce09fabf66ab56707a33919ffa89d0673e5493bd",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 18,
+        "bytes": 58,
+        "sha256": "5cb54ccd8421a41eba867637c5f2104720566be65c4f8fa0de88790557ee3663",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 25,
+        "bytes": 84,
+        "sha256": "1db928a61b007d446904de3b3104910f76ea22c9b5d0f7c8f38d72671b5d2d92",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 25,
+        "bytes": 84,
+        "sha256": "1db928a61b007d446904de3b3104910f76ea22c9b5d0f7c8f38d72671b5d2d92",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 19,
+        "bytes": 59,
+        "sha256": "bc06f7149122aa33f1a9bd3b9cdefb0d4c0c177a7e32e369a329281934361904",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "module",
+    "tokf_rule": "go/build",
+    "raw_sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3",
+    "exit": 1,
+    "bodies": {
+      "plain": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 12,
+        "bytes": 55,
+        "sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": [
+          "missing-package",
+          "not found"
+        ],
+        "body": ""
+      }
+    }
+  },
+  {
+    "name": "pytest_green",
+    "tokf_rule": "pytest",
+    "raw_sha256": "d4623e8302f9f3dd4037d3fb7011fca48ca0ecd6418a39c4af0ab578f58af53b",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 1095,
+        "bytes": 3920,
+        "sha256": "d4623e8302f9f3dd4037d3fb7011fca48ca0ecd6418a39c4af0ab578f58af53b",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 1095,
+        "bytes": 3920,
+        "sha256": "d4623e8302f9f3dd4037d3fb7011fca48ca0ecd6418a39c4af0ab578f58af53b",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 8,
+        "bytes": 18,
+        "sha256": "f02163139989a5f27fff461a64f00627c8db43e2e126327a12b16c5241ac2e63",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 18,
+        "bytes": 97,
+        "sha256": "c101908c54c8d88ccce1701576d8d3978c6bb42ffa750b4a3dea5dc3c6a657dd",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 21,
+        "bytes": 113,
+        "sha256": "f9acb9dcb11cab0122e578b29fd221abd4ac036a39af30329ba4bc39567f7185",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 9,
+        "bytes": 19,
+        "sha256": "ea9855b7f692a53684227371bc849ba40dcefd85b4b39b8428e6137339283619",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 8,
+        "bytes": 22,
+        "sha256": "a32ca178d3cff15074e856d8ba4602146c5c8d1c2d3694bcc68db15cea74c8bb",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "pytest_failures",
+    "tokf_rule": "pytest",
+    "raw_sha256": "75dd2e2d8673deb730575cb7db9fb16c3241213b3805b8da5d33c47df6506626",
+    "exit": 1,
+    "bodies": {
+      "plain": {
+        "tokens": 299,
+        "bytes": 1496,
+        "sha256": "75dd2e2d8673deb730575cb7db9fb16c3241213b3805b8da5d33c47df6506626",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 299,
+        "bytes": 1496,
+        "sha256": "75dd2e2d8673deb730575cb7db9fb16c3241213b3805b8da5d33c47df6506626",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 49,
+        "bytes": 172,
+        "sha256": "ada9b4007637a4a3a44968f26138a5904eb3636d5179dcd0b9a4c7b9f3639d67",
+        "absent": [
+          "test_views.py:31",
+          "test_views.py:88",
+          "DeprecationWarning"
+        ]
+      },
+      "token-saver": {
+        "tokens": 210,
+        "bytes": 985,
+        "sha256": "c34f2bca265bc2ea094bd94807c12fe3a520913b61e598b66d4033d5c7572c60",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 299,
+        "bytes": 1496,
+        "sha256": "75dd2e2d8673deb730575cb7db9fb16c3241213b3805b8da5d33c47df6506626",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 106,
+        "bytes": 378,
+        "sha256": "5852bbb0076510c71000956aa781b474f2494570148bf4cad8f9ad33a2fcbdaf",
+        "absent": [
+          "DeprecationWarning"
+        ]
+      },
+      "tokf": {
+        "tokens": 102,
+        "bytes": 354,
+        "sha256": "974942aa4ec27198661aae30356440c5459e5dcf46eeaa368f9363e04fddcf0f",
+        "absent": [
+          "test_views.py:31",
+          "test_views.py:88",
+          "DeprecationWarning"
+        ]
+      }
+    }
+  },
+  {
+    "name": "cargo_green",
+    "tokf_rule": "cargo/test",
+    "raw_sha256": "51a03d85761356e9ce0bc6282c69326144eee82be3fe39ee257225d0cc60e4a5",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 331,
+        "bytes": 1059,
+        "sha256": "51a03d85761356e9ce0bc6282c69326144eee82be3fe39ee257225d0cc60e4a5",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 331,
+        "bytes": 1059,
+        "sha256": "51a03d85761356e9ce0bc6282c69326144eee82be3fe39ee257225d0cc60e4a5",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 5,
+        "bytes": 18,
+        "sha256": "94a0a1f6c24a2cdc11b59fbb528d1412db800adbe4f5a4c690d50f51dc6e7c10",
+        "absent": [
+          "6 passed",
+          "unused variable",
+          "lib.rs:27:24"
+        ]
+      },
+      "token-saver": {
+        "tokens": 72,
+        "bytes": 204,
+        "sha256": "eee064a6eea57a5e7c801f3d9b5b9f237051fd9ef303c00b80bd4cb5f9faa36b",
+        "absent": [
+          "unused variable",
+          "lib.rs:27:24"
+        ]
+      },
+      "Sieve": {
+        "tokens": 331,
+        "bytes": 1059,
+        "sha256": "51a03d85761356e9ce0bc6282c69326144eee82be3fe39ee257225d0cc60e4a5",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 10,
+        "bytes": 32,
+        "sha256": "fae7461c4b8761404c18345be9426e00bb48aa73ba4d09fd8d763a1922fbe1c9",
+        "absent": [
+          "unused variable",
+          "lib.rs:27:24"
+        ]
+      },
+      "tokf": {
+        "tokens": 41,
+        "bytes": 116,
+        "sha256": "63744ddb2e3f9200f7a7184f85f8ffddc8a21fdaa3a7663eedafdc354ead081f",
+        "absent": [
+          "unused variable",
+          "lib.rs:27:24"
+        ]
+      }
+    }
+  },
+  {
+    "name": "cargo_failures",
+    "tokf_rule": "cargo/test",
+    "raw_sha256": "528c700b2738a98f8e599ebe7b6e468e20c0f5d49aa41f7b8bac67b9a43ef570",
+    "exit": 101,
+    "bodies": {
+      "plain": {
+        "tokens": 321,
+        "bytes": 1052,
+        "sha256": "528c700b2738a98f8e599ebe7b6e468e20c0f5d49aa41f7b8bac67b9a43ef570",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 321,
+        "bytes": 1052,
+        "sha256": "528c700b2738a98f8e599ebe7b6e468e20c0f5d49aa41f7b8bac67b9a43ef570",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 138,
+        "bytes": 458,
+        "sha256": "922ad166b6e161a8d76a85276aa34d3c47b36be569315e521a6f87ede3a7c149",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 222,
+        "bytes": 750,
+        "sha256": "7036645f3265874fd9e125adf71364a1a53a347110f00035fac20c3fb88c4e38",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 321,
+        "bytes": 1052,
+        "sha256": "528c700b2738a98f8e599ebe7b6e468e20c0f5d49aa41f7b8bac67b9a43ef570",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 202,
+        "bytes": 666,
+        "sha256": "86a470e0a9818b82095efaa5d2536a01bbb48b10acf7c66926c57a0360ec3a24",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 219,
+        "bytes": 666,
+        "sha256": "edf308d2b0aad713b83ab3beab07017978d6771027a475bb83b7ebc5aec44624",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "vitest_failures",
+    "tokf_rule": "npm/test-vitest",
+    "raw_sha256": "04b88bb984f7be66b1a1522d473e48f27c64d4864fed6beecf1c3325fe748690",
+    "exit": 1,
+    "bodies": {
+      "plain": {
+        "tokens": 678,
+        "bytes": 1677,
+        "sha256": "04b88bb984f7be66b1a1522d473e48f27c64d4864fed6beecf1c3325fe748690",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 678,
+        "bytes": 1677,
+        "sha256": "04b88bb984f7be66b1a1522d473e48f27c64d4864fed6beecf1c3325fe748690",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 678,
+        "bytes": 1677,
+        "sha256": "04b88bb984f7be66b1a1522d473e48f27c64d4864fed6beecf1c3325fe748690",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 380,
+        "bytes": 1062,
+        "sha256": "267b0802e920a042e5f51e6bb1b1c73db77c57831ddc74f3a2eaed45ba0d55d9",
+        "absent": [
+          "expected 3 to deeply equal"
+        ]
+      },
+      "Sieve": {
+        "tokens": 191,
+        "bytes": 598,
+        "sha256": "816c51d340f2adf224c26f0440202e34e472d4aa1696732cecf0fb0d0cb9908f",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 450,
+        "bytes": 1225,
+        "sha256": "aff5ee9ae268fb5b0745ce9b49c8bc4021ec7b5bd6eaecf9f59a1c9a7ed8637f",
+        "absent": [
+          "math.test.js:7:56"
+        ]
+      },
+      "tokf": {
+        "tokens": 476,
+        "bytes": 1142,
+        "sha256": "0d078c91d082ede80ab8b2122b7e86dd0ef9dc82450fdbbf4b6bc246e32fe800",
+        "absent": [
+          "expected 3 to be 4"
+        ]
+      }
+    }
+  },
+  {
+    "name": "tsc_pretty_errors",
+    "tokf_rule": "tsc",
+    "raw_sha256": "11ad3daf8c669adaaf82719d7aa1d7fba68261ff4c52e1ebb05b54199fda26ce",
+    "exit": 2,
+    "bodies": {
+      "plain": {
+        "tokens": 392,
+        "bytes": 1005,
+        "sha256": "11ad3daf8c669adaaf82719d7aa1d7fba68261ff4c52e1ebb05b54199fda26ce",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 392,
+        "bytes": 1005,
+        "sha256": "11ad3daf8c669adaaf82719d7aa1d7fba68261ff4c52e1ebb05b54199fda26ce",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 391,
+        "bytes": 1003,
+        "sha256": "6502af7e1294404dbeb234d4094dbc65f246fb8ad99d71526f8322c70c77adae",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 16,
+        "bytes": 54,
+        "sha256": "0b502856d8b36acddfccd1cc3c3fff86023e2efc8acb2362bbbb693faa8e6bac",
+        "absent": [
+          "TS2322",
+          "TS2339",
+          "fullName",
+          "bad.ts:2:32",
+          "bad.ts:3:48",
+          "bad.ts:4:7"
+        ]
+      },
+      "Sieve": {
+        "tokens": 189,
+        "bytes": 734,
+        "sha256": "4a53816eac8861c93200656adfda03173214007ff3873c50f176c2c7f8297248",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 99,
+        "bytes": 315,
+        "sha256": "5f1ed086e0eddc437fc5d7444ac266561c75d339c4ba2c88a67c7530962003f6",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": [
+          "TS2322",
+          "TS2339",
+          "fullName",
+          "bad.ts:2:32",
+          "bad.ts:3:48",
+          "bad.ts:4:7"
+        ]
+      }
+    }
+  },
+  {
+    "name": "npm_install",
+    "tokf_rule": null,
+    "raw_sha256": "3e71d409233224d484922617e0bbec24f2e551458540b9281a2e9398f0fe6f8c",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 172,
+        "bytes": 674,
+        "sha256": "3e71d409233224d484922617e0bbec24f2e551458540b9281a2e9398f0fe6f8c",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 172,
+        "bytes": 674,
+        "sha256": "3e71d409233224d484922617e0bbec24f2e551458540b9281a2e9398f0fe6f8c",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 18,
+        "bytes": 84,
+        "sha256": "5a59900efa4c14ba1ceb9fb68dabbbbba5077812e133caf210aa251b3791e7b3",
+        "absent": [
+          "har-validator@5.1.5",
+          "request@2.88.2"
+        ]
+      },
+      "token-saver": {
+        "tokens": 3,
+        "bytes": 16,
+        "sha256": "be03acf8c4cdf446d5d4fbb7bba41b09290f4801870350385a18e5160db1224d",
+        "absent": [
+          "har-validator@5.1.5",
+          "request@2.88.2",
+          "added 47 packages",
+          "2 critical"
+        ]
+      },
+      "Sieve": {
+        "tokens": 172,
+        "bytes": 674,
+        "sha256": "3e71d409233224d484922617e0bbec24f2e551458540b9281a2e9398f0fe6f8c",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 26,
+        "bytes": 92,
+        "sha256": "4e24f30b729e6dee56888020fb8035603b1338d41c89da8574803b8fb0ddf568",
+        "absent": [
+          "har-validator@5.1.5",
+          "request@2.88.2"
+        ]
+      },
+      "tokf": {
+        "tokens": 172,
+        "bytes": 674,
+        "sha256": "3e71d409233224d484922617e0bbec24f2e551458540b9281a2e9398f0fe6f8c",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "pip_install",
+    "tokf_rule": null,
+    "raw_sha256": "591259643d7fb426c92c2a7889d0e634ffec2005f8f3d93a42ae77055552c5ba",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 364,
+        "bytes": 1018,
+        "sha256": "591259643d7fb426c92c2a7889d0e634ffec2005f8f3d93a42ae77055552c5ba",
+        "absent": []
+      },
+      "Manager": {
+        "tokens": 364,
+        "bytes": 1018,
+        "sha256": "591259643d7fb426c92c2a7889d0e634ffec2005f8f3d93a42ae77055552c5ba",
+        "absent": []
+      },
+      "chop": {
+        "tokens": 44,
+        "bytes": 104,
+        "sha256": "1c7a8c12f723d422ae800d71d322b232170294286cc53d2d94fd97ef9eb72845",
+        "absent": []
+      },
+      "token-saver": {
+        "tokens": 63,
+        "bytes": 165,
+        "sha256": "5d282653ff392c34b19a8a71a4824fb7fd48c5c5efbc1069859b1f88064b91b6",
+        "absent": []
+      },
+      "Sieve": {
+        "tokens": 364,
+        "bytes": 1018,
+        "sha256": "591259643d7fb426c92c2a7889d0e634ffec2005f8f3d93a42ae77055552c5ba",
+        "absent": []
+      },
+      "sqz": {
+        "tokens": 42,
+        "bytes": 106,
+        "sha256": "fc19144bab10107b46298477448fc24259a5da4184e30d4c26dba42581027074",
+        "absent": []
+      },
+      "tokf": {
+        "tokens": 364,
+        "bytes": 1018,
+        "sha256": "591259643d7fb426c92c2a7889d0e634ffec2005f8f3d93a42ae77055552c5ba",
+        "absent": []
+      }
+    }
+  },
+  {
+    "name": "skip",
+    "tokf_rule": "go/test",
+    "raw_sha256": "14ba00bffc2300649476db34c632378e93c85f35373751f2a2d3edbd5dcb4ac1",
+    "exit": 0,
+    "bodies": {
+      "plain": {
+        "tokens": 40,
+        "bytes": 109,
+        "sha256": "14ba00bffc2300649476db34c632378e93c85f35373751f2a2d3edbd5dcb4ac1",
+        "absent": [],
+        "body": "=== RUN   TestSlow\n    worker_test.go:10: offline\n--- SKIP: TestSlow (0.00s)\nPASS\nok  \texample/worker\t0.010s\n"
+      },
+      "Manager": {
+        "tokens": 40,
+        "bytes": 109,
+        "sha256": "14ba00bffc2300649476db34c632378e93c85f35373751f2a2d3edbd5dcb4ac1",
+        "absent": [],
+        "body": "=== RUN   TestSlow\n    worker_test.go:10: offline\n--- SKIP: TestSlow (0.00s)\nPASS\nok  \texample/worker\t0.010s\n"
+      },
+      "chop": {
+        "tokens": 11,
+        "bytes": 27,
+        "sha256": "6ce18641c251ca86e99971a67e875a0cd92b8a5231ceaba5f9d729660d43baa3",
+        "absent": [],
+        "body": "all 1 tests passed (0.010s)"
+      },
+      "token-saver": {
+        "tokens": 11,
+        "bytes": 26,
+        "sha256": "6caab055ee8ffa477555f17457ea06433674452456db950f898be12fd7e7af2d",
+        "absent": [],
+        "body": "ok  \texample/worker\t0.010s"
+      },
+      "Sieve": {
+        "tokens": 40,
+        "bytes": 109,
+        "sha256": "14ba00bffc2300649476db34c632378e93c85f35373751f2a2d3edbd5dcb4ac1",
+        "absent": [],
+        "body": "=== RUN   TestSlow\n    worker_test.go:10: offline\n--- SKIP: TestSlow (0.00s)\nPASS\nok  \texample/worker\t0.010s\n"
+      },
+      "sqz": {
+        "tokens": 40,
+        "bytes": 109,
+        "sha256": "14ba00bffc2300649476db34c632378e93c85f35373751f2a2d3edbd5dcb4ac1",
+        "absent": [],
+        "body": "=== RUN   TestSlow\n    worker_test.go:10: offline\n--- SKIP: TestSlow (0.00s)\nPASS\nok  \texample/worker\t0.010s\n"
+      },
+      "tokf": {
+        "tokens": 37,
+        "bytes": 97,
+        "sha256": "3b48cad971fd6aa75d1612dcd4ee7cc0427bb1b4aeb51169238d09d6c1c8a21f",
+        "absent": [],
+        "body": "✓ go test\n    worker_test.go:10: offline\n--- SKIP: TestSlow (0.00s)\nok  \texample/worker\t0.010s\n"
+      }
+    },
+    "command": "go test -v ./...",
+    "raw": "=== RUN   TestSlow\n    worker_test.go:10: offline\n--- SKIP: TestSlow (0.00s)\nPASS\nok  \texample/worker\t0.010s\n"
+  },
+  {
+    "name": "empty",
+    "tokf_rule": "go/build",
+    "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "exit": 1,
+    "bodies": {
+      "plain": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": [],
+        "body": ""
+      },
+      "Manager": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": [],
+        "body": ""
+      },
+      "chop": {
+        "tokens": 2,
+        "bytes": 8,
+        "sha256": "125f72c90b0bc64e4e537ef2494a27f1da1f839710b532af94ecdbd71c6354dd",
+        "absent": [],
+        "body": "build ok"
+      },
+      "token-saver": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": [],
+        "body": ""
+      },
+      "Sieve": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": [],
+        "body": ""
+      },
+      "sqz": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": [],
+        "body": ""
+      },
+      "tokf": {
+        "tokens": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "absent": [],
+        "body": ""
+      }
+    },
+    "command": "go build ./...",
+    "raw": ""
+  },
+  {
+    "name": "mixed",
+    "tokf_rule": "go/test",
+    "raw_sha256": "d8344d1b4e4b0c65f0f537694ccdc984fab68d6dfd48c370b064ec912ea09398",
+    "exit": 1,
+    "bodies": {
+      "plain": {
+        "tokens": 59,
+        "bytes": 179,
+        "sha256": "d8344d1b4e4b0c65f0f537694ccdc984fab68d6dfd48c370b064ec912ea09398",
+        "absent": [],
+        "body": "=== RUN   TestFast\n--- PASS: TestFast (0.00s)\nPASS\nok  \texample/fast\t0.010s\n# example/broken\nbroken/main.go:7:13: undefined: missingFriday\nFAIL\texample/broken [build failed]\nFAIL\n"
+      },
+      "Manager": {
+        "tokens": 59,
+        "bytes": 179,
+        "sha256": "d8344d1b4e4b0c65f0f537694ccdc984fab68d6dfd48c370b064ec912ea09398",
+        "absent": [],
+        "body": "=== RUN   TestFast\n--- PASS: TestFast (0.00s)\nPASS\nok  \texample/fast\t0.010s\n# example/broken\nbroken/main.go:7:13: undefined: missingFriday\nFAIL\texample/broken [build failed]\nFAIL\n"
+      },
+      "chop": {
+        "tokens": 11,
+        "bytes": 27,
+        "sha256": "6ce18641c251ca86e99971a67e875a0cd92b8a5231ceaba5f9d729660d43baa3",
+        "absent": [],
+        "body": "all 1 tests passed (0.010s)"
+      },
+      "token-saver": {
+        "tokens": 25,
+        "bytes": 76,
+        "sha256": "f281213fa93078580f7ba4f8b3b8ea74da12274880908f7a8b7e74c5eaa20217",
+        "absent": [],
+        "body": "[1 tests passed]\nok  \texample/fast\t0.010s\nFAIL\texample/broken [build failed]"
+      },
+      "Sieve": {
+        "tokens": 59,
+        "bytes": 179,
+        "sha256": "d8344d1b4e4b0c65f0f537694ccdc984fab68d6dfd48c370b064ec912ea09398",
+        "absent": [],
+        "body": "=== RUN   TestFast\n--- PASS: TestFast (0.00s)\nPASS\nok  \texample/fast\t0.010s\n# example/broken\nbroken/main.go:7:13: undefined: missingFriday\nFAIL\texample/broken [build failed]\nFAIL\n"
+      },
+      "sqz": {
+        "tokens": 59,
+        "bytes": 179,
+        "sha256": "d8344d1b4e4b0c65f0f537694ccdc984fab68d6dfd48c370b064ec912ea09398",
+        "absent": [],
+        "body": "=== RUN   TestFast\n--- PASS: TestFast (0.00s)\nPASS\nok  \texample/fast\t0.010s\n# example/broken\nbroken/main.go:7:13: undefined: missingFriday\nFAIL\texample/broken [build failed]\nFAIL\n"
+      },
+      "tokf": {
+        "tokens": 29,
+        "bytes": 103,
+        "sha256": "ae49221ee718f384c5afca32da40c8ff24ed1820dd277fd2931e2e4247e3da67",
+        "absent": [],
+        "body": "# example/broken\nbroken/main.go:7:13: undefined: missingFriday\nFAIL\texample/broken [build failed]\nFAIL\n"
+      }
+    },
+    "command": "go test -v ./...",
+    "raw": "=== RUN   TestFast\n--- PASS: TestFast (0.00s)\nPASS\nok  \texample/fast\t0.010s\n# example/broken\nbroken/main.go:7:13: undefined: missingFriday\nFAIL\texample/broken [build failed]\nFAIL\n"
+  }
+]

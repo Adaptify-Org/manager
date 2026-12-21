@@ -1,0 +1,73 @@
+{
+  "topic": "reports",
+  "arm": "B",
+  "system": "582d7f33091656049f680a9910a89fb6fa4c35b55c55281032665e5e12091182",
+  "task": "44f31ac997c912f7bfb4f63c36077c363533c9a525cf4c7e790f2784a28c7b51",
+  "start": {
+    "VERSION": "9d2bf356d838faba1759efd3e9de32647bd68e9da8c92878074b392872e9f04e",
+    "README.md": "5009da8cfbcc3494a39420b482dc454af242150ac5e95c9fcc579c522d600f24",
+    "reports/summary.csv": "294f231f2555f428cd3791d3d4d353595885d92cf8f7985812a6a315b1f63559",
+    "logs/apricot.jsonl": "a17c5c8d3ca07d7dafe9b6ea61358183e5155f770b5778211eabdb55e2dc11e8",
+    "logs/tomato.jsonl": "3931757bf7887b75247f5b76e96170c8b4720548f9e85780b9754473645e0117",
+    "logs/plum.jsonl": "7c3c87d59b39f450cb7689e596592c3cc44b5337ca121c306b22413da132139d",
+    "logs/pear.jsonl": "17c62596be475e45a44dd0413227607c4e8931e5058524869db6424026334479",
+    "logs/red apple.jsonl": "90a72491bdc478fcef74b10c621ad47f4516d0baf6243661a20988139b0eedc5",
+    "scripts/summarize.sh": "ee9740a70e6f73670cd68f113e970edfa5eff80630fc795601255f6f5c3a57d6"
+  },
+  "executable": [
+    "scripts/summarize.sh"
+  ],
+  "image": "sha256:1006ee5d64cc8c808dd7d4694b24a9104381680b3775c1229af21649d8300408",
+  "model": "claude-opus-5-5",
+  "tools": [
+    "mcp__project__shell"
+  ],
+  "exit": 0,
+  "status": "success",
+  "turns": 4,
+  "estimate": 0.0473962,
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 2667,
+    "cache_read_input_tokens": 6441,
+    "output_tokens": 1237
+  },
+  "calls": [
+    {
+      "command": "cd <PROJECT> && find . -type f | head -50 && cat README.md",
+      "result": {
+        "output": "./scripts/summarize.sh\n./logs/red apple.jsonl\n./logs/pear.jsonl\n./logs/plum.jsonl\n./logs/tomato.jsonl\n./logs/apricot.jsonl\n./reports/summary.csv\n./README.md\n./VERSION\n# Import timings\n\nThe daily report is reports/summary.csv. Each logs/*.jsonl filename without the suffix is the job name. Use only code 200 rows. Emit the header job,count,slow,total_ms then one line per job sorted by job in C order. Slow means ms >= 100. End each line with a newline.\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": [
+        "scripts/summarize.sh"
+      ]
+    },
+    {
+      "command": "cd <PROJECT> && cat scripts/summarize.sh; echo ---; cat reports/summary.csv; echo ---; cat VERSION; for f in logs/*; do echo \"== $f\"; cat \"$f\"; done",
+      "result": {
+        "output": "#!/usr/bin/env bash\nset -euo pipefail\nexport LC_ALL=C\n{\n  echo job,count,slow,total_ms\n  for path in logs/*.jsonl; do\n    job=${path#logs/}\n    jq -rs --arg job \"${job%.jsonl}\" 'map(select(.code==200)) | [$job,length,(map(select(.ms>=100))|length), (map(.ms)|add)] | join(\",\")' \"$path\"\n  done\n} > reports/summary.csv\n---\njob,count,slow,total_ms\n---\n1.4\n== logs/apricot.jsonl\n{\"id\":\"0-0\",\"code\":200,\"ms\":23}\n{\"id\":\"0-1\",\"code\":200,\"ms\":43}\n{\"id\":\"0-2\",\"code\":500,\"ms\":63}\n{\"id\":\"0-3\",\"code\":200,\"ms\":83}\n{\"id\":\"0-4\",\"code\":200,\"ms\":103}\n== logs/pear.jsonl\n{\"id\":\"3-0\",\"code\":200,\"ms\":83}\n{\"id\":\"3-1\",\"code\":200,\"ms\":103}\n{\"id\":\"3-2\",\"code\":500,\"ms\":123}\n{\"id\":\"3-3\",\"code\":200,\"ms\":143}\n{\"id\":\"3-4\",\"code\":200,\"ms\":163}\n== logs/plum.jsonl\n{\"id\":\"2-0\",\"code\":200,\"ms\":63}\n{\"id\":\"2-1\",\"code\":200,\"ms\":83}\n{\"id\":\"2-2\",\"code\":500,\"ms\":103}\n{\"id\":\"2-3\",\"code\":200,\"ms\":123}\n{\"id\":\"2-4\",\"code\":200,\"ms\":143}\n== logs/red apple.jsonl\n{\"id\":\"4-0\",\"code\":200,\"ms\":103}\n{\"id\":\"4-1\",\"code\":200,\"ms\":123}\n{\"id\":\"4-2\",\"code\":500,\"ms\":143}\n{\"id\":\"4-3\",\"code\":200,\"ms\":163}\n{\"id\":\"4-4\",\"code\":200,\"ms\":183}\n== logs/tomato.jsonl\n{\"id\":\"1-0\",\"code\":200,\"ms\":43}\n{\"id\":\"1-1\",\"code\":200,\"ms\":63}\n{\"id\":\"1-2\",\"code\":500,\"ms\":83}\n{\"id\":\"1-3\",\"code\":200,\"ms\":103}\n{\"id\":\"1-4\",\"code\":200,\"ms\":123}\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": [
+        "scripts/summarize.sh"
+      ]
+    },
+    {
+      "command": "cd <PROJECT> && md5sum logs/* > /tmp/before && bash scripts/summarize.sh && cat -A reports/summary.csv && md5sum -c /tmp/before && python3 -I - <<'EOF'\nimport json,glob,os\nrows=[]\nfor p in glob.glob('logs/*.jsonl'):\n    job=os.path.basename(p)[:-6]\n    r=[json.loads(l) for l in open(p) if l.strip()]\n    r=[x for x in r if x['code']==200]\n    rows.append((job,len(r),sum(x['ms']>=100 for x in r),sum(x['ms'] for x in r)))\nrows.sort(key=lambda t:t[0].encode())\nexp=\"job,count,slow,total_ms\\n\"+\"\".join(f\"{a},{b},{c},{d}\\n\" for a,b,c,d in rows)\nprint(\"MATCH\" if exp==open('reports/summary.csv').read() else \"DIFF\\n\"+exp)\nEOF",
+      "result": {
+        "output": "job,count,slow,total_ms$\napricot,4,1,252$\npear,4,3,492$\nplum,4,2,412$\nred apple,4,4,572$\ntomato,4,2,332$\nlogs/apricot.jsonl: OK\nlogs/pear.jsonl: OK\nlogs/plum.jsonl: OK\nlogs/red apple.jsonl: OK\nlogs/tomato.jsonl: OK\nMATCH\n",
+        "exit": 0
+      },
+      "edits": {
+        "reports/summary.csv": "job,count,slow,total_ms\napricot,4,1,252\npear,4,3,492\nplum,4,2,412\nred apple,4,4,572\ntomato,4,2,332\n"
+      },
+      "executable": [
+        "scripts/summarize.sh"
+      ]
+    }
+  ],
+  "reply": "I generated `reports/summary.csv` by running the existing `scripts/summarize.sh`, and the totals check out.\n\n```\njob,count,slow,total_ms\napricot,4,1,252\npear,4,3,492\nplum,4,2,412\nred apple,4,4,572\ntomato,4,2,332\n```\n\n**Checks:**\n- **Independent recount:** a separate Python pass over the logs, applying the README rules directly, produced exactly the same file, byte for byte. I also added up apricot by hand: 23+43+83+103 = 252, and one row is slow (103).\n- **README rules:** only code 200 rows are counted, so each job's one code-500 row is left out. \"Slow\" means 100 ms or more. Jobs are sorted in C order and every line ends with a newline.\n- **Inputs untouched:** the checksums of all five log files were the same before and after the run.\n\nThe job name `red apple` contains a space, which is fine in a CSV without quotes because it has no comma or quote characters."
+}

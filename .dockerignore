@@ -9,3 +9,5 @@ bin
 **/*.sock
 tests
 **/*_test.go
+
+benchmarks

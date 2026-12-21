@@ -1,0 +1,26 @@
+{
+  "original": {
+    "image": "sha256:1006ee5d64cc8c808dd7d4694b24a9104381680b3775c1229af21649d8300408",
+    "size": 128449624
+  },
+  "dev": {
+    "image": "sha256:198de94710d3da1ded45a170d4b6ff2c7f8a4c37a78a23652a70be2617666a8c",
+    "size": 132007699
+  },
+  "plus": {
+    "image": "sha256:3c6539a46fbd5509a9033d5aa59c88648c7bfefe018862346505ff3621df6f02",
+    "size": 136662270
+  },
+  "native": {
+    "image": "sha256:770c6b32559c465fdd4b40968988cc7d7e4cf027563e10f87dfe90cf25f2babe",
+    "size": 196746372
+  },
+  "full": {
+    "image": "sha256:39736dc6919ec70dd0ff2bb1e926c38aafb527f0aca78a6dd9905f451a1f8b69",
+    "size": 201439517
+  },
+  "stock": {
+    "image": "sha256:67011b059831d535b1fbd2a1a6c9ec62d684a012d195ea9551a6d99cf5a06a76",
+    "size": 132132554
+  }
+}

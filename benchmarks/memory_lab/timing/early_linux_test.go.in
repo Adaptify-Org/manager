@@ -1,0 +1,165 @@
+package direct
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// Linux sandbox probe only. Subscribe before Bash starts. A change to max or
+// oom alone must never be treated as a kill. The listener has no control over
+// the subprocess and never reads the tool buffer or editable transcript.
+func labSubscribe() (int, uint64, error) {
+	fd, err := unix.Open("/sys/fs/cgroup/memory.events.local", unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, 0, err
+	}
+	count, err := labReadEventFD(fd)
+	if err != nil {
+		unix.Close(fd)
+		return -1, 0, err
+	}
+	return fd, count, nil
+}
+
+func labReadEventFD(fd int) (uint64, error) {
+	var buf [4096]byte
+	if _, err := unix.Seek(fd, 0, 0); err != nil {
+		return 0, err
+	}
+	n, err := unix.Read(fd, buf[:])
+	if err != nil {
+		return 0, err
+	}
+	value, ok := labParseKills(string(buf[:n]))
+	if !ok {
+		return 0, fmt.Errorf("invalid counter")
+	}
+	return value, nil
+}
+
+func labObserve(fd int, before uint64, stop int, notify func(string)) error {
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLPRI}, {Fd: int32(stop), Events: unix.POLLIN}}
+	for {
+		_, err := unix.Poll(fds, -1)
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if fds[1].Revents != 0 {
+			return nil
+		}
+		if fds[0].Revents&unix.POLLPRI == 0 {
+			return fmt.Errorf("event source unavailable")
+		}
+		after, err := labReadEventFD(fd)
+		if err != nil {
+			return err
+		}
+		if after > before {
+			notify(labMemoryNotice(before, true, after, true))
+			return nil // one early notification at most per command
+		}
+	}
+}
+
+type labMeasurement struct {
+	Case        string
+	KillDelta   uint64
+	EarlyMS     *int64
+	ReturnMS    int64
+	Output      string
+	EarlyNotice string
+}
+
+func TestMemoryTiming(t *testing.T) {
+	for file, want := range map[string]string{"/proc/self/cgroup": "0::/", "/sys/fs/cgroup/memory.max": "201326592", "/sys/fs/cgroup/memory.swap.max": "0"} {
+		b, err := os.ReadFile(file)
+		if err != nil || strings.TrimSpace(string(b)) != want {
+			t.Fatal("wrong sandbox:", file)
+		}
+	}
+	work := t.TempDir()
+	worker, err := os.ReadFile("/work/pressure.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(work, "pressure.py"), worker, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, cmd string
+		timeout   int
+	}{
+		{"success", "printf fine", 3},
+		{"manual-kill", "kill -KILL $$", 3},
+		{"timeout", "printf starting; sleep 6", 1},
+		{"held-pipeline", "python3 pressure.py hold 2>&1 | tail -8", 3},
+		{"launch-other", "python3 pressure.py wait </dev/null >/dev/null 2>&1 & printf started", 3},
+		{"other-worker", "touch fire; sleep 1; printf completed; exit 7", 3},
+		{"no-stale-notice", "printf clean", 3},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fd, before, err := labSubscribe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unix.Close(fd)
+			var pipe [2]int
+			if err = unix.Pipe2(pipe[:], unix.O_CLOEXEC); err != nil {
+				t.Fatal(err)
+			}
+			defer unix.Close(pipe[0])
+			type event struct {
+				at   time.Time
+				text string
+			}
+			early := make(chan event, 1)
+			done := make(chan error, 1)
+			start := time.Now()
+			go func() {
+				done <- labObserve(fd, before, pipe[0], func(text string) { early <- event{time.Now(), text} })
+			}()
+			// Use the real foreground Manager Bash executor and its unchanged
+			// process-group cancellation. Never overlap two shell invocations.
+			result, cmdErr := runWithLogs(context.Background(), work, "", tc.cmd, tc.timeout, nil)
+			end := time.Now()
+			unix.Close(pipe[1])
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if cmdErr != nil {
+				t.Fatal(cmdErr)
+			}
+			after, ok := labOOMCount()
+			if !ok || after < before {
+				t.Fatal("invalid final count")
+			}
+			row := labMeasurement{Case: tc.name, KillDelta: after - before, ReturnMS: end.Sub(start).Milliseconds(), Output: result}
+			select {
+			case e := <-early:
+				if e.at.Before(end) {
+					ms := e.at.Sub(start).Milliseconds()
+					row.EarlyMS = &ms
+					row.EarlyNotice = e.text
+				}
+			default:
+			}
+			data, err := json.Marshal(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Println("TIMING", string(data))
+		})
+	}
+}

@@ -1,0 +1,77 @@
+// Test-only adapter for the real Manager Docker shell, not a new product tool.
+package shell
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestKitBridge(t *testing.T) {
+	cfg := Config{Executable: os.Getenv("KIT_DOCKER"), Socket: os.Getenv("KIT_SOCKET"), Image: os.Getenv("KIT_IMAGE")}
+	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+	defer cancel()
+	var sess Session
+	defer sess.Close()
+	if _, err := sess.Run(ctx, cfg, "true"); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Open(os.Getenv("KIT_INPUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	install := sess.docker(ctx, "exec", "-i", "--workdir", "/work", sess.name, "/bin/sh", "-c", "mkdir /tmp/labdata && tar xf -")
+	install.Stdin = in
+	if err := install.Run(); err != nil {
+		t.Fatal(err)
+	}
+	out := json.NewEncoder(os.Stdout)
+	if err := out.Encode("ready"); err != nil {
+		t.Fatal(err)
+	}
+	scan := bufio.NewScanner(os.Stdin)
+	scan.Buffer(make([]byte, 0, 65536), 140000)
+	for scan.Scan() {
+		var req struct {
+			Script string
+			Check  bool
+		}
+		if e := json.Unmarshal(scan.Bytes(), &req); e != nil {
+			t.Fatal(e)
+		}
+		if req.Check {
+			// Only the controlling test harness can submit an independent check.
+			cmd := sess.docker(ctx, "exec", "-i", "--workdir", "/work", sess.name, "/usr/bin/python3", "-I", "-")
+			cmd.Stdin = strings.NewReader(req.Script)
+			var b bytes.Buffer
+			reader, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.Copy(&b, io.LimitReader(reader, 8192))
+			_ = reader.Close()
+			if err := cmd.Wait(); err != nil {
+				b.Reset()
+			}
+			_ = out.Encode(b.String())
+			return
+		}
+		s, e := sess.Run(ctx, cfg, req.Script)
+		if e != nil {
+			s = "isolated shell stopped or command limit exceeded"
+		}
+		if err := out.Encode(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

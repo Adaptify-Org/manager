@@ -15,7 +15,10 @@ import (
 	"strings"
 	"syscall"
 
+	"golang.org/x/term"
+
 	"manager/agent"
+	"manager/internal/direct"
 	"manager/runtime"
 )
 
@@ -25,12 +28,29 @@ var version = "dev"
 const usage = `Manager registers Actors and runs their Processes.
 
 Everyday
+  manager [tui] [options]                       partner chat · Tab for command center
+  manager [-c | --chatgpt | --claude | --model ID | --chat-only]
+  manager versions [add ABSOLUTE_PATH SHA256]  list or enroll a verified local release
+  manager install | rollback                  latest or previous local release
+  manager auto-update on|off|status             idle partner restarts after local installs
+  manager actor open TEAM ACTOR (--shell | --board-only) (--chatgpt | --claude | --provider PROTOCOL) [--detach]
+  manager actor attach TEAM [ACTOR]             return to running Actor windows
+  manager actor listen TEAM ACTOR --from PEER[,PEER] --turns N --for 1h [--allow-shell]
+  manager actor standby TEAM ACTOR --goal ID@REV --from PEER --for 1h --board-only --provider PROTOCOL --model ID
+  manager actor pause TEAM ACTOR               revoke automatic Board turns
+  manager harness [options]                     same partner, also supports scripts
   manager up [-f FILE] [--foreground] [ACTOR ...]
   manager run ACTOR --json
   manager candidate CANDIDATE FILE
   manager shell ACTOR PROJECT
   manager api ACTOR
-  manager board ACTOR PROJECT WORKSPACE_ID [--json]
+  manager center [ACTOR PROJECT WORKSPACE_ID]   interactive command center
+  manager -p TEAM center ACTOR [WORK_PROJECT]   open partner chat
+  manager -p TEAM board ACTOR PROJECT shared pin  show this shared Board here by default
+  manager board unpin                            clear the directory preference
+  manager board ACTOR PROJECT WORKSPACE_ID [needs | need SCOPE | answer ID | resolve ID] [--json]
+  manager board ACTOR PROJECT WORKSPACE_ID [goals | goal SCOPE | park ID | reopen ID | done ID | forget ID] [--json]
+    need, answer and goal read one line from stdin
   manager session ACTOR [--detach | --resume ID | --close ID] [--json | --plain] [--model M] [--account A]
   manager down
   manager ps [-a] [--check] [--details] [-q | --json] [--filter FIELD=VALUE]
@@ -198,8 +218,69 @@ func (o options) compose() error {
 	return err
 }
 
+// Keep project flags (especially -p TEAM) with the operator CLI. Only the
+// interactive shortcuts below route to the partner; harness owns piped tasks.
+func partnerArgs(args []string) ([]string, bool) {
+	if len(args) == 0 {
+		return nil, true
+	}
+	if args[0] == "tui" {
+		if len(args) == 1 {
+			return nil, true
+		}
+		name, _, _ := strings.Cut(args[1], "=")
+		switch strings.TrimLeft(name, "-") {
+		case "p", "project", "f", "file", "legacy", "json":
+			return nil, false
+		}
+		if strings.HasPrefix(name, "-") {
+			return args[1:], true
+		}
+		return nil, false
+	}
+	name, _, _ := strings.Cut(args[0], "=")
+	switch name {
+	case "-c", "--continue", "--resume", "--chatgpt", "--claude", "--model", "--provider", "--chat-only", "--shell", "--setup", "--ephemeral":
+		return args, true
+	}
+	return nil, false
+}
+
 // Run dispatches one command using the arguments after the executable name.
 func Run(args []string) error {
+	if len(args) == 1 && args[0] == "__actor_standby" {
+		return runStandby()
+	}
+	if len(args) == 2 && args[0] == "__actor_window" {
+		return runActorWindow(args[1])
+	}
+	if len(args) >= 2 && args[0] == "actor" && (args[1] == "open" || args[1] == "attach" || args[1] == "listen" || args[1] == "standby" || args[1] == "pause") {
+		return actorCommand(args[1:])
+	}
+	if len(args) > 0 && args[0] == terminalUICommand {
+		return runTabUI(args[1:])
+	}
+	if len(args) > 0 && (args[0] == "versions" || args[0] == "rollback" || args[0] == "install") {
+		return versionsCommand(args)
+	}
+	if len(args) > 0 && args[0] == "auto-update" {
+		return autoUpdateCommand(args[1:])
+	}
+	if len(args) > 0 && args[0] == "harness" {
+		return runPartner(args[1:])
+	}
+	if partner, ok := partnerArgs(args); ok && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {
+		err := runPartner(partner)
+		if len(partner) == 0 && errors.Is(err, direct.ErrNoProvider) {
+			o, _ := parse([]string{"center"})
+			o.startNotice = "No partner configured · manager --chatgpt or set Manager provider variables"
+			return o.center()
+		}
+		return err
+	}
+	if len(args) > 1 && args[0] == "__center_reload" {
+		return reloadedCenter(args[1:])
+	}
 	if len(args) == 1 && args[0] == "__daemon" {
 		return serveDaemon()
 	}
@@ -221,6 +302,8 @@ func Run(args []string) error {
 	switch o.action {
 	case "api":
 		return o.api()
+	case "center":
+		return o.center()
 	case "board":
 		return o.board()
 	case "shell":

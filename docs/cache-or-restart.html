@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keep the cache or start fresh? · Manager</title>
+<style>
+:root {color-scheme:light dark;--ink:#172e32;--muted:#425d63;--bg:#f4f6f2;--card:white;--line:#cbd9d6;--accent:#006754}
+@media (prefers-color-scheme: dark){:root{--ink:#eef9f4;--muted:#b3cbc6;--bg:#101e21;--card:#182c30;--line:#365156;--accent:#76e1bb}}
+*{box-sizing:border-box}body{max-width:900px;margin:auto;padding:5vw 20px;font:16px/1.5 system-ui;color:var(--ink);background:var(--bg)}h1,h2,p{margin:0 0 .65em}h1{font-size:clamp(26px,5vw,38px);letter-spacing:-.04em}h2{font-size:20px}a,strong,small{color:var(--accent)}small{font-weight:700;letter-spacing:.09em}section,details{padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--card);margin:18px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:16px}label,summary{display:block;font-weight:600}summary{cursor:pointer;display:list-item}input,select{display:block;margin:6px 0;width:100%;padding:10px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px}p,aside{color:var(--muted)}aside,footer{font-size:14px}output{display:block;font-variant-numeric:tabular-nums}output strong{font-size:1.55em}#verdict{color:var(--accent);font-size:1.55em}details p{margin-top:12px}code{overflow-wrap:anywhere}footer a{display:inline-block;margin-right:12px}
+</style>
+<main><small>MANAGER &nbsp; / &nbsp; OFFLINE CALCULATOR</small>
+<h1>Keep the cache or start fresh?</h1>
+<p>Compare the cost of carrying old context through the next few model calls. No account access or network requests.</p>
+<section><label>Billing route<select id="route">
+<option value="claude">Claude Code · included Pro / Max / Ultra (proxy)</option>
+<option value="codex">Codex · included ChatGPT allowance (proxy)</option>
+<option value="extra">Claude Code · paid usage credits</option>
+<option value="anthropic">Anthropic API</option>
+<option value="credits">Codex · purchased credits</option>
+<option value="openai">OpenAI Responses API</option>
+</select></label>
+<div class="grid"><label>Model<select id="model"></select></label><label>Cache write<select id="ttl"></select></label></div>
+<aside id="rates"></aside></section>
+<section><div class="grid">
+<label>Current replay · tokens<input type="number" id="old" min="1" value="100000"></label>
+<label>Fresh replay · tokens<input type="number" id="short" min="0" value="20000"></label>
+<label>Future model calls<input type="number" id="calls" min="1" value="5"></label>
+<label>Current cache hit %<input type="number" id="hit" min="0" max="100" value="100" step="any"></label>
+<label>Fresh cache hit %<input type="number" id="reuse" min="0" max="100" value="0" step="any"></label>
+<label>Summary output · tokens<input type="number" id="summary" min="0" value="0"></label>
+</div>
+<h2>Effort · optional output estimates</h2>
+<div class="grid">
+<label>Continue · output per call<input type="number" id="oldOut" min="0" value="0"></label>
+<label>Fresh · output per call<input type="number" id="newOut" min="0" value="0"></label>
+<label>Fresh · one-time extra output<input type="number" id="extra" min="0" value="0"></label>
+</div><aside>Use expected billed output tokens, including reasoning once. Use comparable calls at the chosen effort; high is not a fixed multiplier. One-time extra output covers reorientation after restarting, not the summary above. Leave zeros for a replay-only comparison.</aside><br><aside>Use the estimated input at the next call, not lifetime or turn totals. Include the summary, tools and reloaded evidence in the fresh size. Hit % is the fraction of each replay expected to match on its first call. For a cold start, set both to 0. Summary output = 0 if your handover is ready; otherwise include all billed output of one summary call, including its reasoning.</aside></section>
+<section aria-live="polite"><h2 id="verdict"></h2><p id="threshold"></p>
+<div class="grid"><output>Continue<br><strong id="keep"></strong></output><output>Start fresh<br><strong id="fresh"></strong></output></div><p id="caveat"></p><aside id="reason"></aside></section>
+<details><summary>Using actual subscription percentages instead</summary>
+<p>Measure the same account, model, speed, effort and quota window across comparable blocks of work. Use percentage <b>points</b> consumed per model call, not a percent of your remaining balance. Exclude resets, background use and delayed readings. If individual changes round to zero, use longer samples. If calls are hidden, compare equal units of work instead.</p>
+<p><code>Calls to recover = one-time restart overhead ÷ (old cost per call − smaller cost per call)</code></p>
+<p>Count only the extra cost of restarting over the normal first call in the smaller chat, including the handover and any re-reading. Example: 0.6 points of overhead and 0.1 point saved per call means a tie at 6 calls. Starting fresh wins from call 7. If ongoing usage doesn't drop, there is no payback. Compare each window separately; use the one constraining your work.</p></details>
+<details><summary>Formula &amp; limits</summary>
+<p>Let <b>C</b> and <b>S</b> be the current and smaller replay sizes. Let <b>R</b> be the read rate, <b>W</b> the initial write rate and <b>O</b> the output rate, in the same units per million. Let <b>A</b> and <b>B</b> be the uncached portions on the first call of each option. H is the one-off cost of generating a summary. N is the number of future calls, excluding that summary. U and V are the respective output tokens per call; E is one-time extra output on restart.</p>
+<p><code>Continue = [N × (C × R + U × O) + A × (W − R)] / 1M</code><br>
+<code>Fresh = [N × (S × R + V × O) + E × O + B × (W − R)] / 1M + H</code></p>
+<p>Starting fresh wins when its rebuild cost plus H is lower than the repeated savings. The calculator counts a tie as keep. It assumes every miss is written once, later calls hit, and new input and call counts are identical. A separate summary costs one current input plus its output. Extra retrieval, fees, reasoning, cache misses and time spent re-learning the task can move the crossover.</p>
+<p>For a fully warm current replay, a cold replacement, an existing handover, and identical output costs, start fresh when <code>N &gt; (W/R − 1) × S / (C − S)</code>.</p><p>Only compare eligible cached prefixes at the same model, speed and price tier. Changing early text may invalidate everything after it. Use the actual provider counters when available. API rates are standard text rates, not Batch, Fast, Priority, regional, promotional or negotiated rates. The tool does not calculate across long-context price tiers; check total input including new work. No cost advantage overrides an actual context limit or required evidence.</p></details>
+<footer>Rate snapshot · 20 Dec 2026 · Check current terms:<br>
+<a href="https://code.claude.com/docs/en/prompt-caching">Claude Code cache</a>
+<a href="https://platform.claude.com/docs/en/about-claude/pricing">Claude API</a>
+<a href="https://support.claude.com/en/articles/12429409">Claude credits</a>
+<a href="https://learn.chatgpt.com/docs/pricing#token-rates">Codex credits</a>
+<a href="https://developers.openai.com/api/docs/pricing/">OpenAI API</a>
+<a href="https://developers.openai.com/api/docs/guides/prompt-caching/">OpenAI cache</a></footer>
+</main>
+<script>
+'use strict';
+// input, read, output per million; optional API short-tier ceiling
+const claude={ 'Sonnet 5.5':[2,.1,10], 'Opus 5.5':[4,.2,20], 'Sonnet 4.6':[3,.3,15], 'Opus 4.6–4.8 / 5':[5,.5,25], 'Sonnet 5':[2,.2,10], 'Haiku 4.5':[1,.1,5], 'Haiku 5.5':[.1,.01,.5,100000], 'Fable 5.2':[8,.2,40], 'Fable 5.1':[10,.25,50] };
+const codex={ 'GPT-6.2 / 6.1 Sol':[50,2.5,250], 'GPT-6.3 / 6.2 Astra':[200,10,1000], 'GPT-6.1 Terra':[25,1.25,125], 'GPT-6 Luna':[2.5,.25,12.5], 'GPT-6 Sol':[50,5,250], 'GPT-6 Astra':[250,25,1250], 'GPT-5.6 Sol':[125,12.5,750] };
+const openai={ 'GPT-6.2 / 6.1 Sol':[2,.1,10,272000], 'GPT-6.3 / 6.2 Astra':[8,.4,40,272000], 'GPT-6.1 Terra':[1,.05,5,272000], 'GPT-6 Luna':[.1,.01,.5,272000], 'GPT-6 Sol':[2,.2,10,272000], 'GPT-6 Astra':[10,1,50,272000], 'GPT-5.6 Sol':[5,.5,30,272000], 'GPT-5.5':[5,.5,30,272000], 'GPT-5.4':[2.5,.25,15,272000], 'GPT-5.3 Codex':[1.75,.175,14] };
+const $=id=>document.getElementById(id);
+const plans={claude,extra:claude,anthropic:claude,codex,credits:codex,openai};
+function options(id,rows){$(id).replaceChildren(...rows.map(([name,value])=>new Option(name,value)))}
+function route(){options('model',Object.keys(plans[$('route').value]).map(k=>[k,k])); model()}
+function model(){const p=$('route').value;
+ const times=plans[p]===claude ? [['5 minutes',1.25],['1 hour',2]] : p==='openai' && !/^GPT-5\.[345]/.test($('model').value) ? [['30 minutes',1.25],['12 hours',2.5]] : [['No write premium',1]];
+ options('ttl',times);if(p==='claude')$('ttl').value='2';$('ttl').disabled=times.length===1;render()}
+function compare(c,s,n,h,j,q,r,w,o,u,v,e){
+ const keepPremium=c*(1-h)*(w-r), newPremium=s*(1-j)*(w-r);
+ const summary=q>0 ? c*r+keepPremium+q*o : 0;
+ const gain=(c-s)*r+(u-v)*o, overhead=newPremium+summary+e*o-keepPremium;
+ const keep=(n*(c*r+u*o)+keepPremium)/1e6, fresh=(n*(s*r+v*o)+newPremium+summary+e*o)/1e6;
+ let threshold;
+ if(gain>1e-9){
+  const first=Math.max(1,Math.floor(overhead/gain+1e-9)+1);
+  threshold=`Fresh first costs less at ${first} future model ${first===1?'call':'calls'}.`;
+ }else if(gain< -1e-9 && overhead<gain){
+  const last=Math.ceil(overhead/gain-1e-9)-1;
+  threshold=`Fresh costs less only through call ${last}. Its higher output cost eventually outweighs the initial saving.`;
+ }else if(Math.abs(gain)<=1e-9 && overhead< -1e-9){threshold='Fresh saves the same amount at every horizon.'}
+ else {threshold='No break-even: fresh never costs less with these estimates.'}
+ return {keep,fresh,threshold};
+}
+function render(){const p=$('route').value,proxy=p==='claude'||p==='codex';
+ const [i,r,o,cap]=plans[p][$('model').value],w=i*Number($('ttl').value);
+ const [c,s,n,h,j,q,u,v,e]=['old','short','calls','hit','reuse','summary','oldOut','newOut','extra'].map(k=>$(k).valueAsNumber);
+ const unit=plans[p]===codex?'credits':'USD';
+ $('rates').textContent=`${proxy?'Proxy: ':''}${unit} per 1M · ordinary ${i} · read ${r} · rebuild ${w} · output ${o}`;
+ $('caveat').textContent=proxy ? (p==='claude'?'API-equivalent comparison only.':'Purchased-credit comparison only.')+' Not a bill or a prediction of included quota.':'';
+ let error='';
+ if([...document.querySelectorAll('input')].some(x=>!Number.isFinite(x.valueAsNumber)||!x.validity.valid)||s>=c) error='Use valid counts with a smaller fresh replay.';
+ else if(c>cap) error='Outside the short price tier. Compare full requests at their respective rates.';
+ if(error){$('verdict').textContent=error; for(const key of ['keep','fresh','reason','threshold'])$(key).textContent='';return}
+ const result=compare(c,s,n,h/100,j/100,q,r,w,o,u,v,e);
+ const format=x=>x.toLocaleString('en-US',{maximumSignificantDigits:6})+' '+unit+(proxy?' equiv.':'');
+ const equal=Math.abs(result.keep-result.fresh)<1e-12;
+ $('verdict').textContent=equal?'Tie · keep the context':result.fresh<result.keep?'Fresh costs less':'Continuing costs less';
+ $('threshold').textContent=result.threshold+' One user message can trigger many calls.';
+ $('keep').textContent=format(result.keep);$('fresh').textContent=format(result.fresh);
+ $('reason').textContent=(u||v||e?'Includes estimated output and reasoning. ':'Replay comparison. ')+(s<4096?'Check cache minimums: short prompts may not be cached. ':'')+'Assumes later calls hit the cache and carry the same replay. Excludes tool fees and later replay of generated text.';
+}
+$('route').onchange=route;$('model').onchange=model;$('ttl').onchange=render;
+for(const el of document.querySelectorAll('input'))el.oninput=render;route();
+</script></html>

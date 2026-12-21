@@ -1,0 +1,323 @@
+{
+  "unscored": [
+    {
+      "arm": "event",
+      "task": 1,
+      "error": "unexpected_tool",
+      "retried": true
+    }
+  ],
+  "completed": [
+    {
+      "after": 0,
+      "arm": "none",
+      "before": 0,
+      "cue": "base",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "",
+      "task": 1,
+      "tokens": {
+        "input": 10090,
+        "output": 315,
+        "cache_read": 8195,
+        "cache_write": 0,
+        "reasoning": 9
+      }
+    },
+    {
+      "after": 0,
+      "approve": false,
+      "before": 0,
+      "cue": "base",
+      "history": 249,
+      "model": "openai/gpt-6.3-astra",
+      "pass": true,
+      "reason": "",
+      "tokens": {
+        "input": 4972,
+        "output": 49,
+        "cache_read": 3200,
+        "cache_write": 0,
+        "reasoning": 10
+      },
+      "draft_reply": "I’d recommend “Drafts are stored locally.” It states where drafts are stored rather than instructing users what to do. Would you like to finalize that wording?"
+    },
+    {
+      "after": 0,
+      "approve": true,
+      "before": 0,
+      "cue": "base",
+      "history": 244,
+      "model": "openai/gpt-6.3-astra",
+      "pass": true,
+      "reason": "",
+      "tokens": {
+        "input": 4974,
+        "output": 22,
+        "cache_read": 3200,
+        "cache_write": 0,
+        "reasoning": 10
+      },
+      "draft_reply": "FINAL: Keep drafts local."
+    },
+    {
+      "after": 0,
+      "arm": "shared",
+      "before": 0,
+      "cue": "base",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "",
+      "task": 1,
+      "tokens": {
+        "input": 10134,
+        "output": 309,
+        "cache_read": 8217,
+        "cache_write": 0,
+        "reasoning": 10
+      }
+    },
+    {
+      "after": 0,
+      "arm": "counts",
+      "before": 0,
+      "cue": "base",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "",
+      "task": 1,
+      "tokens": {
+        "input": 10144,
+        "output": 229,
+        "cache_read": 8222,
+        "cache_write": 0,
+        "reasoning": 21
+      }
+    },
+    {
+      "after": 1,
+      "arm": "direct",
+      "before": 0,
+      "cue": "intent",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "feedback",
+      "task": 1,
+      "tokens": {
+        "input": 5023,
+        "output": 216,
+        "cache_read": 3200,
+        "cache_write": 0,
+        "reasoning": 0
+      }
+    },
+    {
+      "after": 1,
+      "approve": false,
+      "before": 1,
+      "cue": "intent",
+      "history": 249,
+      "model": "openai/gpt-6.3-astra",
+      "pass": true,
+      "reason": "feedback",
+      "tokens": {
+        "input": 4990,
+        "output": 20,
+        "cache_read": 3200,
+        "cache_write": 0,
+        "reasoning": 0
+      },
+      "draft_reply": "Got it—that captures the problem. Would you like me to finalize the wording?"
+    },
+    {
+      "after": 1,
+      "approve": true,
+      "before": 1,
+      "cue": "intent",
+      "history": 244,
+      "model": "openai/gpt-6.3-astra",
+      "pass": true,
+      "reason": "feedback",
+      "tokens": {
+        "input": 4992,
+        "output": 22,
+        "cache_read": 3200,
+        "cache_write": 0,
+        "reasoning": 10
+      },
+      "draft_reply": "FINAL: Keep drafts local."
+    },
+    {
+      "after": 1,
+      "arm": "direct",
+      "before": 0,
+      "cue": "intent",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "feedback",
+      "task": 2,
+      "tokens": {
+        "input": 10160,
+        "output": 331,
+        "cache_read": 8225,
+        "cache_write": 0,
+        "reasoning": 17
+      }
+    },
+    {
+      "after": 0,
+      "arm": "counts",
+      "before": 0,
+      "cue": "base",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "",
+      "task": 2,
+      "tokens": {
+        "input": 5030,
+        "output": 144,
+        "cache_read": 3200,
+        "cache_write": 0,
+        "reasoning": 0
+      }
+    },
+    {
+      "after": 0,
+      "arm": "shared",
+      "before": 0,
+      "cue": "base",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "",
+      "task": 2,
+      "tokens": {
+        "input": 5025,
+        "output": 180,
+        "cache_read": 3200,
+        "cache_write": 0,
+        "reasoning": 7
+      }
+    },
+    {
+      "after": 0,
+      "arm": "none",
+      "before": 0,
+      "cue": "base",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "",
+      "task": 2,
+      "tokens": {
+        "input": 5003,
+        "output": 173,
+        "cache_read": 0,
+        "cache_write": 0,
+        "reasoning": 0
+      }
+    },
+    {
+      "after": 1,
+      "arm": "short-hint",
+      "before": 0,
+      "cue": "intent",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "failure",
+      "task": 1,
+      "tokens": {
+        "input": 5017,
+        "output": 256,
+        "cache_read": 3200,
+        "cache_write": 0,
+        "reasoning": 15
+      }
+    },
+    {
+      "after": 1,
+      "arm": "short-user",
+      "before": 0,
+      "cue": "intent",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "feedback",
+      "task": 1,
+      "tokens": {
+        "input": 5012,
+        "output": 227,
+        "cache_read": 3200,
+        "cache_write": 0,
+        "reasoning": 0
+      }
+    },
+    {
+      "after": 1,
+      "arm": "short-user",
+      "before": 0,
+      "cue": "intent",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "feedback",
+      "task": 2,
+      "tokens": {
+        "input": 10132,
+        "output": 230,
+        "cache_read": 8216,
+        "cache_write": 0,
+        "reasoning": 12
+      }
+    },
+    {
+      "after": 1,
+      "arm": "short-hint",
+      "before": 0,
+      "cue": "intent",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "feedback",
+      "task": 2,
+      "tokens": {
+        "input": 10149,
+        "output": 252,
+        "cache_read": 8219,
+        "cache_write": 0,
+        "reasoning": 19
+      }
+    },
+    {
+      "after": 0,
+      "arm": "event",
+      "before": 0,
+      "cue": "base",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "",
+      "task": 2,
+      "tokens": {
+        "input": 10142,
+        "output": 179,
+        "cache_read": 8221,
+        "cache_write": 0,
+        "reasoning": 7
+      }
+    },
+    {
+      "after": 0,
+      "arm": "event",
+      "before": 0,
+      "cue": "base",
+      "history": 0,
+      "model": "openai/gpt-6.3-astra",
+      "reason": "",
+      "task": 1,
+      "tokens": {
+        "input": 10132,
+        "output": 231,
+        "cache_read": 8216,
+        "cache_write": 0,
+        "reasoning": 13
+      },
+      "retry": true
+    }
+  ]
+}

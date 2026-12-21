@@ -1,0 +1,6 @@
+[
+["validation","An Actor requested a Bash call with timeout_s=900 to inspect a small source file. The tool returned an error:","Manager tool unavailable or denied","Bash not started: timeout_s must be 0 (default) or 1–120 seconds"],
+["signal","A batch export ran through local Bash. The expected report is missing. The entire result was:","exit=-1\n","exit=-1\n\n[Manager: shell terminated by signal 9 (killed)]"],
+["io","The Actor started a build worker using Bash. It needs the generated artifact. The entire result was:","exit=0\nend\n[output truncated]","exit=0\nend\n[Manager: shell exited; I/O still open after 1s. Output may be incomplete]"],
+["cap","The Actor requested timeout_s=600 to run a slow test. The entire result was:","timeout=2s\nbefore","timeout=2s\nbefore\n[Manager: timeout_s=600 exceeds the 2s host limit]"]
+]

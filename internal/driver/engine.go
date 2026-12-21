@@ -78,7 +78,9 @@ func providerOf(model string) string {
 // the form of a model's provider part, and for a Claude CLI login the
 // anthropic provider alone, so it takes only anthropic/ models.
 func (login account) valid() bool {
-	return providerPattern.MatchString(login.Provider) && (login.Driver != "claude" || login.Provider == "anthropic")
+	// A native client signs in to one provider and serves only its models.
+	own := map[string]string{"claude": "anthropic", "claude-code": "anthropic", "codex-cli": "openai"}[login.Driver]
+	return providerPattern.MatchString(login.Provider) && (own == "" || login.Provider == own)
 }
 
 // Accounts lists the host-approved accounts in the operator's order and
@@ -173,3 +175,21 @@ func (t *Task) Model() string { return cmp.Or(t.model, t.profile.Model) }
 // OnDefault reports whether the task runs the Actor's own model on the
 // account that serves it, the only one an Agent kept online serves.
 func (t *Task) OnDefault() bool { return t.Account == t.profile.account && t.model == t.profile.Model }
+
+// ModelChoices exposes only granted names and models, never profile details.
+// A fixed profile has a single choice with no selector.
+type ModelChoice struct{ Alias, Model string }
+
+func ModelChoices(home, name string, a agent.Actor) []ModelChoice {
+	c, err := load(home, name, a)
+	if err != nil || !a.Agent.ModelTask() {
+		return nil
+	}
+	choices := []ModelChoice{{Model: c.Model}}
+	for _, model := range c.Models {
+		if model != c.Model {
+			choices = append(choices, ModelChoice{model, model})
+		}
+	}
+	return choices
+}

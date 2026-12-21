@@ -1,0 +1,607 @@
+{
+  "samples": [
+    {
+      "name": "pass",
+      "cmd": "go test -count=1 -v ./...",
+      "filter": "go-test",
+      "facts": [
+        "TestInboxRetryWindow",
+        "TestNeedLifecycle",
+        "manager/internal/board",
+        "manager/internal/inbox"
+      ],
+      "plain": {
+        "tokens": 794,
+        "missing": [],
+        "status": 0,
+        "bytes": 2596,
+        "sha256": "790f4e2aec05db76391944824cbbb4f034e6998814c591c63062665237ad2a04"
+      },
+      "manager": {
+        "tokens": 794,
+        "missing": [],
+        "status": 0,
+        "bytes": 2596,
+        "sha256": "790f4e2aec05db76391944824cbbb4f034e6998814c591c63062665237ad2a04"
+      },
+      "wrapper": {
+        "tokens": 11,
+        "missing": [
+          "TestInboxRetryWindow",
+          "TestNeedLifecycle",
+          "manager/internal/board",
+          "manager/internal/inbox"
+        ],
+        "status": 0,
+        "bytes": 33,
+        "sha256": "de1157990cad33963cdf824d3b4867cbf45baa15656ace46aa7f05301529dde0"
+      },
+      "pipe": {
+        "tokens": 794,
+        "missing": [],
+        "status": 0,
+        "bytes": 2596,
+        "sha256": "790f4e2aec05db76391944824cbbb4f034e6998814c591c63062665237ad2a04"
+      }
+    },
+    {
+      "name": "clean",
+      "cmd": "git status",
+      "filter": "git-status",
+      "facts": [
+        "clean"
+      ],
+      "plain": {
+        "tokens": 12,
+        "missing": [],
+        "status": 0,
+        "bytes": 55,
+        "sha256": "71146b3206bed116ec614aec81067913db5074bc1462a43ec05e5683b5d1802b"
+      },
+      "manager": {
+        "tokens": 12,
+        "missing": [],
+        "status": 0,
+        "bytes": 55,
+        "sha256": "71146b3206bed116ec614aec81067913db5074bc1462a43ec05e5683b5d1802b"
+      },
+      "wrapper": {
+        "tokens": 9,
+        "missing": [],
+        "status": 0,
+        "bytes": 37,
+        "sha256": "f9b05e0b53dd7cd8165f88dcbf70961915f72512febcea3b6a88cb15cfe10496"
+      },
+      "pipe": {
+        "tokens": 11,
+        "missing": [],
+        "status": 0,
+        "bytes": 54,
+        "sha256": "2d1b968e7db12087045274adc3a3e718eae9417b9ad9a1840fc98d3f194b4bf2"
+      }
+    },
+    {
+      "name": "install",
+      "cmd": "npm install --offline --no-audit --no-fund --ignore-scripts",
+      "filter": "npm",
+      "facts": [
+        "1 package"
+      ],
+      "plain": {
+        "tokens": 11,
+        "missing": [],
+        "status": 0,
+        "bytes": 26,
+        "sha256": "767fce20234368795061c384e62b61b81c80502541f91ed0aac331833ff180a8"
+      },
+      "manager": {
+        "tokens": 11,
+        "missing": [],
+        "status": 0,
+        "bytes": 26,
+        "sha256": "767fce20234368795061c384e62b61b81c80502541f91ed0aac331833ff180a8"
+      },
+      "wrapper": {
+        "tokens": 9,
+        "missing": [],
+        "status": 0,
+        "bytes": 25,
+        "sha256": "da92eb9d048d0a4a7ec2b6745d55ccea497dd6902de03e66540f9c0df95780a0"
+      },
+      "pipe": {
+        "tokens": 11,
+        "missing": [],
+        "status": 1,
+        "bytes": 26,
+        "sha256": "767fce20234368795061c384e62b61b81c80502541f91ed0aac331833ff180a8"
+      }
+    },
+    {
+      "name": "status",
+      "cmd": "git status",
+      "filter": "git-status",
+      "facts": [
+        "queue pending.md",
+        "release notes.txt",
+        "inbox.go",
+        "limits.txt",
+        "routing.csv"
+      ],
+      "plain": {
+        "tokens": 127,
+        "missing": [],
+        "status": 0,
+        "bytes": 481,
+        "sha256": "a96ff917dff7592902edc3090dd0962744015b66b00cd4d6bf16c2c20a0448dc"
+      },
+      "manager": {
+        "tokens": 127,
+        "missing": [],
+        "status": 0,
+        "bytes": 481,
+        "sha256": "a96ff917dff7592902edc3090dd0962744015b66b00cd4d6bf16c2c20a0448dc"
+      },
+      "wrapper": {
+        "tokens": 32,
+        "missing": [],
+        "status": 0,
+        "bytes": 110,
+        "sha256": "b2c746e8b6ffc417591810cda7a1a8ccab3ec5f717bdc2e4271ccd65a09a2092"
+      },
+      "pipe": {
+        "tokens": 126,
+        "missing": [],
+        "status": 0,
+        "bytes": 477,
+        "sha256": "26dd06181f81babc9ce6e40b77530bd9ef5d27ece52ca10106dd49e36abc1a8e"
+      }
+    },
+    {
+      "name": "porcelain",
+      "cmd": "git status --porcelain=v1",
+      "filter": "git-status",
+      "facts": [
+        "M  limits.txt",
+        "?? \"queue pending.md\"",
+        " D \"release notes.txt\""
+      ],
+      "plain": {
+        "tokens": 29,
+        "missing": [],
+        "status": 0,
+        "bytes": 101,
+        "sha256": "0a4ae56b6abceae5133976bcbfd47f51d8b00670c192dc1b9ecc48e14f1ba02f"
+      },
+      "manager": {
+        "tokens": 29,
+        "missing": [],
+        "status": 0,
+        "bytes": 101,
+        "sha256": "0a4ae56b6abceae5133976bcbfd47f51d8b00670c192dc1b9ecc48e14f1ba02f"
+      },
+      "wrapper": {
+        "tokens": 29,
+        "missing": [],
+        "status": 0,
+        "bytes": 100,
+        "sha256": "70acb6627f98b2933b2abc726549f17912e0cfadd1ca5ebfeffdc199e8cc874b"
+      },
+      "pipe": {
+        "tokens": 29,
+        "missing": [],
+        "status": 0,
+        "bytes": 100,
+        "sha256": "70acb6627f98b2933b2abc726549f17912e0cfadd1ca5ebfeffdc199e8cc874b"
+      }
+    },
+    {
+      "name": "diff",
+      "cmd": "git diff HEAD",
+      "filter": "git-diff",
+      "facts": [
+        "+item303,west,913",
+        "+retry_budget=41",
+        "-retry_budget=28",
+        "+\trecentIDs   = 256",
+        "release notes.txt"
+      ],
+      "plain": {
+        "tokens": 8496,
+        "missing": [],
+        "status": 0,
+        "bytes": 17638,
+        "sha256": "24cf1ac34c42478abd50dbe1b4040050dc9e66ef8bd7381be4258ba10aebfebb"
+      },
+      "manager": {
+        "tokens": 7955,
+        "missing": [],
+        "status": 0,
+        "bytes": 16555,
+        "sha256": "ebdfecdc5fbff9f244f3724add61958e57b098ab608a1bd42279e0a44afa6454"
+      },
+      "wrapper": {
+        "tokens": 1059,
+        "missing": [
+          "+item303,west,913"
+        ],
+        "status": 0,
+        "bytes": 2439,
+        "sha256": "dbe719e2d11261e307862e936e51eb7760a8663934a1b04543768f54cb834853"
+      },
+      "pipe": {
+        "tokens": 996,
+        "missing": [
+          "+item303,west,913"
+        ],
+        "status": 0,
+        "bytes": 2191,
+        "sha256": "ac3e5436cec431edddd00060f1641b3c0c8d36e76969593432d653ee20f9c182"
+      }
+    },
+    {
+      "name": "small-diff",
+      "cmd": "git diff --cached",
+      "filter": "git-diff",
+      "facts": [
+        "+retry_budget=41",
+        "-retry_budget=28"
+      ],
+      "plain": {
+        "tokens": 68,
+        "missing": [],
+        "status": 0,
+        "bytes": 163,
+        "sha256": "ce87e6202dd8a40940ccfe477605a1cd0cf51ffbb560fd9c70bddb1f56944d25"
+      },
+      "manager": {
+        "tokens": 68,
+        "missing": [],
+        "status": 0,
+        "bytes": 163,
+        "sha256": "ce87e6202dd8a40940ccfe477605a1cd0cf51ffbb560fd9c70bddb1f56944d25"
+      },
+      "wrapper": {
+        "tokens": 59,
+        "missing": [],
+        "status": 0,
+        "bytes": 157,
+        "sha256": "c3e29fa1d851b2e512e47f69540d7797a90c7f01751447d2bd402d1206e99269"
+      },
+      "pipe": {
+        "tokens": 35,
+        "missing": [],
+        "status": 0,
+        "bytes": 81,
+        "sha256": "af818c1a1fab57655f1f27b5a5066c6d2605ec27fc07ae10bd3763ba4b4baaa4"
+      }
+    },
+    {
+      "name": "rg",
+      "cmd": "rg -n recentIDs internal/inbox",
+      "filter": "rg",
+      "facts": [
+        "recentIDs",
+        "256",
+        "inbox.go"
+      ],
+      "plain": {
+        "tokens": 85,
+        "missing": [],
+        "status": 0,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694"
+      },
+      "manager": {
+        "tokens": 85,
+        "missing": [],
+        "status": 0,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694"
+      },
+      "wrapper": {
+        "tokens": 85,
+        "missing": [],
+        "status": 0,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694"
+      },
+      "pipe": {
+        "tokens": 85,
+        "missing": [],
+        "status": 0,
+        "bytes": 251,
+        "sha256": "ef525a3cf63720d60118032f02fbb8052ca0d89281558209e86024bf1bfd7694"
+      }
+    },
+    {
+      "name": "no-match",
+      "cmd": "rg -n no_such_marker internal/inbox",
+      "filter": "rg",
+      "facts": [],
+      "plain": {
+        "tokens": 0,
+        "missing": [],
+        "status": 1,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "manager": {
+        "tokens": 0,
+        "missing": [],
+        "status": 1,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "wrapper": {
+        "tokens": 0,
+        "missing": [],
+        "status": 1,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "pipe": {
+        "tokens": 0,
+        "missing": [],
+        "status": 0,
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "wide-rg",
+      "cmd": "rg -n worker event.log",
+      "filter": "rg",
+      "facts": [
+        "outcome=late-retry",
+        "delta=771",
+        "phase=0000",
+        "phase=0559"
+      ],
+      "plain": {
+        "tokens": 10532,
+        "missing": [],
+        "status": 0,
+        "bytes": 27221,
+        "sha256": "5d3f155d520b5d09ca600a7c735eb58e4c6effaf534a7e34a9cbe1be39325e73"
+      },
+      "manager": {
+        "tokens": 6402,
+        "missing": [],
+        "status": 0,
+        "bytes": 16557,
+        "sha256": "2fc46b4afe3a1b82643d9e5171602bcc86c25f5bbc120029d6eaca21a3a7d139"
+      },
+      "wrapper": {
+        "tokens": 438,
+        "missing": [
+          "outcome=late-retry",
+          "delta=771",
+          "phase=0559"
+        ],
+        "status": 0,
+        "bytes": 1244,
+        "sha256": "eb82406497acdf7fde658776404a4c8601bd9c7fc0c40e40fcab3fcc3d8aa4b4"
+      },
+      "pipe": {
+        "tokens": 10532,
+        "missing": [],
+        "status": 0,
+        "bytes": 27221,
+        "sha256": "5d3f155d520b5d09ca600a7c735eb58e4c6effaf534a7e34a9cbe1be39325e73"
+      }
+    },
+    {
+      "name": "fail",
+      "cmd": "go test -count=1 -v ./...",
+      "filter": "go-test",
+      "facts": [
+        "ack=true/later=128/edit=false",
+        "ack=true/later=128/edit=true",
+        "duplicate=true",
+        "message_conflict",
+        "retry_window_test.go:45"
+      ],
+      "plain": {
+        "tokens": 833,
+        "missing": [],
+        "status": 1,
+        "bytes": 2755,
+        "sha256": "2668a3998f1fccad6e44918f12a9cd68bd7ff8c57a680665536abf4ab8b3443d"
+      },
+      "manager": {
+        "tokens": 833,
+        "missing": [],
+        "status": 1,
+        "bytes": 2755,
+        "sha256": "2668a3998f1fccad6e44918f12a9cd68bd7ff8c57a680665536abf4ab8b3443d"
+      },
+      "wrapper": {
+        "tokens": 129,
+        "missing": [],
+        "status": 1,
+        "bytes": 419,
+        "sha256": "a45bd3d634252d8d44e11881411418b9cb772c292ff20c70fa6f8dbd6c1eeef1"
+      },
+      "pipe": {
+        "tokens": 833,
+        "missing": [],
+        "status": 0,
+        "bytes": 2755,
+        "sha256": "2668a3998f1fccad6e44918f12a9cd68bd7ff8c57a680665536abf4ab8b3443d"
+      }
+    },
+    {
+      "name": "json",
+      "cmd": "go test -count=1 -json ./internal/inbox",
+      "filter": "go-test",
+      "facts": [
+        "\"Action\":\"fail\"",
+        "ack=true/later=128/edit=true",
+        "message_conflict"
+      ],
+      "plain": {
+        "tokens": 3156,
+        "missing": [],
+        "status": 1,
+        "bytes": 9481,
+        "sha256": "c20b56f3663ea8576af220771dd4209251857070ddce7239a3ba48318883c6b9"
+      },
+      "manager": {
+        "tokens": 3156,
+        "missing": [],
+        "status": 1,
+        "bytes": 9481,
+        "sha256": "c20b56f3663ea8576af220771dd4209251857070ddce7239a3ba48318883c6b9"
+      },
+      "wrapper": {
+        "tokens": 3155,
+        "missing": [],
+        "status": 1,
+        "bytes": 9482,
+        "sha256": "3133ea1280775e2eaac2a4b557f87dea58d281739b807cdf8950dad83d79b9e9"
+      },
+      "pipe": {
+        "tokens": 108,
+        "missing": [
+          "\"Action\":\"fail\""
+        ],
+        "status": 0,
+        "bytes": 374,
+        "sha256": "4b1245b4d251fab585859b3c7c6d0f53eb50d27f4ecf9ae0ce97e7faf48953d0"
+      }
+    },
+    {
+      "name": "build",
+      "cmd": "go build ./internal/inbox",
+      "filter": "go-build",
+      "facts": [
+        "missingSymbol777",
+        "inbox.go:"
+      ],
+      "plain": {
+        "tokens": 25,
+        "missing": [],
+        "status": 1,
+        "bytes": 84,
+        "sha256": "1db928a61b007d446904de3b3104910f76ea22c9b5d0f7c8f38d72671b5d2d92"
+      },
+      "manager": {
+        "tokens": 25,
+        "missing": [],
+        "status": 1,
+        "bytes": 84,
+        "sha256": "1db928a61b007d446904de3b3104910f76ea22c9b5d0f7c8f38d72671b5d2d92"
+      },
+      "wrapper": {
+        "tokens": 28,
+        "missing": [],
+        "status": 1,
+        "bytes": 81,
+        "sha256": "aa36a04357b65367038a699f83452d3ebf38a986e0f445dc5e4c4cb04500f176"
+      },
+      "pipe": {
+        "tokens": 27,
+        "missing": [],
+        "status": 0,
+        "bytes": 80,
+        "sha256": "22213397115964e21a558cb6551dd2c33d494c482ed26be6d0fb0cdae7ac90d9"
+      }
+    },
+    {
+      "name": "module",
+      "cmd": "go build ./missing-package",
+      "filter": "go-build",
+      "facts": [
+        "missing-package",
+        "not found"
+      ],
+      "plain": {
+        "tokens": 12,
+        "missing": [],
+        "status": 1,
+        "bytes": 55,
+        "sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3"
+      },
+      "manager": {
+        "tokens": 12,
+        "missing": [],
+        "status": 1,
+        "bytes": 55,
+        "sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3"
+      },
+      "wrapper": {
+        "tokens": 12,
+        "missing": [],
+        "status": 1,
+        "bytes": 55,
+        "sha256": "96261fa257aeaed039c389ad38f6cec6a9c63c26e24da8e473747d3e376b87c3"
+      },
+      "pipe": {
+        "tokens": 4,
+        "missing": [
+          "missing-package",
+          "not found"
+        ],
+        "status": 0,
+        "bytes": 17,
+        "sha256": "1066862aa0a1fbcd717852ef8d2a9aa0e9fc646ea1c1901222a4ad30f462315a"
+      }
+    }
+  ],
+  "controls": {
+    "pipeline": [
+      [
+        0,
+        "560\n"
+      ],
+      [
+        0,
+        "28\n"
+      ]
+    ],
+    "redirect": [
+      [
+        0,
+        ""
+      ],
+      [
+        128,
+        "error: patch fragment without header at /tmp/out:7: @@ -1,2 +1,2 @@\n"
+      ]
+    ],
+    "json_redirect": [
+      [
+        0,
+        ""
+      ],
+      [
+        0,
+        ""
+      ]
+    ]
+  },
+  "fixture": {
+    "internal/inbox/inbox.go": "c36614857e1607491fd82da758d38ebdf615861fa869caac9ed0a882d8cf11da",
+    "internal/inbox/inbox_test.go": "5e80591dbd016997d603c74c402cfc3ab5d48161dedfa9c8543e6759e9e6ba22",
+    "internal/inbox/read.go": "9aa0c3ee8460cd04d7cf1858bc86c597ecd03c7d8a01491fede28772d92b2016",
+    "internal/inbox/retry_window_test.go": "24452da0c3d2c1a206f69463057c3f4be1d15bf534c7dc3facbb9f8b607598f5",
+    "internal/privatejson/read.go": "1ceedcf0eb4a252011cc20c9d44598e60885bd23caf4118708c41ee45147d92f",
+    "internal/board/board.go": "9a5b03d9e561043644912094423fe849ad42cc60cde4cabf50b3266e64741c20",
+    "internal/board/board_test.go": "5be2dc146e56c7ec0de2a60af23e7667e4961e4e60a78296dfcaefb5a20b18da",
+    "internal/board/focus.go": "6e59c709625a1b388ad856916b5712e13de43faa81573187c857ce0e5574f5c0",
+    "internal/board/focus_test.go": "4a175f542b40c3d4eff3798719296f987d11e444452aa85b8cc80c585845b5d7",
+    "internal/board/goals.go": "0a943f6615c6eed394a9f81c6d45fe955904463d9e1a68aa4b994efd59a697ef",
+    "internal/board/goals_test.go": "ce4e4c8d683eaef9615daa80e3f509d38716c589d6da5d527d2f1c9b3fcd44a1",
+    "internal/board/needs.go": "9cc223c81ca6ee92508b279c06e322dca410bf48830d032c3d604c3eb1b3bd20",
+    "internal/board/needs_test.go": "42ad4e6ab9e957b7ab706ab0046f691e336cfde2e123f8c0a50b93b2753d141a",
+    "internal/board/reservation.go": "811276b44fbae2482e443b9a10f2d58522fa14d5227738c03b826d7430cad603",
+    "internal/board/reservation_test.go": "f88815528a64b266a680415c28681704cc03d0565c87f26c747a3a66923ddec1",
+    "go.mod": "79143ed6ad75515783647ecd4cef9f621b06fecad1ea3a284b9e280c7a4efa7d",
+    "routing.csv": "a9eb303950b4fafdebe866bf865eb0d3e56b843d21b27afd8285c92d22bd9542",
+    "limits.txt": "da0f80e93fb9868380637ed5700940b4874ae066ffb8fa25bcdefdb7c3a09aa4",
+    "release notes.txt": "9c76ce61ac0a3d0404e65425fada140752414498d4ca7fe6fcc6fc4552744630",
+    "event.log": "3bf862142b9196adb0af47905953f0ac6a77ff8c484ba497dcbed664216ddf61",
+    "localdep/package.json": "13f907de66ed74f5ce02b8a52aeb292d9ef6ede44364704fbd8216ae8c392336",
+    "package.json": "ada8ef1454b674bf180863688fb934ad9373a523f17cb644f1b03634f4925b49"
+  }
+}

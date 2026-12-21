@@ -53,7 +53,7 @@ func TestNotesCompaction(t *testing.T) {
 		{plain, []string{"shell", "list"}, false},
 	} {
 		dir := filepath.Join(t.TempDir(), "teams")
-		names, err := k.c.writeTeams(dir, MCP{Executable: "/manager", Tools: k.tools})
+		names, err := k.c.writeTeams(dir, MCP{Executable: "/manager", Tools: k.tools}, "")
 		all := ""
 		for _, name := range names {
 			all += read(dir, name)

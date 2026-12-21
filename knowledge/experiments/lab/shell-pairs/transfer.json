@@ -1,0 +1,152 @@
+[
+  {
+    "command": "git diff internal/direct/local.go",
+    "status": 0,
+    "raw": 1638,
+    "manager": 1638,
+    "rendered": null,
+    "managerFallback": 1638,
+    "applied": false,
+    "sourceBytes": 5927
+  },
+  {
+    "command": "git diff internal/direct/engine.go",
+    "status": 0,
+    "raw": 2418,
+    "manager": 2418,
+    "rendered": null,
+    "managerFallback": 2418,
+    "applied": false,
+    "sourceBytes": 8795
+  },
+  {
+    "command": "git diff internal/board/board.go",
+    "status": 0,
+    "raw": 1726,
+    "manager": 1726,
+    "rendered": null,
+    "managerFallback": 1726,
+    "applied": false,
+    "sourceBytes": 5813
+  },
+  {
+    "command": "git diff README.md",
+    "status": 0,
+    "raw": 3087,
+    "manager": 3087,
+    "rendered": null,
+    "managerFallback": 3087,
+    "applied": false,
+    "sourceBytes": 12545
+  },
+  {
+    "command": "git diff examples/harness/README.md",
+    "status": 0,
+    "raw": 6735,
+    "manager": 3912,
+    "rendered": null,
+    "managerFallback": 3912,
+    "applied": false,
+    "sourceBytes": 28493
+  },
+  {
+    "command": "rg -n timeout internal/direct",
+    "status": 0,
+    "raw": 1103,
+    "manager": 1103,
+    "rendered": null,
+    "managerFallback": 1103,
+    "applied": false,
+    "sourceBytes": 3743
+  },
+  {
+    "command": "rg -n func internal/inbox",
+    "status": 0,
+    "raw": 554,
+    "manager": 554,
+    "rendered": null,
+    "managerFallback": 554,
+    "applied": false,
+    "sourceBytes": 1890
+  },
+  {
+    "command": "rg -n Board internal/board",
+    "status": 0,
+    "raw": 79,
+    "manager": 79,
+    "rendered": null,
+    "managerFallback": 79,
+    "applied": false,
+    "sourceBytes": 319
+  },
+  {
+    "command": "rg -n Manager internal/harness",
+    "status": 1,
+    "raw": 0,
+    "manager": 0,
+    "rendered": null,
+    "managerFallback": 0,
+    "applied": false,
+    "sourceBytes": 0
+  },
+  {
+    "command": "rg -n return internal/board",
+    "status": 0,
+    "raw": 2138,
+    "manager": 2138,
+    "rendered": null,
+    "managerFallback": 2138,
+    "applied": false,
+    "sourceBytes": 8094
+  },
+  {
+    "command": "go test -count=1 -v ./internal/inbox",
+    "status": 0,
+    "raw": 426,
+    "manager": 426,
+    "rendered": 164,
+    "managerFallback": 164,
+    "applied": true,
+    "sourceBytes": 1342
+  },
+  {
+    "command": "go test -count=1 -v ./internal/board",
+    "status": 0,
+    "raw": 355,
+    "manager": 355,
+    "rendered": 140,
+    "managerFallback": 140,
+    "applied": true,
+    "sourceBytes": 1204
+  },
+  {
+    "command": "go test -count=1 -v ./internal/harness",
+    "status": 0,
+    "raw": 932,
+    "manager": 932,
+    "rendered": 254,
+    "managerFallback": 254,
+    "applied": true,
+    "sourceBytes": 3144
+  },
+  {
+    "command": "go test -count=1 -v ./internal/privatejson",
+    "status": 0,
+    "raw": 12,
+    "manager": 12,
+    "rendered": null,
+    "managerFallback": 12,
+    "applied": false,
+    "sourceBytes": 50
+  },
+  {
+    "command": "go test -count=1 -v ./internal/direct",
+    "status": 0,
+    "raw": 5538,
+    "manager": 5213,
+    "rendered": 3931,
+    "managerFallback": 3931,
+    "applied": true,
+    "sourceBytes": 17746
+  }
+]

@@ -1,0 +1,5 @@
+# Experimental decimal 32 GB, not the official 8192 MiB limit.
+services:
+  main:
+    mem_limit: 32000000000
+    memswap_limit: 32000000000

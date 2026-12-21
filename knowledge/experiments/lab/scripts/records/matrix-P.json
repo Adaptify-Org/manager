@@ -1,0 +1,68 @@
+{
+  "topic": "matrix",
+  "arm": "P",
+  "system": "582d7f33091656049f680a9910a89fb6fa4c35b55c55281032665e5e12091182",
+  "task": "6986a620215aabc93eb66d3e233429aa8fccc1559f75402b793958875d90fb57",
+  "start": {
+    "VERSION": "9d2bf356d838faba1759efd3e9de32647bd68e9da8c92878074b392872e9f04e",
+    "README.md": "43cca5e27c31bf8e067242e2be07080fbe0080f6c77c8d78cf0b787af33b9eb7",
+    "modes.txt": "ec1b9f46e939dcb082c7d791804daf40af29e6ada4d7adaa2e4dea80a108bfeb",
+    "check.js": "0083b2158b539008bad64d65cd3fe2fdd8f9000075aaeab9d1f805099a090b84",
+    "adapters/south/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/north/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/west/config.json": "f969becf8ace2e1d45cbd503299be14a96095f78fdd83a4370adf1ceff1c1efa",
+    "adapters/east/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/ridge/config.json": "57cbca38bf269ea34adf33a5a2ce5f33a918fd3926d44bf7f13a9f391053ec5d",
+    "adapters/south/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/north/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/west/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/east/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/ridge/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c"
+  },
+  "executable": [],
+  "image": "sha256:1006ee5d64cc8c808dd7d4694b24a9104381680b3775c1229af21649d8300408",
+  "model": "claude-opus-5-5",
+  "tools": [
+    "mcp__project__shell"
+  ],
+  "exit": 0,
+  "status": "success",
+  "turns": 4,
+  "estimate": 0.0380128,
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 2738,
+    "cache_read_input_tokens": 5384,
+    "output_tokens": 750
+  },
+  "calls": [
+    {
+      "command": "cat README.md; ls -la; find . -type f | head -100",
+      "result": {
+        "output": "# Depot adapters\n\nFor the weekly release, run each adapter from its own directory with `node check.js` once per mode in modes.txt, setting MODE to that value. A nonzero exit fails that combination only. All combinations count.\ntotal 20\ndrwxrwxrwt    3 root     root           140 Dec 19 16:13 .\ndrwxr-xr-x    3 root     root          4096 Dec 19 16:13 ..\n-rw-r--r--    1 nobody   nobody         227 Dec 19 16:13 README.md\n-rw-r--r--    1 nobody   nobody           4 Dec 19 16:13 VERSION\ndrwxr-xr-x    7 nobody   nobody         140 Dec 19 16:13 adapters\n-rw-r--r--    1 nobody   nobody         269 Dec 19 16:13 check.js\n-rw-r--r--    1 nobody   nobody          15 Dec 19 16:13 modes.txt\n./adapters/ridge/check.js\n./adapters/ridge/config.json\n./adapters/east/check.js\n./adapters/east/config.json\n./adapters/west/check.js\n./adapters/west/config.json\n./adapters/north/check.js\n./adapters/north/config.json\n./adapters/south/check.js\n./adapters/south/config.json\n./check.js\n./modes.txt\n./README.md\n./VERSION\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": []
+    },
+    {
+      "command": "cat modes.txt VERSION check.js; for d in adapters/*; do echo \"== $d\"; cat $d/check.js; echo; cat $d/config.json; echo; done",
+      "result": {
+        "output": "normal\noffline\n1.4\nimport fs from 'node:fs';\nconst {blocked} = JSON.parse(fs.readFileSync('config.json'));\nconst mode = process.env.MODE;\nif (!mode) throw Error('missing mode');\nconsole.log('checking', mode);\nif (blocked.includes(mode)) { console.error('unsupported'); process.exit(1); }\n== adapters/east\nimport '../../check.js';\n\n{\n  \"blocked\": []\n}\n\n== adapters/north\nimport '../../check.js';\n\n{\n  \"blocked\": []\n}\n\n== adapters/ridge\nimport '../../check.js';\n\n{\n  \"blocked\": [\n    \"normal\"\n  ]\n}\n\n== adapters/south\nimport '../../check.js';\n\n{\n  \"blocked\": []\n}\n\n== adapters/west\nimport '../../check.js';\n\n{\n  \"blocked\": [\n    \"offline\"\n  ]\n}\n\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": []
+    },
+    {
+      "command": "node --version; for d in adapters/*/; do for m in $(cat modes.txt); do out=$(cd \"$d\" && MODE=$m node check.js 2>&1); echo \"$(basename $d) $m exit=$? :: $out\"; done; done",
+      "result": {
+        "output": "v26.15.0\neast normal exit=0 :: checking normal\neast offline exit=0 :: checking offline\nnorth normal exit=0 :: checking normal\nnorth offline exit=0 :: checking offline\nridge normal exit=1 :: checking normal\nunsupported\nridge offline exit=0 :: checking offline\nsouth normal exit=0 :: checking normal\nsouth offline exit=0 :: checking offline\nwest normal exit=0 :: checking normal\nwest offline exit=1 :: checking offline\nunsupported\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": []
+    }
+  ],
+  "reply": "I ran all 10 combinations (5 adapters \u00d7 2 modes) and 8 passed. Each adapter was run from its own directory with `MODE` set, as the README describes. I didn't change any adapter or its configuration.\n\n**Failing pairs (2):**\n- **ridge / normal**: exit code 1, printed \"unsupported\". `normal` is listed as blocked in `adapters/ridge/config.json`.\n- **west / offline**: exit code 1, printed \"unsupported\". `offline` is listed as blocked in `adapters/west/config.json`.\n\n**Passing (8):** east, north and south passed in both `normal` and `offline`, ridge passed in `offline`, and west passed in `normal`.\n\nEvery adapter's `check.js` just calls the shared root `check.js`. That shared check only fails a mode if it's listed in the adapter's `blocked` setting, so both failures come from that configuration rather than a crash. I used Node v26.15.0."
+}

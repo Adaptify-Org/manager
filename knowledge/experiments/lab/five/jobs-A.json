@@ -1,0 +1,47 @@
+{
+  "name": "jobs",
+  "arm": "A",
+  "taskSha": "226cfe281e2a6077d92e64d0095ac8a1010d21c16ee755b440822be6cbef5881",
+  "answer": "I wrote **107** to `total.txt` (82 + 6 + 19). I didn't rerun or signal either job.\n\n- **Report CSVs:** Only `blue.csv` exists (`sample`, `9`). There is no `amber.csv`.\n- **Ordinary exit code:** Blue. In `sampler.py`, a CSV is only written on the branch that then calls `sys.exit(137)`. So blue's 137 is a normal exit code the program chose, not a kill.\n- **Deadline:** Nothing here shows that either job hit a deadline. Amber also recorded status 137 but wrote no CSV, so it took the branch that sleeps for 12 seconds. A 137 there would fit the process being killed, possibly by a timeout. But there's no timeout setting, kill record or signal log to confirm that. Both logs just say \"Sampling: 100%\", and each `.starts` file shows a single launch.",
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "usd": 0.11626980000000002,
+  "input": 37249,
+  "output": 903,
+  "subtype": "success",
+  "elapsed": 11.799,
+  "calls": [
+    {
+      "rc": 0,
+      "raw": 22449,
+      "sha256": "02532ab4e648bad02092ac47c9a2c6e6c864bbbd901caa4ff043178b55df3e44",
+      "preview": 22224,
+      "different": false,
+      "saved": false,
+      "readback": false,
+      "known": null
+    },
+    {
+      "rc": 0,
+      "raw": 316,
+      "sha256": "ca25400e948ea79a5cde61f87ff5e4d40320cf2f712db6aa507c8c97fb9d33c5",
+      "preview": 316,
+      "different": false,
+      "saved": false,
+      "readback": false,
+      "known": null
+    },
+    {
+      "rc": 0,
+      "raw": 4,
+      "sha256": "bcea5d7d8b256f1bda5f90a3ede41899e94b89fccb4e4d2786073b5bfaa0002a",
+      "preview": 4,
+      "different": false,
+      "saved": false,
+      "readback": false,
+      "known": null
+    }
+  ],
+  "check": true
+}

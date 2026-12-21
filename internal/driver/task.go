@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -16,6 +18,7 @@ import (
 )
 
 // Task is a validated, single-use driver invocation.
+// Satisfies: S1.9.3, F1.10.
 type Task struct {
 	// Account names the approved account that serves this task, and
 	// AccountBinding binds its approvals to that account and the model.
@@ -37,6 +40,7 @@ type Task struct {
 	Record       shell.Record
 	BackendID    string
 	Connection   string
+	workflow     string
 	profile      connection
 	timeout      time.Duration
 	deadline     time.Time
@@ -73,6 +77,12 @@ type Meter interface {
 	Usage(Usage)
 }
 
+// ValidSkillHint accepts a short, advisory user signal, never a tool grant,
+// prompt template or filesystem path to resolve. No hint is also valid.
+func ValidSkillHint(text string) bool {
+	return text == "" || utf8.ValidString(text) && utf8.RuneCountInString(text) <= 80 && strings.TrimSpace(text) != "" && strings.IndexFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}
+
 // Ready checks the selected account's login with Docker Agent's doctor or
 // the Claude CLI, in an engine process. The caller runs it after each
 // refusal that needs none. A signed-out account refuses the model and
@@ -92,7 +102,7 @@ func (t *Task) Ready(ctx context.Context) error {
 // approved account, the one named when the caller names one. The caller
 // cannot reach another account or change one.
 func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string, input json.RawMessage, stream *Stream, timeout time.Duration, model, account string) (*Task, error) {
-	t := &Task{timeout: timeout}
+	t := &Task{timeout: timeout, workflow: a.Agent.EffectiveWorkflow()}
 	if (model != "" || account != "") && !a.Agent.ModelTask() {
 		return nil, errNoAccount
 	}
@@ -100,21 +110,25 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 		t.run = func(context.Context, *os.File) (json.RawMessage, error) { return input, nil }
 		return t, nil
 	}
-	if a.Agent.Driver == "mcp" {
+	if a.Agent.Driver == "mcp" || a.Agent.Driver == "harness" {
 		return nil, errors.New("client_required")
 	}
 	var q struct {
-		Prompt string          `json:"prompt"`
-		System string          `json:"system,omitempty"`
-		Schema json.RawMessage `json:"schema,omitempty"`
+		Prompt    string          `json:"prompt"`
+		SkillHint string          `json:"skill_hint,omitempty"`
+		System    string          `json:"system,omitempty"`
+		Schema    json.RawMessage `json:"schema,omitempty"`
 	}
 	if !decode(input, &q) {
+		return nil, fail("invalid_input", "fields")
+	}
+	if !ValidSkillHint(q.SkillHint) {
 		return nil, fail("invalid_input", "fields")
 	}
 	if strings.TrimSpace(q.Prompt) == "" {
 		return nil, fail("invalid_input", "prompt")
 	}
-	if a.Agent.Driver == "cortexos" && (q.System != "" || q.Schema != nil) {
+	if a.Agent.Driver == "cortexos" && (q.System != "" || q.Schema != nil || q.SkillHint != "") {
 		return nil, fail("invalid_input", "unsupported")
 	}
 	var schema *jsonschema.Resolved
@@ -163,29 +177,30 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 	t.InboxBinding = inboxBinding(a, approved)
 	t.profile = approved
 	t.Connection = approved.Name
-	t.Usage = &Usage{PromptBytes: len(q.Prompt), SystemBytes: len(q.System), SchemaBytes: len(q.Schema), RoleBytes: len(brief)}
+	t.Usage = &Usage{PromptBytes: len(q.Prompt) + len(q.SkillHint), SystemBytes: len(q.System), SchemaBytes: len(q.Schema), RoleBytes: len(brief)}
 	if a.Agent.Driver == "cortexos" {
 		// Reviews forward only the user prompt to the remote service.
 		t.Usage.RoleBytes = 0
 	}
 	if stream != nil {
-		if err := t.converse(stream, &q.Prompt, q.Schema == nil, home, account); err != nil {
+		if err := t.converse(stream, &q.Prompt, q.Schema == nil, a.Agent.PackRepeats, home, account); err != nil {
 			return nil, err
 		}
 	}
 	switch a.Agent.Driver {
-	case "docker-agent":
+	case "docker-agent", "claude-code", "codex-cli":
 		t.run = func(ctx context.Context, lease *os.File) (json.RawMessage, error) {
 			// The record keeps the request without inbox messages.
 			request, _ := json.Marshal(q)
 			// Inject the inbox after capturing the original turn for history.
 			q.Prompt += t.Inbox
 			envelope := struct {
-				Role    string  `json:"role"`
-				Request any     `json:"request"`
-				Memory  *string `json:"memory,omitempty"`
-				Record  *string `json:"record,omitempty"`
-			}{Role: brief, Request: q}
+				Role             string  `json:"role"`
+				Request          any     `json:"request"`
+				Memory           *string `json:"memory,omitempty"`
+				Record           *string `json:"record,omitempty"`
+				HistoryTruncated bool    `json:"history_truncated,omitempty"`
+			}{Role: brief, Request: q, HistoryTruncated: t.workflow == "freehand" && stream != nil && stream.truncated}
 			// Read the Actor's notes under the lease, from the save its shell
 			// restores or the development copy as it is. Only the model
 			// receives them. A turn that resumes the CLI's conversation has
@@ -204,6 +219,8 @@ func Prepare(ctx context.Context, home, name string, a agent.Actor, brief string
 			}
 			t.Record.Request(request)
 			switch {
+			case t.login().native():
+				return t.runNative(ctx, lease, body, schema)
 			case t.login().Driver == "claude":
 				return t.runClaude(ctx, lease, body, schema)
 			case t.ResidentDir != "":

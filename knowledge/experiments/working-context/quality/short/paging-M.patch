@@ -1,0 +1,24 @@
+diff --git a/lib.rb b/lib.rb
+index 20d5ef44876f7ec7f67be7a403065cf65016151d..e71bb203c3275e0ac25ec74b358b1e3dfbd0ee97 100644
+--- a/lib.rb
++++ b/lib.rb
+@@ -1,6 +1,15 @@
+ def page(rows, cursor, size)
+-  items=rows.sort.reverse
+-  items=items.drop(items.index(cursor)+1) if cursor
+-  picked=items.take(size)
+-  [picked,picked.last]
++  raise ArgumentError, "size must be a positive Integer" unless size.is_a?(Integer) && size > 0
++
++  ordered = rows.sort_by { |score, id| [-score, id] }
++  if cursor
++    cursor_score, cursor_id = cursor
++    ordered = ordered.select do |score, id|
++      score < cursor_score || (score == cursor_score && id > cursor_id)
++    end
++  end
++
++  picked = ordered.take(size)
++  next_cursor = ordered.length > size ? picked.last : nil
++  [picked, next_cursor]
+ end

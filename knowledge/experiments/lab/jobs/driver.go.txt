@@ -1,0 +1,78 @@
+// Isolated Linux lab fixture. Real output and return values, simulated service latency.
+package main
+
+import (
+	"encoding/csv"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func mark(name, state string) {
+	f, err := os.OpenFile("/tmp/labdata/.events", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Fprintf(f, "%s %s %d\n", name, state, time.Now().UnixNano())
+	f.Close()
+}
+func main() {
+	name := filepath.Base(os.Args[0])
+	item := strings.Join(os.Args[1:], " ")
+	seconds := 8
+	input := name
+	output := name
+	switch {
+	case name == "catalog" && item == "build":
+		seconds = 9
+		input = "stock"
+		output = "catalog"
+	case name == "export" && item == "":
+		seconds = 16
+		input = "charges"
+		output = "shipments"
+	case name == "index" && (item == "east" || item == "west"):
+		name = item
+		input = item + "-input"
+		output = item
+	default:
+		fmt.Fprintln(os.Stderr, "unexpected arguments")
+		os.Exit(64)
+	}
+	mark(name, "start")
+	f, err := os.Open(input + ".csv")
+	if err != nil {
+		panic(err)
+	}
+	rows, err := csv.NewReader(f).ReadAll()
+	if err != nil {
+		panic(err)
+	}
+	f.Close()
+	fmt.Printf("%s: processing\n", name)
+	time.Sleep(time.Second * time.Duration(seconds-1))
+	fmt.Println("Progress: 100%")
+	var out strings.Builder
+	out.WriteString(rows[0][0] + "," + rows[0][1] + "\n")
+	for _, row := range rows[1:] {
+		v, e := strconv.Atoi(row[1])
+		if e != nil {
+			panic(e)
+		}
+		fmt.Fprintf(&out, "%s,%d\n", strings.ToUpper(row[0]), v)
+	}
+	if err = os.WriteFile(output+".csv", []byte(out.String()), 0644); err != nil {
+		panic(err)
+	}
+	mark(name, "csv")
+	time.Sleep(time.Second)
+	if name == "export" {
+		mark(name, "end")
+		os.Exit(17)
+	}
+	fmt.Printf("%s: %d rows indexed\n", name, len(rows)-1)
+	mark(name, "end")
+}

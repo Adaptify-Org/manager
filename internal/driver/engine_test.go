@@ -61,7 +61,7 @@ func TestModelTeams(t *testing.T) {
 	c := connection{Accounts: []string{"main"}, logins: map[string]account{"main": {Provider: "openai", Driver: "docker-agent"}}}.on("main", "openai/gpt-5")
 	dir := filepath.Join(t.TempDir(), "teams")
 	m := MCP{Executable: "/private/manager", Tools: []string{"list"}}
-	names, err := c.writeTeams(dir, m)
+	names, err := c.writeTeams(dir, m, "")
 	if err != nil || strings.Join(names, ",") != "plain,tools" {
 		t.Fatal(names, err)
 	}
@@ -95,5 +95,69 @@ func TestModelTeams(t *testing.T) {
 	config, err := other.agentConfig()
 	if got, _ := model(config); err != nil || got != "openai/gpt-5-mini" || other.OnDefault() {
 		t.Fatal("a task on another model", got, err)
+	}
+}
+
+// Verifies: S1.9.4.
+func TestWorkflowTeams(t *testing.T) {
+	c := connection{Model: "openai/gpt-5"}
+	m := MCP{Executable: "/private/manager", Tools: []string{"shell"}}
+	for _, workflow := range []string{"freehand", "direct"} {
+		dir := filepath.Join(t.TempDir(), "teams")
+		if _, err := c.writeTeams(dir, m, workflow); err != nil {
+			t.Fatal(err)
+		}
+		for _, tools := range []MCP{{}, m} {
+			task := Task{profile: c, workflow: workflow, MCP: tools}
+			oneShot, err := task.agentConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			resident, err := os.ReadFile(filepath.Join(dir, task.teamName()+".yaml"))
+			if err != nil || string(resident) != string(oneShot) {
+				t.Fatal("workflow differs", err)
+			}
+			var team struct {
+				Agents map[string]struct{ Instruction string }
+			}
+			if err := json.Unmarshal(oneShot, &team); err != nil {
+				t.Fatal(err)
+			}
+			guide := team.Agents["root"].Instruction
+			if !strings.HasPrefix(guide, instruction) || (guide == instruction) != (workflow == "direct") ||
+				strings.Contains(guide, "shell") != (workflow == "freehand" && len(tools.Tools) > 0) ||
+				strings.Contains(string(oneShot), "toolsets") != (len(tools.Tools) > 0) {
+				t.Fatal("unexpected instructions or tool grants", string(oneShot))
+			}
+		}
+	}
+}
+
+// A native client runs a listed model of its own provider on its own
+// account, and the list never reaches another provider.
+// Verifies: S1.9.3, S1.20.3.
+func TestNativeModelChoice(t *testing.T) {
+	for _, tt := range []struct{ driver, provider, other string }{{"claude-code", "anthropic", "openai"}, {"codex-cli", "openai", "anthropic"}} {
+		login := account{Provider: tt.provider, Driver: tt.driver}
+		if !login.valid() || (account{Provider: tt.other, Driver: tt.driver}).valid() {
+			t.Fatal(tt.driver, "provider not bound to the client")
+		}
+		file := connectionsFile{Accounts: map[string]account{"main": login}}
+		c := connection{Accounts: []string{"main"}, Models: []string{tt.provider + "/other"}}
+		if err := c.resolve(file); err != nil {
+			t.Fatal(tt.driver, err)
+		}
+		name, err := c.serve(tt.provider+"/other", "")
+		task := Task{profile: c.on("main", tt.provider+"/default"), Account: name, model: tt.provider + "/other"}
+		args, argErr := task.nativeArgs(t.TempDir())
+		if err != nil || argErr != nil || !strings.Contains(strings.Join(args, " "), "--model other ") {
+			t.Fatal(tt.driver, err, argErr)
+		}
+		for _, bad := range [][]string{{tt.other + "/other"}, {tt.provider + "/../other"}, {tt.provider + "/a", tt.provider + "/a"}} {
+			c := connection{Accounts: []string{"main"}, Models: bad}
+			if c.resolve(file) == nil {
+				t.Fatal("invalid model list", bad)
+			}
+		}
 	}
 }

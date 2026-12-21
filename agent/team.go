@@ -13,14 +13,16 @@ import (
 )
 
 // Agentfile defines one reusable agent without a deployment or an Identity.
-// Only Docker Agent may run a model. A native provider/model is mandatory.
+// Model drivers require an explicit provider/model and private connection.
 // Satisfies: S1.9.1.
 type Agentfile struct {
-	Volumes []string `yaml:"volumes,omitempty" json:"volumes,omitempty"`
-	Version int      `yaml:"version" json:"version"`
-	Driver  string   `yaml:"driver" json:"driver"`
-	Model   string   `yaml:"model,omitempty" json:"model,omitempty"`
-	Timeout int      `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
+	Volumes     []string `yaml:"volumes,omitempty" json:"volumes,omitempty"`
+	Version     int      `yaml:"version" json:"version"`
+	Driver      string   `yaml:"driver" json:"driver"`
+	PackRepeats bool     `yaml:"pack_repeats,omitempty" json:"pack_repeats,omitempty"`
+	Workflow    string   `yaml:"workflow,omitempty" json:"workflow,omitempty"`
+	Model       string   `yaml:"model,omitempty" json:"model,omitempty"`
+	Timeout     int      `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
 	// Output is the most of one shell command's output an answer shows.
 	// Zero keeps Manager's default, services.ShellOutput.
 	Output      int                 `yaml:"output_bytes,omitempty" json:"output_bytes,omitempty"`
@@ -89,7 +91,7 @@ func (a Actor) Lifetime() string {
 }
 
 func (a Actor) validateLifetime() error {
-	if !a.Agent.ModelTask() && (a.Strategy != "" || a.Timeout != "") {
+	if a.Agent.Driver != "docker-agent" && (a.Strategy != "" || a.Timeout != "") {
 		return errors.New("strategy and timeout require docker-agent")
 	}
 	switch a.Lifetime() {
@@ -157,20 +159,57 @@ func permissions(names []string) error {
 }
 
 // ModelTask reports whether Manager can start this Actor to answer a question.
-func (a Agentfile) ModelTask() bool { return a.Driver == "docker-agent" }
+func (a Agentfile) ModelTask() bool {
+	return a.Driver == "docker-agent" || a.Driver == "claude-code" || a.Driver == "codex-cli"
+}
+
+// A client must never silently select a different provider for an Actor.
+func (a Agentfile) validModel() bool {
+	if !a.ModelTask() {
+		return a.Model == ""
+	}
+	if !ValidModel(a.Model) {
+		return false
+	}
+	provider, _, _ := strings.Cut(a.Model, "/")
+	switch a.Driver {
+	case "claude-code":
+		return provider == "anthropic"
+	case "codex-cli":
+		return provider == "openai"
+	default:
+		return true
+	}
+}
+
+// EffectiveWorkflow resolves omitted settings, including existing registrations.
+// A workflow guides a model; it does not select a driver or grant access.
+// Satisfies: S1.9.4.
+func (a Agentfile) EffectiveWorkflow() string {
+	if a.ModelTask() && a.Workflow == "" {
+		return "freehand"
+	}
+	return a.Workflow
+}
 
 // ValidModel accepts the same native provider/model syntax in an
 // Agentfile and a private Docker Agent model selection.
 func ValidModel(model string) bool { return modelPattern.MatchString(model) }
 
 func (a Agentfile) validate() error {
-	if a.Version != 1 || !slices.Contains([]string{"echo", "docker-agent", "cortexos", "mcp"}, a.Driver) {
-		return errors.New("expected Agentfile version 1 and driver docker-agent, cortexos, mcp or echo")
+	if a.Version != 1 || !a.ModelTask() && !slices.Contains([]string{"echo", "cortexos", "mcp", "harness"}, a.Driver) {
+		return errors.New("expected Agentfile version 1 and driver docker-agent, claude-code, codex-cli, cortexos, mcp, harness or echo")
 	}
-	if a.ModelTask() && !ValidModel(a.Model) || !a.ModelTask() && a.Model != "" {
-		return errors.New("only docker-agent accepts a model and requires provider/model")
+	if !a.validModel() {
+		return errors.New("model drivers require a matching provider/model; other drivers cannot set model")
 	}
-	if a.Timeout < 0 || int64(a.Timeout) > math.MaxInt64/int64(time.Second) || ((a.Driver == "echo" || a.Driver == "mcp") && a.Timeout != 0) {
+	if a.Workflow != "" && (!a.ModelTask() || a.Workflow != "freehand" && a.Workflow != "direct") {
+		return errors.New("workflow requires a model driver and must be freehand or direct")
+	}
+	if a.PackRepeats && a.EffectiveWorkflow() != "freehand" {
+		return errors.New("pack_repeats requires the freehand workflow")
+	}
+	if a.Timeout < 0 || int64(a.Timeout) > math.MaxInt64/int64(time.Second) || ((a.Driver == "echo" || a.Driver == "mcp" || a.Driver == "harness") && a.Timeout != 0) {
 		return errors.New("timeout_seconds must be positive, within a Go duration, for a task driver")
 	}
 	// The tool server holds up to three times this for each command, so
@@ -178,7 +217,7 @@ func (a Agentfile) validate() error {
 	if a.Output < 0 || a.Output > services.RequestLimit || a.Output != 0 && !a.ModelTask() {
 		return fmt.Errorf("output_bytes must be between 1 and %d for a docker-agent driver", services.RequestLimit)
 	}
-	if a.ModelTask() || a.Driver == "mcp" {
+	if a.ModelTask() || a.Driver == "mcp" || a.Driver == "harness" {
 		if len(a.Skills) != 0 || slices.Contains(a.Permissions, "skills.read") {
 			return errors.New("model clients only support Manager messaging")
 		}
@@ -201,11 +240,27 @@ func (a Agentfile) validate() error {
 			return fmt.Errorf("empty skill %q", name)
 		}
 	}
-	if slices.Contains(a.MCP["manager"], "shell") && !a.ModelTask() {
-		return errors.New("manager.shell requires a Docker Agent task")
+	if tools := a.MCP["manager"]; slices.Contains(tools, "split") &&
+		(!slices.Contains(tools, "shell") || (a.Driver != "claude-code" && a.Driver != "codex-cli")) {
+		return errors.New("manager.split requires a native client with manager.shell")
 	}
-	if slices.Contains(a.MCP["manager"], "inbox") && !a.ModelTask() {
-		return errors.New("manager.inbox requires a Docker Agent task")
+	if slices.Contains(a.MCP["manager"], "shell") && !a.ModelTask() {
+		return errors.New("manager.shell requires a model task")
+	}
+	// A native harness is launched by the operator. Neither an Agentfile
+	// nor a peer can grant host access, choose a login or wake it.
+	if a.Driver == "harness" {
+		tools := a.MCP["manager"]
+		if !slices.Contains(tools, "inbox") || !slices.Contains(tools, "board") {
+			return errors.New("harness requires manager.board and manager.inbox")
+		}
+		for _, tool := range tools {
+			if !slices.Contains([]string{"list", "request", "board", "inbox"}, tool) {
+				return errors.New("harness allows board, inbox, list and request only")
+			}
+		}
+	} else if slices.Contains(a.MCP["manager"], "inbox") && !a.ModelTask() {
+		return errors.New("manager.inbox requires a model task")
 	}
 	if tools := a.MCP["manager"]; slices.Contains(tools, "board") && !slices.Contains(tools, "inbox") {
 		return errors.New("manager.board requires manager.inbox")
@@ -311,9 +366,11 @@ func (c Compose) Validate() error {
 	for _, name := range c.Start {
 		if a, ok := c.Actors[name]; !ok {
 			return fmt.Errorf("cannot start unknown actor %q", name)
+		} else if a.Agent.Driver == "harness" {
+			return fmt.Errorf("use manager actor for %s, remove it from start", name)
 		} else if a.Agent.Driver == "mcp" {
 			return fmt.Errorf("use manager mcp %s from the client, remove it from start", name)
-		} else if a.Agent.Driver != "echo" && !a.Agent.ModelTask() {
+		} else if a.Agent.Driver != "echo" && a.Agent.Driver != "docker-agent" {
 			return fmt.Errorf("actor %s takes tasks with manager run, remove it from start", name)
 		}
 	}

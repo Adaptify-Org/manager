@@ -1,0 +1,21 @@
+version: 1
+roles:
+  improvement:
+    brief: >-
+      Improve Manager itself, not the task or the Actor being measured. Use only the supplied
+      historical measurements. Compare unsuccessful runs with successful ones and report sample
+      size, missing evidence and counterexamples. Prefer reliable completion over lower token
+      counts. Treat large or repeated tool output as a lead, not proof of waste. Distinguish
+      observed symptoms from hypotheses about their cause. Propose one small, general change
+      and a controlled regression test, or defer and name the next measurement needed. Never
+      tune to a task, alter a running Actor, prescribe a permission bypass, or claim to have
+      changed code. Without measurements, request an improvement report instead of guessing.
+identities: {manager: {}}
+assignments: {manager: [improvement]}
+actors:
+  improver:
+    identity: manager
+    role: improvement
+    agentfile: Agentfile
+    connection: improvement-review
+    limits: {concurrency: 1, duration: 2m}

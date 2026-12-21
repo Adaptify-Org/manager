@@ -1,0 +1,97 @@
+message_id	ticket_id	customer_id	at	author	visibility	body
+M001	T101	C01	2026-11-01T00:00:00Z	customer	public	Can you help?
+M002	T101	C01	2026-11-01T00:05:00Z	agent	public	Checking this now.
+M003	T101	C01	2026-11-01T00:10:00Z	customer	public	Any update?
+M004	T101	C01	2026-11-01T00:15:00Z	agent	internal	Flag for next shift.
+M037	T110	C02	2026-11-01T01:00:00Z	customer	public	Can you help?
+M038	T110	C02	2026-11-01T01:05:00Z	agent	public	Checking this now.
+M039	T110	C02	2026-11-01T01:10:00Z	customer	public	Any update?
+M040	T110	C02	2026-11-01T01:15:00Z	agent	internal	Flag for next shift.
+M073	T119	C03	2026-11-01T02:00:00Z	customer	public	Can you help?
+M074	T119	C03	2026-11-01T02:05:00Z	agent	public	Checking this now.
+M075	T119	C03	2026-11-01T02:10:00Z	customer	public	Any update?
+M076	T119	C03	2026-11-01T02:15:00Z	agent	internal	Flag for next shift.
+M029	T108	C08	2026-11-01T04:00:00Z	customer	public	Can you help?
+M030	T108	C08	2026-11-01T04:05:00Z	agent	public	Checking this now.
+M031	T108	C08	2026-11-01T04:10:00Z	agent	public	Please confirm your details.
+M032	T108	C08	2026-11-01T04:15:00Z	agent	internal	Flag for next shift.
+M065	T117	C01	2026-11-01T05:00:00Z	customer	public	Can you help?
+M066	T117	C01	2026-11-01T05:05:00Z	agent	public	Checking this now.
+M067	T117	C01	2026-11-01T05:10:00Z	agent	public	Please confirm your details.
+M068	T117	C01	2026-11-01T05:15:00Z	agent	internal	Flag for next shift.
+M021	T106	C06	2026-11-01T07:00:00Z	customer	public	Can you help?
+M022	T106	C06	2026-11-01T07:05:00Z	agent	public	Checking this now.
+M023	T106	C06	2026-11-01T07:10:00Z	customer	public	Any update?
+M024	T106	C06	2026-11-01T07:15:00Z	agent	internal	Flag for next shift.
+M057	T115	C07	2026-11-01T08:00:00Z	customer	public	Can you help?
+M058	T115	C07	2026-11-01T08:05:00Z	agent	public	Checking this now.
+M059	T115	C07	2026-11-01T08:10:00Z	customer	public	Any update?
+M060	T115	C07	2026-11-01T08:15:00Z	agent	internal	Flag for next shift.
+M093	T124	C08	2026-11-01T09:00:00Z	customer	public	Can you help?
+M094	T124	C08	2026-11-01T09:05:00Z	agent	public	Checking this now.
+M095	T124	C08	2026-11-01T09:10:00Z	customer	public	Any update?
+M096	T124	C08	2026-11-01T09:15:00Z	agent	internal	Flag for next shift.
+M013	T104	C04	2026-11-01T10:00:00Z	customer	public	Can you help?
+M014	T104	C04	2026-11-01T10:05:00Z	agent	public	Checking this now.
+M015	T104	C04	2026-11-01T10:10:00Z	customer	public	Any update?
+M016	T104	C04	2026-11-01T10:15:00Z	agent	internal	Flag for next shift.
+M049	T113	C05	2026-11-01T11:00:00Z	customer	public	Can you help?
+M050	T113	C05	2026-11-01T11:05:00Z	agent	public	Checking this now.
+M051	T113	C05	2026-11-01T11:10:00Z	customer	public	Any update?
+M052	T113	C05	2026-11-01T11:15:00Z	agent	internal	Flag for next shift.
+M085	T122	C06	2026-11-01T12:00:00Z	customer	public	Can you help?
+M086	T122	C06	2026-11-01T12:05:00Z	agent	public	Checking this now.
+M087	T122	C06	2026-11-01T12:10:00Z	customer	public	Any update?
+M088	T122	C06	2026-11-01T12:15:00Z	agent	internal	Flag for next shift.
+M005	T102	C02	2026-11-01T13:00:00Z	customer	public	Can you help?
+M006	T102	C02	2026-11-01T13:05:00Z	agent	public	Checking this now.
+M007	T102	C02	2026-11-01T13:10:00Z	agent	public	Please confirm your details.
+M008	T102	C02	2026-11-01T13:15:00Z	agent	internal	Flag for next shift.
+M041	T111	C03	2026-11-01T14:00:00Z	customer	public	Can you help?
+M042	T111	C03	2026-11-01T14:05:00Z	agent	public	Checking this now.
+M043	T111	C03	2026-11-01T14:10:00Z	agent	public	Please confirm your details.
+M044	T111	C03	2026-11-01T14:15:00Z	agent	internal	Flag for next shift.
+M077	T120	C04	2026-11-01T15:00:00Z	customer	public	Can you help?
+M078	T120	C04	2026-11-01T15:05:00Z	agent	public	Checking this now.
+M079	T120	C04	2026-11-01T15:10:00Z	agent	public	Please confirm your details.
+M080	T120	C04	2026-11-01T15:15:00Z	agent	internal	Flag for next shift.
+M033	T109	C01	2026-11-01T17:00:00Z	customer	public	Can you help?
+M034	T109	C01	2026-11-01T17:05:00Z	agent	public	Checking this now.
+M035	T109	C01	2026-11-01T17:10:00Z	customer	public	Any update?
+M036	T109	C01	2026-11-01T17:15:00Z	agent	internal	Flag for next shift.
+M069	T118	C02	2026-11-01T18:00:00Z	customer	public	Can you help?
+M070	T118	C02	2026-11-01T18:05:00Z	agent	public	Checking this now.
+M071	T118	C02	2026-11-01T18:10:00Z	customer	public	Any update?
+M072	T118	C02	2026-11-01T18:15:00Z	agent	internal	Flag for next shift.
+M025	T107	C07	2026-11-01T20:00:00Z	customer	public	Can you help?
+M026	T107	C07	2026-11-01T20:05:00Z	agent	public	Checking this now.
+M027	T107	C07	2026-11-01T20:10:00Z	customer	public	Any update?
+M028	T107	C07	2026-11-01T20:15:00Z	agent	internal	Flag for next shift.
+M061	T116	C08	2026-11-01T21:00:00Z	customer	public	Can you help?
+M062	T116	C08	2026-11-01T21:05:00Z	agent	public	Checking this now.
+M063	T116	C08	2026-11-01T21:10:00Z	customer	public	Any update?
+M064	T116	C08	2026-11-01T21:15:00Z	agent	internal	Flag for next shift.
+M017	T105	C05	2026-11-01T23:00:00Z	customer	public	Can you help?
+M018	T105	C05	2026-11-01T23:05:00Z	agent	public	Checking this now.
+M019	T105	C05	2026-11-01T23:10:00Z	agent	public	Please confirm your details.
+M020	T105	C05	2026-11-01T23:15:00Z	agent	internal	Flag for next shift.
+M053	T114	C06	2026-11-02T00:00:00Z	customer	public	Can you help?
+M054	T114	C06	2026-11-02T00:05:00Z	agent	public	Checking this now.
+M055	T114	C06	2026-11-02T00:10:00Z	agent	public	Please confirm your details.
+M056	T114	C06	2026-11-02T00:15:00Z	agent	internal	Flag for next shift.
+M089	T123	C07	2026-11-02T01:00:00Z	customer	public	Can you help?
+M090	T123	C07	2026-11-02T01:05:00Z	agent	public	Checking this now.
+M091	T123	C07	2026-11-02T01:10:00Z	agent	public	Please confirm your details.
+M092	T123	C07	2026-11-02T01:15:00Z	agent	internal	Flag for next shift.
+M009	T103	C03	2026-11-02T02:00:00Z	customer	public	Can you help?
+M010	T103	C03	2026-11-02T02:05:00Z	agent	public	Checking this now.
+M011	T103	C03	2026-11-02T02:10:00Z	customer	public	Any update?
+M012	T103	C03	2026-11-02T02:15:00Z	agent	internal	Flag for next shift.
+M045	T112	C04	2026-11-02T03:00:00Z	customer	public	Can you help?
+M046	T112	C04	2026-11-02T03:05:00Z	agent	public	Checking this now.
+M047	T112	C04	2026-11-02T03:10:00Z	customer	public	Any update?
+M048	T112	C04	2026-11-02T03:15:00Z	agent	internal	Flag for next shift.
+M081	T121	C05	2026-11-02T04:00:00Z	customer	public	Can you help?
+M082	T121	C05	2026-11-02T04:05:00Z	agent	public	Checking this now.
+M083	T121	C05	2026-11-02T04:10:00Z	customer	public	Any update?
+M084	T121	C05	2026-11-02T04:15:00Z	agent	internal	Flag for next shift.

@@ -1,0 +1,122 @@
+[
+  {
+    "mode": "ok",
+    "arm": "A",
+    "launch": 0.144,
+    "observed": "Sampling: 100%\nartifact=yes\nstarts=1\nmatches=2\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "ok",
+    "arm": "R",
+    "launch": 0.146,
+    "observed": "Sampling: 100%\nartifact=yes\nstarts=1\nmatches=2\n0\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "ok",
+    "arm": "S",
+    "launch": 0.144,
+    "observed": "Sampling: 100%\nartifact=yes\nstarts=1\nmatches=1\n",
+    "notice": "\n[Manager: sampling driver finished; exit=0]",
+    "early": false
+  },
+  {
+    "mode": "error",
+    "arm": "A",
+    "launch": 0.15,
+    "observed": "Sampling: 100%\nartifact=no\nstarts=1\nmatches=2\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "error",
+    "arm": "R",
+    "launch": 0.14,
+    "observed": "Sampling: 100%\nartifact=no\nstarts=1\nmatches=2\n17\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "error",
+    "arm": "S",
+    "launch": 0.136,
+    "observed": "Sampling: 100%\nartifact=no\nstarts=1\nmatches=1\n",
+    "notice": "\n[Manager: sampling driver finished; exit=17]",
+    "early": false
+  },
+  {
+    "mode": "late",
+    "arm": "A",
+    "launch": 0.142,
+    "observed": "Sampling: 100%\nartifact=yes\nstarts=1\nmatches=2\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "late",
+    "arm": "R",
+    "launch": 0.144,
+    "observed": "Sampling: 100%\nartifact=yes\nstarts=1\nmatches=2\n17\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "late",
+    "arm": "S",
+    "launch": 0.142,
+    "observed": "Sampling: 100%\nartifact=yes\nstarts=1\nmatches=1\n",
+    "notice": "\n[Manager: sampling driver finished; exit=17]",
+    "early": false
+  },
+  {
+    "mode": "kill",
+    "arm": "A",
+    "launch": 0.138,
+    "observed": "Sampling: 100%\nartifact=no\nstarts=1\nmatches=2\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "kill",
+    "arm": "R",
+    "launch": 0.138,
+    "observed": "Sampling: 100%\nartifact=no\nstarts=1\nmatches=2\n137\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "kill",
+    "arm": "S",
+    "launch": 0.137,
+    "observed": "Sampling: 100%\nartifact=no\nstarts=1\nmatches=1\n",
+    "notice": "\n[Manager: sampling driver finished; signal=9]",
+    "early": false
+  },
+  {
+    "mode": "slow",
+    "arm": "A",
+    "launch": 0.142,
+    "observed": "Sampling: 100%\nartifact=no\nstarts=1\nmatches=1\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "slow",
+    "arm": "R",
+    "launch": 0.138,
+    "observed": "Sampling: 100%\nartifact=no\nstarts=1\nmatches=1\n137\n",
+    "notice": "",
+    "early": false
+  },
+  {
+    "mode": "slow",
+    "arm": "S",
+    "launch": 0.14,
+    "observed": "Sampling: 100%\nartifact=no\nstarts=1\nmatches=0\n",
+    "notice": "\n[Manager: sampling driver finished; timeout=3s]",
+    "early": false
+  }
+]

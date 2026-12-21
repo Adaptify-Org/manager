@@ -19,8 +19,9 @@ import (
 // File references and project selection are independent of Actor names.
 // Satisfies: F2.1, F2.2.
 type options struct {
-	save    bool
-	process string
+	startNotice string
+	save        bool
+	process     string
 	viewOptions
 	permissionFlags
 	live                             bool
@@ -200,6 +201,9 @@ func parse(args []string) (options, error) {
 			return o, flag.ErrHelp
 		}
 		o.action, args = args[0], args[1:]
+		if o.action == "tui" {
+			o.action = "center"
+		}
 		if o.action == "inspect" && !o.json {
 			// Existing pipelines consume JSON. An interactive terminal gets
 			// the operator view unless the caller explicitly requests JSON.
@@ -272,7 +276,7 @@ func parse(args []string) (options, error) {
 	if o.action == "daemon" && (o.legacy || o.file != "" || o.name != "") {
 		return o, errors.New("daemon manages the entire Manager home")
 	}
-	if o.action == "events" || o.action == "stop" && len(args) == 1 && runtime.ValidProcessID(args[0]) ||
+	if o.action == "center" && len(args) == 0 || o.action == "events" || o.action == "stop" && len(args) == 1 && runtime.ValidProcessID(args[0]) ||
 		o.action == "ps" || o.action == "stats" || o.action == "trace" || o.action == "inspect" ||
 		o.action == "permissions" || o.action == "approve" || o.action == "deny" || o.action == "revoke" {
 		o.global = !compose && !o.legacy && o.file == "" && o.name == ""

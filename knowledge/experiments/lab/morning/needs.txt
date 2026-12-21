@@ -1,0 +1,10 @@
+Manager 9dbb6d9, internal board.State. Eight independent questions. Return ONLY a JSON object with keys A through H and integer values. Use 1 for yes and 0 for no on yes/no questions. Make your best prediction for each even if uncertain.
+Assume an empty initial board, live claims already present (no changes recorded for setup), valid inputs, short distinct texts unless stated. Q opens one need on api via Publish. Q2 is another process of Q's Actor and runner with claim api. Q3 shares Q's Actor but a different runner. B is another Actor with claim docs.
+A. B answers. Q2 resolves. How many marks are now in Notes?
+B. B answers. Q2 resolves. How much does Sequence increase due to the resolution alone?
+C. B answers once, Q adds 130 findings, no resolution. How many answer marks for this question are still in State.Needs?
+D. Seven more needs are opened. Q2 now repeats the original request identically. Does that call succeed?
+E. Q3 attempts to resolve Q's need. Does that call succeed?
+F. The operator posts one answer, then B submits four distinct answers. How many of B's four submissions succeed?
+G. B answers. Which scope is recorded for the answer? Use 1 for api, 0 for docs.
+H. B posts an answer and another process of B's Actor and same runner with a different claim repeats that exact answer. How many answer marks exist for this question in State.Needs?

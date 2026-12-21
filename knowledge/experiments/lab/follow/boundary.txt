@@ -1,0 +1,8 @@
+ack=false others=127 edit=false outcome=duplicate pending=1
+ack=false others=127 edit=true outcome=conflict pending=1
+ack=false others=128 edit=false outcome=duplicate pending=1
+ack=false others=128 edit=true outcome=conflict pending=1
+ack=true others=127 edit=false outcome=duplicate pending=0
+ack=true others=127 edit=true outcome=conflict pending=0
+ack=true others=128 edit=false outcome=new pending=1
+ack=true others=128 edit=true outcome=new pending=1

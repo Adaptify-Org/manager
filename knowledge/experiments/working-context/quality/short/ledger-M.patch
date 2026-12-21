@@ -1,0 +1,21 @@
+diff --git a/lib.rb b/lib.rb
+index 750df6f3090f279b71a72800cf28b6ba501768dd..dd24923c353daf670615a094b11af71689c9ca03 100644
+--- a/lib.rb
++++ b/lib.rb
+@@ -1,5 +1,14 @@
+ def balances(events)
+-  totals=Hash.new(0)
+-  events.each { |e| totals[e[:account]] += e[:amount] unless e[:deleted] }
++  winners = {}
++  events.each do |event|
++    id = event[:id]
++    current = winners[id]
++    winners[id] = event if current.nil? || event[:rev] >= current[:rev]
++  end
++
++  totals = Hash.new(0)
++  winners.each_value do |event|
++    totals[event[:account]] += event[:amount] unless event[:deleted]
++  end
+   totals
+ end

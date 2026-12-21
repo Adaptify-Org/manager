@@ -154,6 +154,9 @@ func (o options) inspect() error {
 			"supports_inbox":        inbox,
 			"supports_board":        inbox && slices.Contains(access.MCP["manager"], "board"),
 		}
+		if a.Agent.ModelTask() {
+			report["workflow"] = a.Agent.EffectiveWorkflow()
+		}
 		if driver.ClaudeCLI(p.Dir, name, a) {
 			report["model_engine"] = "claude-cli"
 		}
@@ -259,6 +262,9 @@ func printInspection(p project.Project, r runtime.Registry, row actorStatus, acc
 		driverLabel += " / " + a.Agent.Model
 	}
 	field("Driver", driverLabel)
+	if a.Agent.ModelTask() {
+		field("Workflow", a.Agent.EffectiveWorkflow())
+	}
 	if driver.ClaudeCLI(p.Dir, row.Actor, a) {
 		field("Engine", "Claude CLI, one process per task")
 	} else if a.Agent.ModelTask() && driver.StayOnline(p.Dir, row.Actor, a) != nil {

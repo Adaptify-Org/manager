@@ -1,0 +1,48 @@
+{
+  "case": "diff",
+  "arm": "T",
+  "initialBytes": 2439,
+  "taskHash": "d9fdfe4bd0c8759d5242d510bb9e594cf428aba6f3a76e2575dea3dbb33c50a2",
+  "prepS": 0.276,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "estimate": 0.0337744,
+  "input": 11334,
+  "output": 531,
+  "turns": 4,
+  "rc": 0,
+  "subtype": "success",
+  "answer": "Besides the east\u2192west region rename, item303 is the only row whose delay changed in routing.csv: it went from 4 to 913.\n\nretry_budget in limits.txt went from 28 to 41. That change is staged, so plain `git diff` doesn't show it. `git diff --cached` does.",
+  "elapsed": 7.943,
+  "calls": [
+    {
+      "status": 1,
+      "length": 14,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    },
+    {
+      "status": 0,
+      "length": 365,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    },
+    {
+      "status": 0,
+      "length": 163,
+      "notice": "",
+      "poll": false,
+      "relaunch": false,
+      "recover": false,
+      "edit": false
+    }
+  ],
+  "check": true
+}

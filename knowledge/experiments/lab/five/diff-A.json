@@ -1,0 +1,57 @@
+{
+  "name": "diff",
+  "arm": "A",
+  "taskSha": "e747a8dc35df6aa18383c109365cf5aa4204feafb75ef88c5e7b5d8cbabc3d18",
+  "answer": "Two quotas changed in the migration:\n\n| ID | Old quota | New quota |\n|---|---|---|\n| acct-0267 | 64 | 99 |\n| acct-0488 | 72 | 12 |\n\nAll 690 rows in `regions.csv` moved from `north` to `south`. Apart from those two rows, no IDs were added or removed and every other quota is the same.\n\nThe `git diff HEAD` output was cut off partway, so I found these by comparing the `HEAD` version of the file with the working copy row by row. acct-0267 was in the part that got cut off, so you won't see it if you only read the raw diff. I didn't edit anything.",
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "usd": 0.11236800000000001,
+  "input": 44843,
+  "output": 1068,
+  "subtype": "success",
+  "elapsed": 14.716,
+  "calls": [
+    {
+      "rc": 0,
+      "raw": 27742,
+      "sha256": "f34cb5bbaca250ac56c84c5b6bf128d99b5297f83c53f1afe67fb53e6cf5e1b1",
+      "preview": 16523,
+      "different": true,
+      "saved": true,
+      "readback": false,
+      "known": "git diff HEAD"
+    },
+    {
+      "rc": 1,
+      "raw": 201,
+      "sha256": "7a6bb03ea1efa4b235fe0e71cca558a67f624a61c472bf28b2512fea23c656ae",
+      "preview": 201,
+      "different": false,
+      "saved": false,
+      "readback": false,
+      "known": null
+    },
+    {
+      "rc": 0,
+      "raw": 112,
+      "sha256": "52204136012f8e3cc75e265be6fcebe55d9ac63381c1230883149e57db330667",
+      "preview": 112,
+      "different": false,
+      "saved": false,
+      "readback": false,
+      "known": null
+    },
+    {
+      "rc": 0,
+      "raw": 73,
+      "sha256": "79565bab13a85b6cfb1e5bf5973a76cbe67b2cf1c4de0c797bbd9d5a5a37c895",
+      "preview": 73,
+      "different": false,
+      "saved": false,
+      "readback": false,
+      "known": null
+    }
+  ],
+  "check": true
+}

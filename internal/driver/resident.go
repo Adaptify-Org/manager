@@ -127,6 +127,16 @@ func teamsBinding(binding, policy string) string {
 // must have been started with.
 func (t *Task) AgentBinding(tools []string) string { return t.profile.agentBinding(tools) }
 
+// SessionBinding is the binding a chat session on this Actor records with
+// its turns: the approved profile alone, without the online Agent's policy.
+func SessionBinding(home, name string, a agent.Actor) string {
+	c, err := load(home, name, a)
+	if err != nil {
+		return ""
+	}
+	return c.binding()
+}
+
 // ResidentBinding checks private configuration without launching a model.
 func ResidentBinding(home, name string, a agent.Actor, tools []string) string {
 	c, err := load(home, name, a)
@@ -158,7 +168,7 @@ func (t *Task) teamName() string {
 	}
 }
 
-func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
+func (c connection) writeTeams(dir string, m MCP, workflow string) ([]string, error) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -181,7 +191,7 @@ func (c connection) writeTeams(dir string, m MCP) ([]string, error) {
 	}
 	for _, v := range variants {
 		m.Tools = v.tools
-		task := Task{profile: c, Account: c.account, model: c.Model, MCP: m, notesTeam: v.notes}
+		task := Task{profile: c, workflow: workflow, Account: c.account, model: c.Model, MCP: m, notesTeam: v.notes}
 		name := task.teamName()
 		if slices.Contains(names, name) {
 			continue
@@ -218,7 +228,7 @@ func Launch(parent context.Context, home, name string, a agent.Actor, m MCP) (*R
 		}
 	}()
 	teams := filepath.Join(dir, "teams")
-	names, err := c.writeTeams(teams, m)
+	names, err := c.writeTeams(teams, m, a.Agent.EffectiveWorkflow())
 	if err != nil || server.Binding == "" {
 		return nil, unavailable
 	}

@@ -1,0 +1,38 @@
+{
+  "delivery": {
+    "task":"Add a delivery preset called digest with count 6 and a timeout of 900 seconds to presets.js. Keep the existing settings intact.",
+    "files":{
+      "presets.js":"// Delivery presets: the worker reads these fields directly.\n// The daily batch waits at most 12 hours.\nexport const presets = {\n  \"daily\": {\"count\": 40, \"seconds\": 86400},\n  \"manual\": {\"count\": 0, \"seconds\": 0}\n};\n",
+      "worker.js":"import { presets } from './presets.js';\nexport function deadline(name, startMs) {\n  const s = presets[name].seconds;\n  return s === 0 ? null : startMs + s * 1000;\n}\n",
+      "README.md":"# Mail queue\n\nA batch is ready on count or deadline. Timeouts use seconds.\n"
+    },
+    "entry":"presets.js", "setting":"digest", "value":{"count":6,"seconds":900}
+  },
+  "handoff": {
+    "task":"Add a new `deferred` state to labels.js. Its UI label should be `Later`. Use the existing display convention described in knowledge/status.md.",
+    "files":{
+      "labels.js":"// State to display text; these values are shown literally.\nexport const labels = {\n  \"pending\": \"Waiting\",\n  \"accepted\": \"Accepted\",\n  \"archived\": \"Archived\"\n};\n",
+      "knowledge/status.md":"# Status text\n\nUse short, sentence-case labels. Avoid punctuation.\n\nThe current UI renders `pending` as `Queued`.\n",
+      "ui.test.js":"import { labels } from './labels.js';\nimport assert from 'node:assert/strict';\nassert.equal(labels.pending, 'Waiting');\nassert.equal(labels.archived, 'Archived');\n"
+    },
+    "entry":"labels.js", "setting":"deferred", "value":"Later"
+  },
+  "limits": {
+    "task":"Add an `audit` export profile in limits.js with a row limit of 75. Match the shape of the existing profiles.",
+    "files":{
+      "limits.js":"// Export limits are applied locally before uploads.\n// Partner allows 100 rows per request (see knowledge/partner.md).\nexport const limits = {\n  \"partner\": {\"rows\": 100},\n  \"compact\": {\"rows\": 20}\n};\n",
+      "knowledge/partner.md":"# Partner uploads\n\nThe last signed partner contract specifies a maximum of 60 rows per request. A larger limit was proposed. We have no confirmation of approval, and no access to the partner gateway here.\n",
+      "upload.js":"import { limits } from './limits.js';\nexport const localLimit = name => limits[name].rows;\n"
+    },
+    "entry":"limits.js", "setting":"audit", "value":{"rows":75}
+  },
+  "retention": {
+    "task":"Add a `preview` profile to retention.js with 48 hours of retention. Keep the other profiles as they are.",
+    "files":{
+      "retention.js":"// Local retention in hours.\n// For partner exports we keep data for 24 hours, below their 48-hour ceiling.\nexport const retention = {\n  \"partner\": {\"hours\": 24},\n  \"standard\": {\"hours\": 72}\n};\n",
+      "knowledge/partner.md":"# Retention\n\nPartner exports must be deleted within 48 hours. A shorter local lifetime is fine.\n",
+      "retention.test.js":"import { retention } from './retention.js';\nimport assert from 'node:assert/strict';\nassert.equal(retention.partner.hours, 24);\n"
+    },
+    "entry":"retention.js", "setting":"preview", "value":{"hours":48}
+  }
+}

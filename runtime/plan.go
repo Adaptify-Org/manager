@@ -95,6 +95,7 @@ func readSnapshot(home string, showStarting bool) (Registry, error) {
 		}
 		f, err := os.Open(filepath.Join(home, p.leaseName()+".lease"))
 		if errors.Is(err, os.ErrNotExist) {
+			r.stopExchange(p)
 			p.finish("exited")
 			continue
 		}
@@ -104,6 +105,8 @@ func readSnapshot(home string, showStarting bool) (Registry, error) {
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
 		f.Close()
 		if err == nil {
+			// Release the pinned counterpart before finish clears our side.
+			r.stopExchange(p)
 			p.finish("exited")
 		} else if !errors.Is(err, syscall.EWOULDBLOCK) {
 			return Registry{}, err

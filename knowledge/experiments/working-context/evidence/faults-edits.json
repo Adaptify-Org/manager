@@ -1,0 +1,242 @@
+{
+  "fault-503": {
+    "freehand": {
+      "exit": [
+        0
+      ],
+      "requests": 3,
+      "file_writes": 1,
+      "identical_replay": true,
+      "recovered": true
+    },
+    "manager": {
+      "exit": [
+        1
+      ],
+      "requests": 2,
+      "file_writes": 1,
+      "identical_replay": null,
+      "recovered": false
+    }
+  },
+  "fault-429": {
+    "freehand": {
+      "exit": [
+        1
+      ],
+      "requests": 2,
+      "file_writes": 1,
+      "identical_replay": null,
+      "recovered": false
+    },
+    "manager": {
+      "exit": [
+        1
+      ],
+      "requests": 2,
+      "file_writes": 1,
+      "identical_replay": null,
+      "recovered": false
+    }
+  },
+  "fault-400": {
+    "freehand": {
+      "exit": [
+        1
+      ],
+      "requests": 2,
+      "file_writes": 1,
+      "identical_replay": null,
+      "recovered": false
+    },
+    "manager": {
+      "exit": [
+        1
+      ],
+      "requests": 2,
+      "file_writes": 1,
+      "identical_replay": null,
+      "recovered": false
+    }
+  },
+  "edit-prune": {
+    "freehand": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": false,
+      "rewritten_user": false,
+      "active": true,
+      "summary": true,
+      "body": false,
+      "excerpt": false,
+      "rewrite": false,
+      "edit_completed": true
+    },
+    "manager": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": false,
+      "rewritten_user": false,
+      "active": true,
+      "summary": true,
+      "body": false,
+      "excerpt": false,
+      "rewrite": false,
+      "edit_completed": true
+    }
+  },
+  "edit-excerpt": {
+    "freehand": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": true,
+      "rewritten_user": false,
+      "active": true,
+      "summary": false,
+      "body": false,
+      "excerpt": true,
+      "rewrite": false,
+      "edit_completed": true
+    },
+    "manager": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": true,
+      "rewritten_user": false,
+      "active": true,
+      "summary": false,
+      "body": false,
+      "excerpt": true,
+      "rewrite": false,
+      "edit_completed": true
+    }
+  },
+  "edit-rewrite-tool": {
+    "freehand": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": true,
+      "rewritten_user": false,
+      "active": true,
+      "summary": false,
+      "body": false,
+      "excerpt": false,
+      "rewrite": true,
+      "edit_completed": true
+    },
+    "manager": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": true,
+      "rewritten_user": false,
+      "active": true,
+      "summary": false,
+      "body": true,
+      "excerpt": true,
+      "rewrite": false,
+      "edit_completed": true
+    }
+  },
+  "edit-rewrite-user": {
+    "freehand": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": false,
+      "rewritten_user": true,
+      "active": true,
+      "summary": false,
+      "body": true,
+      "excerpt": true,
+      "rewrite": false,
+      "edit_completed": true
+    },
+    "manager": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": true,
+      "rewritten_user": false,
+      "active": true,
+      "summary": false,
+      "body": true,
+      "excerpt": true,
+      "rewrite": false,
+      "edit_completed": true
+    }
+  },
+  "edit-broken": {
+    "freehand": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": true,
+      "rewritten_user": false,
+      "active": true,
+      "summary": false,
+      "body": true,
+      "excerpt": true,
+      "rewrite": false,
+      "edit_completed": true
+    },
+    "manager": {
+      "exit": [
+        0,
+        0,
+        0
+      ],
+      "requests": 5,
+      "file_writes": 1,
+      "original_user": true,
+      "rewritten_user": false,
+      "active": true,
+      "summary": false,
+      "body": true,
+      "excerpt": true,
+      "rewrite": false,
+      "edit_completed": true
+    }
+  }
+}

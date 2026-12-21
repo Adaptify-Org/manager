@@ -1,0 +1,169 @@
+package direct
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// Only the synthetic session owns this experiment. No production command is
+// detached. Keep the same host timeout and a join before session teardown.
+func labTimingJob(ctx context.Context, cwd, script string, seconds int, early bool, joined chan<- error) (string, error) {
+	fd, before, err := labSubscribe()
+	if err != nil {
+		return "", err
+	}
+	var pipe [2]int
+	if err = unix.Pipe2(pipe[:], unix.O_CLOEXEC); err != nil {
+		unix.Close(fd)
+		return "", err
+	}
+	notice := make(chan string, 1)
+	observed := make(chan error, 1)
+	go func() { observed <- labObserve(fd, before, pipe[0], func(s string) { notice <- s }) }()
+	finished := make(chan string, 1)
+	go func() {
+		output, runErr := runWithLogs(ctx, cwd, "", script, seconds, nil)
+		unix.Close(pipe[1])
+		pollErr := <-observed
+		unix.Close(pipe[0])
+		unix.Close(fd)
+		after, ok := labOOMCount()
+		if runErr == nil {
+			runErr = pollErr
+		}
+		if runErr == nil {
+			runErr = os.WriteFile(filepath.Join(cwd, "result.tmp"), []byte(output), 0600)
+		}
+		if runErr == nil {
+			runErr = os.Rename(filepath.Join(cwd, "result.tmp"), filepath.Join(cwd, "result.txt"))
+		}
+		joined <- runErr
+		finished <- output + labMemoryNotice(before, true, after, ok)
+	}()
+	if !early {
+		return <-finished, nil
+	}
+	select {
+	case outcome := <-finished:
+		return outcome, nil
+	case notification := <-notice:
+		select {
+		case outcome := <-finished:
+			return outcome, nil
+		default:
+			return "[command pending; final result: result.txt]" + notification, nil
+		}
+	}
+}
+
+func TestMemoryDelivery(t *testing.T) {
+	// Synthetic, single-command runner. A real interactive implementation
+	// must also support per-tool cancellation, projection edits and session cleanup.
+	for file, want := range map[string]string{"/proc/self/cgroup": "0::/", "/sys/fs/cgroup/memory.max": "201326592", "/sys/fs/cgroup/memory.swap.max": "0"} {
+		b, err := os.ReadFile(file)
+		if err != nil || strings.TrimSpace(string(b)) != want {
+			t.Fatal("wrong sandbox:", file)
+		}
+	}
+	for _, tc := range []struct {
+		name, cmd, final string
+		seconds          int
+	}{
+		{"held-pipeline", "python3 pressure.py hold 2>&1 | tail -8", "timeout=3s\n", 3},
+		{"other-worker", "touch fire; sleep 1; printf completed; exit 7", "exit=7\ncompleted", 3},
+	} {
+		for _, early := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/early=%v", tc.name, early), func(t *testing.T) {
+				cwd := t.TempDir()
+				worker, err := os.ReadFile("/work/pressure.py")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(filepath.Join(cwd, "pressure.py"), worker, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if tc.name == "other-worker" {
+					_, err := localCommand(t.Context(), cwd, "", "python3 pressure.py wait </dev/null >/dev/null 2>&1 &")
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				start := time.Now()
+				first := make(chan int64, 1)
+				const readback = `for i in {1..100}; do test -f result.txt && break; sleep .05; done; cat result.txt`
+				c, count := testEngine(t, func(n int, body string) string {
+					if n == 1 {
+						return batch(tc.cmd)
+					}
+					var req struct {
+						Messages []struct{ Role, Content string }
+					}
+					if json.Unmarshal([]byte(body), &req) != nil {
+						t.Error("bad request")
+						return doneReply
+					}
+					var last string
+					for _, m := range req.Messages {
+						if m.Role == "tool" {
+							last = m.Content
+						}
+					}
+					if n == 2 {
+						first <- time.Since(start).Milliseconds()
+						if !strings.Contains(last, "out-of-memory kills in this cgroup during command: 1; process unknown") || strings.Contains(last, "command pending") != early {
+							t.Errorf("unexpected notice %q", last)
+						}
+						if !early && !strings.HasPrefix(last, tc.final) {
+							t.Error("lost final result")
+						}
+						if early {
+							return batch(readback)
+						}
+					} else if last != "exit=0\n"+tc.final {
+						t.Errorf("incorrect readback %q", last)
+					}
+					return doneReply
+				})
+				c.live = true
+				c.Boundaries.AllowCompact = false
+				joined := make(chan error, 1)
+				calls := 0
+				c.attachShell("", "", "test", func(ctx context.Context, script string) (string, error) {
+					if script == readback {
+						return localCommandFor(ctx, cwd, "", script, 6)
+					}
+					calls++
+					return labTimingJob(ctx, cwd, script, tc.seconds, early, joined)
+				})
+				chat := Chat{c: c}
+				if _, err := chat.Submit(t.Context(), "Run the check.", nil); err != nil {
+					t.Fatal(err)
+				}
+				want := int32(2)
+				if early {
+					want++
+				}
+				if calls != 1 || count.Load() != want {
+					t.Fatal(calls, count.Load())
+				}
+				if err := <-joined; err != nil {
+					t.Fatal(err)
+				}
+				result, err := os.ReadFile(filepath.Join(cwd, "result.txt"))
+				if err != nil || string(result) != tc.final {
+					t.Fatal(string(result), err)
+				}
+				data, _ := json.Marshal(map[string]any{"case": tc.name, "early": early, "model_notice_ms": <-first, "joined_ms": time.Since(start).Milliseconds(), "requests": count.Load(), "final": string(result)})
+				fmt.Println("DELIVERY", string(data))
+			})
+		}
+	}
+}

@@ -3337,8 +3337,8 @@ On macOS, set `MANAGER_TEST_SOURCE` to a trusted local repository,
 `MANAGER_TEST_BRANCH` to its branch and `MANAGER_TEST_SCRIPT` to a check
 to run in a disposable development copy.
 
-The [Edda specification](../spec/system.md) links [CLI operations](../spec/modules/cli/Manager.md)
-and [requirements](../spec/sections/R3/) to the Go tests. Building, running
+The [Edda specification](../knowledge/spec/system.md) links [CLI operations](../knowledge/spec/modules/cli/Manager.md)
+and [requirements](../knowledge/spec/sections/R3/) to the Go tests. Building, running
 and testing Manager with Go alone requires no Edda installation.
 
 With an Edda checkout beside this repository and Node.js 22.22, read
@@ -3367,7 +3367,7 @@ and a brief is not the operator's word.
 The gate is `make verify EDDA_DIR=/path/to/edda`. It runs the files in
 `EDDA_DIR`, so point it at a clean checkout of the revision pinned in
 the [Makefile](../Makefile), never at a checkout under development. It
-writes `bin/requirements.json`. The [acceptance examples](../spec/ac/) link
+writes `bin/requirements.json`. The [acceptance examples](../knowledge/spec/ac/) link
 the operation contracts and observable CLI behavior to Go tests. Edda's
 separate model runner and benchmark have no adapter yet.
 

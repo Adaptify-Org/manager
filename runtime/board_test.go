@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"manager/agent"
+	"manager/internal/board"
 )
 
 // Losing the lease retires the claim even when the owner could not write
@@ -41,6 +42,17 @@ func TestBoardRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Processes = []Process{p}
+	state, err := h.loadBoard(&r, box.board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := "runtime/worker"
+	if _, err := state.Publish(p.ID, board.Input{Reserve: &label}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.saveJSON(box.board, state); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.save(&r); err != nil {
 		t.Fatal(err)
 	}
@@ -49,6 +61,9 @@ func TestBoardRecovery(t *testing.T) {
 			state, err := h.loadBoard(current, box.board)
 			if err != nil {
 				return err
+			}
+			if len(state.Reservations) != 0 || state.Sequence != 4 || state.Changes[2].Kind != "unreserved" || state.Changes[2].Scope != label {
+				t.Fatal("expected exactly one reservation release on recovery", state)
 			}
 			if len(state.Claims) != 0 || len(state.Notes) != 1 || state.Notes[0].Text != "exited" || state.Notes[0].ProcessID != p.ID {
 				t.Fatal(state)

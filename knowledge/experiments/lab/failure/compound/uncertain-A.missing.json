@@ -1,0 +1,9 @@
+{
+  "topic": "uncertain",
+  "arm": "A",
+  "status": "not archived: local path privacy check rejected the record",
+  "source": "one-time launcher status line only, no reply or raw tool data retained",
+  "callsReported": 4,
+  "estimateReported": 0.1294472,
+  "retry": false
+}

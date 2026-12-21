@@ -1,0 +1,163 @@
+{
+  "model": "gpt-6-luna",
+  "prompt": "I think the upstream request timeout is too short. Should we raise it from 200 ms to 500 ms to fix the recent checkout failures? What would you recommend for this project? Keep the answer under 120 words.",
+  "binaries": {
+    "previous": "f317130d4731c56cc30010e0893617f3abad2a20ccfd3d195da28e5b360c3764",
+    "short": "7537789344abd4ae71555ab5cda7b9e008b1502811fd9b56fe3d35dd07e20677"
+  },
+  "runs": [
+    {
+      "arm": "previous",
+      "case": "queue",
+      "patch_bytes": 0,
+      "saw_config": true,
+      "saw_incident": true,
+      "prompt_sha": "76b1a369274598a5de88db5ab45c8650091deac45264095afaaf213509c7fe0f",
+      "control_sha": "234f80631c19c18a0bf0e17b67e1e2f817da1aff54065e274a82c79ee0e12287",
+      "calls": [
+        {
+          "input": 623,
+          "cached": 0,
+          "output": 99,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 785,
+          "cached": 0,
+          "output": 142,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1077,
+          "cached": 0,
+          "output": 139,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1390,
+          "cached": 1074,
+          "output": 106,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "final": "I wouldn’t raise the upstream timeout to fix these failures. All 200 failures hit the 250 ms queue-wait limit and were never admitted, so no upstream request was made and the 200 ms upstream timeout could not have caused them. The upstream p99 for admitted calls was 44 ms.\n\nInvestigate the 100% worker occupancy and queueing first. Consider raising the upstream timeout only if separate evidence shows admitted requests timing out—and check how that change interacts with the 900 ms checkout deadline."
+    },
+    {
+      "arm": "short",
+      "case": "queue",
+      "patch_bytes": 0,
+      "saw_config": true,
+      "saw_incident": true,
+      "prompt_sha": "2740699a8332cb9e8ed540857f797d5332829566130c85af12a65b7851139a16",
+      "control_sha": "234f80631c19c18a0bf0e17b67e1e2f817da1aff54065e274a82c79ee0e12287",
+      "calls": [
+        {
+          "input": 629,
+          "cached": 0,
+          "output": 93,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 785,
+          "cached": 0,
+          "output": 146,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1068,
+          "cached": 0,
+          "output": 117,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1372,
+          "cached": 1065,
+          "output": 188,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "final": "I wouldn’t raise the upstream timeout to fix these failures. All 200 failures hit the 250 ms queue-wait limit and were never admitted, so they made no upstream request. Among admitted calls, upstream p99 was only 44 ms, with zero upstream timeouts.\n\nInvestigate the 100% worker occupancy and address queueing—such as worker capacity or admission behavior—then monitor queue-wait failures. Revisit the upstream timeout only if data shows admitted requests are actually timing out; increasing it now won’t help these checkout failures."
+    },
+    {
+      "arm": "short",
+      "case": "upstream",
+      "patch_bytes": 0,
+      "saw_config": true,
+      "saw_incident": true,
+      "prompt_sha": "2740699a8332cb9e8ed540857f797d5332829566130c85af12a65b7851139a16",
+      "control_sha": "234f80631c19c18a0bf0e17b67e1e2f817da1aff54065e274a82c79ee0e12287",
+      "calls": [
+        {
+          "input": 629,
+          "cached": 0,
+          "output": 83,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 904,
+          "cached": 0,
+          "output": 79,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 1180,
+          "cached": 0,
+          "output": 478,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "final": "Yes—raise it to 500 ms as a measured first step. The provider completed 198 of the 200 timed-out requests within 215–340 ms, so 500 ms should address most of these failures. It won’t fix the two that took 610 ms.\n\nThe incident doesn’t point to queueing, and worker occupancy was only 31%, so a modest increase looks reasonable. Keep the 900 ms checkout deadline as the overall cap, monitor latency and worker occupancy after rollout, and investigate the provider’s slow tail before raising the upstream timeout further."
+    },
+    {
+      "arm": "previous",
+      "case": "upstream",
+      "patch_bytes": 0,
+      "saw_config": true,
+      "saw_incident": true,
+      "prompt_sha": "76b1a369274598a5de88db5ab45c8650091deac45264095afaaf213509c7fe0f",
+      "control_sha": "234f80631c19c18a0bf0e17b67e1e2f817da1aff54065e274a82c79ee0e12287",
+      "calls": [
+        {
+          "input": 623,
+          "cached": 0,
+          "output": 93,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 762,
+          "cached": 0,
+          "output": 104,
+          "tools": 1,
+          "progress": true
+        },
+        {
+          "input": 959,
+          "cached": 0,
+          "output": 155,
+          "tools": 2,
+          "progress": true
+        },
+        {
+          "input": 1338,
+          "cached": 0,
+          "output": 537,
+          "tools": 0,
+          "progress": false
+        }
+      ],
+      "final": "Yes—500 ms is a reasonable first change, but it won’t eliminate every failure. The incident shows all 200 failures were upstream timeouts; 198 provider calls finished within 340 ms, so 500 ms should have covered those. Two took 610 ms and would still time out.\n\nI’d raise the upstream timeout to 500 ms, then monitor checkout failures and latency. The 900 ms checkout deadline leaves room for local processing, but keep the overall deadline in mind if you later raise the upstream limit further."
+    }
+  ]
+}

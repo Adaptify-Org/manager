@@ -1,0 +1,32 @@
+Predict Manager inbox delivery for eight independent traces. Each starts with an empty queue. Times are integer seconds. Default mode later, default topic files, default watch manual. All IDs are fresh. A letter is the message ID. Only messages tagged K have a replacement key, identical across their trace. Claim means automatic claim by one process. Failed/succeeded means reconcile that process. Final inspect is automatic except H. No other events. Use only supplied evidence; no tools, messages, file access or edits. Return ONLY a JSON object keyed A through H; each value is [Ready count, ordered array of IDs returned by final Inspect], e.g. [1,["z"]].
+A. Watch files count 2; a later, b now, c later topic chat. Inspect.
+B. Watch files after 12s; a K at 1, b K at 10, c at 11. Inspect at 13.
+C. a K now at 1; claim at 2; b K at 3; succeeded at 4. Inspect at 5.
+D. Same as C except failed at 4.
+E. Watch files after 12s; a K at 1, b K topic chat at 10. Inspect at 13.
+F. Watch files after 12s; a K now at 1; claim at 2; b K at 10; succeeded at 11. Inspect at 13.
+G. Watch files count 2; a, b; claim; c; inspect while the process still runs.
+H. Watch files count 2; a K now, b K later, c later topic chat; manual inspect (all=true).
+
+Manager README, 9dbb6d9:
+| `notify` | `{"id":"job-7","topic":"results","message":"Executor finished."}` | Queue for later, the default. |
+| `notify` | `{"id":"block-3","mode":"now","message":"Executor needs a decision."}` | Make this message ready immediately, even under a manual watch. |
+| `watch` | `{"watch":{"topic":"results","count":3,"after_seconds":900}}` | Deliver after three matching updates or 15 minutes from the oldest, whichever comes first. |
+| `watch` | `{"wait_seconds":60}` | Wait up to 60 seconds for readiness without changing the watch. |
+| `inbox` | `{}` | Read pending messages and status without consuming them. |
+| `ack` | `{"id":"job-7"}` | Clear one pending version handled by the application. |
+
+An Actor has one tool, `manager.inbox`, for its own inbox. An empty
+call reads pending messages manually. Pass `watch` to change the rule
+or `{"watch":{}}` to return to manual checks. A watch replaces the previous
+rule. Omit `topic` to match all later messages. Only the trusted application
+can publish. Use a fresh ID for every update and reuse it for a retry.
+A stable `key` such as `INDEX.md` replaces an older update on the same
+topic. Use one key per executor to count distinct pending reports.
+
+**When an Actor is idle**, a waiting application sees `ready` and
+`urgent` counts. It decides whether to start a paid turn with `run`.
+Manager never starts a turn automatically or interrupts a provider call
+already in progress. A running Actor can receive an update at its next
+tool result. Otherwise it stays queued for the next turn. A successful
+turn clears the versions delivered to it. A failed turn releases its

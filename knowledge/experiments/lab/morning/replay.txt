@@ -1,0 +1,10 @@
+Manager 9dbb6d9, internal board.State. Eight independent questions. Return ONLY a JSON object with keys A through H and integer values. Use 1 for yes and 0 for no on yes/no questions. Make your best prediction for each even if uncertain.
+For A-E the watcher is actor R watching api at cursor 0. Changes is a valid suffix of Sequence with up to 128 retained entries. Replay uses a send callback. Unless specified, sends succeed. Assume no concurrency.
+A. Of 5 findings in order (other at api2, R at api, other at api/v1, other at api/v1/x, other at api), how many calls to send?
+B. Same as A but every send returns false. What is the cursor afterwards?
+C. Sequence is 130; all retained changes from R. How many calls to send?
+D. Sequence is 130; all retained changes from others at api. First callback succeeds, second fails. What is the final cursor?
+E. Sequence is 130; all retained changes from others at api. Every send fails. What is the final cursor?
+F. Watching api at cursor 2, Sequence 7. Call Inspect with Watch api again, not Replay. What is the cursor now?
+G. Same as F but set Watch to the empty string. What is the cursor now?
+H. A nonempty Notes slice is returned from Inspect with empty Input. If I overwrite its first element in place, does the original State.Notes change?

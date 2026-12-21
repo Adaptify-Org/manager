@@ -1,0 +1,9 @@
+version: 3
+accounts:
+  codex: {provider: openai, driver: codex-cli, executable: /absolute/path/to/codex, config_dir: /absolute/path/to/.codex}
+connections:
+  improvement-review:
+    actor: improver
+    identity: manager
+    role: improvement
+    accounts: [codex]

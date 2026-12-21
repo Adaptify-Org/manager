@@ -1,0 +1,10 @@
+[
+  ["same", "Recovering missed watch changes", "replay"],
+  ["same", "How does the replay cursor advance?", "replay"],
+  ["same", "Can I mutate a returned reservation?", "replay"],
+  ["same", "Retry when a subscriber refuses a send", "replay"],
+  ["switch", "Where are unresolved answers stored?", "needs"],
+  ["switch", "Who can resolve a question?", "needs"],
+  ["switch", "What happens to duplicate replies?", "needs"],
+  ["switch", "Can an operator supply the fifth answer?", "needs"]
+]

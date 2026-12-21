@@ -1,0 +1,53 @@
+package main
+
+import (
+	"fmt"
+	"manager/internal/inbox"
+	"time"
+)
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func main() {
+	for _, ack := range []bool{false, true} {
+		for _, n := range []int{127, 128} {
+			for _, edit := range []bool{false, true} {
+				var q inbox.Queue
+				now := time.Unix(100, 0)
+				m := inbox.Message{ID: "seed", Body: "report", Topic: "jobs", Mode: "later"}
+				_, err := q.Notify(m, now)
+				must(err)
+				if ack {
+					must(q.Ack(m.ID))
+				}
+				for i := 1; i <= n; i++ {
+					id := fmt.Sprintf("other-%d", i)
+					dup, err := q.Notify(inbox.Message{ID: id, Body: "job"}, now)
+					must(err)
+					if dup {
+						panic(id)
+					}
+					must(q.Ack(id))
+				}
+				if edit {
+					m.Body = "change"
+				}
+				duplicate, err := q.Notify(m, now)
+				result := "new"
+				if err != nil {
+					if err.Error() != "message_conflict" {
+						panic(err)
+					}
+					result = "conflict"
+				} else if duplicate {
+					result = "duplicate"
+				}
+				s, _ := q.Inspect(now, true)
+				fmt.Printf("ack=%t others=%d edit=%t outcome=%s pending=%d\n", ack, n, edit, result, s.Pending)
+			}
+		}
+	}
+}

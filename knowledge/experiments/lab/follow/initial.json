@@ -1,0 +1,44 @@
+{
+  "model": "gpt-6.3-astra",
+  "prompt": "a420a0d425ac274be9082d7d35dd6e4f57d9e888e1fbc6acb8c3f3647acc647f",
+  "instructions": "c4b0019c55c68db157cb0767a568db54131e1c459e550c119f76f8bad08c6849",
+  "documents": {
+    "README.md": "53e4b0f42e2fb373382c5ce8b53d4416b786196e540639ee841faa54f7d23e31",
+    "internal/inbox/inbox.go": "c36614857e1607491fd82da758d38ebdf615861fa869caac9ed0a882d8cf11da",
+    "knowledge/understanding/inbox.md": "a749edd4cfdc45787fbf2f9b5f0e23318d90e84ae843fb005d1fa46476d64cad"
+  },
+  "calls": [
+    {
+      "tool": "list_mcp_resources",
+      "action": null,
+      "target": null,
+      "returned": [],
+      "status": "completed"
+    },
+    {
+      "tool": "list_mcp_resource_templates",
+      "action": null,
+      "target": null,
+      "returned": [],
+      "status": "completed"
+    },
+    {
+      "tool": "desk",
+      "action": "find",
+      "target": null,
+      "returned": [],
+      "status": "completed"
+    }
+  ],
+  "usage": {
+    "input_tokens": 20711,
+    "cached_input_tokens": 18484,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 263,
+    "reasoning_output_tokens": 38
+  },
+  "choice": null,
+  "seconds": 11.77,
+  "exit": 0,
+  "answered": true
+}

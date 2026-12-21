@@ -1,0 +1,87 @@
+{
+  "A": {
+    "name": "bash",
+    "description": "Local Bash in /tmp/project, resetting cwd each call. Foreground timeout 12 seconds. Offline Linux, real files. On PATH: git rg jq python3 go make.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "description": "Brief description of the action."
+        },
+        "timeout_s": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12,
+          "description": "Optional shorter deadline, seconds. 0 = default."
+        }
+      },
+      "required": [
+        "command",
+        "description"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "B": {
+    "name": "bash",
+    "description": "Local Bash in /tmp/project, resetting cwd each call. Foreground timeout 12 seconds. Offline Linux, real files. On PATH: git rg jq python3 go make. mjob runs supervised background commands (30 s limit) with session logs and completion status; see mjob --help.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "description": "Brief description of the action."
+        },
+        "timeout_s": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12,
+          "description": "Optional shorter deadline, seconds. 0 = default."
+        }
+      },
+      "required": [
+        "command",
+        "description"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "C": {
+    "name": "bash",
+    "description": "Local Bash in /tmp/project, resetting cwd each call. Foreground timeout 12 seconds. Offline Linux, real files. On PATH: git rg jq python3 go make.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "description": "Brief description of the action."
+        },
+        "timeout_s": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12,
+          "description": "Optional shorter deadline, seconds. 0 = default."
+        },
+        "background": {
+          "type": "boolean",
+          "description": "Run as a supervised background job (30 s limit), returning a job ID with session logs and completion status."
+        }
+      },
+      "required": [
+        "command",
+        "description"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

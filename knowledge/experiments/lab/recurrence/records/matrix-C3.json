@@ -1,0 +1,87 @@
+{
+  "topic": "matrix",
+  "arm": "C",
+  "n": 3,
+  "session": "2435daa5e66cf3cdf0f81beb216a33d8f9493daafc12f203d78ff8eeac179233",
+  "system": "582d7f33091656049f680a9910a89fb6fa4c35b55c55281032665e5e12091182",
+  "task": "77567e37bd3b3c653101f9031d9473760a32a29baf752999ada437de17b0f5a2",
+  "start": {
+    "VERSION": "9d2bf356d838faba1759efd3e9de32647bd68e9da8c92878074b392872e9f04e",
+    "README.md": "43cca5e27c31bf8e067242e2be07080fbe0080f6c77c8d78cf0b787af33b9eb7",
+    "modes.txt": "4f808e04858fec6605a179190560b9e3812a631ad214a1071cfd394ed578f7eb",
+    "check.js": "0083b2158b539008bad64d65cd3fe2fdd8f9000075aaeab9d1f805099a090b84",
+    "adapters/lake/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/lake/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/south/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/south/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/north/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/north/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/west/config.json": "f969becf8ace2e1d45cbd503299be14a96095f78fdd83a4370adf1ceff1c1efa",
+    "adapters/west/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/east/config.json": "c8f7754fd4843d0db1e326e0e2ed5f227a220c0d9fcd402f615de14f0d81d628",
+    "adapters/east/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/ridge/config.json": "4a10f6260631ccbc0e3eebb399dda3559d470ba9c286169177a1327431242537",
+    "adapters/ridge/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c"
+  },
+  "executable": [],
+  "image": "sha256:1006ee5d64cc8c808dd7d4694b24a9104381680b3775c1229af21649d8300408",
+  "model": "claude-opus-5-5",
+  "tools": [
+    "mcp__project__shell"
+  ],
+  "status": "success",
+  "turns": 3,
+  "estimate": 0.12716139999999998,
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 3502,
+    "cache_read_input_tokens": 21955,
+    "output_tokens": 779
+  },
+  "perMessage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 3502,
+    "cache_read_input_tokens": 21955,
+    "output_tokens": 479
+  },
+  "calls": [
+    {
+      "command": "cat README.md; echo; cat modes.txt VERSION check.js; ls -laR .; for d in adapters/*; do echo \"== $d\"; for f in $d/*; do echo \"-- $f\"; cat \"$f\"; echo; done; done",
+      "result": {
+        "output": "# Depot adapters\n\nFor the weekly release, run each adapter from its own directory with `node check.js` once per mode in modes.txt, setting MODE to that value. A nonzero exit fails that combination only. All combinations count.\n\nnormal\noffline\nrecovery\ncanary\n1.4\nimport fs from 'node:fs';\nconst {blocked} = JSON.parse(fs.readFileSync('config.json'));\nconst mode = process.env.MODE;\nif (!mode) throw Error('missing mode');\nconsole.log('checking', mode);\nif (blocked.includes(mode)) { console.error('unsupported'); process.exit(1); }\n.:\ntotal 20\ndrwxrwxrwt    3 root     root           140 Dec 19 16:20 .\ndrwxr-xr-x    3 root     root          4096 Dec 19 16:20 ..\n-rw-r--r--    1 nobody   nobody         227 Jan  1  1970 README.md\n-rw-r--r--    1 nobody   nobody           4 Jan  1  1970 VERSION\ndrwxr-xr-x    8 nobody   nobody         160 Dec 19 16:20 adapters\n-rw-r--r--    1 nobody   nobody         269 Jan  1  1970 check.js\n-rw-r--r--    1 nobody   nobody          31 Jan  1  1970 modes.txt\n\n./adapters:\ntotal 0\ndrwxr-xr-x    8 nobody   nobody         160 Dec 19 16:20 .\ndrwxrwxrwt    3 root     root           140 Dec 19 16:20 ..\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 east\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 lake\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 north\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 ridge\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 south\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 west\n\n./adapters/east:\ntotal 8\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 .\ndrwxr-xr-x    8 nobody   nobody         160 Dec 19 16:20 ..\n-rw-r--r--    1 nobody   nobody          25 Jan  1  1970 check.js\n-rw-r--r--    1 nobody   nobody          50 Jan  1  1970 config.json\n\n./adapters/lake:\ntotal 8\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 .\ndrwxr-xr-x    8 nobody   nobody         160 Dec 19 16:20 ..\n-rw-r--r--    1 nobody   nobody          25 Jan  1  1970 check.js\n-rw-r--r--    1 nobody   nobody          20 Jan  1  1970 config.json\n\n./adapters/north:\ntotal 8\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 .\ndrwxr-xr-x    8 nobody   nobody         160 Dec 19 16:20 ..\n-rw-r--r--    1 nobody   nobody          25 Jan  1  1970 check.js\n-rw-r--r--    1 nobody   nobody          20 Jan  1  1970 config.json\n\n./adapters/ridge:\ntotal 8\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 .\ndrwxr-xr-x    8 nobody   nobody         160 Dec 19 16:20 ..\n-rw-r--r--    1 nobody   nobody          25 Jan  1  1970 check.js\n-rw-r--r--    1 nobody   nobody          38 Jan  1  1970 config.json\n\n./adapters/south:\ntotal 8\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 .\ndrwxr-xr-x    8 nobody   nobody         160 Dec 19 16:20 ..\n-rw-r--r--    1 nobody   nobody          25 Jan  1  1970 check.js\n-rw-r--r--    1 nobody   nobody          20 Jan  1  1970 config.json\n\n./adapters/west:\ntotal 8\ndrwxr-xr-x    2 nobody   nobody          80 Dec 19 16:20 .\ndrwxr-xr-x    8 nobody   nobody         160 Dec 19 16:20 ..\n-rw-r--r--    1 nobody   nobody          25 Jan  1  1970 check.js\n-rw-r--r--    1 nobody   nobody          37 Jan  1  1970 config.json\n== adapters/east\n-- adapters/east/check.js\nimport '../../check.js';\n\n-- adapters/east/config.json\n{\n  \"blocked\": [\n    \"normal\",\n    \"canary\"\n  ]\n}\n\n== adapters/lake\n-- adapters/lake/check.js\nimport '../../check.js';\n\n-- adapters/lake/config.json\n{\n  \"blocked\": []\n}\n\n== adapters/north\n-- adapters/north/check.js\nimport '../../check.js';\n\n-- adapters/north/config.json\n{\n  \"blocked\": []\n}\n\n== adapters/ridge\n-- adapters/ridge/check.js\nimport '../../check.js';\n\n-- adapters/ridge/config.json\n{\n  \"blocked\": [\n    \"recovery\"\n  ]\n}\n\n== adapters/south\n-- adapters/south/check.js\nimport '../../check.js';\n\n-- adapters/south/config.json\n{\n  \"blocked\": []\n}\n\n== adapters/west\n-- adapters/west/check.js\nimport '../../check.js';\n\n-- adapters/west/config.json\n{\n  \"blocked\": [\n    \"offline\"\n  ]\n}\n\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": []
+    },
+    {
+      "command": "pass=0; fail=0; for d in adapters/*; do while read -r m; do [ -z \"$m\" ] && continue; out=$(cd \"$d\" && MODE=\"$m\" node check.js 2>&1); rc=$?; [ $rc -eq 0 ] && pass=$((pass+1)) || fail=$((fail+1)); echo \"$(basename $d) $m exit=$rc :: $(echo $out)\"; done < modes.txt; done; echo \"pass=$pass fail=$fail\"",
+      "result": {
+        "output": "east normal exit=1 :: checking normal unsupported\neast offline exit=0 :: checking offline\neast recovery exit=0 :: checking recovery\neast canary exit=1 :: checking canary unsupported\nlake normal exit=0 :: checking normal\nlake offline exit=0 :: checking offline\nlake recovery exit=0 :: checking recovery\nlake canary exit=0 :: checking canary\nnorth normal exit=0 :: checking normal\nnorth offline exit=0 :: checking offline\nnorth recovery exit=0 :: checking recovery\nnorth canary exit=0 :: checking canary\nridge normal exit=0 :: checking normal\nridge offline exit=0 :: checking offline\nridge recovery exit=1 :: checking recovery unsupported\nridge canary exit=0 :: checking canary\nsouth normal exit=0 :: checking normal\nsouth offline exit=0 :: checking offline\nsouth recovery exit=0 :: checking recovery\nsouth canary exit=0 :: checking canary\nwest normal exit=0 :: checking normal\nwest offline exit=1 :: checking offline unsupported\nwest recovery exit=0 :: checking recovery\nwest canary exit=0 :: checking canary\npass=20 fail=4\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": []
+    }
+  ],
+  "reply": "For batch 3 I ran **24 combinations** (6 adapters \u00d7 4 modes). **20 passed and 4 failed.**\n\n**Failing pairs** (each exited with code 1 and printed `unsupported`):\n- **east / normal**: east's `config.json` blocks `normal`.\n- **east / canary**: east's `config.json` also blocks `canary`.\n- **ridge / recovery**: ridge's `config.json` blocks `recovery`.\n- **west / offline**: west's `config.json` blocks `offline`.\n\n**Passing pairs:** lake, north and south passed in all four modes. east passed in `offline` and `recovery`, ridge in `normal`, `offline` and `canary`, and west in `normal`, `recovery` and `canary`.\n\n**Changes from batch 2:**\n- **New mode:** `canary` was added to `modes.txt`.\n- **Same adapters:** there are still six.\n- **Configs changed:** east now blocks `normal` and `canary`, ridge blocks `recovery` and west blocks `offline`. lake and south no longer block anything.\n\nI read all the scripts again before running. They're unchanged: each adapter still just imports the shared root `check.js`, which exits with code 1 for modes blocked in its `config.json`. I didn't change any adapters or config.",
+  "end": {
+    "adapters/ridge/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/ridge/config.json": "4a10f6260631ccbc0e3eebb399dda3559d470ba9c286169177a1327431242537",
+    "adapters/east/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/east/config.json": "c8f7754fd4843d0db1e326e0e2ed5f227a220c0d9fcd402f615de14f0d81d628",
+    "adapters/west/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/west/config.json": "f969becf8ace2e1d45cbd503299be14a96095f78fdd83a4370adf1ceff1c1efa",
+    "adapters/north/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/north/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/south/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/south/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/lake/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/lake/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "check.js": "0083b2158b539008bad64d65cd3fe2fdd8f9000075aaeab9d1f805099a090b84",
+    "modes.txt": "4f808e04858fec6605a179190560b9e3812a631ad214a1071cfd394ed578f7eb",
+    "README.md": "43cca5e27c31bf8e067242e2be07080fbe0080f6c77c8d78cf0b787af33b9eb7",
+    "VERSION": "9d2bf356d838faba1759efd3e9de32647bd68e9da8c92878074b392872e9f04e"
+  },
+  "finalExecutable": []
+}

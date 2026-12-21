@@ -18,7 +18,7 @@ import (
 // has its own slot, stop marker, permission requests and usage record.
 // Satisfies: S1.3.2.
 func (p Process) Resident() bool {
-	return p.RequestID == "" && p.Definition.Agent.ModelTask()
+	return p.RequestID == "" && p.Definition.Agent.Driver == "docker-agent"
 }
 
 func (r *Registry) markRunning(p *Process) {

@@ -1,0 +1,62 @@
+diff --git a/lib.rb b/lib.rb
+index de4117725772bdcc035eec24657c63365d097f2c..7124c5528830fe7062b89af18253bcc2c910f942 100644
+--- a/lib.rb
++++ b/lib.rb
+@@ -1,3 +1,56 @@
+ def overlay(base, patch)
+-  base.merge(patch) { |_, old, value| old.is_a?(Hash) ? old.merge(value) : value }.compact
++  if base.is_a?(Hash) && patch.is_a?(Hash)
++    result = {}
++    base.each do |key, value|
++      result[overlay_copy(key)] = overlay_copy(value)
++    end
++
++    patch.each do |key, value|
++      keys = result.keys
++      match_index = keys.index { |candidate| overlay_same_key?(candidate, key) }
++      existing_key = keys[match_index] if match_index
++      matched = !match_index.nil?
++      if value.nil?
++        result.delete(existing_key) if matched
++      elsif matched
++        old_value = result[existing_key]
++        result[existing_key] = if old_value.is_a?(Hash) && value.is_a?(Hash)
++          overlay(old_value, value)
++        elsif value.is_a?(Hash)
++          overlay({}, value)
++        else
++          overlay_copy(value)
++        end
++      else
++        result[overlay_copy(key)] = value.is_a?(Hash) ? overlay({}, value) : overlay_copy(value)
++      end
++    end
++    result
++  else
++    overlay_copy(patch)
++  end
++end
++
++def overlay_same_key?(left, right)
++  if (left.is_a?(String) || left.is_a?(Symbol)) &&
++      (right.is_a?(String) || right.is_a?(Symbol))
++    left.to_s == right.to_s
++  else
++    left == right
++  end
++end
++
++def overlay_copy(value)
++  case value
++  when String
++    value.dup
++  when Array
++    value.map { |item| overlay_copy(item) }
++  when Hash
++    value.each_with_object({}) do |(key, item), copy|
++      copy[overlay_copy(key)] = overlay_copy(item)
++    end
++  else
++    value
++  end
+ end

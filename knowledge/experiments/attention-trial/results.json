@@ -1,0 +1,456 @@
+{
+  "mode": "scripted readers, titles by assistant, index by deterministic Actor",
+  "overhead": {
+    "cards": 2,
+    "snapshot_bytes": 6021,
+    "index_bytes": 540,
+    "elapsed_ms": 318.2
+  },
+  "budget": 640,
+  "source": "9dbb6d9630aa6f8026ead16b586e625d03772260",
+  "binary": "5315d47882639775e3593453521efd76442aa7007280c72a337a1b61547610ef",
+  "role": "Your role is a developer responsible for the quality and evolution of the Manager harness. This is your work session.",
+  "totals": {
+    "baseline": {
+      "note": 6,
+      "outcome": 0,
+      "partial": 2,
+      "signature": 5,
+      "both": 0,
+      "other_sources": 1,
+      "preview_bytes": 2909,
+      "false_lead": 2,
+      "note_bytes": 997
+    },
+    "titles": {
+      "note": 6,
+      "outcome": 4,
+      "partial": 1,
+      "signature": 5,
+      "both": 3,
+      "other_sources": 0,
+      "preview_bytes": 2982,
+      "false_lead": 2,
+      "note_bytes": 1135
+    },
+    "index": {
+      "note": 6,
+      "outcome": 5,
+      "partial": 1,
+      "signature": 6,
+      "both": 5,
+      "other_sources": 2,
+      "preview_bytes": 3198,
+      "false_lead": 2,
+      "note_bytes": 997
+    }
+  },
+  "rows": [
+    {
+      "topic": "retry",
+      "query": "retry after a completed operation",
+      "arm": "baseline",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/recovery.md",
+        "internal/direct/library_test.go",
+        "knowledge/context.md"
+      ],
+      "preview_bytes": 586,
+      "note": true,
+      "outcome": false,
+      "partial": false,
+      "signature": true,
+      "both": false,
+      "other_sources": 1
+    },
+    {
+      "topic": "retry",
+      "query": "retry after a completed operation",
+      "arm": "titles",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/recovery.md",
+        "internal/direct/library_test.go"
+      ],
+      "preview_bytes": 568,
+      "note": true,
+      "outcome": true,
+      "partial": false,
+      "signature": true,
+      "both": true,
+      "other_sources": 0
+    },
+    {
+      "topic": "retry",
+      "query": "retry after a completed operation",
+      "arm": "index",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/recovery.md",
+        "internal/direct/library_test.go",
+        "knowledge/context.md"
+      ],
+      "preview_bytes": 639,
+      "note": true,
+      "outcome": true,
+      "partial": false,
+      "signature": true,
+      "both": true,
+      "other_sources": 1
+    },
+    {
+      "topic": "retry",
+      "query": "503 retry",
+      "arm": "titles",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/recovery.md",
+        "internal/direct/library_test.go"
+      ],
+      "preview_bytes": 568,
+      "note": true,
+      "outcome": true,
+      "partial": false,
+      "signature": true,
+      "both": true,
+      "other_sources": 0
+    },
+    {
+      "topic": "retry",
+      "query": "503 retry",
+      "arm": "index",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "internal/direct/library_test.go",
+        "knowledge/recovery.md"
+      ],
+      "preview_bytes": 639,
+      "note": true,
+      "outcome": false,
+      "partial": true,
+      "signature": true,
+      "both": false,
+      "other_sources": 0
+    },
+    {
+      "topic": "retry",
+      "query": "503 retry",
+      "arm": "baseline",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "internal/direct/library_test.go",
+        "knowledge/recovery.md"
+      ],
+      "preview_bytes": 621,
+      "note": true,
+      "outcome": false,
+      "partial": true,
+      "signature": true,
+      "both": false,
+      "other_sources": 0
+    },
+    {
+      "topic": "retry",
+      "query": "repeating a tool after an error",
+      "arm": "index",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/recovery.md",
+        "internal/direct/library_test.go",
+        "knowledge/context.md"
+      ],
+      "preview_bytes": 639,
+      "note": true,
+      "outcome": true,
+      "partial": false,
+      "signature": true,
+      "both": true,
+      "other_sources": 1
+    },
+    {
+      "topic": "retry",
+      "query": "repeating a tool after an error",
+      "arm": "baseline",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/recovery.md",
+        "internal/direct/library_test.go"
+      ],
+      "preview_bytes": 621,
+      "note": true,
+      "outcome": false,
+      "partial": true,
+      "signature": true,
+      "both": false,
+      "other_sources": 0
+    },
+    {
+      "topic": "retry",
+      "query": "repeating a tool after an error",
+      "arm": "titles",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/recovery.md",
+        "internal/direct/library_test.go"
+      ],
+      "preview_bytes": 621,
+      "note": true,
+      "outcome": false,
+      "partial": true,
+      "signature": true,
+      "both": false,
+      "other_sources": 0
+    },
+    {
+      "topic": "restore",
+      "query": "context restoration",
+      "arm": "baseline",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/context.md"
+      ],
+      "preview_bytes": 83,
+      "note": true,
+      "outcome": false,
+      "partial": false,
+      "signature": false,
+      "both": false,
+      "other_sources": 0
+    },
+    {
+      "topic": "restore",
+      "query": "context restoration",
+      "arm": "titles",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/context.md"
+      ],
+      "preview_bytes": 155,
+      "note": true,
+      "outcome": true,
+      "partial": false,
+      "signature": false,
+      "both": false,
+      "other_sources": 0
+    },
+    {
+      "topic": "restore",
+      "query": "context restoration",
+      "arm": "index",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/context.md",
+        "internal/direct/engine_test.go"
+      ],
+      "preview_bytes": 427,
+      "note": true,
+      "outcome": true,
+      "partial": false,
+      "signature": true,
+      "both": true,
+      "other_sources": 0
+    },
+    {
+      "topic": "restore",
+      "query": "recover an older conversation",
+      "arm": "titles",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/context.md",
+        "internal/direct/engine_test.go"
+      ],
+      "preview_bytes": 501,
+      "note": true,
+      "outcome": false,
+      "partial": false,
+      "signature": true,
+      "both": false,
+      "other_sources": 0
+    },
+    {
+      "topic": "restore",
+      "query": "recover an older conversation",
+      "arm": "index",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/context.md",
+        "internal/direct/engine_test.go"
+      ],
+      "preview_bytes": 427,
+      "note": true,
+      "outcome": true,
+      "partial": false,
+      "signature": true,
+      "both": true,
+      "other_sources": 0
+    },
+    {
+      "topic": "restore",
+      "query": "recover an older conversation",
+      "arm": "baseline",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/context.md",
+        "internal/direct/engine_test.go"
+      ],
+      "preview_bytes": 501,
+      "note": true,
+      "outcome": false,
+      "partial": false,
+      "signature": true,
+      "both": false,
+      "other_sources": 0
+    },
+    {
+      "topic": "restore",
+      "query": "reversible context edits",
+      "arm": "index",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/context.md",
+        "internal/direct/engine_test.go"
+      ],
+      "preview_bytes": 427,
+      "note": true,
+      "outcome": true,
+      "partial": false,
+      "signature": true,
+      "both": true,
+      "other_sources": 0
+    },
+    {
+      "topic": "restore",
+      "query": "reversible context edits",
+      "arm": "baseline",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/context.md",
+        "internal/direct/engine_test.go"
+      ],
+      "preview_bytes": 497,
+      "note": true,
+      "outcome": false,
+      "partial": false,
+      "signature": true,
+      "both": false,
+      "other_sources": 0
+    },
+    {
+      "topic": "restore",
+      "query": "reversible context edits",
+      "arm": "titles",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/context.md",
+        "internal/direct/engine_test.go"
+      ],
+      "preview_bytes": 569,
+      "note": true,
+      "outcome": true,
+      "partial": false,
+      "signature": true,
+      "both": true,
+      "other_sources": 0
+    },
+    {
+      "topic": "unrelated",
+      "query": "retry an insurance payment",
+      "arm": "baseline",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "internal/direct/library_test.go",
+        "knowledge/recovery.md"
+      ],
+      "preview_bytes": 621,
+      "false_lead": true
+    },
+    {
+      "topic": "unrelated",
+      "query": "retry an insurance payment",
+      "arm": "titles",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "knowledge/recovery.md",
+        "internal/direct/library_test.go"
+      ],
+      "preview_bytes": 568,
+      "false_lead": true
+    },
+    {
+      "topic": "unrelated",
+      "query": "retry an insurance payment",
+      "arm": "index",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "internal/direct/library_test.go",
+        "knowledge/recovery.md"
+      ],
+      "preview_bytes": 639,
+      "false_lead": true
+    },
+    {
+      "topic": "unrelated",
+      "query": "restore a lost boarding pass",
+      "arm": "titles",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "internal/direct/engine_test.go",
+        "knowledge/context.md"
+      ],
+      "preview_bytes": 569,
+      "false_lead": true
+    },
+    {
+      "topic": "unrelated",
+      "query": "restore a lost boarding pass",
+      "arm": "index",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "internal/direct/engine_test.go",
+        "knowledge/context.md"
+      ],
+      "preview_bytes": 639,
+      "false_lead": true
+    },
+    {
+      "topic": "unrelated",
+      "query": "restore a lost boarding pass",
+      "arm": "baseline",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [
+        "internal/direct/engine_test.go",
+        "knowledge/context.md"
+      ],
+      "preview_bytes": 527,
+      "false_lead": true
+    },
+    {
+      "topic": "unrelated",
+      "query": "xylophone",
+      "arm": "index",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [],
+      "preview_bytes": 0,
+      "false_lead": false
+    },
+    {
+      "topic": "unrelated",
+      "query": "xylophone",
+      "arm": "baseline",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [],
+      "preview_bytes": 0,
+      "false_lead": false
+    },
+    {
+      "topic": "unrelated",
+      "query": "xylophone",
+      "arm": "titles",
+      "first": "d48725c68adc6d72e2abab9266880ae3e5815c0d2901fb1113de6a7ec31b7ad5",
+      "sources": [],
+      "preview_bytes": 0,
+      "false_lead": false
+    }
+  ]
+}

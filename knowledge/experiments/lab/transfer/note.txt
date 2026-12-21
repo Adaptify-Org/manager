@@ -1,0 +1,8 @@
+# When is the newest inbox submission misleading?
+
+**For a keyed update, distinguish the latest submitted version from its
+effective delivery state.** Before inferring readiness from a timestamp or
+`mode`, consult the authorized current queue status. An unclaimed replacement
+can keep the earlier deadline. If a prior in-flight version fails, the new
+version can inherit its urgency. A ready batch is not evidence that a worker
+started or acted. A manual read can include messages not ready automatically.

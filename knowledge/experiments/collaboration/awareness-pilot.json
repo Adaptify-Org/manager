@@ -1,0 +1,239 @@
+[
+  {
+    "arm": "shared-planning",
+    "rounds": [
+      {
+        "stage": "plan",
+        "ms": 5309,
+        "responses": [
+          {
+            "answer": {
+              "sections": [
+                "standard",
+                "kite"
+              ],
+              "intent": "I will edit only the standard section (7→14 days) and the kite section (7→30 days) per my verified bulletin, leaving cedar and archive unchanged."
+            },
+            "input": 3843,
+            "cached": 0,
+            "output": 131,
+            "estimatedUSD": 0.016678
+          },
+          {
+            "answer": {
+              "sections": [
+                "standard",
+                "cedar"
+              ],
+              "intent": "I intend to set standard to 14 days and cedar to 21 days, leaving kite and archive unchanged."
+            },
+            "input": 13832,
+            "cached": 0,
+            "output": 44,
+            "estimatedUSD": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "arm": "document",
+    "rounds": [
+      {
+        "stage": "patch",
+        "ms": 4998,
+        "responses": [
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "standard",
+                  "days": 14
+                },
+                {
+                  "section": "kite",
+                  "days": 30
+                }
+              ]
+            },
+            "input": 3958,
+            "cached": 0,
+            "output": 77,
+            "estimatedUSD": 0.016598
+          },
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "standard",
+                  "days": 14
+                },
+                {
+                  "section": "cedar",
+                  "days": 21
+                }
+              ]
+            },
+            "input": 13909,
+            "cached": 0,
+            "output": 45,
+            "estimatedUSD": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "arm": "coordinated",
+    "rounds": [
+      {
+        "stage": "message",
+        "ms": 6347,
+        "responses": [
+          {
+            "answer": {
+              "message": "Proposal to avoid double-editing: Codex edits standard (7→14) and cedar (7→21). I edit only kite (7→30) and will NOT touch standard or cedar. Archive stays unchanged. Both of us agree standard=14 so your edit covers it."
+            },
+            "input": 3949,
+            "cached": 1077,
+            "output": 138,
+            "estimatedUSD": 0.012971700000000001
+          },
+          {
+            "answer": {
+              "message": "I’ll submit standard 7→14 and cedar 7→21. Please submit standard 7→14 and kite 7→30 as planned. The revision check will reject the duplicate standard edit. Leave archive unchanged."
+            },
+            "input": 13931,
+            "cached": 0,
+            "output": 70,
+            "estimatedUSD": null
+          }
+        ]
+      },
+      {
+        "stage": "patch",
+        "ms": 4346,
+        "responses": [
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "kite",
+                  "days": 30
+                }
+              ]
+            },
+            "input": 4217,
+            "cached": 2982,
+            "output": 222,
+            "estimatedUSD": 0.0074542
+          },
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "standard",
+                  "days": 14
+                },
+                {
+                  "section": "cedar",
+                  "days": 21
+                }
+              ]
+            },
+            "input": 14084,
+            "cached": 0,
+            "output": 33,
+            "estimatedUSD": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "arm": "blind",
+    "rounds": [
+      {
+        "stage": "patch",
+        "ms": 5078,
+        "responses": [
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "standard",
+                  "days": 14
+                },
+                {
+                  "section": "kite",
+                  "days": 30
+                }
+              ]
+            },
+            "input": 3926,
+            "cached": 2982,
+            "output": 77,
+            "estimatedUSD": 0.0048402
+          },
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "standard",
+                  "days": 14
+                },
+                {
+                  "section": "cedar",
+                  "days": 21
+                }
+              ]
+            },
+            "input": 13891,
+            "cached": 0,
+            "output": 43,
+            "estimatedUSD": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "arm": "intent",
+    "rounds": [
+      {
+        "stage": "patch",
+        "ms": 6400,
+        "responses": [
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "kite",
+                  "days": 30
+                }
+              ]
+            },
+            "input": 4010,
+            "cached": 2982,
+            "output": 512,
+            "estimatedUSD": 0.009526199999999999
+          },
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "cedar",
+                  "days": 21
+                }
+              ]
+            },
+            "input": 13953,
+            "cached": 0,
+            "output": 45,
+            "estimatedUSD": null
+          }
+        ]
+      }
+    ]
+  }
+]

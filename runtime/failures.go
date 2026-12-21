@@ -41,6 +41,10 @@ func (res *TaskResponse) refuse(err error) {
 // interrupted when the task ended first. unknown_change is one word for an
 // unknown Process or change, another project's or copy's change, a run that
 // failed and one a later turn replaced, so no refusal tells which exist.
+// handoffUnavailable refuses work chat and split requests, which give no
+// reason apart.
+var handoffUnavailable = handoffFailed("unsupported")
+
 func handoffFailed(reason string) error {
 	return driver.Fail("handoff_unavailable", reason)
 }

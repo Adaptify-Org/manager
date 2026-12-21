@@ -17,7 +17,7 @@ import (
 	"manager/internal/testenv"
 )
 
-// Verifies: F1.21, S1.21.1, F1.25.
+// Verifies: F1.21, S1.21.1, S1.21.6, F1.25.
 func TestDevelopment(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS")
@@ -92,6 +92,33 @@ func TestDevelopment(t *testing.T) {
 			t.Fatal("source changed")
 		}
 	}
+	t.Run("split clean tree", func(t *testing.T) {
+		ctx := t.Context()
+		parent := c.Bind(tmp, [32]byte{2})
+		path, err := next.Split(ctx, parent, func(start Change) ([]byte, error) {
+			child := parent.Review("clean-split")
+			cleanup, err := child.Stage(ctx, start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanup()
+			var session Session
+			defer session.Close()
+			run(&session, child, "cat hello; git diff --cached --exit-code", "exit=0\ninitial\n")
+			patch, err := child.Contribution(ctx, start)
+			if err != nil || len(patch) != 0 {
+				t.Fatal("unexpected changes", err)
+			}
+			run(&session, child, "echo private >.env", "exit=0\n")
+			if _, err := child.Contribution(ctx, start); err == nil {
+				t.Fatal("returned private file")
+			}
+			return nil, nil
+		})
+		if path != "" || err != nil {
+			t.Fatal(path, err)
+		}
+	})
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := next.develop(cancelled, c, "echo no"); err == nil {

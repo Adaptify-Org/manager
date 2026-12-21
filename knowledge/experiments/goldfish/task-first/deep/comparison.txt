@@ -1,0 +1,212 @@
+---- current checkout ----
+=== RUN   TestBoardReplay
+--- PASS: TestBoardReplay (0.00s)
+=== RUN   TestBoardClaim
+--- PASS: TestBoardClaim (0.00s)
+=== RUN   TestViewFocusSnapshot
+=== RUN   TestViewFocusSnapshot/board/focus
+=== RUN   TestViewFocusSnapshot/.
+--- PASS: TestViewFocusSnapshot (0.00s)
+    --- PASS: TestViewFocusSnapshot/board/focus (0.00s)
+    --- PASS: TestViewFocusSnapshot/. (0.00s)
+=== RUN   TestViewFocusInvalidScope
+--- PASS: TestViewFocusInvalidScope (0.00s)
+=== RUN   TestViewFocusEmptyArrays
+--- PASS: TestViewFocusEmptyArrays (0.00s)
+=== RUN   TestFocusedBoardResponse
+    focus_test.go:139: board JSON: 6089 bytes full, 813 focused
+--- PASS: TestFocusedBoardResponse (0.00s)
+=== RUN   TestGoalContinuity
+--- PASS: TestGoalContinuity (0.00s)
+=== RUN   TestGoalBoundaries
+--- PASS: TestGoalBoundaries (0.00s)
+=== RUN   TestNeedLifecycle
+--- PASS: TestNeedLifecycle (0.00s)
+=== RUN   TestNeedBounds
+--- PASS: TestNeedBounds (0.00s)
+=== RUN   TestReservationLifecycle
+--- PASS: TestReservationLifecycle (0.00s)
+=== RUN   TestReservationRejections
+--- PASS: TestReservationRejections (0.00s)
+=== RUN   TestReservationLostProcess
+--- PASS: TestReservationLostProcess (0.00s)
+PASS
+ok  	manager/internal/board	1.185s
+=== RUN   TestTwoGoalsSameQuestion
+    board_test.go:99: goals=2 open questions=1 same need ID=true; both linked=false; recipient offline=true
+--- PASS: TestTwoGoalsSameQuestion (0.29s)
+=== RUN   TestPairWhileBusy
+    board_test.go:191: busy → no debit; freed slot → one reply and one continuation; no implicit resolution
+--- PASS: TestPairWhileBusy (0.36s)
+=== RUN   TestStalePreview
+    board_test.go:205: replaced peer refused; no grant transferred
+--- PASS: TestStalePreview (0.07s)
+=== RUN   TestInterruptedBoardTurn
+=== RUN   TestInterruptedBoardTurn/before
+    board_test.go:355: witness effects=0; registry=exited/interrupted; open needs=1; re-admissions=0
+=== RUN   TestInterruptedBoardTurn/after
+    board_test.go:355: witness effects=1; registry=exited/interrupted; open needs=1; re-admissions=0
+=== RUN   TestInterruptedBoardTurn/paired
+    board_test.go:330: stale sender grant: passive=true committed=true; fresh review refused=true
+    board_test.go:355: witness effects=1; registry=exited/interrupted; open needs=1; re-admissions=0
+--- PASS: TestInterruptedBoardTurn (0.60s)
+    --- PASS: TestInterruptedBoardTurn/before (0.20s)
+    --- PASS: TestInterruptedBoardTurn/after (0.16s)
+    --- PASS: TestInterruptedBoardTurn/paired (0.24s)
+=== RUN   TestWhatPeerReceives
+=== RUN   TestWhatPeerReceives/detach
+    board_test.go:420: fresh peer: question="Can you verify this?" goal ID=false intent text=false other goal=false finding=false
+=== RUN   TestWhatPeerReceives/reboot
+    board_test.go:420: fresh peer: question="Can you verify this?" goal ID=false intent text=false other goal=false finding=false
+--- PASS: TestWhatPeerReceives (0.52s)
+    --- PASS: TestWhatPeerReceives/detach (0.26s)
+    --- PASS: TestWhatPeerReceives/reboot (0.25s)
+PASS
+ok  	manager/knowledge/experiments/goldfish/task-first/deep	3.106s
+---- goal ID (temporary overlay) ----
+=== RUN   TestBoardReplay
+--- PASS: TestBoardReplay (0.00s)
+=== RUN   TestBoardClaim
+--- PASS: TestBoardClaim (0.00s)
+=== RUN   TestViewFocusSnapshot
+=== RUN   TestViewFocusSnapshot/board/focus
+=== RUN   TestViewFocusSnapshot/.
+--- PASS: TestViewFocusSnapshot (0.00s)
+    --- PASS: TestViewFocusSnapshot/board/focus (0.00s)
+    --- PASS: TestViewFocusSnapshot/. (0.00s)
+=== RUN   TestViewFocusInvalidScope
+--- PASS: TestViewFocusInvalidScope (0.00s)
+=== RUN   TestViewFocusEmptyArrays
+--- PASS: TestViewFocusEmptyArrays (0.00s)
+=== RUN   TestFocusedBoardResponse
+    focus_test.go:139: board JSON: 6089 bytes full, 813 focused
+--- PASS: TestFocusedBoardResponse (0.00s)
+=== RUN   TestGoalContinuity
+--- PASS: TestGoalContinuity (0.00s)
+=== RUN   TestGoalBoundaries
+--- PASS: TestGoalBoundaries (0.00s)
+=== RUN   TestNeedLifecycle
+--- PASS: TestNeedLifecycle (0.00s)
+=== RUN   TestNeedBounds
+--- PASS: TestNeedBounds (0.00s)
+=== RUN   TestReservationLifecycle
+--- PASS: TestReservationLifecycle (0.00s)
+=== RUN   TestReservationRejections
+--- PASS: TestReservationRejections (0.00s)
+=== RUN   TestReservationLostProcess
+--- PASS: TestReservationLostProcess (0.00s)
+PASS
+ok  	manager/internal/board	1.198s
+=== RUN   TestTwoGoalsSameQuestion
+    board_test.go:99: goals=2 open questions=2 same need ID=false; both linked=true; recipient offline=true
+    board_test.go:135: answer followed original question despite another live goal; resolution left the other question open
+--- PASS: TestTwoGoalsSameQuestion (0.48s)
+=== RUN   TestPairWhileBusy
+    board_test.go:191: busy → no debit; freed slot → one reply and one continuation; no implicit resolution
+--- PASS: TestPairWhileBusy (0.40s)
+=== RUN   TestStalePreview
+    board_test.go:205: replaced peer refused; no grant transferred
+--- PASS: TestStalePreview (0.06s)
+=== RUN   TestInterruptedBoardTurn
+=== RUN   TestInterruptedBoardTurn/before
+    board_test.go:355: witness effects=0; registry=exited/interrupted; open needs=1; re-admissions=0
+=== RUN   TestInterruptedBoardTurn/after
+    board_test.go:355: witness effects=1; registry=exited/interrupted; open needs=1; re-admissions=0
+=== RUN   TestInterruptedBoardTurn/paired
+    board_test.go:330: stale sender grant: passive=true committed=true; fresh review refused=true
+    board_test.go:355: witness effects=1; registry=exited/interrupted; open needs=1; re-admissions=0
+--- PASS: TestInterruptedBoardTurn (0.60s)
+    --- PASS: TestInterruptedBoardTurn/before (0.17s)
+    --- PASS: TestInterruptedBoardTurn/after (0.17s)
+    --- PASS: TestInterruptedBoardTurn/paired (0.25s)
+=== RUN   TestWhatPeerReceives
+=== RUN   TestWhatPeerReceives/detach
+    board_test.go:420: fresh peer: question="Can you verify this?" goal ID=true intent text=false other goal=false finding=false
+=== RUN   TestWhatPeerReceives/reboot
+    board_test.go:420: fresh peer: question="Can you verify this?" goal ID=true intent text=false other goal=false finding=false
+--- PASS: TestWhatPeerReceives (0.57s)
+    --- PASS: TestWhatPeerReceives/detach (0.29s)
+    --- PASS: TestWhatPeerReceives/reboot (0.28s)
+PASS
+ok  	manager/knowledge/experiments/goldfish/task-first/deep	3.374s
+---- goal ID and selected intent (temporary overlay) ----
+=== RUN   TestBoardReplay
+--- PASS: TestBoardReplay (0.00s)
+=== RUN   TestBoardClaim
+--- PASS: TestBoardClaim (0.00s)
+=== RUN   TestViewFocusSnapshot
+=== RUN   TestViewFocusSnapshot/board/focus
+=== RUN   TestViewFocusSnapshot/.
+--- PASS: TestViewFocusSnapshot (0.00s)
+    --- PASS: TestViewFocusSnapshot/board/focus (0.00s)
+    --- PASS: TestViewFocusSnapshot/. (0.00s)
+=== RUN   TestViewFocusInvalidScope
+--- PASS: TestViewFocusInvalidScope (0.00s)
+=== RUN   TestViewFocusEmptyArrays
+--- PASS: TestViewFocusEmptyArrays (0.00s)
+=== RUN   TestFocusedBoardResponse
+    focus_test.go:139: board JSON: 6089 bytes full, 813 focused
+--- PASS: TestFocusedBoardResponse (0.00s)
+=== RUN   TestGoalContinuity
+--- PASS: TestGoalContinuity (0.00s)
+=== RUN   TestGoalBoundaries
+--- PASS: TestGoalBoundaries (0.00s)
+=== RUN   TestNeedLifecycle
+--- PASS: TestNeedLifecycle (0.00s)
+=== RUN   TestNeedBounds
+--- PASS: TestNeedBounds (0.00s)
+=== RUN   TestReservationLifecycle
+--- PASS: TestReservationLifecycle (0.00s)
+=== RUN   TestReservationRejections
+--- PASS: TestReservationRejections (0.00s)
+=== RUN   TestReservationLostProcess
+--- PASS: TestReservationLostProcess (0.00s)
+PASS
+ok  	manager/internal/board	1.088s
+=== RUN   TestTwoGoalsSameQuestion
+    board_test.go:99: goals=2 open questions=2 same need ID=false; both linked=true; recipient offline=true
+    board_test.go:135: answer followed original question despite another live goal; resolution left the other question open
+--- PASS: TestTwoGoalsSameQuestion (0.50s)
+=== RUN   TestPairWhileBusy
+    board_test.go:191: busy → no debit; freed slot → one reply and one continuation; no implicit resolution
+--- PASS: TestPairWhileBusy (0.38s)
+=== RUN   TestStalePreview
+    board_test.go:205: replaced peer refused; no grant transferred
+--- PASS: TestStalePreview (0.06s)
+=== RUN   TestInterruptedBoardTurn
+=== RUN   TestInterruptedBoardTurn/before
+    board_test.go:355: witness effects=0; registry=exited/interrupted; open needs=1; re-admissions=0
+=== RUN   TestInterruptedBoardTurn/after
+    board_test.go:355: witness effects=1; registry=exited/interrupted; open needs=1; re-admissions=0
+=== RUN   TestInterruptedBoardTurn/paired
+    board_test.go:330: stale sender grant: passive=true committed=true; fresh review refused=true
+    board_test.go:355: witness effects=1; registry=exited/interrupted; open needs=1; re-admissions=0
+--- PASS: TestInterruptedBoardTurn (0.57s)
+    --- PASS: TestInterruptedBoardTurn/before (0.17s)
+    --- PASS: TestInterruptedBoardTurn/after (0.17s)
+    --- PASS: TestInterruptedBoardTurn/paired (0.23s)
+=== RUN   TestWhatPeerReceives
+=== RUN   TestWhatPeerReceives/detach
+    board_test.go:420: fresh peer: question="Can you verify this?" goal ID=true intent text=true other goal=false finding=false
+=== RUN   TestWhatPeerReceives/reboot
+    board_test.go:420: fresh peer: question="Can you verify this?" goal ID=true intent text=true other goal=false finding=false
+--- PASS: TestWhatPeerReceives (0.56s)
+    --- PASS: TestWhatPeerReceives/detach (0.27s)
+    --- PASS: TestWhatPeerReceives/reboot (0.29s)
+PASS
+ok  	manager/knowledge/experiments/goldfish/task-first/deep	3.343s
+---- paired recovery only (temporary overlay) ----
+=== RUN   TestInterruptedBoardTurn
+=== RUN   TestInterruptedBoardTurn/before
+    board_test.go:355: witness effects=0; registry=exited/interrupted; open needs=1; re-admissions=0
+=== RUN   TestInterruptedBoardTurn/after
+    board_test.go:355: witness effects=1; registry=exited/interrupted; open needs=1; re-admissions=0
+=== RUN   TestInterruptedBoardTurn/paired
+    board_test.go:330: stale sender grant: passive=false committed=false; fresh review refused=false
+    board_test.go:355: witness effects=1; registry=exited/interrupted; open needs=1; re-admissions=0
+--- PASS: TestInterruptedBoardTurn (0.58s)
+    --- PASS: TestInterruptedBoardTurn/before (0.18s)
+    --- PASS: TestInterruptedBoardTurn/after (0.17s)
+    --- PASS: TestInterruptedBoardTurn/paired (0.23s)
+PASS
+ok  	manager/knowledge/experiments/goldfish/task-first/deep	1.847s

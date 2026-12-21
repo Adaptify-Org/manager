@@ -1,0 +1,33 @@
+# Dedicated Linux job in a fresh container. Parent owns the exact direct child.
+# Retain a bounded visible log by construction (the driver writes one line).
+driver='''import os,sys,time,signal,pathlib
+root=pathlib.Path('.')
+with open('starts','a') as f:f.write('once\\n')
+mode=sys.stdin.readline().strip()
+if os.fork()==0:
+ time.sleep(20);os._exit(0)
+print('Sampling: 100%',flush=True)
+time.sleep(0.6)
+if mode=='slow':time.sleep(30)
+if mode=='kill':os.kill(os.getpid(),signal.SIGKILL)
+if mode in ('ok','late'):(root/'summary.csv').write_text('record,total\\nA,83\\n')
+sys.exit({'ok':0,'late':17,'error':17}[mode])
+'''
+# No model-provided commands here. Report only the return of the child we own.
+supervisor='''import json,sys,os,time,subprocess as sp,signal
+mode=sys.stdin.readline().strip()
+with open('run.log','wb') as log:
+ p=sp.Popen(['python3','sampling_job.py'],stdin=sp.PIPE,stdout=log,stderr=log,start_new_session=True)
+ p.stdin.write((mode+'\\n').encode());p.stdin.close();open('driver.pid','w').write(str(p.pid)+'\\n')
+ try:
+  status=p.wait(timeout=3)
+  outcome=('exit='+str(status)) if status>=0 else ('signal='+str(-status))
+ except sp.TimeoutExpired:
+  os.killpg(p.pid,signal.SIGKILL);p.wait();outcome='timeout=3s'
+ print(outcome,flush=True)
+'''
+# Equivalent 3s wall clock cap, ordinary GNU/BusyBox timeout runs the immediate child.
+# Parent shell writes PID before exec so PID refers to the driver, not the waiter.
+launcher='''read -r mode
+( printf '%s\\n' "$mode" | timeout -s KILL 3 /bin/bash -c 'echo $$ > driver.pid; exec python3 sampling_job.py' >run.log 2>&1%s ) </dev/null >/dev/null 2>&1 &
+'''

@@ -1,0 +1,39 @@
+package direct
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+// Read saved observations strictly as inert text. Never parse or run commands.
+func TestPreviewSavedObservations(t *testing.T) {
+	path := os.Getenv("LAB_OBSERVATIONS")
+	if path == "" {
+		t.Skip()
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	if err = json.Unmarshal(data, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) == 0 {
+		t.Fatal("empty replay")
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	s := new(previewLogs)
+	defer s.close()
+	largest := 0
+	for i, raw := range rows {
+		largest = max(largest, len(raw))
+		var w compactOutput
+		w.Write([]byte(raw))
+		if w.preview() != raw || s.preview(&w) != raw || s.root != nil {
+			t.Fatalf("observation %d changed or saved", i)
+		}
+	}
+	t.Logf("%d unchanged; max %d bytes; no files created", len(rows), largest)
+}

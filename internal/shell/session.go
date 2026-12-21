@@ -57,8 +57,11 @@ func (c Config) Equal(o Config) bool {
 	return same && reflect.DeepEqual(c, o)
 }
 
-// Valid requires a local Unix socket and an immutable image ID.
+// Valid requires Docker unless a development-only shell is bound to a checkout.
 func (c Config) Valid() bool {
+	if c.Executable == "" && c.Socket == "" && c.Image == "" {
+		return c.Persist && c.Terminal == (Terminal{}) && c.Checkout.Valid() && filepath.IsAbs(c.store)
+	}
 	if c.Terminal != (Terminal{}) && (!c.Terminal.Valid() || !c.Checkout.Equal(Checkout{}) || c.review) {
 		return false
 	}

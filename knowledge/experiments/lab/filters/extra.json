@@ -1,0 +1,10 @@
+{
+  "pytest_green": ["pytest -v", 0, "pytest", ["44 passed"]],
+  "pytest_failures": ["pytest", 1, "pytest", ["test_login_rejects_bad_token", "assert 200 == 401", "test_views.py:31", "test_profile_page", "KeyError: 'email'", "test_views.py:88", "DeprecationWarning"]],
+  "cargo_green": ["cargo test", 0, "cargo/test", ["6 passed", "unused variable", "lib.rs:27:24"]],
+  "cargo_failures": ["cargo test", 101, "cargo/test", ["tests::compares_wrong", "lib.rs:23:9", "left: 3", "right: 4", "tests::multiplies_wrong", "lib.rs:15:29", "left: 6", "right: 7"]],
+  "vitest_failures": ["vitest run", 1, "npm/test-vitest", ["math.test.js:6:58", "expected 3 to be 4", "math.test.js:7:56", "expected 3 to deeply equal"]],
+  "tsc_pretty_errors": ["tsc --pretty", 2, "tsc", ["TS2322", "TS2339", "fullName", "bad.ts:2:32", "bad.ts:3:48", "bad.ts:4:7"]],
+  "npm_install": ["npm install", 0, null, ["har-validator@5.1.5", "request@2.88.2", "added 47 packages", "2 critical"]],
+  "pip_install": ["pip install requests", 0, null, ["requests-2.34.2", "certifi-2026.6.17", "urllib3-2.7.0"]]
+}

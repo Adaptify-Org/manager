@@ -108,7 +108,7 @@ export GIT_INDEX_FILE="$tmp/index" GIT_OBJECT_DIRECTORY="$tmp/objects"
 export GIT_ALTERNATE_OBJECT_DIRECTORIES="$PWD/.git/objects" GIT_NO_REPLACE_OBJECTS=1
 mkdir "$GIT_OBJECT_DIRECTORY"
 g() { /usr/bin/git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.fileMode=true "$@"; }
-base=$(g rev-parse --verify 'FETCH_HEAD^{commit}')
+base=${start:-$(g rev-parse --verify 'FETCH_HEAD^{commit}')}
 g read-tree "$base"
 g add -A -- . 2>/dev/null
 for name in .env '.env.*' '*.pem' '*.key' id_rsa id_ed25519 .npmrc MEMORY.md; do
@@ -130,14 +130,22 @@ func (c Config) Capture(ctx context.Context) (Change, error) {
 		return Change{}, unavailable
 	}
 	defer s.Close()
-	data, err := c.transfer(ctx, exportScript)
+	return c.export(ctx, "")
+}
+
+// export captures the change from start, or from the recorded base.
+func (c Config) export(ctx context.Context, start string) (Change, error) {
+	if start != "" && !gitObject.MatchString(start) {
+		return Change{}, unavailable
+	}
+	data, err := c.transfer(ctx, "start="+start+"\n"+exportScript)
 	base, rest, ok := bytes.Cut(data, []byte("\n"))
 	tree, patch, end := bytes.Cut(rest, []byte("\n"))
 	if err != nil || !ok || !end || !gitObject.Match(base) || !gitObject.Match(tree) {
 		return Change{}, unavailable
 	}
 	if len(patch) == 0 {
-		return Change{ID: "none"}, nil
+		return Change{ID: "none", base: string(base), tree: string(tree)}, nil
 	}
 	sum := sha256.New()
 	fmt.Fprintf(sum, "%s\n%s\n%s\n", c.Binding(), base, tree)
@@ -231,7 +239,7 @@ func (c Config) base(ctx context.Context) (string, bool) {
 // Satisfies: S1.21.1.
 func (c Config) Stage(ctx context.Context, change Change) (func(), error) {
 	root := c.store + ".dev"
-	if !c.review || !c.Checkout.Valid() || !filepath.IsAbs(root) || len(change.patch) == 0 ||
+	if !c.review || !c.Checkout.Valid() || !filepath.IsAbs(root) || !gitObject.MatchString(change.tree) ||
 		!gitObject.MatchString(change.base) || project.CheckHome(filepath.Dir(root)) != nil {
 		return nil, unavailable
 	}
@@ -254,7 +262,7 @@ func (c Config) Stage(ctx context.Context, change Change) (func(), error) {
 		return nil, unavailable
 	}
 	out, err := c.transfer(ctx, `set -eu
-/usr/bin/git apply --index --binary --whitespace=nowarn ../handoff.patch
+if test -s ../handoff.patch; then /usr/bin/git apply --index --binary --whitespace=nowarn ../handoff.patch; fi
 /usr/bin/git write-tree
 `)
 	if err != nil || string(out) != change.tree+"\n" || os.Remove(file) != nil {
@@ -262,4 +270,13 @@ func (c Config) Stage(ctx context.Context, change Change) (func(), error) {
 		return nil, unavailable
 	}
 	return cleanup, nil
+}
+
+// Preview returns a bounded copy of the exact patch for local operator
+// review. Never silently truncate a patch that could later be exported.
+func (c Change) Preview() ([]byte, error) {
+	if len(c.patch) > 1<<20 {
+		return nil, errors.New("diff exceeds 1 MiB")
+	}
+	return bytes.Clone(c.patch), nil
 }

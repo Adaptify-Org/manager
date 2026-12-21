@@ -1,0 +1,60 @@
+package direct
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+)
+
+// Fixture: one session, one trusted, workspace-scoped citation. Never infer
+// authority from text. No I/O, no execution, no persistent change to evidence.
+type failureLead struct {
+	citation  string
+	available func() bool
+	sent      bool
+}
+
+var retryFail = regexp.MustCompile(`(?m)^--- FAIL: TestInboxRetryWindow \([0-9.]+s\)$`)
+var inboxFail = regexp.MustCompile(`(?m)^FAIL\nFAIL[\t ]+manager/internal/inbox[\t ]+[0-9.]+s\nFAIL$`)
+
+func retryDiagnostic(body string) bool {
+	if head, footer := retryFail.FindStringIndex(body), inboxFail.FindStringIndex(body); head != nil && footer != nil && head[1] < footer[0] {
+		// Plain Go output does not tag each test with a package. Reject
+		// multiple package summaries rather than pairing unrelated lines.
+		summaries := 0
+		for line := range strings.Lines(body) {
+			fields := strings.Fields(line)
+			if len(fields) > 1 && (fields[0] == "ok" || fields[0] == "FAIL" || fields[0] == "?") {
+				summaries++
+			}
+		}
+		return summaries == 1
+	}
+	test, pkg := false, false
+	for line := range strings.Lines(body) {
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var event struct{ Action, Package, Test string }
+		if json.Unmarshal([]byte(line), &event) != nil || event.Package != "manager/internal/inbox" || event.Action != "fail" {
+			continue
+		}
+		if event.Test == "TestInboxRetryWindow" {
+			test = true
+		}
+		if event.Test == "" {
+			pkg = true
+		}
+	}
+	return test && pkg
+}
+
+func (f *failureLead) render(raw string) string {
+	if f == nil || f.sent || f.citation == "" || len(f.citation) > 320 || len(raw)+len(f.citation) > 64<<10 ||
+		(!strings.HasPrefix(raw, "exit=1\n") && !strings.HasPrefix(raw, "exit=0\n")) || strings.Contains(raw, "[output truncated]") ||
+		!retryDiagnostic(raw[7:]) || f.available == nil || !f.available() {
+		return raw
+	}
+	f.sent = true
+	return raw + f.citation
+}

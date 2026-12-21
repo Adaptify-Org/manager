@@ -1,0 +1,32 @@
+package direct
+
+import (
+	"fmt"
+	"unicode/utf8"
+)
+
+// Candidate only: two disjoint UTF-8 windows, within the original middle budget.
+func splitMiddle(raw []byte, start, end, first, last int) string {
+	const span = previewMiddle / 2
+	middle := raw[start:end]
+	window := func(offset int) (int, int) {
+		lo := max(0, min(offset-span/2, len(middle)-span))
+		hi := lo + span
+		for !utf8.RuneStart(middle[lo]) {
+			lo++
+		}
+		for hi < len(middle) && !utf8.RuneStart(middle[hi]) {
+			hi--
+		}
+		return start + lo, start + hi
+	}
+	a, b := window(first)
+	c, d := window(last)
+	gap := func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		return fmt.Sprintf("\n[output truncated] %d bytes omitted\n", n)
+	}
+	return string(raw[:start]) + gap(a-start) + string(raw[a:b]) + gap(c-b) + string(raw[c:d]) + gap(end-d) + string(raw[end:])
+}

@@ -1,0 +1,2 @@
+seed initially acknowledged=false: retry duplicate=true; pending after retry=1
+seed initially acknowledged=true: retry duplicate=false; pending after retry=1

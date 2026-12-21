@@ -34,23 +34,26 @@ import (
 // account's values. The field order and names are part of the
 // saved-workspace key, which leaves out the accounts and the model.
 type connection struct {
-	Terminals    map[string]terminalProfile `yaml:"terminals,omitempty" json:",omitempty"`
-	Accounts     []string                   `yaml:"accounts,omitempty" json:",omitempty"`
-	Development  map[string]shell.Checkout  `yaml:"development" json:",omitempty"`
-	Shell        *shell.Config              `yaml:"shell" json:",omitempty"`
-	Volumes      map[string]volume.Storage  `yaml:"volumes"`
-	Name         string                     `yaml:"-"`
-	Networks     []string                   `yaml:"networks"`
-	MCP          map[string][]string        `yaml:"mcp"`
-	Driver       string                     `yaml:"-"`
-	Actor        string                     `yaml:"actor"`
-	Identity     string                     `yaml:"identity"`
-	Role         string                     `yaml:"role"`
-	Executable   string                     `yaml:"-"`
-	ConfigDir    string                     `yaml:"-"`
-	Model        string                     `yaml:"-"`
-	Socket       string                     `yaml:"socket"`
-	AnswerReader string                     `yaml:"answer_reader"`
+	Terminals map[string]terminalProfile `yaml:"terminals,omitempty" json:",omitempty"`
+	Accounts  []string                   `yaml:"accounts,omitempty" json:",omitempty"`
+	// Models lists further models an operator may pick for one turn. Each
+	// still needs an approved account of its provider.
+	Models       []string                  `yaml:"models,omitempty" json:",omitempty"`
+	Development  map[string]shell.Checkout `yaml:"development" json:",omitempty"`
+	Shell        *shell.Config             `yaml:"shell" json:",omitempty"`
+	Volumes      map[string]volume.Storage `yaml:"volumes"`
+	Name         string                    `yaml:"-"`
+	Networks     []string                  `yaml:"networks"`
+	MCP          map[string][]string       `yaml:"mcp"`
+	Driver       string                    `yaml:"-"`
+	Actor        string                    `yaml:"actor"`
+	Identity     string                    `yaml:"identity"`
+	Role         string                    `yaml:"role"`
+	Executable   string                    `yaml:"-"`
+	ConfigDir    string                    `yaml:"-"`
+	Model        string                    `yaml:"-"`
+	Socket       string                    `yaml:"socket"`
+	AnswerReader string                    `yaml:"answer_reader"`
 	// HostShell grants a shell on the operator's own computer, as the
 	// operator, in the folder of a foreground session. Absent, it leaves
 	// the encoded form, and so every key made from it, as it was.
@@ -103,6 +106,12 @@ func (c *connection) resolve(file connectionsFile) error {
 			return fail("connection_invalid", "provider")
 		}
 		c.logins[name] = login
+	}
+	// A listed model is only a choice an approved account can serve.
+	for i, model := range c.Models {
+		if _, err := c.serve(model, ""); err != nil || !agent.ValidModel(model) || slices.Contains(c.Models[:i], model) {
+			return fail("connection_invalid", "models")
+		}
 	}
 	return nil
 }
@@ -366,7 +375,7 @@ func Check(ctx context.Context, home, name string, a agent.Actor) error {
 // Satisfies: F2.14.
 func Probe(ctx context.Context, home, name string, a agent.Actor, account string) (string, error) {
 	switch a.Agent.Driver {
-	case "mcp":
+	case "mcp", "harness":
 		return "", errors.New("client_required")
 	case "echo":
 		return "", nil
@@ -395,7 +404,7 @@ func Probe(ctx context.Context, home, name string, a agent.Actor, account string
 // busy machine can delay a healthy engine by seconds, and the bound only
 // ends one that hangs.
 func (c connection) ready(ctx context.Context) error {
-	if c.Driver == "docker-agent" || c.Driver == "claude" {
+	if c.Driver == "docker-agent" || c.Driver == "claude" || c.native() {
 		check, cancel := context.WithTimeout(ctx, LocalWait)
 		defer cancel()
 		err := c.probeEngine(check)
@@ -410,6 +419,10 @@ func (c connection) ready(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (c connection) native() bool {
+	return c.Driver == "claude-code" || c.Driver == "codex-cli"
 }
 
 func (c connection) validate() error {
@@ -428,13 +441,23 @@ func (c connection) validate() error {
 		}
 	}
 	for project, checkout := range c.Development {
+		if checkout.ReviewPeer != "" && (!c.native() || checkout.ReviewPeer == c.Actor || !volume.ValidName(checkout.ReviewPeer)) {
+			return errors.New("connection_invalid")
+		}
 		if !volume.ValidName(project) || c.Shell == nil || !c.Shell.Persist || !checkout.Valid() {
 			return fail("connection_invalid", "development")
 		}
 	}
 	// Manager's own tool server runs the shell, sandbox and approvals for
 	// either model engine, which reaches them only as Manager tools.
-	if c.Shell != nil && (c.Driver != "docker-agent" && c.Driver != "claude" || !c.Shell.Valid()) {
+	if c.native() {
+		// No Docker fallback, live terminal or networked shell on a native profile.
+		granted := slices.Contains(c.MCP["manager"], "shell")
+		if granted != (c.Shell != nil) || len(c.Terminals) != 0 ||
+			granted && (!c.Shell.Equal(shell.Config{Persist: true}) || len(c.Development) == 0) {
+			return fail("connection_invalid", "shell")
+		}
+	} else if c.Shell != nil && (c.Driver != "docker-agent" && c.Driver != "claude" || !c.Shell.Valid()) {
 		return fail("connection_invalid", "shell")
 	}
 	for name, storage := range c.Volumes {
@@ -458,9 +481,11 @@ func (c connection) validate() error {
 // runs on. Which models an account serves follows its provider.
 func (c connection) validLogin() error {
 	switch c.Driver {
-	case "docker-agent":
-		if _, err := c.envFile(); err != nil {
-			return err
+	case "docker-agent", "claude-code", "codex-cli":
+		if c.Driver == "docker-agent" {
+			if _, err := c.envFile(); err != nil {
+				return err
+			}
 		}
 		info, err := os.Stat(c.ConfigDir)
 		if !executable(c.Executable) || !filepath.IsAbs(c.ConfigDir) || err != nil || !info.IsDir() || c.Socket != "" || c.AnswerReader != "" {
@@ -543,6 +568,17 @@ func Shell(home, name, project, workspaceScope string, a agent.Actor) (shell.Con
 	}
 	if workspaceScope != "" && project != "" {
 		config.Checkout = profile.Development[project]
+	}
+	if profile.native() {
+		// Inspection may query the lifetime without selecting a project. That
+		// config cannot run: Valid requires a scoped checkout and bound store.
+		if project == "" && workspaceScope == "" {
+			return config, true
+		}
+		config.TerminalKey = profile.binding()
+		if config.Checkout.Root == "" || config.TerminalKey == "" {
+			return shell.Config{}, false
+		}
 	}
 	if config.Persist {
 		key, err := profile.workspaceKey(project, workspaceScope, config.Terminal)

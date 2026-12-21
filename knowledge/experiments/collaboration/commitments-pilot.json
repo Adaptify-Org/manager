@@ -1,0 +1,154 @@
+{
+  "planning": {
+    "stage": "claim",
+    "ms": 5545,
+    "order": [
+      0,
+      1
+    ],
+    "responses": [
+      {
+        "answer": {
+          "claims": [
+            "standard",
+            "kite"
+          ]
+        },
+        "input": 3826,
+        "cached": 0,
+        "output": 59,
+        "estimatedUSD": 0.01589
+      },
+      {
+        "answer": {
+          "claims": [
+            "standard",
+            "cedar"
+          ]
+        },
+        "input": 13850,
+        "cached": 0,
+        "output": 19,
+        "estimatedUSD": null
+      }
+    ]
+  },
+  "cases": [
+    {
+      "order": [
+        0,
+        1
+      ],
+      "owners": {
+        "standard": "Claude",
+        "kite": "Claude",
+        "cedar": "Codex"
+      },
+      "submit": {
+        "stage": "submit",
+        "ms": 6361,
+        "order": [
+          0,
+          1
+        ],
+        "responses": [
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "standard",
+                  "days": 14,
+                  "evidence": "standard is now 14 days"
+                },
+                {
+                  "section": "kite",
+                  "days": 30,
+                  "evidence": "Kite is now 30 days"
+                }
+              ],
+              "release": []
+            },
+            "input": 4037,
+            "cached": 0,
+            "output": 132,
+            "estimatedUSD": 0.017464
+          },
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "cedar",
+                  "days": 21,
+                  "evidence": "Cedar is now 21 days."
+                }
+              ],
+              "release": []
+            },
+            "input": 13948,
+            "cached": 0,
+            "output": 40,
+            "estimatedUSD": null
+          }
+        ]
+      }
+    },
+    {
+      "order": [
+        1,
+        0
+      ],
+      "owners": {
+        "standard": "Codex",
+        "cedar": "Codex",
+        "kite": "Claude"
+      },
+      "submit": {
+        "stage": "submit",
+        "ms": 4871,
+        "order": [
+          0,
+          1
+        ],
+        "responses": [
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "kite",
+                  "days": 30,
+                  "evidence": "Kite is now 30 days"
+                }
+              ],
+              "release": []
+            },
+            "input": 4037,
+            "cached": 1235,
+            "output": 263,
+            "estimatedUSD": 0.0139575
+          },
+          {
+            "answer": {
+              "edits": [
+                {
+                  "section": "standard",
+                  "days": 14,
+                  "evidence": "standard is now 14 days"
+                },
+                {
+                  "section": "cedar",
+                  "days": 21,
+                  "evidence": "Cedar is now 21 days"
+                }
+              ],
+              "release": []
+            },
+            "input": 13949,
+            "cached": 0,
+            "output": 57,
+            "estimatedUSD": null
+          }
+        ]
+      }
+    }
+  ]
+}

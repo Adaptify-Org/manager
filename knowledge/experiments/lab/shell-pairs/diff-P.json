@@ -1,0 +1,20 @@
+{
+  "case": "diff",
+  "arm": "P",
+  "initialBytes": 17638,
+  "taskHash": "945d7b590490660432a31ab946ed02b369a557e13c2ec87609d7a91d1ec865a2",
+  "prepS": 0.296,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "estimate": 0.0769968,
+  "input": 9714,
+  "output": 169,
+  "turns": 1,
+  "rc": 0,
+  "subtype": "success",
+  "answer": "In the diff, **item303** is the only routing.csv row whose delay changed: it went from **4** to **913** (`east,4` became `west,913`). Every other row only had its region changed from east to west.\n\nIn limits.txt, **retry_budget** went from **28** to **41**.\n\nI read this from the diff you gave me and didn't run anything else. I made no edits.",
+  "elapsed": 3.368,
+  "calls": [],
+  "check": true
+}

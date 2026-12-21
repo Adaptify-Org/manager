@@ -1,0 +1,299 @@
+{
+  "candidate_sha256": "e732ffecb355fdf869108b5a4cdfa0621e18a112a21e744335f1d396e9a7a9d1",
+  "freehand_0.1.5": {
+    "simple": {
+      "expected_file": true,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user",
+          "assistant",
+          "user",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2,
+        5
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": true
+    },
+    "mixed": {
+      "expected_file": true,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    },
+    "parallel": {
+      "expected_file": true,
+      "second_file": true,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "tool",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    },
+    "ui": {
+      "expected_file": true,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ],
+        [
+          "system",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2,
+        0
+      ],
+      "project_marker_in_first_request": true,
+      "tool_result_in_resume": null
+    }
+  },
+  "manager_classic_6b5605d9530504": {
+    "simple": {
+      "expected_file": true,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        [
+          "user",
+          "assistant",
+          "tool",
+          "assistant",
+          "system",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        0,
+        0
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": true
+    },
+    "mixed": {
+      "expected_file": true,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ]
+      ],
+      "stable_message_prefix": [
+        0
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    },
+    "parallel": {
+      "expected_file": false,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    },
+    "ui": {
+      "expected_file": true,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ]
+      ],
+      "stable_message_prefix": [
+        0
+      ],
+      "project_marker_in_first_request": false,
+      "tool_result_in_resume": null
+    }
+  },
+  "manager_gohand": {
+    "simple": {
+      "expected_file": true,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user",
+          "assistant",
+          "user",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2,
+        5
+      ],
+      "project_marker_in_first_request": true,
+      "tool_result_in_resume": true
+    },
+    "mixed": {
+      "expected_file": true,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2
+      ],
+      "project_marker_in_first_request": true,
+      "tool_result_in_resume": null
+    },
+    "parallel": {
+      "expected_file": true,
+      "second_file": true,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "tool",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2
+      ],
+      "project_marker_in_first_request": true,
+      "tool_result_in_resume": null
+    },
+    "ui": {
+      "expected_file": true,
+      "second_file": false,
+      "roles": [
+        [
+          "system",
+          "user"
+        ],
+        [
+          "system",
+          "user",
+          "assistant",
+          "tool",
+          "user"
+        ]
+      ],
+      "stable_message_prefix": [
+        2
+      ],
+      "project_marker_in_first_request": true,
+      "tool_result_in_resume": null
+    }
+  }
+}

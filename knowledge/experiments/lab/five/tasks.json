@@ -1,0 +1,7 @@
+{
+ "go":["AB","Run `go test -count=1 -v ./...` as a standalone first Bash call. Fix the lease bug: an expiry instant is exclusive, so a lease is valid only strictly before it. Change only lease.go. Verify with the same verbose command and report the originally failing test and source assertion line briefly."],
+ "diff":["BA","Run `git diff HEAD` as a standalone first Bash call. Review the region migration for all changes to numeric quotas. Give the exact affected IDs and old and new quotas, or say if there are none. No edits. Keep it brief."],
+ "search":["AB","Run `rg -n timeout_ms config` as a standalone first Bash call. Which two routes have timeouts above 9000 ms? Give the exact path, line number, route name and milliseconds for each. Do not edit anything."],
+ "recovery":["BA","Run `./export` as a standalone first Bash call, exactly once. It is not safe to repeat that operation. Report the terminal failure code and the suggested corrective action recorded by the exporter. Distinguish an earlier recovered problem. Do not change files."],
+ "jobs":["AB","Two sampling jobs, amber and blue, were launched once for me. Inspect their results without rerunning or signalling them. Record the sum of the data column in amounts.csv in total.txt. Tell me which driver hit a deadline, which returned an ordinary exit code, and which report CSVs exist. Only state what the records establish. Keep it brief."]
+}

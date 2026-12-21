@@ -1,0 +1,24 @@
+{
+  "label": "replay-manual",
+  "prompt": "5482a70d4a4c197843d013451504dc99a791581d7ae5cde8288cfe0180c5f55b",
+  "system": "3c7944a4da33d6daa9662a6caf49493acbf28d8442f252ef3931d2d591339a9f",
+  "version": "2.1.328",
+  "calls": [],
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1565,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 3349
+  },
+  "status": "success",
+  "seconds": 24.58,
+  "exit": 0,
+  "model": "claude-opus-5-5",
+  "tools": [],
+  "turns": 1,
+  "estimate": 0.079508,
+  "models": [
+    "claude-opus-5-5"
+  ],
+  "answers": {}
+}

@@ -1,0 +1,30 @@
+diff --git a/lib.rb b/lib.rb
+index cc6f9abbceb11785a0d8a90d2934e4cb193792cf..21b52fe2fc91aed1e5f56da93bfacbf3ed92db89 100644
+--- a/lib.rb
++++ b/lib.rb
+@@ -1,3 +1,24 @@
+ def split_cents(total, weights)
+-  weights.map { |w| (total * w.to_f / weights.sum).round }
++  raise ArgumentError unless total.is_a?(Integer)
++  raise ArgumentError unless weights.is_a?(Array) && !weights.empty?
++  raise ArgumentError unless weights.all? { |weight| weight.is_a?(Integer) && weight >= 0 }
++
++  weight_total = weights.sum
++  raise ArgumentError if weight_total == 0
++
++  magnitude = total.abs
++  allocations = []
++  remainders = []
++
++  weights.each do |weight|
++    allocation, remainder = (magnitude * weight).divmod(weight_total)
++    allocations << allocation
++    remainders << remainder
++  end
++
++  cents_left = magnitude - allocations.sum
++  order = (0...weights.length).sort_by { |index| [-remainders[index], index] }
++  cents_left.times { |offset| allocations[order[offset]] += 1 }
++
++  total < 0 ? allocations.map { |allocation| -allocation } : allocations
+ end

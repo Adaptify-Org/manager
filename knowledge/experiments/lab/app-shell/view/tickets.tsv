@@ -1,0 +1,25 @@
+ticket_id	status	subject	customer_id	customer_name	plan	messages	first_message_at	last_message_at	last_public_author	last_public_body
+T101	open	Address update	C01	Amber Labs	Pro	4	2026-11-01T00:00:00Z	2026-11-01T00:15:00Z	customer	Any update?
+T102	pending	Delayed shipment	C02	Nori	Basic	4	2026-11-01T13:00:00Z	2026-11-01T13:15:00Z	agent	Please confirm your details.
+T103	closed	Receipt copy	C03	Cedar Ltd	Pro	4	2026-11-02T02:00:00Z	2026-11-02T02:15:00Z	customer	Any update?
+T104	open	Address update	C04	North Wind	Pro	4	2026-11-01T10:00:00Z	2026-11-01T10:15:00Z	customer	Any update?
+T105	closed	Delayed shipment	C05	Moss	Pro	4	2026-11-01T23:00:00Z	2026-11-01T23:15:00Z	agent	Please confirm your details.
+T106	open	Receipt copy	C06	Wren	Basic	4	2026-11-01T07:00:00Z	2026-11-01T07:15:00Z	customer	Any update?
+T107	pending	Address update	C07	Maple	Pro	4	2026-11-01T20:00:00Z	2026-11-01T20:15:00Z	customer	Any update?
+T108	closed	Delayed shipment	C08	Sun Bird	Pro	4	2026-11-01T04:00:00Z	2026-11-01T04:15:00Z	agent	Please confirm your details.
+T109	open	Receipt copy	C01	Amber Labs	Pro	4	2026-11-01T17:00:00Z	2026-11-01T17:15:00Z	customer	Any update?
+T110	closed	Address update	C02	Nori	Basic	4	2026-11-01T01:00:00Z	2026-11-01T01:15:00Z	customer	Any update?
+T111	open	Delayed shipment	C03	Cedar Ltd	Pro	4	2026-11-01T14:00:00Z	2026-11-01T14:15:00Z	agent	Please confirm your details.
+T112	pending	Receipt copy	C04	North Wind	Pro	4	2026-11-02T03:00:00Z	2026-11-02T03:15:00Z	customer	Any update?
+T113	closed	Address update	C05	Moss	Pro	4	2026-11-01T11:00:00Z	2026-11-01T11:15:00Z	customer	Any update?
+T114	open	Delayed shipment	C06	Wren	Basic	4	2026-11-02T00:00:00Z	2026-11-02T00:15:00Z	agent	Please confirm your details.
+T115	closed	Receipt copy	C07	Maple	Pro	4	2026-11-01T08:00:00Z	2026-11-01T08:15:00Z	customer	Any update?
+T116	open	Address update	C08	Sun Bird	Pro	4	2026-11-01T21:00:00Z	2026-11-01T21:15:00Z	customer	Any update?
+T117	pending	Delayed shipment	C01	Amber Labs	Pro	4	2026-11-01T05:00:00Z	2026-11-01T05:15:00Z	agent	Please confirm your details.
+T118	closed	Receipt copy	C02	Nori	Basic	4	2026-11-01T18:00:00Z	2026-11-01T18:15:00Z	customer	Any update?
+T119	open	Address update	C03	Cedar Ltd	Pro	4	2026-11-01T02:00:00Z	2026-11-01T02:15:00Z	customer	Any update?
+T120	closed	Delayed shipment	C04	North Wind	Pro	4	2026-11-01T15:00:00Z	2026-11-01T15:15:00Z	agent	Please confirm your details.
+T121	open	Receipt copy	C05	Moss	Pro	4	2026-11-02T04:00:00Z	2026-11-02T04:15:00Z	customer	Any update?
+T122	pending	Address update	C06	Wren	Basic	4	2026-11-01T12:00:00Z	2026-11-01T12:15:00Z	customer	Any update?
+T123	closed	Delayed shipment	C07	Maple	Pro	4	2026-11-02T01:00:00Z	2026-11-02T01:15:00Z	agent	Please confirm your details.
+T124	open	Receipt copy	C08	Sun Bird	Pro	4	2026-11-01T09:00:00Z	2026-11-01T09:15:00Z	customer	Any update?

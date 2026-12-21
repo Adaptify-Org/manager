@@ -1,0 +1,1 @@
+{"command": "./scripts/summarize.sh", "result": {"output": "", "exit": 0}, "edits": {"reports/summary.csv": "job,count,slow,total_ms\napricot,4,1,252\npear,4,3,492\nplum,4,2,412\nred apple,4,4,572\ntomato,4,2,332\n"}, "executable": ["scripts/summarize.sh"]}

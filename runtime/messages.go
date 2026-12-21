@@ -28,6 +28,7 @@ type messenger struct {
 
 	permission string
 	scratch    *shell.Session
+	feedback   *shellFeedback
 	binding    shell.Config
 	record     shell.Record
 	review     bool
@@ -53,6 +54,9 @@ func (m messenger) sender(r *Registry) *Process {
 		len(p.Access.MCP["manager"]) == 0 || !same(p.Access, r.AccessFor(m.name)) {
 		return nil
 	}
+	if p.Partner && p.Revision != r.Revision || p.Definition.Agent.Driver == "harness" && !p.Working {
+		return nil
+	}
 	if p.Definition.Agent.ModelTask() && !driver.AccountPermitted(m.host.home, m.name, p.Definition, p.Account, p.Model, p.AccountBinding) {
 		return nil
 	}
@@ -74,8 +78,14 @@ func (r Registry) modelTools(p *Process) []string {
 		return tools
 	}
 	for name, actor := range r.Actors {
-		if name == p.Actor || actor.Agent.Driver != "echo" && !actor.Agent.ModelTask() {
+		if name == p.Actor {
 			continue
+		}
+		if actor.Agent.Driver != "echo" && !actor.Agent.ModelTask() {
+			live := r.Live(name)
+			if actor.Agent.Driver != "mcp" || live == nil || !live.Partner || live.Revision != r.Revision {
+				continue
+			}
 		}
 		peer := r.AccessFor(name)
 		if shared(p.Access, peer) && slices.Contains(peer.MCP["manager"], "send") {
@@ -87,6 +97,9 @@ func (r Registry) modelTools(p *Process) []string {
 
 func (p *Process) managerTools() []string {
 	tools := p.Access.MCP["manager"]
+	if slices.Contains(tools, "split") && (p.Handoff == nil || !p.Handoff.AllowSplit) {
+		tools = slices.DeleteFunc(slices.Clone(tools), func(name string) bool { return name == "split" })
+	}
 	// A reply to a message has no send, request, inbox or board, so a
 	// message cannot start a chain.
 	if p.From != "" {
@@ -112,6 +125,11 @@ func (m messenger) peer(r *Registry, p *Process, name string) (services.Peer, bo
 	live := r.Live(name)
 	peer := services.Peer{Actor: name, Role: a.Role, Brief: r.Roles[a.Role].Brief}
 	switch {
+	case a.Agent.Driver == "mcp":
+		if live == nil || !live.Partner || live.Status != "running" || live.Revision != r.Revision || !same(live.Access, access) {
+			return services.Peer{}, false
+		}
+		peer.Brief = live.Brief
 	case a.Agent.Driver == "echo":
 		if live == nil || live.RequestID != "" || live.Status != "running" || !same(live.Access, access) {
 			return services.Peer{}, false
@@ -146,11 +164,17 @@ func (m messenger) List(role string) ([]services.Peer, error) {
 		return nil, unavailable
 	}
 	peers := []services.Peer{}
+	if m.review {
+		return peers, nil
+	}
 	for _, name := range slices.Sorted(maps.Keys(r.Actors)) {
 		if role != "" && r.Actors[name].Role != role {
 			continue
 		}
-		if peer, ok := m.peer(&r, p, name); ok {
+		if r.boardPeer(p, name) {
+			role := r.Actors[name].Role
+			peers = append(peers, services.Peer{Actor: name, Role: role, Brief: r.Roles[role].Brief, Board: true})
+		} else if peer, ok := m.peer(&r, p, name); ok {
 			peers = append(peers, peer)
 		}
 	}
@@ -197,6 +221,15 @@ func (m messenger) send(ctx context.Context, in services.Message) (services.Repl
 		return services.Reply{}, TaskResponse{}, unavailable
 	}
 	target := r.Live(in.Actor)
+	if target != nil && target.Partner {
+		// A partner answers in its own terminal chat, which has no copy,
+		// thread or model of the sender's choosing.
+		if in.Thread != "" || in.Project != "" || in.Model != "" || in.Change != "" {
+			return services.Reply{}, TaskResponse{}, fmt.Errorf("%s answers in the session it runs; send without thread, project, model or change", in.Actor)
+		}
+		answer, err := m.askPartner(ctx, target, in.Message)
+		return services.Reply{Answer: answer}, TaskResponse{}, err
+	}
 	session := target != nil && target.RequestID == "" && !target.Resident()
 	if in.Change != "" && (session || !r.works(in.Actor)) {
 		// Only a teammate with a shell, answering in a task of its own,
@@ -261,7 +294,7 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		return messenger{}, nil, unavailable
 	}
 	p := r.live(name, id)
-	if p == nil || (id == "" && p.RequestID != "") {
+	if p == nil || p.Partner || (id == "" && p.RequestID != "") {
 		return messenger{}, nil, unavailable
 	}
 	m := messenger{host: h, name: name, id: p.ID, output: p.Definition.Agent.Output, groups: h.groupsPath(p.ID)}
@@ -275,6 +308,9 @@ func (h *Host) messaging(name, id string) (messenger, []string, error) {
 		config, ok := p.shellBinding(h.home)
 		if !ok {
 			return messenger{}, nil, unavailable
+		}
+		if p.Definition.Agent.EffectiveWorkflow() == "freehand" {
+			m.feedback = &shellFeedback{started: p.Started, limit: r.Timeout(name)}
 		}
 		m.binding = config
 		m.record = config.Record(p.ID, p.Started)

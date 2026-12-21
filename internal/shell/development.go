@@ -27,6 +27,7 @@ import (
 // folders its commands may read.
 // Satisfies: F1.21, S1.21.3.
 type Checkout struct {
+	ReviewPeer   string `yaml:"review_peer,omitempty" json:",omitempty"`
 	Root         string `yaml:"root"`
 	Branch       string `yaml:"branch"`
 	Go           string `yaml:"go,omitempty"`

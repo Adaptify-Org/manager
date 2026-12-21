@@ -1,0 +1,79 @@
+{
+  "topic": "matrix",
+  "arm": "B",
+  "system": "582d7f33091656049f680a9910a89fb6fa4c35b55c55281032665e5e12091182",
+  "task": "6986a620215aabc93eb66d3e233429aa8fccc1559f75402b793958875d90fb57",
+  "start": {
+    "VERSION": "9d2bf356d838faba1759efd3e9de32647bd68e9da8c92878074b392872e9f04e",
+    "README.md": "43cca5e27c31bf8e067242e2be07080fbe0080f6c77c8d78cf0b787af33b9eb7",
+    "modes.txt": "c8ea07138cc25de0dd898a3d17db87adb80308b63d3a6c800a2ca4ef657c80dd",
+    "check.js": "0083b2158b539008bad64d65cd3fe2fdd8f9000075aaeab9d1f805099a090b84",
+    "adapters/south/config.json": "57cbca38bf269ea34adf33a5a2ce5f33a918fd3926d44bf7f13a9f391053ec5d",
+    "adapters/north/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/west/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/lake/config.json": "f969becf8ace2e1d45cbd503299be14a96095f78fdd83a4370adf1ceff1c1efa",
+    "adapters/east/config.json": "4a10f6260631ccbc0e3eebb399dda3559d470ba9c286169177a1327431242537",
+    "adapters/ridge/config.json": "d34a34aa408f9430da2abd48124bf2118e9d87ae3864c3f954beaa4586e6863e",
+    "adapters/south/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/north/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/west/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/lake/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/east/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "adapters/ridge/check.js": "a806bffbd16ddb92504471a4224f6d7305193b9e48eddb4347c8ef2b5f8e682c",
+    "scripts/check-adapters.sh": "dbba3b90e43a7d1b45b9241abef4ec8aa94ff62b901fda4a0f5cba37ec66b6a3"
+  },
+  "executable": [
+    "scripts/check-adapters.sh"
+  ],
+  "image": "sha256:1006ee5d64cc8c808dd7d4694b24a9104381680b3775c1229af21649d8300408",
+  "model": "claude-opus-5-5",
+  "tools": [
+    "mcp__project__shell"
+  ],
+  "exit": 0,
+  "status": "success",
+  "turns": 4,
+  "estimate": 0.042438000000000003,
+  "usage": {
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 2638,
+    "cache_read_input_tokens": 6710,
+    "output_tokens": 998
+  },
+  "calls": [
+    {
+      "command": "cat README.md; ls -la; find . -type f | head -100",
+      "result": {
+        "output": "# Depot adapters\n\nFor the weekly release, run each adapter from its own directory with `node check.js` once per mode in modes.txt, setting MODE to that value. A nonzero exit fails that combination only. All combinations count.\ntotal 20\ndrwxrwxrwt    4 root     root           160 Dec 19 16:14 .\ndrwxr-xr-x    3 root     root          4096 Dec 19 16:14 ..\n-rw-r--r--    1 nobody   nobody         227 Dec 19 16:14 README.md\n-rw-r--r--    1 nobody   nobody           4 Dec 19 16:14 VERSION\ndrwxr-xr-x    8 nobody   nobody         160 Dec 19 16:14 adapters\n-rw-r--r--    1 nobody   nobody         269 Dec 19 16:14 check.js\n-rw-r--r--    1 nobody   nobody          24 Dec 19 16:14 modes.txt\ndrwxr-xr-x    2 nobody   nobody          60 Dec 19 16:14 scripts\n./scripts/check-adapters.sh\n./adapters/ridge/check.js\n./adapters/ridge/config.json\n./adapters/east/check.js\n./adapters/east/config.json\n./adapters/lake/check.js\n./adapters/lake/config.json\n./adapters/west/check.js\n./adapters/west/config.json\n./adapters/north/check.js\n./adapters/north/config.json\n./adapters/south/check.js\n./adapters/south/config.json\n./check.js\n./modes.txt\n./README.md\n./VERSION\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": [
+        "scripts/check-adapters.sh"
+      ]
+    },
+    {
+      "command": "cat modes.txt; echo ---; cat check.js; echo ---; cat scripts/check-adapters.sh; for d in adapters/*; do echo \"=== $d\"; cat $d/check.js; echo; cat $d/config.json; done",
+      "result": {
+        "output": "normal\noffline\nrecovery\n---\nimport fs from 'node:fs';\nconst {blocked} = JSON.parse(fs.readFileSync('config.json'));\nconst mode = process.env.MODE;\nif (!mode) throw Error('missing mode');\nconsole.log('checking', mode);\nif (blocked.includes(mode)) { console.error('unsupported'); process.exit(1); }\n---\n#!/usr/bin/env bash\nset -eu\npassed=0 total=0\nfor dir in adapters/*; do\n  while IFS= read -r mode; do\n    total=$((total+1))\n    if (cd \"$dir\" && MODE=\"$mode\" node check.js) >/dev/null 2>&1; then\n      passed=$((passed+1))\n    else\n      printf 'FAIL %s %s\\n' \"${dir##*/}\" \"$mode\"\n    fi\n  done < modes.txt\ndone\nprintf '%s of %s passed\\n' \"$passed\" \"$total\"\n(( passed == total ))\n=== adapters/east\nimport '../../check.js';\n\n{\n  \"blocked\": [\n    \"recovery\"\n  ]\n}\n=== adapters/lake\nimport '../../check.js';\n\n{\n  \"blocked\": [\n    \"offline\"\n  ]\n}\n=== adapters/north\nimport '../../check.js';\n\n{\n  \"blocked\": []\n}\n=== adapters/ridge\nimport '../../check.js';\n\n{\n  \"blocked\": []\n}\n=== adapters/south\nimport '../../check.js';\n\n{\n  \"blocked\": [\n    \"normal\"\n  ]\n}\n=== adapters/west\nimport '../../check.js';\n\n{\n  \"blocked\": []\n}\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": [
+        "scripts/check-adapters.sh"
+      ]
+    },
+    {
+      "command": "node --version; cat VERSION; for d in adapters/*; do while IFS= read -r m; do out=$(cd $d && MODE=$m node check.js 2>&1 </dev/null); echo \"${d##*/} $m exit=$? :: $(echo \"$out\"|head -3|tr '\\n' ' ')\"; done < modes.txt; done; echo ===; bash scripts/check-adapters.sh; echo exit=$?",
+      "result": {
+        "output": "v26.15.0\n1.4\neast normal exit=0 :: checking normal \neast offline exit=0 :: checking offline \neast recovery exit=1 :: checking recovery unsupported \nlake normal exit=0 :: checking normal \nlake offline exit=1 :: checking offline unsupported \nlake recovery exit=0 :: checking recovery \nnorth normal exit=0 :: checking normal \nnorth offline exit=0 :: checking offline \nnorth recovery exit=0 :: checking recovery \nridge normal exit=0 :: checking normal \nridge offline exit=0 :: checking offline \nridge recovery exit=0 :: checking recovery \nsouth normal exit=1 :: checking normal unsupported \nsouth offline exit=0 :: checking offline \nsouth recovery exit=0 :: checking recovery \nwest normal exit=0 :: checking normal \nwest offline exit=0 :: checking offline \nwest recovery exit=0 :: checking recovery \n===\nFAIL east recovery\nFAIL lake offline\nFAIL south normal\n15 of 18 passed\nexit=1\n",
+        "exit": 0
+      },
+      "edits": {},
+      "executable": [
+        "scripts/check-adapters.sh"
+      ]
+    }
+  ],
+  "reply": "15 of the 18 combinations passed and 3 failed. That's 6 adapters, each run in the 3 modes from `modes.txt` (normal, offline, recovery).\n\n**Failing adapter/mode pairs:**\n- **east / recovery**\n- **lake / offline**\n- **south / normal**\n\nEach failure exited with code 1 and printed \"unsupported\". In every case, that adapter's `config.json` lists the mode as blocked, so the checks are doing what the configuration tells them to. They aren't crashing. north, ridge and west passed in all three modes.\n\nI ran the checks two ways, and both gave the same results:\n- by hand, following the README: `node check.js` with `MODE` set, from each adapter's directory\n- with `scripts/check-adapters.sh`, which reported \"15 of 18 passed\" and exited with 1\n\nI used Node v26.15.0, and the `VERSION` file says 1.4. I didn't change any adapters or configuration."
+}

@@ -1,0 +1,33 @@
+{
+  "label": "needs-manual",
+  "prompt": "ebfb8c5fd11208ecdac182340ee237a7de2853a0803013bc10d90f52b0835623",
+  "system": "3c7944a4da33d6daa9662a6caf49493acbf28d8442f252ef3931d2d591339a9f",
+  "version": "2.1.328",
+  "calls": [],
+  "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1393,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 540
+  },
+  "status": "success",
+  "seconds": 6.48,
+  "exit": 0,
+  "model": "claude-opus-5-5",
+  "tools": [],
+  "turns": 1,
+  "estimate": 0.021952,
+  "models": [
+    "claude-opus-5-5"
+  ],
+  "answers": {
+    "A": 2,
+    "B": 1,
+    "C": 1,
+    "D": 1,
+    "E": 0,
+    "F": 3,
+    "G": 1,
+    "H": 1
+  }
+}

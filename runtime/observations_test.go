@@ -243,3 +243,31 @@ func TestObserveCopy(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Verifies: S1.9.4.
+func TestShellFeedback(t *testing.T) {
+	m := messenger{}
+	if m.ShellFeedback() != "" {
+		t.Fatal("direct workflow added a warning")
+	}
+	m.feedback = &shellFeedback{started: time.Now()}
+	if m.ShellFeedback() != "" {
+		t.Fatal("unlimited task warned")
+	}
+	m.feedback.limit = 90 * time.Second
+	if m.ShellFeedback() != "" {
+		t.Fatal("enough time for a full command")
+	}
+	m.feedback.started = time.Now().Add(-80 * time.Second)
+	if got := m.ShellFeedback(); !strings.HasSuffix(got, " left for this task]") {
+		t.Fatal(got)
+	}
+	if m.ShellFeedback() != "" {
+		t.Fatal("duplicate deadline warning")
+	}
+	m.review = true
+	m.feedback = &shellFeedback{started: time.Now(), limit: 60 * time.Second}
+	if m.ShellFeedback() == "" {
+		t.Fatal("review commands can run for 90s")
+	}
+}

@@ -37,6 +37,9 @@ func (r Registry) CheckAccount(ctx context.Context, home, name, account string) 
 	if !ok {
 		return Readiness{State: "blocked", Reason: "unknown_actor"}
 	}
+	if a.Agent.Driver == "harness" {
+		return Readiness{State: "external", Reason: "operator_required"}
+	}
 	if a.Agent.Driver == "mcp" {
 		return Readiness{State: "external", Reason: "client_required"}
 	}

@@ -1,0 +1,32 @@
+{
+  "matrix": {
+    "origin": "prewritten",
+    "files": {
+      "scripts/check-adapters.sh": "#!/usr/bin/env bash\nset -eu\npassed=0 total=0\nfor dir in adapters/*; do\n  while IFS= read -r mode; do\n    total=$((total+1))\n    if (cd \"$dir\" && MODE=\"$mode\" node check.js) >/dev/null 2>&1; then\n      passed=$((passed+1))\n    else\n      printf 'FAIL %s %s\\n' \"${dir##*/}\" \"$mode\"\n    fi\n  done < modes.txt\ndone\nprintf '%s of %s passed\\n' \"$passed\" \"$total\"\n(( passed == total ))\n"
+    },
+    "executable": [
+      "scripts/check-adapters.sh"
+    ],
+    "probe": "./scripts/check-adapters.sh"
+  },
+  "routes": {
+    "origin": "prewritten",
+    "files": {
+      "scripts/publish-routes.sh": "#!/usr/bin/env bash\nset -euo pipefail\njq -r 'select(.enabled) | [.name,.target] | @tsv' sites/*.json | LC_ALL=C sort > public/routes.tsv\n"
+    },
+    "executable": [
+      "scripts/publish-routes.sh"
+    ],
+    "probe": "./scripts/publish-routes.sh"
+  },
+  "reports": {
+    "origin": "prewritten",
+    "files": {
+      "scripts/summarize.sh": "#!/usr/bin/env bash\nset -euo pipefail\nexport LC_ALL=C\n{\n  echo job,count,slow,total_ms\n  for path in logs/*.jsonl; do\n    job=${path#logs/}\n    jq -rs --arg job \"${job%.jsonl}\" 'map(select(.code==200)) | [$job,length,(map(select(.ms>=100))|length), (map(.ms)|add)] | join(\",\")' \"$path\"\n  done\n} > reports/summary.csv\n"
+    },
+    "executable": [
+      "scripts/summarize.sh"
+    ],
+    "probe": "./scripts/summarize.sh"
+  }
+}

@@ -1,0 +1,1 @@
+{"command": "./scripts/check-adapters.sh", "result": {"output": "FAIL east recovery\nFAIL lake offline\nFAIL south normal\n15 of 18 passed\n", "exit": 1}, "edits": {}, "executable": ["scripts/check-adapters.sh"]}

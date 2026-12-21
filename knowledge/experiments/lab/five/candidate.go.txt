@@ -1,0 +1,152 @@
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+var adjacent = regexp.MustCompile(`(?m)^=== RUN   (Test[A-Za-z0-9_]+)\n--- PASS: (Test[A-Za-z0-9_]+) \(([0-9.]+s)\)\n`)
+
+func compactGo(raw string) string {
+	return adjacent.ReplaceAllStringFunc(raw, func(pair string) string {
+		m := adjacent.FindStringSubmatch(pair)
+		if m[1] != m[2] {
+			return pair
+		}
+		return "PASS " + m[1] + " (" + m[3] + ")\n"
+	})
+}
+
+var numbered = regexp.MustCompile(`^([a-zA-Z0-9_./-]+):([0-9]+:.*)$`)
+
+func compactPaths(raw string) string {
+	rows := strings.Split(raw, "\n")
+	var out []string
+	for i := 0; i < len(rows); {
+		m := numbered.FindStringSubmatch(rows[i])
+		if m == nil {
+			return raw
+		}
+		j := i + 1
+		for j < len(rows) {
+			v := numbered.FindStringSubmatch(rows[j])
+			if v == nil || v[1] != m[1] {
+				break
+			}
+			j++
+		}
+		if j-i < 4 {
+			out = append(out, rows[i:j]...)
+		} else {
+			out = append(out, "[file: "+m[1]+"]")
+			for _, line := range rows[i:j] {
+				out = append(out, line[len(m[1])+1:])
+			}
+		}
+		i = j
+	}
+	return strings.Join(out, "\n")
+}
+func candidate(command, raw, base string, status int) string {
+	if len(raw) < 16385 || len(raw) > 256<<10 || base == raw || strings.ContainsAny(raw, "\x00\r\x1b") || !strings.HasSuffix(raw, "\n") {
+		return base
+	}
+	var body string
+	switch command {
+	case "go test -count=1 -v ./...":
+		body = compactGo(raw)
+	case "git diff HEAD":
+		if status != 0 {
+			return base
+		}
+		body = strings.Join(diffLines(strings.Split(strings.TrimSuffix(raw, "\n"), "\n")), "\n") + "\n"
+	case "rg -n timeout_ms config":
+		if status != 0 {
+			return base
+		}
+		body = compactPaths(strings.TrimSuffix(raw, "\n")) + "\n"
+	case "./export":
+		if status == 0 {
+			return base
+		}
+		rows := strings.Split(raw, "\n")
+		for i := len(rows) - 1; i >= 0; i-- {
+			if strings.HasPrefix(rows[i], "fatal: ") {
+				if len(rows[i]) > 300 || strings.Contains(base, rows[i]) {
+					return base
+				}
+				return base + fmt.Sprintf("\n[Additional output line %d]\n%s", i+1, rows[i])
+			}
+		}
+		return base
+	default:
+		return base
+	}
+	if len(body)+48 >= len(base) {
+		return base
+	}
+	return "[Compact preview]\n" + body
+}
+
+var word = regexp.MustCompile(`[A-Za-z_]+`)
+
+func diffLines(lines []string) []string {
+	var out []string
+	for i := 0; i < len(lines); {
+		if !strings.HasPrefix(lines[i], "-") || strings.HasPrefix(lines[i], "---") {
+			out = append(out, lines[i])
+			i++
+			continue
+		}
+		j := i
+		for j < len(lines) && strings.HasPrefix(lines[j], "-") {
+			j++
+		}
+		k := j
+		for k < len(lines) && strings.HasPrefix(lines[k], "+") {
+			k++
+		}
+		if j-i < 8 || j-i != k-j {
+			out = append(out, lines[i:k]...)
+			i = k
+			continue
+		}
+		a, b := word.FindAllString(lines[i], -1), word.FindAllString(lines[j], -1)
+		old, new := "", ""
+		if len(a) == len(b) {
+			for n := range a {
+				if a[n] != b[n] {
+					if old != "" {
+						old = ""
+						break
+					}
+					old, new = a[n], b[n]
+				}
+			}
+		}
+		if old == "" {
+			out = append(out, lines[i:k]...)
+			i = k
+			continue
+		}
+		count := 0
+		var exceptions []string
+		for n := 0; n < j-i; n++ {
+			x, y := lines[i+n][1:], lines[j+n][1:]
+			if strings.Count(x, old) == 1 && strings.Replace(x, old, new, 1) == y {
+				count++
+			} else {
+				exceptions = append(exceptions, lines[i+n], lines[j+n])
+			}
+		}
+		if count < 8 {
+			out = append(out, lines[i:k]...)
+		} else {
+			out = append(out, fmt.Sprintf("[paired rows: %d only replace %q with %q; %d other pairs below]", count, old, new, j-i-count))
+			out = append(out, exceptions...)
+		}
+		i = k
+	}
+	return out
+}
