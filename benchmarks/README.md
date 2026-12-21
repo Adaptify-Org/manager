@@ -79,6 +79,11 @@ of whole trials. See `plan.json`, `comparison.json` and each trial's
 `agent/planning.json` for delivery and usage. Harbor totals include both roles;
 `trajectory.json` contains the author only. An incomplete job is not a score.
 
+`make bench-goldfish-batch BATCH=1` (1 to 5, optional `TRIES=2`) runs the same
+paired comparison on two or three mid-difficulty tasks, about an hour each, also
+paid. `make bench-goldfish-pool` sums the completed batches per task. Each batch
+builds Manager from the working tree, so arms are paired within a batch only.
+
 ### Planning before implementation
 
 `make bench-planning-check` exercises all four policies with scripted responses.

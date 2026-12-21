@@ -13,37 +13,19 @@ ARMS = ("current", "events")
 
 
 def build(work, *, base_overlay=None):
-    source = DIRECT / "local.go"
+    # The notice is now part of Manager (internal/direct/memory_events.go). The
+    # "events" arm is the working tree; "current" is the same tree kept quiet.
+    source = DIRECT / "memory_events.go"
     text = source.read_text()
-    if text.count("err := cmd.Run()") != 1 or text.count("return result, nil") != 1:
-        raise ValueError("Local shell implementation changed")
-    patched = work / "events-local.txt"
-    patched.write_text(
-        text.replace(
-            "err := cmd.Run()",
-            """before, valid := labOOMCount()
-    err := cmd.Run()
-    after, known := labOOMCount()""",
-        ).replace(
-            "return result, nil",
-            "return result + labMemoryNotice(before, valid, after, known), nil",
-        )
-    )
+    if text.count('"/proc/self/cgroup"') != 1:
+        raise ValueError("Memory notice implementation changed")
+    patched = work / "quiet-memory.txt"
+    patched.write_text(text.replace('"/proc/self/cgroup"', '"/nonexistent/manager-memory-lab"'))
+    base_overlay = dict(base_overlay or {})
     baseline = work / "baseline.json"
-    baseline.write_text(json.dumps({"Replace": base_overlay or {}}))
+    baseline.write_text(json.dumps({"Replace": {**base_overlay, str(source): str(patched)}}))
     overlay = work / "overlay.json"
-    overlay.write_text(
-        json.dumps(
-            {
-                "Replace": {
-                    **(base_overlay or {}),
-                    str(source): str(patched),
-                    str(DIRECT / "lab_memory.go"): str(HERE / "events.go.in"),
-                    str(DIRECT / "lab_memory_test.go"): str(HERE / "events_test.go.in"),
-                }
-            }
-        )
-    )
+    overlay.write_text(json.dumps({"Replace": base_overlay}))
     subprocess.run(
         [
             "go",
@@ -53,7 +35,7 @@ def build(work, *, base_overlay=None):
             "-overlay",
             str(overlay),
             "-run",
-            "^Test(MemoryLab|LocalCommand|OneShotShellLimit)",
+            "^Test(MemoryNotice|LocalCommand|OneShotShellLimit)",
             "./internal/direct",
         ],
         cwd=ROOT,

@@ -3,6 +3,7 @@ package direct
 import (
 	"context"
 	"errors"
+	gohand "github.com/SARTHAK2511/GoHand"
 	"io"
 	"os"
 	"path/filepath"
@@ -122,6 +123,25 @@ printf 'last line'`
 	}
 }
 
+func TestUnrequestedShellLimit(t *testing.T) {
+	if got := (shellObservation{requestExpired: true, hostLimit: 900}).render("command timed out\n", gohand.Invocation{}); got != "command timed out\n\n[Manager: default 300s limit elapsed; timeout_s allows up to 900]" {
+		t.Fatal(got)
+	}
+	t.Chdir(t.TempDir())
+	_, count := testEngine(t, func(n int, body string) string {
+		if n == 1 && !strings.Contains(body, "time out after 300 seconds; a longer one needs timeout_s, up to 900.") {
+			t.Error("missing default and maximum")
+		}
+		if n == 1 && (!strings.Contains(body, "No one will answer questions") || strings.Contains(body, "working with a person")) {
+			t.Error("one-shot run did not get the unattended prompt")
+		}
+		return doneReply
+	})
+	if err := Run([]string{"--shell", "--ephemeral", "--shell-timeout-s", "900", "-p", "task"}); err != nil || count.Load() != 1 {
+		t.Fatal(err, count.Load())
+	}
+}
+
 func TestOneShotShellLimit(t *testing.T) {
 	for _, args := range [][]string{
 		{"--shell", "--ephemeral", "--shell-timeout-s", "901", "-p", "task"},
@@ -135,7 +155,7 @@ func TestOneShotShellLimit(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ limit, request, want string }{
-		{"900", "1", "command timed out"},
+		{"300", "1", "command timed out"},
 		{"1", "900", "timeout=1s"},
 	} {
 		t.Run(tc.limit, func(t *testing.T) {

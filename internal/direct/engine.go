@@ -46,6 +46,12 @@ const basePrompt = `You are a coding agent working with a person. You decide how
 Work accurately and efficiently. Exercise independent judgment, question assumptions, and take responsibility for the quality of your work.`
 
 // Do not expose even a previous projection path to independent events.
+// One-shot --ephemeral -p runs have nobody to ask. Only this mode changes;
+// every chat with a person keeps the base prompt.
+const unattendedPrompt = `You are a coding agent working alone on one task. No one will answer questions: decide how to approach it, use your context, and work until the task is fully done.
+
+Work accurately and efficiently. Exercise independent judgment, question assumptions, and take responsibility for the quality of your work. Before finishing, reread the task, check every stated requirement, and run what you built; check more cases than the single example given.`
+
 type noTranscriptKey struct{}
 
 func (c *conversation) systemPrompt() string {
@@ -55,7 +61,11 @@ func (c *conversation) systemPrompt() string {
 	if c.Tools["shell"] == nil {
 		return basePrompt + "\n\nYou have the conversation but no tools or filesystem access. Reply directly to the person."
 	}
-	text := basePrompt + `
+	base := basePrompt
+	if c.launch.ephemeral && c.launch.prompt != "" {
+		base = unattendedPrompt
+	}
+	text := base + `
 
 You work in a loop. The framework sends you this conversation, runs the tools you call in order, and appends their results before asking you what to do next.
 
@@ -111,6 +121,7 @@ func (c *conversation) submitEngine(ctx context.Context, prompt string) (string,
 		host.ReplayHint = func(model string, m gohand.Meter) string {
 			h := replayHint(e.protocol, model, m)
 			h.Effort = e.effort
+			h.Window, h.EstimatedWindow = meter.Window, meter.EstimatedWindow
 			h.Reasoning, h.ReasoningKnown = m.Reasoning, m.ReasoningKnown
 			if c.report != nil {
 				c.report(Update{Replay: &h})
@@ -298,10 +309,14 @@ func (c *conversation) submitEngine(ctx context.Context, prompt string) (string,
 				}
 				var observation shellObservation
 				output, edit, err := route.shell(context.WithValue(ctx, shellObservationKey{}, &observation), raw, func(toolCtx context.Context) (string, error) {
-					if cmd.Timeout == 0 {
+					limit := cmd.Timeout
+					if host := c.launch.shellTimeout; limit == 0 && host > unrequestedShellSeconds {
+						limit, observation.hostLimit = unrequestedShellSeconds*time.Second, host
+					}
+					if limit == 0 {
 						return tool(toolCtx, cmd.Command)
 					}
-					child, cancel := context.WithTimeoutCause(toolCtx, cmd.Timeout, errToolTimeout)
+					child, cancel := context.WithTimeoutCause(toolCtx, limit, errToolTimeout)
 					defer cancel()
 					result, err := tool(child, cmd.Command)
 					if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {

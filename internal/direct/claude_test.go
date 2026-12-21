@@ -318,3 +318,79 @@ func TestClaudePickerAndSetup(t *testing.T) {
 		t.Fatal("model call during selection")
 	}
 }
+
+// Verifies: S2.7.6. A rejected reply names the check that failed, in fixed
+// words and the client's own enum values, never in reply text.
+func TestClaudeReplyReason(t *testing.T) {
+	const start = `{"type":"system","subtype":"init","session_id":"1","tools":[]}` + "\n"
+	const done = `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","result":"ok"}` + "\n"
+	for _, tc := range []struct{ stream, want string }{
+		{start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"refusal","result":"private text"}`, "result success, stop refusal"},
+		{start + `{"type":"assistant","session_id":"1","error":"max_output_tokens","api_error_status":400}` + "\n" + `{"type":"result","session_id":"1","is_error":true,"subtype":"error_during_execution","terminal_reason":"model_error","api_error_type":"invalid_request_error","result":"private text"}`, "result error_during_execution, stop none, marked as error, ended model_error, API error max_output_tokens, type invalid_request_error, HTTP 400"},
+		{start + `{"type":"result","session_id":"1","subtype":"success","stop_reason":"Private Text","result":"x"}`, "result success, stop other, no error flag"},
+		{start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","result":" "}`, "final message had no text"},
+		{start + done + `{"type":"system","session_id":"1"}`, "output continued after the result: system"},
+		{start + `{"type":"assistant","session_id":"2"}`, "event from another session: assistant"},
+		{start + `{"type":"keep_alive"}`, "event without a session ID: keep_alive"},
+		{start + `private text`, "a line was not JSON"},
+		{start + `{"type":"result","session_id":"1","result":7}`, "a line had an unexpected field type"},
+		{start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","result":"ok","usage":{"input_tokens":-1}}`, "usage out of range"},
+		{start + `{"type":"assistant","session_id":"1","message":"` + strings.Repeat("x", 4<<20) + `"}`, "a line exceeded 4 MB"},
+		{start, "output ended without a result"},
+	} {
+		_, err := new(claudeTools).read(strings.NewReader(tc.stream))
+		if !errors.Is(err, errClaudeReply) || err.Error() != errClaudeReply.Error()+" · "+tc.want {
+			t.Fatalf("want %q, got %v", tc.want, err)
+		}
+	}
+	// Optional fields of an unexpected type never fail a good turn.
+	if out, err := new(claudeTools).read(strings.NewReader(start + strings.Replace(done, `"result":"ok"`, `"result":"ok","api_error_status":"x","api_error_type":7,"terminal_reason":{}`, 1))); err != nil || out != "ok" {
+		t.Fatal(out, err)
+	}
+	home := fakeClaude(t)
+	claudeStatus(t, home, validClaude)
+	picked, err := (ModelSource{protocol: claudeProtocol}).Pin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, id, err := picked.resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile(exe)
+	body, _, cut := strings.Cut(string(script), "echo '{\"type\":\"stream_event\"")
+	if err != nil || !cut || os.WriteFile(exe, []byte(body+"exit 7\n"), 0700) != nil {
+		t.Fatal(err, cut)
+	}
+	if _, err := runClaude(t.Context(), gohand.Host{Base: exe, Key: id, Model: "sonnet"}, nil, "x"); !errors.Is(err, errClaudeReply) || !strings.HasSuffix(err.Error(), "output ended without a result · exit 7") {
+		t.Fatal(err)
+	}
+}
+
+// Verifies: S2.7.6. A reply stopped by the context limit says so and what to
+// do, and warns when work already ran.
+func TestClaudeContextFull(t *testing.T) {
+	const start = `{"type":"system","subtype":"init","session_id":"1","tools":[]}` + "\n"
+	stopped := func(ended string) string {
+		return start + `{"type":"result","session_id":"1","is_error":true,"subtype":"success","stop_reason":"stop_sequence","terminal_reason":"` + ended + `","result":"private text"}`
+	}
+	for _, ended := range []string{"blocking_limit", "prompt_too_long", "rapid_refill_breaker"} {
+		_, err := new(claudeTools).read(strings.NewReader(stopped(ended)))
+		if err == nil || err.Error() != errClaudeContext.Error() || !errors.Is(err, errClaudeContext) || errors.Is(err, errClaudeReply) {
+			t.Fatal(ended, err)
+		}
+	}
+	_, err := (&claudeTools{calls: 1}).read(strings.NewReader(stopped("blocking_limit")))
+	if err == nil || err.Error() != "Claude Code context full after work started · check edits, then ask the agent to trim its context" || !errors.Is(err, errClaudeContext) || errors.Is(err, errClaudeReply) {
+		t.Fatal(err)
+	}
+	// Any other end reason keeps the generic rejection.
+	_, err = new(claudeTools).read(strings.NewReader(stopped("model_error")))
+	if !errors.Is(err, errClaudeReply) || errors.Is(err, errClaudeContext) || !strings.Contains(err.Error(), "ended model_error") {
+		t.Fatal(err)
+	}
+	// A clean turn is unaffected by its end reason.
+	if out, err := new(claudeTools).read(strings.NewReader(start + `{"type":"result","session_id":"1","is_error":false,"subtype":"success","stop_reason":"end_turn","terminal_reason":"completed","result":"ok"}`)); err != nil || out != "ok" {
+		t.Fatal(out, err)
+	}
+}

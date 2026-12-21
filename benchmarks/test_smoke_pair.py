@@ -39,6 +39,29 @@ class SmokePair(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(trial.verifier.disable)
             self.assertEqual(trial.task.git_commit_id, run_pair.COMMIT)
 
+    def test_batches(self):
+        full = set(run_pair.run.stage_tasks("terminal-bench-2.1", "full"))
+        names = [n for batch in run_pair.BATCHES.values() for n in batch]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertLessEqual(set(names), full - set(run_pair.NAMES))
+        cfg = run_pair.config("batch", [], False, "arm64", 2)
+        self.assertEqual((cfg.n_attempts, cfg.n_concurrent_trials), (2, 1))
+
+    def test_pool_keeps_complete_jobs_only(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        row = {"task": "a", "reward": 1.0}
+        for name, rows in [
+            ("1-goldfish-batch", [dict(row, arm="solo"), dict(row, arm="goldfish", reward=0.0)]),
+            ("2-goldfish-batch", [dict(row, arm="solo")]),
+        ]:
+            (root / "results" / name).mkdir(parents=True)
+            plan = {"mock": False, "brief": run_pair.BRIEF, "model": run_pair.run.MODEL}
+            plan |= {"tasks": ["a"], "attempts": 1, "build": "b" * 64}
+            (root / "results" / name / "plan.json").write_text(json.dumps(plan))
+            (root / "results" / name / "comparison.json").write_text(json.dumps(rows))
+        with patch.object(run_pair.run, "ROOT", root):
+            self.assertEqual(len(run_pair.pool()), 2)
+
     async def test_parallel_once_and_combined_meter(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         runner = SimpleNamespace(

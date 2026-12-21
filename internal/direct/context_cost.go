@@ -18,6 +18,9 @@ type ReplayHint struct {
 	Effort         string
 	TwiceK         int64 // 2 × (write/read − 1); retain the half step without rounding
 	Basis          string
+	// Window is the model's context window, 0 when unknown.
+	Window          int64
+	EstimatedWindow bool
 }
 
 func replayHint(protocol, model string, m gohand.Meter) ReplayHint {
@@ -105,7 +108,17 @@ func (h ReplayHint) Short() string {
 	if h.Input == 0 {
 		return strings.Join(parts, " | ")
 	}
-	parts = append(parts, fmt.Sprintf("last cached %d%%", 100*h.Cached/h.Input))
+	// The agent has no other gauge of how full its context is: without
+	// this it guesses, and ends turns early or runs into the limit.
+	size := "context " + kilo(h.Input)
+	if h.Window > 0 {
+		size += " of "
+		if h.EstimatedWindow {
+			size += "~"
+		}
+		size += fmt.Sprintf("%s (%d%%)", kilo(h.Window), 100*h.Input/h.Window)
+	}
+	parts = append(parts, size, fmt.Sprintf("last cached %d%%", 100*h.Cached/h.Input))
 	label := strings.Join(parts, " | ")
 	if n := h.FirstCheaper(); n > 0 {
 		if n == 1 {
@@ -123,4 +136,11 @@ func (h ReplayHint) Explain() string {
 		return ""
 	}
 	return fmt.Sprintf("Warm vs fresh 20K: cheaper from call %d (replay only)\n%s · K=%g. Assumes %d tokens stay cached vs a ready 20K replay written once, then cached. Equal output assumed. Extra reasoning, summary or retrieval can delay savings.", h.FirstCheaper(), h.Basis, float64(h.TwiceK)/2, h.Input)
+}
+
+func kilo(n int64) string {
+	if n >= 1_000_000 && n%1_000_000 == 0 {
+		return fmt.Sprintf("%dM", n/1_000_000)
+	}
+	return fmt.Sprintf("%dK", (n+500)/1000)
 }
